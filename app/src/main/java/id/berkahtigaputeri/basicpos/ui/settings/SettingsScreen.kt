@@ -200,34 +200,20 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(8.dp))
             Text("BERKAH TIGA PUTERI", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Kelola Lebih Cerdas. Berkembang Lebih Luas.",
+                "Pemilik dan pengelola aplikasi BERKAH POS.",
                 style = MaterialTheme.typography.titleMedium
             )
             Text(
-                "Layanan SaaS perusahaan dapat membantu pengelolaan operasional usaha. BERKAH POS pada tahap ini tetap berjalan secara lokal, gratis, dan tanpa akun.",
+                "Fungsi POS pada versi Android saat ini berjalan secara lokal di perangkat dan tidak memerlukan akun.",
                 style = MaterialTheme.typography.bodyMedium
             )
-            if (BuildConfig.SAAS_URL.isNotBlank()) {
-                TextButton(onClick = { uriHandler.openUri(BuildConfig.SAAS_URL) }) {
-                    Text("Kunjungi layanan SaaS")
-                }
-            } else {
-                Text(
-                    "Tautan layanan SaaS belum dikonfigurasi.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            TextButton(onClick = { uriHandler.openUri(BuildConfig.WEBSITE_URL) }) {
+                Text("Website resmi: berkahtigaputeri.co.id")
             }
             if (BuildConfig.SUPPORT_EMAIL.isNotBlank()) {
                 TextButton(onClick = { uriHandler.openUri("mailto:" + BuildConfig.SUPPORT_EMAIL) }) {
-                    Text("Email dukungan: ${BuildConfig.SUPPORT_EMAIL}")
+                    Text("Email resmi: ${BuildConfig.SUPPORT_EMAIL}")
                 }
-            } else {
-                Text(
-                    "Email dukungan resmi belum dikonfigurasi.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
 
             Text("Pengaturan stok", style = MaterialTheme.typography.titleLarge)
@@ -298,13 +284,16 @@ fun SettingsScreen(
             TextButton(onClick = { legalDocument = LegalDocument.PRIVACY }) {
                 Text("Kebijakan Privasi")
             }
+            TextButton(onClick = { uriHandler.openUri(BuildConfig.PRIVACY_POLICY_URL) }) {
+                Text("Baca Kebijakan Privasi lengkap di website")
+            }
             TextButton(onClick = { legalDocument = LegalDocument.TERMS }) {
                 Text("Syarat dan Ketentuan")
             }
             Text(
-                "Dokumen yang ditampilkan merupakan draf. Informasi kontak pengendali dan URL HTTPS publik masih harus dilengkapi sebelum publikasi.",
+                "Pemilik aplikasi: Berkah Tiga Puteri. Email dukungan dan privasi: admin@berkahtigaputeri.co.id.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -312,7 +301,7 @@ fun SettingsScreen(
     when (legalDocument) {
         LegalDocument.PRIVACY -> AlertDialog(
             onDismissRequest = { legalDocument = null },
-            title = { Text("Kebijakan Privasi — Draf") },
+            title = { Text("Kebijakan Privasi") },
             text = {
                 Column(
                     modifier = Modifier
@@ -321,7 +310,31 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        """Status: DRAF — belum layak dipublikasikan.
+                        Kebijakan Privasi BERKAH POS
+Versi 1.0 — terakhir diperbarui 29 November 2026.
+
+Pengelola aplikasi
+Berkah Tiga Puteri adalah pemilik dan pengelola aplikasi BERKAH POS.
+Email dukungan dan privasi: admin@berkahtigaputeri.co.id.
+Website: https://berkahtigaputeri.co.id/.
+Kebijakan lengkap: https://berkahtigaputeri.co.id/kebijakan-privasi/.
+
+Data yang disimpan
+Aplikasi dapat menyimpan nama toko, nama pemilik toko, alamat dan nomor telepon toko, catatan struk, kategori, produk, SKU, harga, stok, transaksi, rincian item, serta preferensi ambang stok rendah. Data disimpan secara lokal melalui SQLite/Room dan Preferences DataStore.
+
+Pengiriman data
+Fungsi POS inti tidak memerlukan akun, sinkronisasi, atau server. Pada source/build yang diperiksa, aplikasi tidak mendeklarasikan izin INTERNET dan tidak menyertakan SDK iklan, analitik, Firebase, atau pelaporan crash pihak ketiga. Data POS lokal tidak dikirimkan ke server Berkah Tiga Puteri.
+
+Backup dan berbagi
+Backup JSON dibuat melalui pemilih file Android dan dapat memuat profil toko, kategori, produk, stok, transaksi, rincian struk, dan ambang stok rendah. File backup tidak dienkripsi oleh aplikasi; pengguna bertanggung jawab atas lokasi penyimpanan dan aksesnya. Berbagi struk hanya dilakukan setelah pengguna memilih aplikasi penerima.
+
+Retensi dan penghapusan
+Data lokal tetap tersimpan sampai pengguna mengubah atau menghapusnya, menghapus data aplikasi melalui pengaturan Android, atau menghapus aplikasi. File backup yang diekspor harus dihapus sendiri oleh pengguna bila tidak lagi diperlukan.
+
+Hak dan kontak
+Pertanyaan privasi atau permintaan terkait informasi yang dikirimkan secara sukarela kepada pengelola dapat disampaikan melalui admin@berkahtigaputeri.co.id. Pengelola tidak dapat mengakses atau menghapus data POS lokal dari jarak jauh.
+
+Jangan mengirim file backup atau data pelanggan melalui email kecuali benar-benar diperlukan dan Anda memahami isi file tersebut."""Status: DRAF — belum layak dipublikasikan.
 
 Pengendali aplikasi
 BERKAH TIGA PUTERI.
@@ -352,6 +365,11 @@ Dokumen ini belum merupakan Privacy Policy publik dan tidak boleh dikirim sebaga
                 }
             },
             confirmButton = {
+                TextButton(onClick = { uriHandler.openUri(BuildConfig.PRIVACY_POLICY_URL) }) {
+                    Text("Baca versi lengkap")
+                }
+            },
+            dismissButton = {
                 TextButton(onClick = { legalDocument = null }) { Text("Tutup") }
             }
         )
@@ -387,7 +405,9 @@ Pengembang tidak menjamin aplikasi bebas gangguan pada semua perangkat. Pengguna
 Informasi SaaS BERKAH TIGA PUTERI bersifat informatif. Dokumen ini tidak mengaktifkan pembayaran atau langganan.
 
 7. Kontak
-Alamat korespondensi dan kontak resmi pengembang belum disediakan dan wajib dilengkapi sebelum publikasi."""
+Pemilik dan pengelola aplikasi: Berkah Tiga Puteri.
+Email resmi untuk dukungan dan pertanyaan privasi: admin@berkahtigaputeri.co.id.
+Website resmi: https://berkahtigaputeri.co.id/."""
                     )
                 }
             },
