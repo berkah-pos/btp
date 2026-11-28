@@ -9,6 +9,13 @@ Status: DRAFT. Use only after the release build has passed functional testing an
 - Developer/brand: BERKAH TIGA PUTERI
 - Short description (under 80 characters): `Kelola produk, stok, penjualan, dan transaksi usaha dalam satu aplikasi.`
 
+## Official developer contact
+- Owner/publisher: **Berkah Tiga Puteri**
+- Support/developer email: **admin@berkahtigaputeri.co.id**
+- Official website: **https://berkahtigaputeri.co.id/**
+- Privacy Policy URL: **https://berkahtigaputeri.co.id/kebijakan-privasi/**
+- Public developer phone and organization phone: not supplied yet; do not invent a number. Organization-account verification still requires verified phone details in Play Console.
+
 ## Full description draft
 
 **Kelola Lebih Cerdas. Berkembang Lebih Luas.**
@@ -32,7 +39,7 @@ Kelola pencatatan penjualan dan informasi operasional usaha melalui BERKAH POS. 
 - Tidak menggunakan Firebase, analytics, crash reporting, atau SDK iklan pihak ketiga pada rancangan aplikasi ini.
 - File backup JSON tidak dienkripsi oleh aplikasi. Simpan file cadangan di tempat aman dan jangan membagikannya kepada orang yang tidak dipercaya.
 
-Pada versi Android saat ini, BERKAH POS merupakan aplikasi POS lokal yang tidak memerlukan akun. Informasi layanan POS dan manajemen bisnis dari BERKAH TIGA PUTERI tersedia pada halaman informasi di dalam aplikasi. Tautan dan kontak resmi akan ditampilkan setelah dikonfigurasi.
+Pada versi Android saat ini, BERKAH POS merupakan aplikasi POS lokal yang tidak memerlukan akun. Pemilik dan pengelola aplikasi adalah Berkah Tiga Puteri. Website resmi: https://berkahtigaputeri.co.id/. Email dukungan: admin@berkahtigaputeri.co.id. Kebijakan Privasi: https://berkahtigaputeri.co.id/kebijakan-privasi/.
 
 ## App access instructions for reviewers
 No login, no registration, and no account credentials are required. Open the app and use its local features. Internet access is not required for POS workflows. To explore the cashier flow, add a product manually or use the clearly labelled optional sample products in the Products screen. Sample data adds products only; it does not create sample transactions or sales.
@@ -43,8 +50,9 @@ No login, no registration, and no account credentials are required. Open the app
 - Target audience: choose in Play Console based on the actual intended users and applicable age requirements; not yet confirmed.
 - Content rating: complete the IARC questionnaire in Play Console; not yet submitted.
 - App access: no login or restricted app sections.
-- Privacy Policy URL: BLOCKED — official public HTTPS URL is not available yet.
-- Support email/website: BLOCKED until official values are supplied through repository Actions Variables.
+- Privacy Policy URL: configured in source as https://berkahtigaputeri.co.id/kebijakan-privasi/; keep the Console field pending until the page is publicly accessible over HTTPS after website deployment.
+- Support email/website: configured in website and app source; verify the mailbox works and keep it monitored.
+- Public developer phone and organization phone: not supplied; owner must provide and verify official numbers.
 
 ## Required graphics
 - App icon: source at `docs/store-assets/app-icon.svg`; render as a 512x512 32-bit PNG with alpha for Play Console.
