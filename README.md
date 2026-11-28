@@ -14,7 +14,7 @@ Fondasi MVP POS tersedia pada `main` melalui [PR #1](https://github.com/berkah-p
 - Kasir, keranjang, diskon/pajak nominal, pembayaran, kembalian, dan checkout Room atomik.
 - Riwayat transaksi, detail item snapshot, dan berbagi struk. Identitas toko dan rincian item disimpan sebagai snapshot saat checkout agar struk historis tidak berubah ketika master data diperbarui.
 - Backup/restore JSON lokal melalui Android Storage Access Framework.
-- Informasi pemilik dan kontak resmi aplikasi: Berkah Tiga Puteri, admin@berkahtigaputeri.co.id, dan https://berkahtigaputeri.co.id/.
+- Informasi pemilik dan kontak resmi aplikasi: Berkah Tiga Puteri, admin@berkahtigaputeri.co.id, +6288298980621, dan https://berkahtigaputeri.co.id/.
 - Data contoh eksplisit yang hanya menambahkan katalog produk berlabel `[CONTOH]`, tanpa transaksi palsu.
 
 ## Validasi cloud yang teramati
@@ -86,9 +86,9 @@ Dependency baseline kandidat dari Run #110: 578 komponen, 960 SHA-256 artifact e
 
 GitHub Actions Repository Variables opsional:
 - `BTP_SAAS_URL`: URL HTTPS resmi layanan SaaS.
-- `BTP_SUPPORT_EMAIL`: email dukungan resmi.
+- `BTP_SUPPORT_EMAIL`: email dukungan resmi. Nomor telepon dukungan publik dikonfigurasi sebagai +6288298980621.
 
-BTP_SAAS_URL tetap kosong secara default. BTP_SUPPORT_EMAIL dapat mengganti email dukungan; jika tidak disetel atau kosong, build memakai admin@berkahtigaputeri.co.id. Pemilik wajib memastikan inbox tersebut aktif dan dipantau. Jangan mengganti alamat dengan kontak yang belum diverifikasi.
+BTP_SAAS_URL tetap kosong secara default. BTP_SUPPORT_EMAIL dapat mengganti email dukungan; jika tidak disetel atau kosong, build memakai admin@berkahtigaputeri.co.id. Nomor telepon dukungan publik pada build saat ini: +6288298980621. Pemilik wajib memastikan kedua kanal kontak aktif dan dipantau.
 
 ## Dokumentasi
 
