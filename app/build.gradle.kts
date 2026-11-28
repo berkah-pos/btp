@@ -27,6 +27,7 @@ val supportEmail = providers.gradleProperty("btpSupportEmail")
     ?.trim()
     ?.takeIf { it.isNotBlank() }
     ?: "admin@berkahtigaputeri.co.id"
+val supportPhone = "+6288298980621"
 val officialWebsiteUrl = "https://berkahtigaputeri.co.id/"
 val privacyPolicyUrl = "https://berkahtigaputeri.co.id/kebijakan-privasi/"
 
@@ -70,6 +71,7 @@ android {
         testInstrumentationRunner = "id.berkahtigaputeri.basicpos.BerkahPosTestRunner"
         buildConfigField("String", "SAAS_URL", saasUrl.asBuildConfigLiteral())
         buildConfigField("String", "SUPPORT_EMAIL", supportEmail.asBuildConfigLiteral())
+        buildConfigField("String", "SUPPORT_PHONE", supportPhone.asBuildConfigLiteral())
         buildConfigField("String", "WEBSITE_URL", officialWebsiteUrl.asBuildConfigLiteral())
         buildConfigField("String", "PRIVACY_POLICY_URL", privacyPolicyUrl.asBuildConfigLiteral())
     }
