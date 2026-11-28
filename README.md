@@ -1,6 +1,8 @@
 # BERKAH POS
 
-Aplikasi BERKAH POS offline-first untuk UMKM Indonesia, dikembangkan oleh **BERKAH TIGA PUTERI**.
+**Kelola Lebih Cerdas. Berkembang Lebih Luas.**
+
+BERKAH POS dikembangkan oleh **BERKAH TIGA PUTERI**. Versi Android saat ini menyediakan fondasi POS lokal untuk pencatatan produk, stok, penjualan, transaksi, dan struk.
 
 ## Status implementasi
 
