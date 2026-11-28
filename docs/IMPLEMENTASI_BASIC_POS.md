@@ -1,10 +1,10 @@
-# Implementasi Basic POS — BERKAH TIGA PUTERI
+# Implementasi BERKAH POS — BERKAH TIGA PUTERI
 
 Status: blueprint teknis untuk proyek Android yang ada, bukan spesifikasi aplikasi baru dari nol.
 
 ## 1. Identitas dan stack
 
-- Nama aplikasi: **Basic POS**
+- Nama aplikasi: **BERKAH POS**
 - Brand/penerbit: **BERKAH TIGA PUTERI**
 - Domain perusahaan: `berkahtigaputeri.co.id`
 - Android application ID: `id.co.berkahtigaputeri.btp`
@@ -26,7 +26,7 @@ Application ID domain-based sudah menjadi konfigurasi build. Ini **belum membukt
 
 Room adalah source of truth untuk profil toko, kategori, produk, stok, header transaksi, dan item struk. Preferences DataStore hanya menyimpan preferensi ringan, saat ini ambang stok rendah. AppContainer manual menghubungkan dependency; belum perlu Hilt/Dagger.
 
-Basic POS adalah **offline-first**. Tidak ada login, signup SaaS, remote sync, atau API backend yang diaktifkan saat ini. Bagian SaaS di Pengaturan adalah informasi yang hanya membuka URL HTTPS jika URL asli sudah dikonfigurasi; itu bukan signup flow palsu.
+BERKAH POS adalah **offline-first**. Tidak ada login, signup SaaS, remote sync, atau API backend yang diaktifkan saat ini. Bagian SaaS di Pengaturan adalah informasi yang hanya membuka URL HTTPS jika URL asli sudah dikonfigurasi; itu bukan signup flow palsu.
 
 ## 3. Perilaku POS yang sudah ada
 
