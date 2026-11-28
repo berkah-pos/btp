@@ -61,7 +61,7 @@ Optional repository Actions Variables:
 - `BTP_SAAS_URL`: HTTPS URL for the BERKAH TIGA PUTERI SaaS information page.
 - `BTP_SUPPORT_EMAIL`: official support email address.
 
-The Gradle build accepts these through `ORG_GRADLE_PROJECT_btpSaasUrl` and `ORG_GRADLE_PROJECT_btpSupportEmail`. Both default to empty; the app displays no external destination until real values are configured. The SaaS URL is restricted to HTTPS. Do not populate these variables with a placeholder or an unverified company address.
+The Gradle build accepts these through `ORG_GRADLE_PROJECT_btpSaasUrl` and `ORG_GRADLE_PROJECT_btpSupportEmail`. `BTP_SAAS_URL` remains empty unless a verified service URL is supplied. The support email defaults to `admin@berkahtigaputeri.co.id` when the variable is absent or blank; a non-empty repository variable can override it. The app also includes the official website and Privacy Policy URLs. The owner must verify that the email inbox is operational, monitored, and available for Google's OTP verification before publication.
 
 ## Permanent application ID
 
