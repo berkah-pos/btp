@@ -22,7 +22,13 @@ if (applicationIdValue != candidateApplicationId) {
     )
 }
 val saasUrl = providers.gradleProperty("btpSaasUrl").orElse("").get().trim()
-val supportEmail = providers.gradleProperty("btpSupportEmail").orElse("").get().trim()
+val supportEmail = providers.gradleProperty("btpSupportEmail")
+    .orNull
+    ?.trim()
+    ?.takeIf { it.isNotBlank() }
+    ?: "admin@berkahtigaputeri.co.id"
+val officialWebsiteUrl = "https://berkahtigaputeri.co.id/"
+val privacyPolicyUrl = "https://berkahtigaputeri.co.id/kebijakan-privasi/"
 
 require(applicationIdValue.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) {
     "btpApplicationId must be a valid multi-segment Android application ID."
@@ -64,6 +70,8 @@ android {
         testInstrumentationRunner = "id.berkahtigaputeri.basicpos.BerkahPosTestRunner"
         buildConfigField("String", "SAAS_URL", saasUrl.asBuildConfigLiteral())
         buildConfigField("String", "SUPPORT_EMAIL", supportEmail.asBuildConfigLiteral())
+        buildConfigField("String", "WEBSITE_URL", officialWebsiteUrl.asBuildConfigLiteral())
+        buildConfigField("String", "PRIVACY_POLICY_URL", privacyPolicyUrl.asBuildConfigLiteral())
     }
 
     buildFeatures {
