@@ -3,7 +3,7 @@
 **Status dokumen: DRAF — perlu pemeriksaan dan persetujuan pengelola sebelum publikasi.**
 
 ## 1. Ruang lingkup
-BERKAH POS Basic adalah aplikasi kasir lokal untuk membantu pencatatan produk dan transaksi usaha. Versi Basic yang direncanakan dapat digunakan tanpa akun dan tanpa layanan backend.
+BERKAH POS adalah aplikasi kasir lokal untuk membantu pencatatan produk dan transaksi usaha. Aplikasi ini dapat digunakan tanpa akun dan tanpa layanan backend.
 
 ## 2. Tanggung jawab pengguna
 Pengguna bertanggung jawab atas ketepatan nama produk, harga, stok, pajak, diskon, dan nominal pembayaran yang dimasukkan. Pengguna bertanggung jawab menyimpan file backup JSON secara aman. File memuat profil toko, kategori, produk, stok, transaksi, snapshot identitas toko pada saat transaksi, rincian struk, dan ambang stok rendah. File tidak dienkripsi oleh aplikasi. Pengguna harus memeriksa isi dan tujuan file sebelum membagikannya.
