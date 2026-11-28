@@ -10,9 +10,10 @@
   <circle cx="950" cy="450" r="170" fill="#E4EFE7"/>
   <path d="M68 105h238" stroke="#FFC857" stroke-width="14" stroke-linecap="round"/>
   <text x="72" y="222" font-family="Arial, sans-serif" font-size="68" font-weight="700" fill="#126B55">BERKAH POS</text>
-  <text x="76" y="292" font-family="Arial, sans-serif" font-size="36" font-weight="600" fill="#263C34">Kelola Lebih Cerdas. Berkembang Lebih Luas.</text>
-  <text x="78" y="354" font-family="Arial, sans-serif" font-size="24" fill="#53675E">Produk • Stok • Transaksi • Struk</text>
-  <text x="78" y="416" font-family="Arial, sans-serif" font-size="20" fill="#126B55">BERKAH TIGA PUTERI</text>
+  <text x="76" y="288" font-family="Arial, sans-serif" font-size="36" font-weight="600" fill="#263C34">Kelola Lebih Cerdas.</text>
+  <text x="76" y="338" font-family="Arial, sans-serif" font-size="36" font-weight="600" fill="#263C34">Berkembang Lebih Luas.</text>
+  <text x="78" y="396" font-family="Arial, sans-serif" font-size="24" fill="#53675E">Produk • Stok • Transaksi • Struk</text>
+  <text x="78" y="448" font-family="Arial, sans-serif" font-size="20" fill="#126B55">BERKAH TIGA PUTERI</text>
   <g fill="none" stroke="#126B55" stroke-width="12" stroke-linecap="round" opacity=".26">
     <path d="M700 178h215"/>
     <path d="M700 228h168"/>
