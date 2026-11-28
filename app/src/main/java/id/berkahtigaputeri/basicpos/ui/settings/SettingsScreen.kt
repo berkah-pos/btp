@@ -215,6 +215,9 @@ fun SettingsScreen(
                     Text("Email resmi: ${BuildConfig.SUPPORT_EMAIL}")
                 }
             }
+            TextButton(onClick = { uriHandler.openUri("tel:" + BuildConfig.SUPPORT_PHONE) }) {
+                Text("Telepon resmi: ${BuildConfig.SUPPORT_PHONE}")
+            }
 
             Text("Pengaturan stok", style = MaterialTheme.typography.titleLarge)
             Text(
@@ -291,7 +294,7 @@ fun SettingsScreen(
                 Text("Syarat dan Ketentuan")
             }
             Text(
-                "Pemilik aplikasi: Berkah Tiga Puteri. Email dukungan dan privasi: admin@berkahtigaputeri.co.id.",
+                "Pemilik aplikasi: Berkah Tiga Puteri. Email dukungan dan privasi: admin@berkahtigaputeri.co.id. Telepon resmi: ${BuildConfig.SUPPORT_PHONE}.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -316,6 +319,7 @@ Versi 1.0 — terakhir diperbarui 29 November 2026.
 Pengelola aplikasi
 Berkah Tiga Puteri adalah pemilik dan pengelola aplikasi BERKAH POS.
 Email dukungan dan privasi: admin@berkahtigaputeri.co.id.
+Telepon resmi: ${BuildConfig.SUPPORT_PHONE}.
 Website: https://berkahtigaputeri.co.id/.
 Kebijakan lengkap: https://berkahtigaputeri.co.id/kebijakan-privasi/.
 
@@ -381,6 +385,7 @@ Informasi SaaS BERKAH TIGA PUTERI bersifat informatif. Dokumen ini tidak mengakt
 7. Kontak
 Pemilik dan pengelola aplikasi: Berkah Tiga Puteri.
 Email resmi untuk dukungan dan pertanyaan privasi: admin@berkahtigaputeri.co.id.
+Telepon resmi: ${BuildConfig.SUPPORT_PHONE}.
 Website resmi: https://berkahtigaputeri.co.id/."""
                     )
                 }
