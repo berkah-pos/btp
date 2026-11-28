@@ -13,10 +13,10 @@ Aplikasi BERKAH POS diterbitkan untuk layanan BERKAH TIGA PUTERI. Identitas bada
 - URL publik kebijakan: BELUM DISEDIAKAN — BLOCKER PUBLIKASI
 
 ## Data yang dimasukkan pengguna
-Pada rancangan aplikasi Basic POS, pengguna dapat menyimpan profil toko, kategori, produk, SKU, harga, stok, transaksi, rincian item, dan informasi struk. Data tersebut disimpan dalam database SQLite di perangkat pengguna.
+Pada rancangan aplikasi BERKAH POS, pengguna dapat menyimpan profil toko, kategori, produk, SKU, harga, stok, transaksi, rincian item, dan informasi struk. Data tersebut disimpan dalam database SQLite di perangkat pengguna.
 
 ## Pengiriman data
-Rilis Basic POS yang direncanakan tidak memerlukan akun, server aplikasi, atau koneksi internet untuk fungsi POS. Fondasi repository saat ini tidak mendeklarasikan permission INTERNET dan tidak memasukkan Firebase, analytics, crash reporting, atau SDK iklan. Pernyataan final ini tetap harus diverifikasi kembali terhadap seluruh dependency dan manifest pada build release.
+Rilis BERKAH POS yang direncanakan tidak memerlukan akun, server aplikasi, atau koneksi internet untuk fungsi POS. Fondasi repository saat ini tidak mendeklarasikan permission INTERNET dan tidak memasukkan Firebase, analytics, crash reporting, atau SDK iklan. Pernyataan final ini tetap harus diverifikasi kembali terhadap seluruh dependency dan manifest pada build release.
 
 ## Backup dan berbagi file
 Fitur backup manual JSON tersedia melalui Android Storage Access Framework. File cadangan juga memuat preferensi aplikasi berupa ambang stok rendah. Pengguna memilih lokasi untuk menulis file cadangan atau memilih file untuk pemulihan. File berisi profil toko, kategori, produk, stok, transaksi, snapshot identitas toko pada saat transaksi, rincian item struk, dan preferensi ambang stok rendah. File JSON tidak dienkripsi oleh aplikasi; pengguna harus menyimpannya di lokasi aman dan tidak membagikannya kepada pihak yang tidak dipercaya. Ketika pengguna memilih aplikasi penerima melalui fitur berbagi struk, isi struk diteruskan ke aplikasi yang dipilih pengguna. Pengembang tidak menerima file tersebut melalui aplikasi. Tautan SaaS yang dikonfigurasi akan membuka browser eksternal; email dukungan akan membuka aplikasi email yang dipilih pengguna. Layanan eksternal tersebut memiliki kebijakan privasi masing-masing.
