@@ -48,10 +48,12 @@ Google Play's current organization onboarding requires the organization identity
 - [ ] D-U-N-S number for BERKAH TIGA PUTERI's legal organization (government-organization exception does not apply unless the account is a qualifying government entity).
 - [ ] Official legal organization document (for example, business registration/incorporation evidence accepted for the registered country).
 - [ ] Government-issued identity document for a person authorized to represent the organization.
-- [ ] Verified organization phone number and organization website.
-- [ ] Verified developer contact email and phone number; keep them operational.
+- [ ] Verified organization business phone number and organization website.
+- [x] Configure support/developer email in website and app source: admin@berkahtigaputeri.co.id. The owner must verify that this mailbox is active, monitored, and can receive Google's OTP before submission.
+- [ ] Provide and verify the public developer phone number; it has not yet been supplied.
+- [ ] Confirm the name of the authorized organization contact person for Google account management.
 - [ ] Google payments profile linked and verified; organization legal name/address match the D-U-N-S profile.
-- [ ] Public developer profile contact details reviewed, including the organization phone number and email displayed on Google Play.
+- [ ] Review public developer-profile details, including the required verified developer phone and email.
 
 Google states that D-U-N-S registration is free and can take up to 30 days. Start this identity work early. Read [required organization account information](https://support.google.com/googleplay/android-developer/answer/13628312) and [organization identity verification](https://support.google.com/android-developer-console/answer/16641416).
 
@@ -59,8 +61,10 @@ Google states that D-U-N-S registration is free and can take up to 30 days. Star
 - [x] Inspeksi merged release manifest: tidak ada INTERNET atau permission sensitif; satu app-defined signature permission.
 - [x] Inspeksi `releaseRuntimeClasspath`: tidak teridentifikasi SDK ads, analytics, Firebase, crash-reporting, atau HTTP client.
 - [x] Automatic Android backup dinonaktifkan dan aturan backup/extraction mengecualikan data aplikasi.
-- [ ] Selesaikan Privacy Policy Bahasa Indonesia dan host di URL HTTPS publik tanpa login.
-- [ ] Lengkapi identitas legal pengendali, alamat korespondensi, dan kontak privasi/dukungan.
+- [x] Prepare Privacy Policy Bahasa Indonesia with owner identity and official contact: https://berkahtigaputeri.co.id/kebijakan-privasi/.
+- [ ] Deploy the website and verify that the Privacy Policy URL is publicly accessible over HTTPS without login.
+- [ ] Confirm the legal registered organization name and address against registration and D-U-N-S records; do not substitute a store's address.
+- [x] Configure privacy/support email: admin@berkahtigaputeri.co.id. Verify the mailbox is operational and monitored.
 - [ ] Isi Data Safety sesuai perilaku aktual, termasuk ekspor JSON dan pembagian struk yang dimulai pengguna.
 - [ ] Isi deklarasi Ads setelah pemeriksaan final atas in-app promotion dan binary.
 - [ ] Verifikasi perilaku backup/restore dan transfer file pada perangkat/API yang didukung.
@@ -85,7 +89,9 @@ Google states that D-U-N-S registration is free and can take up to 30 days. Star
 ## Store listing dan review
 - [x] Draft nama, short description, full description, dan release notes tersedia di `docs/STORE_LISTING.md`.
 - [x] Source app icon dan feature graphic tersedia; CI berhasil merender keduanya.
-- [ ] Siapkan screenshot aktual, support contact, dan website.
+- [ ] Siapkan screenshot aktual dari aplikasi.
+- [x] Configure support email and official website in the website and Android source; live deployment and inbox verification remain pending.
+- [ ] Supply and verify official organization and public developer phone numbers.
 - [ ] Lengkapi target audience, content rating, Ads, Data Safety, dan App access di Play Console.
 - [ ] Jelaskan bahwa reviewer tidak memerlukan akun dan fungsi POS inti berjalan offline.
 - [ ] Kirim ke Internal Testing untuk QA (rekomendasi kualitas, bukan persyaratan closed testing personal 12/14 hari).
@@ -94,9 +100,11 @@ Google states that D-U-N-S registration is free and can take up to 30 days. Star
 
 ## Blocker yang sudah diketahui
 - Application ID masih kandidat dan belum dikonfirmasi/terdaftar di Play Console.
-- D-U-N-S number, linked/verified Google payments profile, organization legal documents, authorized representative ID, verified organization phone, and organization website have not yet been confirmed.
-- Identitas legal perusahaan, alamat korespondensi, dan kontak privasi resmi belum diberikan untuk Privacy Policy.
-- Privacy Policy belum di-host di URL HTTPS publik.
+- D-U-N-S number, linked/verified Google payments profile, official registration documents, authorized representative ID, legal organization address, and verified organization phone have not yet been confirmed.
+- Public developer phone number and authorized organization contact person's name have not yet been supplied/verified.
+- The owner must verify that admin@berkahtigaputeri.co.id is active, monitored, and available for Google's OTP confirmation.
+- Identitas legal terdaftar dan alamat organisasi masih harus dicocokkan dengan dokumen legal serta profil D-U-N-S.
+- Source Privacy Policy telah disiapkan; ketersediaan HTTPS publik menunggu deployment website dan verifikasi langsung.
 - Upload key dan empat GitHub Environment secrets belum tersedia.
 - Room migration instrumentation test 1 → 2 **PASS** pada Run #75 (5 test total, termasuk 2 migrasi dan 3 checkout, 0 failure/error/skipped) di API 36 emulator. Run #14 sebelumnya gagal di jalur serializer `MigrationTestHelper`; test kini memakai fixture SQLite historis dan Room production migration.
 - Dependency baseline guard kini menunjuk artifact Run #110, tetapi baseline belum dikomit dan clean strict gate belum PASS. Metadata Run #98 berasal dari toolchain sebelumnya dan bukan reproduksi baseline kandidat ini.
