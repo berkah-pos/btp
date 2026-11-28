@@ -200,7 +200,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(8.dp))
             Text("BERKAH TIGA PUTERI", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Solusi POS dan Manajemen Bisnis",
+                "Kelola Lebih Cerdas. Berkembang Lebih Luas.",
                 style = MaterialTheme.typography.titleMedium
             )
             Text(
