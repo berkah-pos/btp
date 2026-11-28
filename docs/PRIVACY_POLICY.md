@@ -4,6 +4,7 @@
 **Terakhir diperbarui:** 29 November 2026  
 **Pemilik dan pengelola:** Berkah Tiga Puteri  
 **Email dukungan dan privasi:** admin@berkahtigaputeri.co.id  
+**Telepon resmi:** +6288298980621  
 **Website:** https://berkahtigaputeri.co.id/  
 **URL kebijakan publik:** https://berkahtigaputeri.co.id/kebijakan-privasi/
 
@@ -59,4 +60,5 @@ Kebijakan ini dapat diperbarui apabila fitur aplikasi, website, atau proses pemr
 
 **Berkah Tiga Puteri**  
 Email: [admin@berkahtigaputeri.co.id](mailto:admin@berkahtigaputeri.co.id)  
+Telepon: [+6288298980621](tel:+6288298980621)  
 Website: [berkahtigaputeri.co.id](https://berkahtigaputeri.co.id/)
