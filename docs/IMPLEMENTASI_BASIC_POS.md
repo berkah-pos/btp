@@ -5,6 +5,7 @@ Status: blueprint teknis untuk proyek Android yang ada, bukan spesifikasi aplika
 ## 1. Identitas dan stack
 
 - Nama aplikasi: **BERKAH POS**
+- Tagline merek: **Kelola Lebih Cerdas. Berkembang Lebih Luas.**
 - Brand/penerbit: **BERKAH TIGA PUTERI**
 - Domain perusahaan: `berkahtigaputeri.co.id`
 - Android application ID: `id.co.berkahtigaputeri.btp`
