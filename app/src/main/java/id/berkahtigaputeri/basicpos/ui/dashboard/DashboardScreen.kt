@@ -46,7 +46,7 @@ fun DashboardScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Basic POS")
+                        Text("BERKAH POS")
                         Text(
                             text = "Ringkasan usaha",
                             style = MaterialTheme.typography.labelMedium,
@@ -119,7 +119,7 @@ fun DashboardScreen(
             item {
                 val currentSummary = summary
                 if (currentSummary != null && currentSummary.productCount == 0L) {
-                    SectionCard(title = "Mulai gunakan Basic POS") {
+                    SectionCard(title = "Mulai gunakan BERKAH POS") {
                         Text(
                             "Tambahkan produk pertama agar katalog dan kasir siap digunakan.",
                             style = MaterialTheme.typography.bodyMedium
