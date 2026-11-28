@@ -21,4 +21,4 @@ Aplikasi disediakan sebagaimana adanya. Pengembang akan melakukan perbaikan sesu
 Informasi layanan SaaS BERKAH TIGA PUTERI bersifat informatif. Dokumen ini tidak mengaktifkan langganan, pembayaran, atau pembelian fitur.
 
 ## 7. Kontak
-Alamat email dan alamat korespondensi resmi belum diberikan dan wajib dilengkapi sebelum publikasi.
+Pemilik dan pengelola aplikasi: Berkah Tiga Puteri. Email resmi untuk dukungan dan pertanyaan privasi: admin@berkahtigaputeri.co.id. Website resmi: https://berkahtigaputeri.co.id/.
