@@ -3,20 +3,22 @@
 Status: DRAFT. Use only after the release build has passed functional testing and every claim below has been checked against the final binary.
 
 ## App identity
-- App name: **BERKAH POS - Kasir UMKM**
+- App name: **BERKAH POS**
 - Owner-selected application ID for next build: `id.co.berkahtigaputeri.btp` (availability must be confirmed in Play Console before first publication) (derived from `berkahtigaputeri.co.id`; must be checked in Play Console before first publication)
 - Category proposal: Business
 - Developer/brand: BERKAH TIGA PUTERI
-- Short description (under 80 characters): `Kasir offline untuk UMKM: produk, stok, transaksi, dan struk.`
+- Short description (under 80 characters): `Kelola produk, stok, penjualan, dan transaksi usaha dalam satu aplikasi.`
 
 ## Full description draft
 
-**BERKAH POS — Kasir Offline untuk UMKM**
+**Kelola Lebih Cerdas. Berkembang Lebih Luas.**
 
-Kelola pencatatan penjualan harian usaha kecil Anda dengan aplikasi kasir sederhana yang menyimpan data langsung di perangkat.
+**BERKAH POS**
+
+Kelola pencatatan penjualan dan informasi operasional usaha melalui BERKAH POS. Pada versi Android saat ini, data POS disimpan secara lokal di perangkat dan fitur yang tersedia berfokus pada pengelolaan produk, stok, transaksi, pembayaran, dan struk.
 
 **Fitur utama**
-- **Kasir offline:** pilih produk, atur jumlah, hitung subtotal, diskon, pajak, pembayaran, dan kembalian.
+- **Kasir dan pembayaran:** pilih produk, atur jumlah, hitung subtotal, diskon, pajak, pembayaran, dan kembalian.
 - **Manajemen produk:** simpan nama, SKU, harga, stok, dan kategori.
 - **Ringkasan usaha:** pantau penjualan hari ini, jumlah transaksi, jumlah produk, dan stok rendah.
 - **Riwayat dan struk:** lihat rincian transaksi dan bagikan struk melalui aplikasi yang Anda pilih.
@@ -30,7 +32,7 @@ Kelola pencatatan penjualan harian usaha kecil Anda dengan aplikasi kasir sederh
 - Tidak menggunakan Firebase, analytics, crash reporting, atau SDK iklan pihak ketiga pada rancangan aplikasi ini.
 - File backup JSON tidak dienkripsi oleh aplikasi. Simpan file cadangan di tempat aman dan jangan membagikannya kepada orang yang tidak dipercaya.
 
-BERKAH POS merupakan aplikasi pencatatan kasir lokal. Informasi layanan POS dan manajemen bisnis dari BERKAH TIGA PUTERI tersedia pada halaman informasi di dalam aplikasi. Tautan dan kontak resmi akan ditampilkan setelah dikonfigurasi.
+Pada versi Android saat ini, BERKAH POS merupakan aplikasi POS lokal yang tidak memerlukan akun. Informasi layanan POS dan manajemen bisnis dari BERKAH TIGA PUTERI tersedia pada halaman informasi di dalam aplikasi. Tautan dan kontak resmi akan ditampilkan setelah dikonfigurasi.
 
 ## App access instructions for reviewers
 No login, no registration, and no account credentials are required. Open the app and use its local features. Internet access is not required for POS workflows. To explore the cashier flow, add a product manually or use the clearly labelled optional sample products in the Products screen. Sample data adds products only; it does not create sample transactions or sales.
