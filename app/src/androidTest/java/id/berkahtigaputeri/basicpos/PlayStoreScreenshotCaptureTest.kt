@@ -30,9 +30,9 @@ import java.util.Calendar
 /**
  * Captures genuine BERKAH POS UI screens from the API 36 Android emulator.
  *
- * The instrumentation runner uses an isolated Room database and DataStore. All demo
- * products and the single checkout created here are test-only and are discarded with
- * the emulator after this workflow job.
+ * The instrumentation runner uses an isolated Room database and DataStore. Demo products,
+ * the visible checkout, and synthetic historical comparison sales are test-only; cleanup
+ * removes their transaction rows and products before the workflow job finishes.
  */
 @RunWith(AndroidJUnit4::class)
 class PlayStoreScreenshotCaptureTest {
@@ -117,7 +117,7 @@ class PlayStoreScreenshotCaptureTest {
         }
         capture("07-detail-struk.png")
 
-        // Finish with the business dashboard populated by that same checkout.
+        // Finish with the business dashboard populated by the checkout and test-only history.
         composeRule.onNodeWithTag("nav.dashboard").performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText("Total nilai transaksi hari ini (termasuk pajak)")
