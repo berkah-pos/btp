@@ -7,11 +7,14 @@ import id.berkahtigaputeri.basicpos.domain.model.Product
 import id.berkahtigaputeri.basicpos.domain.model.SaleItem
 import id.berkahtigaputeri.basicpos.domain.model.SaleReceipt
 import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
+import id.berkahtigaputeri.basicpos.domain.model.SalesGrowthSummary
+import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.model.StoreProfile
 import kotlinx.coroutines.flow.Flow
 
 interface PosRepository {
     fun observeDashboardSummary(lowStockThreshold: Long = 5L): Flow<DashboardSummary>
+    fun observeSalesGrowth(periodType: SalesPeriodType): Flow<SalesGrowthSummary>
     fun observeProducts(query: String = ""): Flow<List<Product>>
     fun observeCategories(): Flow<List<Category>>
     fun observeStoreProfile(): Flow<StoreProfile?>

@@ -9,14 +9,27 @@ plugins {
 fun String.asBuildConfigLiteral(): String =
     "\"" + replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
-val candidateApplicationId = "id.berkahtigaputeri.basicpos"
-val applicationIdValue = providers.gradleProperty("btpApplicationId")
+val candidateApplicationId = "id.co.berkahtigaputeri.btp"
+val configuredApplicationId = providers.gradleProperty("btpApplicationId")
     .orNull
     ?.trim()
     ?.takeIf(String::isNotBlank)
-    ?: candidateApplicationId
+val applicationIdValue = configuredApplicationId ?: candidateApplicationId
+
+if (applicationIdValue != candidateApplicationId) {
+    throw GradleException(
+        "BTP_APPLICATION_ID must match the domain-derived permanent ID: $candidateApplicationId"
+    )
+}
 val saasUrl = providers.gradleProperty("btpSaasUrl").orElse("").get().trim()
-val supportEmail = providers.gradleProperty("btpSupportEmail").orElse("").get().trim()
+val supportEmail = providers.gradleProperty("btpSupportEmail")
+    .orNull
+    ?.trim()
+    ?.takeIf { it.isNotBlank() }
+    ?: "admin@berkahtigaputeri.co.id"
+val supportPhone = "+6288298980621"
+val officialWebsiteUrl = "https://berkahtigaputeri.co.id/"
+val privacyPolicyUrl = "https://berkahtigaputeri.co.id/kebijakan-privasi/"
 
 require(applicationIdValue.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) {
     "btpApplicationId must be a valid multi-segment Android application ID."
@@ -42,7 +55,11 @@ if (hasAnySigningValue && !hasCompleteSigningValues) {
 
 android {
     namespace = "id.berkahtigaputeri.basicpos"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         // Debug defaults to the candidate. Signed release requires BTP_APPLICATION_ID to be configured.
@@ -51,9 +68,12 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "id.berkahtigaputeri.basicpos.BerkahPosTestRunner"
         buildConfigField("String", "SAAS_URL", saasUrl.asBuildConfigLiteral())
         buildConfigField("String", "SUPPORT_EMAIL", supportEmail.asBuildConfigLiteral())
+        buildConfigField("String", "SUPPORT_PHONE", supportPhone.asBuildConfigLiteral())
+        buildConfigField("String", "WEBSITE_URL", officialWebsiteUrl.asBuildConfigLiteral())
+        buildConfigField("String", "PRIVACY_POLICY_URL", privacyPolicyUrl.asBuildConfigLiteral())
     }
 
     buildFeatures {
@@ -84,6 +104,7 @@ android {
         }
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -92,6 +113,11 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+    }
+
+    sourceSets {
+        // Migration tests use a historical SQLite fixture and Room's real migration validation.
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
     }
 
     lint {

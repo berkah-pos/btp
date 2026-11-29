@@ -36,6 +36,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import id.berkahtigaputeri.basicpos.BuildConfig
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import id.berkahtigaputeri.basicpos.domain.model.StoreProfile
 
 private enum class LegalDocument { PRIVACY, TERMS }
@@ -107,6 +111,7 @@ fun SettingsScreen(
                 value = storeName,
                 onValueChange = { storeName = it; validationMessage = null },
                 modifier = Modifier.fillMaxWidth(),
+                enabled = !backupBusy,
                 singleLine = true,
                 label = { Text("Nama toko *") }
             )
@@ -114,6 +119,7 @@ fun SettingsScreen(
                 value = ownerName,
                 onValueChange = { ownerName = it },
                 modifier = Modifier.fillMaxWidth(),
+                enabled = !backupBusy,
                 singleLine = true,
                 label = { Text("Nama pemilik (opsional)") }
             )
@@ -121,12 +127,14 @@ fun SettingsScreen(
                 value = address,
                 onValueChange = { address = it },
                 modifier = Modifier.fillMaxWidth(),
+                enabled = !backupBusy,
                 label = { Text("Alamat (opsional)") }
             )
             OutlinedTextField(
                 value = phoneNumber,
                 onValueChange = { phoneNumber = it },
                 modifier = Modifier.fillMaxWidth(),
+                enabled = !backupBusy,
                 singleLine = true,
                 label = { Text("Nomor telepon (opsional)") }
             )
@@ -134,10 +142,15 @@ fun SettingsScreen(
                 value = receiptFooter,
                 onValueChange = { receiptFooter = it },
                 modifier = Modifier.fillMaxWidth(),
+                enabled = !backupBusy,
                 label = { Text("Catatan bawah struk (opsional)") }
             )
             if (validationMessage != null) {
-                Text(validationMessage!!, color = MaterialTheme.colorScheme.error)
+                Text(
+                    validationMessage!!,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+                    color = MaterialTheme.colorScheme.error
+                )
             }
             Button(
                 onClick = {
@@ -156,17 +169,25 @@ fun SettingsScreen(
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = !saving
+                enabled = !saving && !backupBusy
             ) {
                 if (saving) {
-                    CircularProgressIndicator()
+                    CircularProgressIndicator(
+                        modifier = Modifier.semantics {
+                            contentDescription = "Menyimpan profil toko"
+                        }
+                    )
                 } else {
                     Text("Simpan profil toko")
                 }
             }
 
             if (message != null) {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(message!!)
                         TextButton(onClick = viewModel::dismissMessage) {
@@ -179,34 +200,23 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(8.dp))
             Text("BERKAH TIGA PUTERI", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Solusi POS dan Manajemen Bisnis",
+                "Pemilik dan pengelola aplikasi BERKAH POS.",
                 style = MaterialTheme.typography.titleMedium
             )
             Text(
-                "Layanan SaaS perusahaan dapat membantu pengelolaan operasional usaha. BERKAH POS Basic pada tahap ini tetap berjalan secara lokal, gratis, dan tanpa akun.",
+                "Fungsi POS pada versi Android saat ini berjalan secara lokal di perangkat dan tidak memerlukan akun.",
                 style = MaterialTheme.typography.bodyMedium
             )
-            if (BuildConfig.SAAS_URL.isNotBlank()) {
-                TextButton(onClick = { uriHandler.openUri(BuildConfig.SAAS_URL) }) {
-                    Text("Kunjungi layanan SaaS")
-                }
-            } else {
-                Text(
-                    "Tautan layanan SaaS belum dikonfigurasi.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            TextButton(onClick = { uriHandler.openUri(BuildConfig.WEBSITE_URL) }) {
+                Text("Website resmi: berkahtigaputeri.co.id")
             }
             if (BuildConfig.SUPPORT_EMAIL.isNotBlank()) {
                 TextButton(onClick = { uriHandler.openUri("mailto:" + BuildConfig.SUPPORT_EMAIL) }) {
-                    Text("Email dukungan: ${BuildConfig.SUPPORT_EMAIL}")
+                    Text("Email resmi: ${BuildConfig.SUPPORT_EMAIL}")
                 }
-            } else {
-                Text(
-                    "Email dukungan resmi belum dikonfigurasi.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            }
+            TextButton(onClick = { uriHandler.openUri("tel:" + BuildConfig.SUPPORT_PHONE) }) {
+                Text("Telepon resmi: ${BuildConfig.SUPPORT_PHONE}")
             }
 
             Text("Pengaturan stok", style = MaterialTheme.typography.titleLarge)
@@ -221,6 +231,7 @@ fun SettingsScreen(
                     thresholdValidationMessage = null
                 },
                 modifier = Modifier.fillMaxWidth(),
+                enabled = !backupBusy,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 label = { Text("Ambang stok rendah (unit)") }
@@ -228,6 +239,7 @@ fun SettingsScreen(
             if (thresholdValidationMessage != null) {
                 Text(
                     thresholdValidationMessage!!,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -242,7 +254,7 @@ fun SettingsScreen(
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = lowStockThresholdText.toLongOrNull()?.let { it in 0L..1_000_000L } == true
+                enabled = !backupBusy && lowStockThresholdText.toLongOrNull()?.let { it in 0L..1_000_000L } == true
             ) {
                 Text("Simpan pengaturan stok")
             }
@@ -275,13 +287,16 @@ fun SettingsScreen(
             TextButton(onClick = { legalDocument = LegalDocument.PRIVACY }) {
                 Text("Kebijakan Privasi")
             }
+            TextButton(onClick = { uriHandler.openUri(BuildConfig.PRIVACY_POLICY_URL) }) {
+                Text("Baca Kebijakan Privasi lengkap di website")
+            }
             TextButton(onClick = { legalDocument = LegalDocument.TERMS }) {
                 Text("Syarat dan Ketentuan")
             }
             Text(
-                "Dokumen yang ditampilkan merupakan draf. Informasi kontak pengendali dan URL HTTPS publik masih harus dilengkapi sebelum publikasi.",
+                "Pemilik aplikasi: Berkah Tiga Puteri. Email dukungan dan privasi: admin@berkahtigaputeri.co.id. Telepon resmi: ${BuildConfig.SUPPORT_PHONE}.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -289,7 +304,7 @@ fun SettingsScreen(
     when (legalDocument) {
         LegalDocument.PRIVACY -> AlertDialog(
             onDismissRequest = { legalDocument = null },
-            title = { Text("Kebijakan Privasi — Draf") },
+            title = { Text("Kebijakan Privasi") },
             text = {
                 Column(
                     modifier = Modifier
@@ -298,37 +313,41 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        """Status: DRAF — belum layak dipublikasikan.
+                        """Kebijakan Privasi BERKAH POS
+Versi 1.0 — terakhir diperbarui 29 November 2026.
 
-Pengendali aplikasi
-BERKAH TIGA PUTERI.
-Alamat korespondensi: belum disediakan.
-Email privasi/dukungan: belum disediakan.
-URL kebijakan publik HTTPS: belum tersedia.
+Pengelola aplikasi
+Berkah Tiga Puteri adalah pemilik dan pengelola aplikasi BERKAH POS.
+Email dukungan dan privasi: admin@berkahtigaputeri.co.id.
+Telepon resmi: ${BuildConfig.SUPPORT_PHONE}.
+Website: https://berkahtigaputeri.co.id/.
+Kebijakan lengkap: https://berkahtigaputeri.co.id/kebijakan-privasi/.
 
 Data yang disimpan
-BERKAH POS menyimpan profil toko, nama pemilik, alamat, nomor telepon, catatan struk, kategori, produk, SKU, harga, stok, transaksi, rincian item, dan preferensi ambang stok rendah pada perangkat melalui SQLite/Room dan Preferences DataStore.
+Aplikasi dapat menyimpan nama toko, nama pemilik toko, alamat dan nomor telepon toko, catatan struk, kategori, produk, SKU, harga, stok, transaksi, rincian item, serta preferensi ambang stok rendah. Data disimpan secara lokal melalui SQLite/Room dan Preferences DataStore.
 
-Pengiriman dan akun
-Fungsi POS inti tidak membutuhkan akun atau server. Source manifest tidak mendeklarasikan izin INTERNET. Tidak direncanakan Firebase, analytics, crash reporting, iklan pihak ketiga, atau SDK pengumpulan data. Dependency graph dan merged manifest release masih harus diperiksa.
+Pengiriman data
+Fungsi POS inti tidak memerlukan akun, sinkronisasi, atau server. Pada source/build yang diperiksa, aplikasi tidak mendeklarasikan izin INTERNET dan tidak menyertakan SDK iklan, analitik, Firebase, atau pelaporan crash pihak ketiga. Data POS lokal tidak dikirimkan ke server Berkah Tiga Puteri.
 
 Backup dan berbagi
-Backup JSON dipilih dan disimpan pada lokasi yang ditentukan pengguna. File memuat profil, katalog, stok, transaksi, rincian struk, dan ambang stok rendah. File backup tidak dienkripsi oleh aplikasi; pengguna bertanggung jawab atas penyimpanan dan pembagiannya. Restore mengganti data lokal setelah file tervalidasi. Berbagi struk hanya diteruskan ke aplikasi yang dipilih pengguna.
-
-Tautan eksternal
-Tautan SaaS yang dikonfigurasi membuka browser; email dukungan membuka aplikasi email pilihan pengguna. Layanan eksternal tersebut tunduk pada kebijakan privasi masing-masing.
+Backup JSON dibuat melalui pemilih file Android dan dapat memuat profil toko, kategori, produk, stok, transaksi, rincian struk, dan ambang stok rendah. File backup tidak dienkripsi oleh aplikasi; pengguna bertanggung jawab atas lokasi penyimpanan dan aksesnya. Berbagi struk hanya dilakukan setelah pengguna memilih aplikasi penerima.
 
 Retensi dan penghapusan
-Data disimpan sampai diubah/dihapus pengguna, dipulihkan dari backup lain, dihapus melalui pengaturan penyimpanan Android, atau aplikasi dihapus. File backup yang diekspor harus dihapus sendiri oleh pengguna bila tidak diperlukan.
+Data lokal tetap tersimpan sampai pengguna mengubah atau menghapusnya, menghapus data aplikasi melalui pengaturan Android, atau menghapus aplikasi. File backup yang diekspor harus dihapus sendiri oleh pengguna bila tidak lagi diperlukan.
 
 Hak dan kontak
-Pertanyaan privasi dapat diajukan kepada pengendali setelah alamat dan kontak resmi dilengkapi. Perubahan kebijakan akan dicantumkan pada halaman publik setelah URL HTTPS disediakan.
+Pertanyaan privasi atau permintaan terkait informasi yang dikirimkan secara sukarela kepada pengelola dapat disampaikan melalui admin@berkahtigaputeri.co.id. Pengelola tidak dapat mengakses atau menghapus data POS lokal dari jarak jauh.
 
-Dokumen ini belum merupakan Privacy Policy publik dan tidak boleh dikirim sebagai URL final ke Google Play."""
+Jangan mengirim file backup atau data pelanggan melalui email kecuali benar-benar diperlukan dan Anda memahami isi file tersebut."""
                     )
                 }
             },
             confirmButton = {
+                TextButton(onClick = { uriHandler.openUri(BuildConfig.PRIVACY_POLICY_URL) }) {
+                    Text("Baca versi lengkap")
+                }
+            },
+            dismissButton = {
                 TextButton(onClick = { legalDocument = null }) { Text("Tutup") }
             }
         )
@@ -346,7 +365,7 @@ Dokumen ini belum merupakan Privacy Policy publik dan tidak boleh dikirim sebaga
                         """Status: DRAF — perlu pemeriksaan dan persetujuan pengelola.
 
 1. Ruang lingkup
-BERKAH POS Basic adalah aplikasi pencatatan kasir lokal yang dapat digunakan tanpa akun atau server.
+BERKAH POS adalah aplikasi pencatatan kasir lokal yang dapat digunakan tanpa akun atau server.
 
 2. Tanggung jawab pengguna
 Pengguna bertanggung jawab atas ketepatan nama produk, harga, stok, pajak, diskon, dan nominal pembayaran yang dimasukkan.
@@ -364,7 +383,10 @@ Pengembang tidak menjamin aplikasi bebas gangguan pada semua perangkat. Pengguna
 Informasi SaaS BERKAH TIGA PUTERI bersifat informatif. Dokumen ini tidak mengaktifkan pembayaran atau langganan.
 
 7. Kontak
-Alamat korespondensi dan kontak resmi pengembang belum disediakan dan wajib dilengkapi sebelum publikasi."""
+Pemilik dan pengelola aplikasi: Berkah Tiga Puteri.
+Email resmi untuk dukungan dan pertanyaan privasi: admin@berkahtigaputeri.co.id.
+Telepon resmi: ${BuildConfig.SUPPORT_PHONE}.
+Website resmi: https://berkahtigaputeri.co.id/."""
                     )
                 }
             },

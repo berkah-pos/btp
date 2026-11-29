@@ -1,41 +1,64 @@
 # Kebijakan Privasi BERKAH POS
 
-**Status dokumen: DRAF — belum layak dipublikasikan.**
+**Versi:** 1.0  
+**Terakhir diperbarui:** 29 November 2026  
+**Pemilik dan pengelola:** Berkah Tiga Puteri  
+**Email dukungan dan privasi:** admin@berkahtigaputeri.co.id  
+**Telepon resmi:** +6288298980621  
+**Website:** https://berkahtigaputeri.co.id/  
+**URL kebijakan publik:** https://berkahtigaputeri.co.id/kebijakan-privasi/
 
-Tanggal draf: 27 November 2026
+## 1. Pengelola dan cakupan
 
-## Pengendali aplikasi
-Aplikasi BERKAH POS diterbitkan untuk layanan BERKAH TIGA PUTERI. Identitas badan usaha, alamat korespondensi, alamat email dukungan, dan URL kebijakan publik belum diberikan. Informasi tersebut wajib dilengkapi sebelum pengajuan Google Play.
+Website dan aplikasi Android BERKAH POS dikelola oleh Berkah Tiga Puteri sebagai pemilik dan pengelola produk. Kebijakan ini berlaku untuk website informasi Berkah Tiga Puteri dan versi Android BERKAH POS dengan application ID `id.co.berkahtigaputeri.btp`.
 
-- Nama pengendali: BERKAH TIGA PUTERI
-- Alamat: BELUM DISEDIAKAN — BLOCKER PUBLIKASI
-- Email privasi/dukungan: BELUM DISEDIAKAN — BLOCKER PUBLIKASI
-- URL publik kebijakan: BELUM DISEDIAKAN — BLOCKER PUBLIKASI
+Kebijakan ini menjelaskan versi aplikasi POS lokal yang tersedia saat ini. Fitur layanan online atau SaaS yang kelak memproses data di server akan memerlukan penjelasan dan pembaruan kebijakan sebelum diaktifkan bagi pengguna.
 
-## Data yang dimasukkan pengguna
-Pada rancangan aplikasi Basic POS, pengguna dapat menyimpan profil toko, kategori, produk, SKU, harga, stok, transaksi, rincian item, dan informasi struk. Data tersebut disimpan dalam database SQLite di perangkat pengguna.
+## 2. Informasi pada website
 
-## Pengiriman data
-Rilis Basic POS yang direncanakan tidak memerlukan akun, server aplikasi, atau koneksi internet untuk fungsi POS. Fondasi repository saat ini tidak mendeklarasikan permission INTERNET dan tidak memasukkan Firebase, analytics, crash reporting, atau SDK iklan. Pernyataan final ini tetap harus diverifikasi kembali terhadap seluruh dependency dan manifest pada build release.
+Website ini menyediakan halaman informasi organisasi, produk, dukungan, kontak, dan dokumen kebijakan. Versi website saat ini tidak menyediakan pendaftaran akun, formulir pengiriman data, atau pembayaran online. Ketika pengunjung memilih tautan email, aplikasi email pada perangkat pengunjung akan dibuka; isi pesan hanya dikirim setelah pengunjung memutuskan untuk mengirimkannya.
 
-## Backup dan berbagi file
-Fitur backup manual JSON tersedia melalui Android Storage Access Framework. File cadangan juga memuat preferensi aplikasi berupa ambang stok rendah. Pengguna memilih lokasi untuk menulis file cadangan atau memilih file untuk pemulihan. File berisi profil toko, kategori, produk, stok, transaksi, snapshot identitas toko pada saat transaksi, rincian item struk, dan preferensi ambang stok rendah. File JSON tidak dienkripsi oleh aplikasi; pengguna harus menyimpannya di lokasi aman dan tidak membagikannya kepada pihak yang tidak dipercaya. Ketika pengguna memilih aplikasi penerima melalui fitur berbagi struk, isi struk diteruskan ke aplikasi yang dipilih pengguna. Pengembang tidak menerima file tersebut melalui aplikasi. Tautan SaaS yang dikonfigurasi akan membuka browser eksternal; email dukungan akan membuka aplikasi email yang dipilih pengguna. Layanan eksternal tersebut memiliki kebijakan privasi masing-masing.
+Penyedia hosting dapat memproses informasi teknis yang diperlukan untuk mengirimkan halaman dan menjaga keamanan layanan, seperti alamat IP, waktu permintaan, halaman yang diminta, serta informasi browser atau perangkat. Pemrosesan teknis tersebut tunduk pada ketentuan penyedia hosting dan pengaturan layanan yang digunakan.
 
-Pemulihan mengganti data POS lokal dengan isi file setelah validasi, dalam satu transaksi database. File yang tidak sesuai format atau tidak konsisten ditolak dan tidak diterapkan sebagian.
+## 3. Data yang disimpan oleh aplikasi Android
 
-Automatic Android application backup dinonaktifkan pada konfigurasi saat ini.
+Pengguna dapat memasukkan data operasional usaha, termasuk nama toko, nama pemilik toko, alamat dan nomor telepon toko, catatan bawah struk, kategori, nama produk, SKU, harga, stok, transaksi penjualan, rincian item transaksi, serta preferensi ambang stok rendah. Data tersebut disimpan secara lokal pada perangkat menggunakan database SQLite/Room dan Preferences DataStore.
 
-## SDK dan pihak ketiga
-Aplikasi menggunakan Jetpack Compose, AndroidX, Room/SQLite, Kotlin Coroutines, dan Preferences DataStore untuk fungsi lokal. Tidak ada SDK iklan, analytics, Firebase, crash reporting, atau SDK pengumpulan data pihak ketiga yang direncanakan. Daftar dependency dan semua SDK transitif tetap harus diverifikasi dari dependency graph release sebelum publikasi.
+## 4. Pengiriman dan pembagian data
 
-## Retensi dan penghapusan
-Data POS disimpan di perangkat sampai pengguna memulihkan backup lain, menghapus data melalui pengaturan Android, atau menghapus aplikasi. Penghapusan profil/produk/transaksi satu per satu mengikuti operasi yang tersedia di aplikasi. File backup yang diekspor tetap berada di lokasi yang dipilih pengguna dan harus dihapus sendiri oleh pengguna bila tidak lagi diperlukan.
+Fungsi POS inti pada versi Android saat ini tidak memerlukan akun, sinkronisasi, atau server aplikasi. Pada source dan konfigurasi build yang diperiksa, aplikasi tidak mendeklarasikan izin Android `INTERNET` dan tidak menyertakan SDK iklan, analitik, Firebase, atau pelaporan crash pihak ketiga.
 
-## Hak pengguna
-Pengguna mengendalikan data usaha yang dimasukkan ke aplikasi dan dapat meminta informasi atau mengajukan pertanyaan privasi melalui kontak pengendali yang harus dilengkapi sebelum publikasi.
+Aplikasi tidak mengirim data POS lokal ke server Berkah Tiga Puteri. Jika pengguna memilih fitur berbagi struk, konten struk diteruskan ke aplikasi penerima yang dipilih pengguna. Aplikasi penerima dan penyedia layanannya memiliki kebijakan privasi sendiri. Pengelola hanya menerima informasi yang secara sukarela dikirimkan pengguna melalui email atau kanal komunikasi lain.
 
-## Perubahan kebijakan
-Perubahan substansial akan dicantumkan pada halaman kebijakan publik dan versi aplikasi terkait.
+## 5. Backup dan pemulihan
 
----
-Dokumen ini bukan URL kebijakan publik. Jangan mengirim aplikasi ke Google Play sebelum seluruh informasi pengendali, kontak, dan URL HTTPS publik tersedia serta isi kebijakan sesuai implementasi release sebenarnya.
+Pengguna dapat mengekspor dan memulihkan backup JSON melalui pemilih file Android. File backup dapat memuat profil toko, kategori, produk, stok, transaksi, rincian struk, dan preferensi ambang stok rendah. **File backup JSON tidak dienkripsi oleh aplikasi.** Pengguna bertanggung jawab memilih lokasi penyimpanan yang aman, membatasi akses file, dan menghapus file cadangan ketika tidak lagi diperlukan.
+
+## 6. Retensi dan penghapusan
+
+Data POS tetap berada di perangkat sampai diubah atau dihapus oleh pengguna, data aplikasi dihapus melalui pengaturan Android, atau aplikasi dihapus dari perangkat. File backup yang diekspor tetap berada di lokasi yang dipilih pengguna dan harus dihapus secara terpisah oleh pengguna. Pengelola tidak dapat menghapus data lokal dari jarak jauh karena data tersebut tidak dikirimkan ke server pengelola.
+
+## 7. Keamanan
+
+Pengelola membatasi pemrosesan data aplikasi pada penyimpanan lokal sebagaimana dijelaskan di atas. Pengguna tetap perlu mengamankan perangkat dan file backup karena backup JSON tidak dienkripsi oleh aplikasi. Tidak ada metode penyimpanan atau transmisi yang dapat dijanjikan bebas dari seluruh risiko.
+
+## 8. Privasi anak
+
+BERKAH POS merupakan alat pencatatan usaha yang ditujukan kepada pengelola usaha, bukan aplikasi yang dirancang atau dipasarkan untuk anak-anak.
+
+## 9. Hak dan permintaan privasi
+
+Untuk pertanyaan tentang kebijakan ini atau permintaan terkait informasi yang secara sukarela Anda kirimkan kepada pengelola, hubungi **admin@berkahtigaputeri.co.id**. Karena data POS disimpan lokal pada perangkat, pengelola tidak dapat melihat, mengubah, atau menghapus data tersebut dari jarak jauh.
+
+Jangan mengirimkan file backup atau informasi pelanggan melalui email kecuali benar-benar diperlukan dan Anda telah memahami isi file tersebut.
+
+## 10. Perubahan kebijakan
+
+Kebijakan ini dapat diperbarui apabila fitur aplikasi, website, atau proses pemrosesan informasi berubah. Versi dan tanggal pembaruan terbaru akan dicantumkan pada halaman kebijakan publik.
+
+## 11. Hubungi kami
+
+**Berkah Tiga Puteri**  
+Email: [admin@berkahtigaputeri.co.id](mailto:admin@berkahtigaputeri.co.id)  
+Telepon: [+6288298980621](tel:+6288298980621)  
+Website: [berkahtigaputeri.co.id](https://berkahtigaputeri.co.id/)

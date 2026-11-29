@@ -3,20 +3,30 @@
 Status: DRAFT. Use only after the release build has passed functional testing and every claim below has been checked against the final binary.
 
 ## App identity
-- App name: **BERKAH POS - Kasir UMKM**
-- Candidate application ID: `id.berkahtigaputeri.basicpos` (must be checked in Play Console before first publication)
+- App name: **BERKAH POS**
+- Owner-selected application ID for next build: `id.co.berkahtigaputeri.btp` (availability must be confirmed in Play Console before first publication) (derived from `berkahtigaputeri.co.id`; must be checked in Play Console before first publication)
 - Category proposal: Business
 - Developer/brand: BERKAH TIGA PUTERI
-- Short description (under 80 characters): `Kasir offline untuk UMKM: produk, stok, transaksi, dan struk.`
+- Short description (under 80 characters): `Kelola produk, stok, penjualan, dan transaksi usaha dalam satu aplikasi.`
+
+## Official developer contact
+- Owner/publisher: **Berkah Tiga Puteri**
+- Support/developer email: **admin@berkahtigaputeri.co.id**
+- Public developer/support phone: **+6288298980621**
+- Official website: **https://berkahtigaputeri.co.id/**
+- Privacy Policy URL: **https://berkahtigaputeri.co.id/kebijakan-privasi/**
+- Public developer/support phone and official organization phone: configured as **+6288298980621**; OTP verification in Play Console is still pending.
 
 ## Full description draft
 
-**BERKAH POS — Kasir Offline untuk UMKM**
+**Kelola Lebih Cerdas. Berkembang Lebih Luas.**
 
-Kelola pencatatan penjualan harian usaha kecil Anda dengan aplikasi kasir sederhana yang menyimpan data langsung di perangkat.
+**BERKAH POS**
+
+Kelola pencatatan penjualan dan informasi operasional usaha melalui BERKAH POS. Pada versi Android saat ini, data POS disimpan secara lokal di perangkat dan fitur yang tersedia berfokus pada pengelolaan produk, stok, transaksi, pembayaran, dan struk.
 
 **Fitur utama**
-- **Kasir offline:** pilih produk, atur jumlah, hitung subtotal, diskon, pajak, pembayaran, dan kembalian.
+- **Kasir dan pembayaran:** pilih produk, atur jumlah, hitung subtotal, diskon, pajak, pembayaran, dan kembalian.
 - **Manajemen produk:** simpan nama, SKU, harga, stok, dan kategori.
 - **Ringkasan usaha:** pantau penjualan hari ini, jumlah transaksi, jumlah produk, dan stok rendah.
 - **Riwayat dan struk:** lihat rincian transaksi dan bagikan struk melalui aplikasi yang Anda pilih.
@@ -30,7 +40,7 @@ Kelola pencatatan penjualan harian usaha kecil Anda dengan aplikasi kasir sederh
 - Tidak menggunakan Firebase, analytics, crash reporting, atau SDK iklan pihak ketiga pada rancangan aplikasi ini.
 - File backup JSON tidak dienkripsi oleh aplikasi. Simpan file cadangan di tempat aman dan jangan membagikannya kepada orang yang tidak dipercaya.
 
-BERKAH POS Basic merupakan aplikasi pencatatan kasir lokal. Informasi layanan POS dan manajemen bisnis dari BERKAH TIGA PUTERI tersedia pada halaman informasi di dalam aplikasi. Tautan dan kontak resmi akan ditampilkan setelah dikonfigurasi.
+Pada versi Android saat ini, BERKAH POS merupakan aplikasi POS lokal yang tidak memerlukan akun. Pemilik dan pengelola aplikasi adalah Berkah Tiga Puteri. Website resmi: https://berkahtigaputeri.co.id/ Email dukungan: admin@berkahtigaputeri.co.id. Telepon dukungan: +6288298980621. Kebijakan Privasi: https://berkahtigaputeri.co.id/kebijakan-privasi/.
 
 ## App access instructions for reviewers
 No login, no registration, and no account credentials are required. Open the app and use its local features. Internet access is not required for POS workflows. To explore the cashier flow, add a product manually or use the clearly labelled optional sample products in the Products screen. Sample data adds products only; it does not create sample transactions or sales.
@@ -41,8 +51,9 @@ No login, no registration, and no account credentials are required. Open the app
 - Target audience: choose in Play Console based on the actual intended users and applicable age requirements; not yet confirmed.
 - Content rating: complete the IARC questionnaire in Play Console; not yet submitted.
 - App access: no login or restricted app sections.
-- Privacy Policy URL: BLOCKED — official public HTTPS URL is not available yet.
-- Support email/website: BLOCKED until official values are supplied through repository Actions Variables.
+- Privacy Policy URL: configured in source as https://berkahtigaputeri.co.id/kebijakan-privasi/; keep the Console field pending until the page is publicly accessible over HTTPS after website deployment.
+- Support email/website: configured in website and app source; verify the mailbox works and keep it monitored.
+- Public developer and official organization phone: configured as +6288298980621; verify each required Console field by OTP.
 
 ## Required graphics
 - App icon: source at `docs/store-assets/app-icon.svg`; render as a 512x512 32-bit PNG with alpha for Play Console.
@@ -51,4 +62,4 @@ No login, no registration, and no account credentials are required. Open the app
 - Preview video: optional and not prepared.
 
 ## Release notes draft — initial release
-Rilis awal BERKAH POS Basic dengan kasir offline, katalog produk, pencatatan stok, riwayat transaksi, struk, profil toko, dan backup JSON. Finalize this text after the tested release binary is available.
+Rilis awal BERKAH POS dengan kasir offline, katalog produk, pencatatan stok, riwayat transaksi, struk, profil toko, dan backup JSON. Finalize this text after the tested release binary is available.

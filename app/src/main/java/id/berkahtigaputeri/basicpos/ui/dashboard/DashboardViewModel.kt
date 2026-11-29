@@ -5,12 +5,40 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.domain.model.DashboardSummary
+import id.berkahtigaputeri.basicpos.domain.model.SalesGrowthCandle
+import id.berkahtigaputeri.basicpos.domain.model.SalesGrowthSummary
+import id.berkahtigaputeri.basicpos.domain.model.SalesInsightEngine
+import id.berkahtigaputeri.basicpos.domain.model.SalesInsightResult
+import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+
+sealed interface SalesGrowthUiState {
+    data object Loading : SalesGrowthUiState
+
+    data class Available(
+        val summary: SalesGrowthSummary,
+        val selectedCandle: SalesGrowthCandle,
+        val selectedInsight: SalesInsightResult
+    ) : SalesGrowthUiState
+
+    data class Empty(
+        val summary: SalesGrowthSummary,
+        val selectedCandle: SalesGrowthCandle,
+        val selectedInsight: SalesInsightResult
+    ) : SalesGrowthUiState
+
+    data class Error(val message: String) : SalesGrowthUiState
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DashboardViewModel(
@@ -24,6 +52,76 @@ class DashboardViewModel(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = null
         )
+
+    private val selectedPeriod = MutableStateFlow(SalesPeriodType.DAILY)
+    val selectedSalesPeriod: StateFlow<SalesPeriodType> = selectedPeriod
+
+    private val selectedCandleStart = MutableStateFlow<Long?>(null)
+
+    private val salesGrowthSource = selectedPeriod.flatMapLatest { period ->
+        repository.observeSalesGrowth(period)
+            .map { data ->
+                val selected = data.candles.lastOrNull()
+                    ?: return@map SalesGrowthUiState.Error("Data perbandingan belum tersedia.")
+                if (data.hasRecordedSales) {
+                    SalesGrowthUiState.Available(
+                        data,
+                        selected,
+                        SalesInsightEngine.analyzeForCandle(selected, data.candles)
+                    )
+                } else {
+                    SalesGrowthUiState.Empty(
+                        data,
+                        selected,
+                        SalesInsightEngine.analyzeForCandle(selected, data.candles)
+                    )
+                }
+            }
+            .onStart { emit(SalesGrowthUiState.Loading) }
+            .catch { emit(SalesGrowthUiState.Error("Analisis penjualan tidak dapat dimuat. Silakan coba lagi.")) }
+    }
+
+    val salesGrowth: StateFlow<SalesGrowthUiState> = combine(
+        salesGrowthSource,
+        selectedCandleStart
+    ) { state, selectedStart ->
+        when (state) {
+            is SalesGrowthUiState.Available -> {
+                val selected = state.summary.candles.firstOrNull {
+                    it.periodStartEpochMillis == selectedStart
+                } ?: state.summary.candles.last()
+                state.copy(
+                    selectedCandle = selected,
+                    selectedInsight = SalesInsightEngine.analyzeForCandle(selected, state.summary.candles)
+                )
+            }
+            is SalesGrowthUiState.Empty -> {
+                val selected = state.summary.candles.firstOrNull {
+                    it.periodStartEpochMillis == selectedStart
+                } ?: state.summary.candles.last()
+                state.copy(
+                    selectedCandle = selected,
+                    selectedInsight = SalesInsightEngine.analyzeForCandle(selected, state.summary.candles)
+                )
+            }
+            else -> state
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = SalesGrowthUiState.Loading
+    )
+
+    fun selectSalesPeriod(periodType: SalesPeriodType) {
+        if (selectedPeriod.value != periodType) {
+            selectedCandleStart.value = null
+            selectedPeriod.value = periodType
+        }
+    }
+
+    fun selectSalesCandle(periodStartEpochMillis: Long) {
+        selectedCandleStart.value = periodStartEpochMillis
+    }
 
     class Factory(
         private val repository: PosRepository,
