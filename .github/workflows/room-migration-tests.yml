@@ -163,8 +163,52 @@ jobs:
           adb shell getprop ro.build.version.sdk
           test "$(adb shell getprop ro.build.version.sdk | tr -d '\\r')" = "36"
 
+      - name: Configure Play Store phone screenshot viewport
+        run: |
+          set -euo pipefail
+          adb shell wm size 1080x1920
+          adb shell wm density 420
+          test "$(adb shell wm size | tail -n 1 | tr -d '\\r')" = "Override size: 1080x1920"
+          adb shell wm density
+
       - name: Run POS checkout and Room migration instrumentation tests
         run: ./gradlew --no-daemon connectedDebugAndroidTest --stacktrace --console=plain
+
+      - name: Collect and validate authentic Play Store screenshots
+        run: |
+          set -euo pipefail
+          APP_ID="id.co.berkahtigaputeri.btp.debug"
+          DEVICE_DIR="/sdcard/Android/data/${APP_ID}/files/play-store-screenshots"
+          mkdir -p play-store-screenshots
+          adb pull "${DEVICE_DIR}/." play-store-screenshots/
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+
+          directory = Path("play-store-screenshots")
+          expected = {
+              "01-ringkasan-usaha.png",
+              "02-katalog-produk.png",
+              "03-kasir-keranjang.png",
+              "04-pembayaran.png",
+              "05-transaksi-tersimpan.png",
+              "06-riwayat-transaksi.png",
+              "07-detail-struk.png",
+          }
+          files = {path.name for path in directory.glob("*.png")}
+          if files != expected:
+              raise SystemExit(f"Screenshot set mismatch. Expected {sorted(expected)}, got {sorted(files)}")
+          for path in sorted(directory.glob("*.png")):
+              data = path.read_bytes()
+              if len(data) < 20 or data[:8] != b"\\x89PNG\\r\\n\\x1a\\n":
+                  raise SystemExit(f"Invalid PNG: {path}")
+              width, height = struct.unpack(">II", data[16:24])
+              if (width, height) != (1080, 1920):
+                  raise SystemExit(f"Unexpected screenshot dimensions for {path}: {width}x{height}")
+              if len(data) < 20_000:
+                  raise SystemExit(f"Screenshot is unexpectedly small: {path} ({len(data)} bytes)")
+              print(f"PASS {path}: {width}x{height}, {len(data)} bytes")
+          PY
 
       - name: Capture emulator diagnostics on failure
         if: failure()
@@ -177,6 +221,15 @@ jobs:
           if [ -f "$RUNNER_TEMP/berkah-pos-emulator.log" ]; then
             tail -n 300 "$RUNNER_TEMP/berkah-pos-emulator.log" > "$RUNNER_TEMP/berkah-pos-emulator-startup.txt"
           fi
+
+      - name: Upload authentic Play Store phone screenshots
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: berkah-pos-phone-screenshots-${{ github.run_number }}
+          path: play-store-screenshots/*.png
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Upload Room migration test reports
         if: always()
