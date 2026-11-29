@@ -14,6 +14,18 @@ data class SalesInsightResult(
 
 /** Explainable on-device rule engine. It does not call or emulate a generative model. */
 object SalesInsightEngine {
+    fun analyzeForCandle(
+        selectedCandle: SalesGrowthCandle,
+        allCandles: List<SalesGrowthCandle>
+    ): SalesInsightResult = analyze(
+        SalesInsightInput(
+            currentCandle = selectedCandle,
+            historicalCandles = allCandles
+                .filter { it.periodStartEpochMillis < selectedCandle.periodStartEpochMillis }
+                .takeLast(3)
+        )
+    )
+
     fun analyze(input: SalesInsightInput): SalesInsightResult {
         val current = input.currentCandle
         val open = current.openSalesAmountRupiah

@@ -7,6 +7,8 @@ import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.domain.model.DashboardSummary
 import id.berkahtigaputeri.basicpos.domain.model.SalesGrowthCandle
 import id.berkahtigaputeri.basicpos.domain.model.SalesGrowthSummary
+import id.berkahtigaputeri.basicpos.domain.model.SalesInsightEngine
+import id.berkahtigaputeri.basicpos.domain.model.SalesInsightResult
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,7 +27,8 @@ sealed interface SalesGrowthUiState {
 
     data class Available(
         val summary: SalesGrowthSummary,
-        val selectedCandle: SalesGrowthCandle
+        val selectedCandle: SalesGrowthCandle,
+        val selectedInsight: SalesInsightResult
     ) : SalesGrowthUiState
 
     data class Empty(
@@ -60,9 +63,17 @@ class DashboardViewModel(
                 val selected = data.candles.lastOrNull()
                     ?: return@map SalesGrowthUiState.Error("Data perbandingan belum tersedia.")
                 if (data.hasRecordedSales) {
-                    SalesGrowthUiState.Available(data, selected)
+                    SalesGrowthUiState.Available(
+                        data,
+                        selected,
+                        SalesInsightEngine.analyzeForCandle(selected, data.candles)
+                    )
                 } else {
-                    SalesGrowthUiState.Empty(data, selected)
+                    SalesGrowthUiState.Empty(
+                        data,
+                        selected,
+                        SalesInsightEngine.analyzeForCandle(selected, data.candles)
+                    )
                 }
             }
             .onStart { emit(SalesGrowthUiState.Loading) }
@@ -74,16 +85,24 @@ class DashboardViewModel(
         selectedCandleStart
     ) { state, selectedStart ->
         when (state) {
-            is SalesGrowthUiState.Available -> state.copy(
-                selectedCandle = state.summary.candles.firstOrNull {
+            is SalesGrowthUiState.Available -> {
+                val selected = state.summary.candles.firstOrNull {
                     it.periodStartEpochMillis == selectedStart
                 } ?: state.summary.candles.last()
-            )
-            is SalesGrowthUiState.Empty -> state.copy(
-                selectedCandle = state.summary.candles.firstOrNull {
+                state.copy(
+                    selectedCandle = selected,
+                    selectedInsight = SalesInsightEngine.analyzeForCandle(selected, state.summary.candles)
+                )
+            }
+            is SalesGrowthUiState.Empty -> {
+                val selected = state.summary.candles.firstOrNull {
                     it.periodStartEpochMillis == selectedStart
                 } ?: state.summary.candles.last()
-            )
+                state.copy(
+                    selectedCandle = selected,
+                    selectedInsight = SalesInsightEngine.analyzeForCandle(selected, state.summary.candles)
+                )
+            }
             else -> state
         }
     }.stateIn(

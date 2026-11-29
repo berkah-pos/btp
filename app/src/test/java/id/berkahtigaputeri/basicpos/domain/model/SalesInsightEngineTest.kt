@@ -95,6 +95,16 @@ class SalesInsightEngineTest {
     }
 
     @Test
+    fun selectedHistoricalCandleDrivesItsOwnInsightAndRecommendation() {
+        val older = candle(1000, 1500, 10, 12)
+        val newer = candle(2000, 1000, 15, 8).copy(periodStartEpochMillis = 300L)
+        val result = SalesInsightEngine.analyzeForCandle(older, listOf(older, newer))
+
+        assertTrue(result.interpretation.contains("Jumlah transaksi juga meningkat"))
+        assertFalse(result.interpretation.contains("Omzet menurun"))
+    }
+
+    @Test
     fun historicalDirectionIsReportedOnlyWithThreeComparisons() {
         val history = listOf(
             candle(100, 110, 1, 1),

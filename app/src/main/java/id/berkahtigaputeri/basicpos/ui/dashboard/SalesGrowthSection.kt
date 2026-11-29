@@ -100,7 +100,7 @@ fun SalesGrowthSection(
                         )
                     }
                     Text(
-                        state.summary.insight.interpretation,
+                        state.selectedInsight.interpretation,
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
@@ -122,6 +122,7 @@ fun SalesGrowthSection(
                     SalesGrowthContent(
                         summary = state.summary,
                         selectedCandle = state.selectedCandle,
+                        selectedInsight = state.selectedInsight,
                         onCandleSelected = onCandleSelected
                     )
             }
@@ -133,6 +134,7 @@ fun SalesGrowthSection(
 private fun SalesGrowthContent(
     summary: SalesGrowthSummary,
     selectedCandle: SalesGrowthCandle,
+    selectedInsight: id.berkahtigaputeri.basicpos.domain.model.SalesInsightResult,
     onCandleSelected: (Long) -> Unit
 ) {
     val growthColor = growthColor(selectedCandle.comparisonState)
@@ -176,14 +178,14 @@ private fun SalesGrowthContent(
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Insight Penjualan", style = MaterialTheme.typography.titleMedium)
-            Text(summary.insight.interpretation, style = MaterialTheme.typography.bodyMedium)
-            summary.insight.historicalDirection?.let {
+            Text(selectedInsight.interpretation, style = MaterialTheme.typography.bodyMedium)
+            selectedInsight.historicalDirection?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Rekomendasi", style = MaterialTheme.typography.titleMedium)
-            Text(summary.insight.recommendation, style = MaterialTheme.typography.bodyMedium)
+            Text(selectedInsight.recommendation, style = MaterialTheme.typography.bodyMedium)
         }
         Text(
             "Berdasarkan transaksi yang tersimpan di perangkat.",
