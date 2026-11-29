@@ -83,20 +83,28 @@ interface PosDao {
             p.name AS productName,
             p.sku AS sku,
             p.stockQuantity AS currentStockQuantity,
-            COALESCE(SUM(CASE WHEN st.id IS NOT NULL THEN ti.quantity ELSE 0 END), 0) AS unitsSold,
-            COUNT(DISTINCT CASE
-                WHEN st.id IS NOT NULL
-                THEN strftime('%Y-%m-%d', st.createdAtEpochMillis / 1000, 'unixepoch', 'localtime')
-                ELSE NULL
-            END) AS distinctSalesDates
+            COALESCE(windowSales.unitsSold, 0) AS unitsSold,
+            COALESCE(windowSales.distinctSalesDates, 0) AS distinctSalesDates
         FROM products AS p
-        LEFT JOIN transaction_items AS ti
-            ON ti.productId = p.id
-        LEFT JOIN sales_transactions AS st
-            ON st.id = ti.transactionId
-           AND st.createdAtEpochMillis >= :startInclusive
-           AND st.createdAtEpochMillis < :endExclusive
-        GROUP BY p.id, p.name, p.sku, p.stockQuantity
+        LEFT JOIN (
+            SELECT
+                ti.productId AS productId,
+                SUM(ti.quantity) AS unitsSold,
+                COUNT(DISTINCT strftime(
+                    '%Y-%m-%d',
+                    st.createdAtEpochMillis / 1000,
+                    'unixepoch',
+                    'localtime'
+                )) AS distinctSalesDates
+            FROM sales_transactions AS st
+            INNER JOIN transaction_items AS ti
+                ON ti.transactionId = st.id
+            WHERE st.createdAtEpochMillis >= :startInclusive
+              AND st.createdAtEpochMillis < :endExclusive
+              AND ti.productId IS NOT NULL
+            GROUP BY ti.productId
+        ) AS windowSales
+            ON windowSales.productId = p.id
         ORDER BY p.name COLLATE NOCASE ASC
         """
     )
