@@ -97,10 +97,13 @@ object SalesGrowthCalculator {
             )
         }
 
-        // Ignore the extra first Open-reference period when deciding whether chart history
-        // contains recorded sales; only selected/displayed periods count for the empty state.
+        // Open is a real comparison period. A sale recorded only in Open still makes the
+        // candle meaningful (for example, a valid -100% comparison when Close is zero).
         val hasRecordedSales = candles.any { candle ->
-            candle.closeTransactionCount > 0L || candle.closeSalesAmountRupiah > 0L
+            candle.openTransactionCount > 0L ||
+                candle.closeTransactionCount > 0L ||
+                candle.openSalesAmountRupiah > 0L ||
+                candle.closeSalesAmountRupiah > 0L
         }
         val latest = candles.last()
         val insight = SalesInsightEngine.analyze(

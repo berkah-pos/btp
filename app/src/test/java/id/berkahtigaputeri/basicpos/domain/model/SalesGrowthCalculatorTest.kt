@@ -111,7 +111,7 @@ class SalesGrowthCalculatorTest {
     }
 
     @Test
-    fun firstComparisonOnlySalesDoNotMakeDisplayedHistoryNonEmpty() {
+    fun salesOnlyInOpenComparisonRemainVisibleAndMakeHistoryAvailable() {
         val start = 1_800_000_000_000L
         val end = start + 86_400_000L
         val window = SalesPeriodWindow(
@@ -134,7 +134,7 @@ class SalesGrowthCalculatorTest {
         )
         assertEquals(5_000L, summary.candles.single().openSalesAmountRupiah)
         assertEquals(0L, summary.candles.single().closeSalesAmountRupiah)
-        assertFalse(summary.hasRecordedSales)
+        assertTrue(summary.hasRecordedSales)
     }
 
     @Test
