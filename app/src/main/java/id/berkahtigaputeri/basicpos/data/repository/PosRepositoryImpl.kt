@@ -104,6 +104,19 @@ class PosRepositoryImpl(
         }
 
 
+    /**
+     * Refreshes partial-period cutoffs at minute boundaries. Transaction-count invalidations
+     * also rebuild the bounded query so a newly committed checkout is included immediately.
+     */
+    private fun salesGrowthClock(): Flow<Long> = flow {
+        while (true) {
+            val now = nowProvider()
+            emit(now)
+            val millisIntoMinute = Math.floorMod(now, 60_000L)
+            delay((60_000L - millisIntoMinute).coerceIn(1L, 60_000L))
+        }
+    }
+
     override fun observeDashboardSummary(lowStockThreshold: Long): Flow<DashboardSummary> {
         val threshold = lowStockThreshold.coerceIn(0L, 1_000_000L)
         return currentLocalDayWindow().flatMapLatest { (start, end) ->
