@@ -53,6 +53,7 @@ Google Play's current organization onboarding requires the organization identity
 - [x] Public support/developer email configured in website and Android source: admin@berkahtigaputeri.co.id. Verify mailbox delivery, monitoring, and required OTP in Play Console.
 - [x] Public developer/support phone configured in website and Android source: `+6288298980621`; verify required OTP in Play Console.
 - [ ] Confirm the name of the authorized organization contact person for Google account management.
+- [x] Internal account phone number was confirmed by the owner as correct and OTP-capable; the phone is intentionally excluded from this public repository. Actual OTP entry/acceptance in Play Console remains pending.
 - [ ] Google payments profile linked and verified; organization legal name/address match the D-U-N-S profile.
 - [ ] Review and OTP-verify public developer-profile details (official email and phone).
 
@@ -102,7 +103,7 @@ Google states that D-U-N-S registration is free and can take up to 30 days. Star
 ## Blocker yang sudah diketahui
 - Application ID masih kandidat dan belum dikonfirmasi/terdaftar di Play Console.
 - D-U-N-S number, linked/verified Google payments profile, official registration documents, authorized representative ID, and legal organization address have not yet been confirmed. The official business phone is configured on the website; Console verification remains pending.
-- Public developer phone is configured as `+6288298980621`, but OTP verification is pending. Authorized organization contact person's name has not yet been supplied.
+- Public developer phone is configured as `+6288298980621`, but OTP verification is pending. Internal account phone capability has been confirmed by the owner; actual OTP entry in Play Console remains pending. Authorized organization contact person's name has not yet been supplied.
 - The owner must verify that admin@berkahtigaputeri.co.id is active, monitored, and available for Google's OTP confirmation.
 - Identitas legal terdaftar dan alamat organisasi masih harus dicocokkan dengan dokumen legal serta profil D-U-N-S.
 - Source Privacy Policy telah disiapkan; ketersediaan HTTPS publik menunggu deployment website dan verifikasi langsung.
