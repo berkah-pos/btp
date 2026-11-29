@@ -148,8 +148,10 @@ class PlayStoreScreenshotCaptureTest {
         Thread.sleep(350)
         val bitmap: Bitmap = instrumentation.uiAutomation.takeScreenshot()
             ?: error("Android UI screenshot capture returned null for $fileName")
+        // Store artifacts in the instrumentation APK sandbox. Gradle may remove the
+        // target APK after connected tests, but the test APK context remains the artifact owner.
         val targetDirectory = File(
-            instrumentation.targetContext.filesDir,
+            instrumentation.context.filesDir,
             "play-store-screenshots"
         )
         check(targetDirectory.mkdirs() || targetDirectory.isDirectory) {
