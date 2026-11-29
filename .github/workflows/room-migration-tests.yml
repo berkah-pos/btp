@@ -176,8 +176,14 @@ jobs:
       - name: Collect and validate authentic Play Store screenshots
         run: |
           set -euo pipefail
-          APP_ID="id.co.berkahtigaputeri.btp.debug"
+          APP_ID="$(python3 -c 'import json; print(json.load(open("app/build/outputs/apk/debug/output-metadata.json", encoding="utf-8"))["applicationId"])')"
           DEVICE_DIR="/sdcard/Android/data/${APP_ID}/files/play-store-screenshots"
+          echo "Collecting screenshots from target application ID: ${APP_ID}"
+          adb shell test -d "${DEVICE_DIR}" || {
+            echo "Screenshot directory not found: ${DEVICE_DIR}"
+            adb shell find /sdcard/Android/data -type d -name play-store-screenshots -print || true
+            exit 1
+          }
           mkdir -p play-store-screenshots
           adb pull "${DEVICE_DIR}/." play-store-screenshots/
           python3 - <<'PY'
