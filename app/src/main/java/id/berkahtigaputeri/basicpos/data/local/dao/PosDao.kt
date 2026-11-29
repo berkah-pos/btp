@@ -12,6 +12,14 @@ import id.berkahtigaputeri.basicpos.data.local.entity.StoreProfileEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
 import kotlinx.coroutines.flow.Flow
 
+/** One row per local calendar day and side of the active comparison cutoff. */
+data class DailySalesGrowthProjection(
+    val localDate: String,
+    val cutoffSegment: Int,
+    val salesAmountRupiah: Long,
+    val transactionCount: Long
+)
+
 @Dao
 interface PosDao {
     @Query("SELECT COUNT(*) FROM products")
@@ -120,6 +128,33 @@ interface PosDao {
 
     @Query("SELECT COUNT(*) FROM sales_transactions WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive")
     fun observeTransactionCountBetween(startInclusive: Long, endExclusive: Long): Flow<Long>
+
+    /**
+     * Aggregates sales after discount and before tax. The indexed timestamp predicate stays
+     * sargable; localtime is used only for the day grouping. Splitting the cutoff day into two
+     * segments permits exact partial-period comparison without a query per displayed candle.
+     */
+    @Query(
+        """
+        SELECT
+            COALESCE(strftime('%Y-%m-%d', createdAtEpochMillis / 1000, 'unixepoch', 'localtime'), '') AS localDate,
+            CASE WHEN createdAtEpochMillis < :comparisonCutoffEpochMillis THEN 0 ELSE 1 END AS cutoffSegment,
+            COALESCE(SUM(subtotalRupiah - discountRupiah), 0) AS salesAmountRupiah,
+            COUNT(*) AS transactionCount
+        FROM sales_transactions
+        WHERE createdAtEpochMillis >= :startInclusive
+          AND createdAtEpochMillis < :endExclusive
+        GROUP BY
+            COALESCE(strftime('%Y-%m-%d', createdAtEpochMillis / 1000, 'unixepoch', 'localtime'), ''),
+            CASE WHEN createdAtEpochMillis < :comparisonCutoffEpochMillis THEN 0 ELSE 1 END
+        ORDER BY localDate ASC, cutoffSegment ASC
+        """
+    )
+    fun observeDailySalesGrowthBetween(
+        startInclusive: Long,
+        endExclusive: Long,
+        comparisonCutoffEpochMillis: Long
+    ): Flow<List<DailySalesGrowthProjection>>
 
     @Query("SELECT * FROM transaction_items WHERE transactionId = :transactionId ORDER BY id ASC")
     suspend fun getTransactionItems(transactionId: Long): List<TransactionItemEntity>

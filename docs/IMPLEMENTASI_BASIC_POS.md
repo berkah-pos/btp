@@ -204,3 +204,20 @@ Android CI #125 dan POS/Room instrumentation #75 selesai sukses pada head `1eda0
 - Play Data Safety and Privacy Policy: https://support.google.com/googleplay/android-developer/answer/10144311
 - Organization account information: https://support.google.com/googleplay/android-developer/answer/13628312
 - Developer identity verification: https://support.google.com/android-developer-console/answer/16641416
+
+
+## Analisis Pertumbuhan Penjualan — implementasi lokal
+
+Dashboard menampilkan indikator Open–Close Harian (7 candle), Mingguan (8 candle), atau Bulanan (12 candle). Candle menggunakan skala Rupiah bersama untuk seluruh riwayat dan hanya menggambar badan di antara posisi Open dan Close. Tidak ada wick High/Low. Pemilihan candle menampilkan rentang waktu lokal eksklusif, omzet pembanding/terpilih, selisih, pertumbuhan, jumlah transaksi, dan rata-rata omzet per transaksi bila tersedia.
+
+Definisi analitik: `omzet = subtotalRupiah - discountRupiah`, yakni omzet setelah diskon sebelum pajak. Definisi KPI dashboard lama yang menjumlahkan `totalRupiah` tetap dipertahankan dan labelnya menjelaskan total transaksi termasuk pajak. Agregasi omzet baru dan hitungan transaksi berasal dari query Room yang sama, memakai filter waktu `[startInclusive, endExclusive)` dan indeks `createdAtEpochMillis`.
+
+Semua kalender menggunakan zona waktu lokal perangkat. Minggu dimulai Senin. Hari/minggu/bulan yang masih berjalan dibandingkan sampai cutoff lokal yang ekuivalen; cutoff memakai batas eksklusif dan transaksi tepat pada waktu pengamatan disertakan. Untuk bulan berjalan yang melampaui panjang bulan pembanding, kedua sisi dibatasi pada jumlah hari penuh yang sama. Perhitungan periode dapat diberi waktu dan zona waktu eksplisit untuk pengujian.
+
+Persentase menggunakan `BigDecimal` satu desimal dengan `HALF_UP`; nominal menggunakan integer Rupiah `Long`. Baseline nol menghasilkan status tidak berlaku, bukan infinity atau pertumbuhan palsu. Nilai Close nol terhadap Open positif menghasilkan -100%.
+
+Mesin **Insight Penjualan / Analisis Otomatis lokal** adalah aturan deterministik, tidak memakai model generatif dan tidak membutuhkan internet. Ia menggunakan omzet, jumlah transaksi, nilai rata-rata per transaksi, dan arah histori yang didukung data. Rekomendasi harus merujuk pada metrik terukur. Sistem menampilkan “Data belum cukup untuk menghasilkan analisis yang dapat diandalkan.” ketika bukti belum memadai.
+
+Batasan: data transaksi belum memiliki status pembatalan, retur/refund, HPP, kategori historis pada item, atau distribusi diskon per item. Maka metrik ini bukan laba/keuntungan, bukan omzet setelah retur, dan tidak dapat menjelaskan penyebab kenaikan maupun mengatribusikan omzet pada produk. Tidak ada data transaksi contoh yang dibuat oleh fitur ini; katalog produk contoh tidak dihitung sebagai penjualan.
+
+Perubahan hanya menambah query baca Room, projection, model, repository Flow, ViewModel, Canvas Compose, dan pengujian. Entity, Room schema version 2, migration, serta backup JSON tetap tidak berubah.

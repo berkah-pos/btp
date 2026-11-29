@@ -9,6 +9,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.StoreProfileEntity
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutLine
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
+import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -74,6 +75,11 @@ class PosRepositoryCheckoutTest {
         assertEquals(4_000L, receipt.sale.changeRupiah)
         assertEquals(7L, dao.getProductById(product.id)?.stockQuantity)
         assertEquals(1L, dao.observeTransactionCount().first())
+
+        val growthSummary = repository.observeSalesGrowth(SalesPeriodType.DAILY).first()
+        val currentCandle = growthSummary.candles.last()
+        assertEquals(35_000L, currentCandle.closeSalesAmountRupiah)
+        assertEquals(1L, currentCandle.closeTransactionCount)
         assertEquals(1, receipt.items.size)
         assertEquals(3L, receipt.items.single().quantity)
 

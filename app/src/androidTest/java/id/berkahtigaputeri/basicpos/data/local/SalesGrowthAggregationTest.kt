@@ -1,0 +1,111 @@
+package id.berkahtigaputeri.basicpos.data.local
+
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
+import kotlinx.coroutines.Channel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class SalesGrowthAggregationTest {
+    private lateinit var database: BerkahPosDatabase
+
+    @Before
+    fun setUp() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        database = Room.inMemoryDatabaseBuilder(context, BerkahPosDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    @Test
+    fun aggregationSubtractsDiscountExcludesTaxAndUsesIdenticalExclusiveRanges() = runBlocking {
+        val dao = database.posDao()
+        dao.insertTransaction(transaction("OUTSIDE-START", 999L, 90_000L, 0L, 0L, 90_000L))
+        dao.insertTransaction(transaction("OPEN-1", 1_000L, 1_000L, 100L, 200L, 1_100L))
+        dao.insertTransaction(transaction("OPEN-2", 1_499L, 2_000L, 500L, 300L, 1_800L))
+        dao.insertTransaction(transaction("CLOSE-1", 1_500L, 3_000L, 0L, 500L, 3_500L))
+        dao.insertTransaction(transaction("CLOSE-2", 1_999L, 4_000L, 1_000L, 700L, 3_700L))
+        dao.insertTransaction(transaction("OUTSIDE-END", 2_000L, 90_000L, 0L, 0L, 90_000L))
+
+        val rows = dao.observeDailySalesGrowthBetween(
+            startInclusive = 1_000L,
+            endExclusive = 2_000L,
+            comparisonCutoffEpochMillis = 1_500L
+        ).first()
+
+        val open = rows.single { it.cutoffSegment == 0 }
+        val close = rows.single { it.cutoffSegment == 1 }
+        assertEquals(2_400L, open.salesAmountRupiah)
+        assertEquals(2L, open.transactionCount)
+        assertEquals(6_000L, close.salesAmountRupiah)
+        assertEquals(2L, close.transactionCount)
+
+        // The original dashboard definition is deliberately unchanged: it still sums totalRupiah.
+        assertEquals(10_100L, dao.observeSalesBetween(1_000L, 2_000L).first())
+        assertEquals(4L, dao.observeTransactionCountBetween(1_000L, 2_000L).first())
+    }
+
+    @Test
+    fun observableSalesGrowthAggregationUpdatesAfterNewTransaction() = runBlocking {
+        val dao = database.posDao()
+        val emissions = Channel<List<DailySalesGrowthProjection>>(Channel.UNLIMITED)
+        val job = launch {
+            dao.observeDailySalesGrowthBetween(
+                startInclusive = 0L,
+                endExclusive = 10_000L,
+                comparisonCutoffEpochMillis = 5_000L
+            ).collect { emissions.send(it) }
+        }
+
+        try {
+            val initial = withTimeout(5_000L) { emissions.receive() }
+            assertTrue(initial.isEmpty())
+
+            dao.insertTransaction(transaction("NEW-SALE", 6_000L, 15_000L, 2_000L, 1_000L, 14_000L))
+            val updated = withTimeout(5_000L) { emissions.receive() }
+            assertEquals(1, updated.size)
+            assertEquals(13_000L, updated.single().salesAmountRupiah)
+            assertEquals(1L, updated.single().transactionCount)
+            assertEquals(1, updated.single().cutoffSegment)
+        } finally {
+            job.cancelAndJoin()
+            emissions.close()
+        }
+    }
+
+    private fun transaction(
+        number: String,
+        timestamp: Long,
+        subtotal: Long,
+        discount: Long,
+        tax: Long,
+        total: Long
+    ) = SalesTransactionEntity(
+        transactionNumber = number,
+        createdAtEpochMillis = timestamp,
+        subtotalRupiah = subtotal,
+        discountRupiah = discount,
+        taxRupiah = tax,
+        totalRupiah = total,
+        paidRupiah = total,
+        changeRupiah = 0L
+    )
+}

@@ -16,6 +16,11 @@ import id.berkahtigaputeri.basicpos.domain.model.Product
 import id.berkahtigaputeri.basicpos.domain.model.SaleItem
 import id.berkahtigaputeri.basicpos.domain.model.SaleReceipt
 import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
+import id.berkahtigaputeri.basicpos.domain.model.SalesDailyAggregate
+import id.berkahtigaputeri.basicpos.domain.model.SalesGrowthCalculator
+import id.berkahtigaputeri.basicpos.domain.model.SalesGrowthSummary
+import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodCalculator
+import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.model.StoreProfile
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -30,10 +35,13 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.TimeZone
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PosRepositoryImpl(
-    private val database: BerkahPosDatabase
+    private val database: BerkahPosDatabase,
+    private val nowProvider: () -> Long = { System.currentTimeMillis() },
+    private val timeZoneProvider: () -> TimeZone = { TimeZone.getDefault() }
 ) : PosRepository {
     private val dao = database.posDao()
 
@@ -57,6 +65,50 @@ class PosRepositoryImpl(
     override fun observeLowStockProducts(threshold: Long, limit: Int): Flow<List<Product>> =
         dao.observeLowStockProducts(threshold.coerceAtLeast(0), limit.coerceIn(1, 100))
             .map { rows -> rows.map(::toDomain) }
+
+    override fun observeSalesGrowth(periodType: SalesPeriodType): Flow<SalesGrowthSummary> =
+        salesGrowthClock().flatMapLatest { now ->
+            val timeZone = timeZoneProvider()
+            val windows = SalesPeriodCalculator.buildWindows(
+                periodType = periodType,
+                nowEpochMillis = now,
+                timeZone = timeZone
+            )
+            val latestWindow = windows.last()
+            dao.observeDailySalesGrowthBetween(
+                startInclusive = windows.first().comparisonStartEpochMillis,
+                endExclusive = latestWindow.selectedEndExclusiveEpochMillis,
+                comparisonCutoffEpochMillis = latestWindow.comparisonEndExclusiveEpochMillis
+            ).map { rows ->
+                SalesGrowthCalculator.buildSummary(
+                    periodType = periodType,
+                    windows = windows,
+                    dailyAggregates = rows.map { row ->
+                        SalesDailyAggregate(
+                            localDate = row.localDate,
+                            cutoffSegment = row.cutoffSegment,
+                            salesAmountRupiah = row.salesAmountRupiah,
+                            transactionCount = row.transactionCount
+                        )
+                    },
+                    generatedAtEpochMillis = now,
+                    timeZone = timeZone
+                )
+            }
+        }
+
+    /**
+     * Refreshes partial-period cutoffs at minute boundaries. Room still emits immediately
+     * when checkout inserts a transaction inside the observed range.
+     */
+    private fun salesGrowthClock(): Flow<Long> = flow {
+        while (true) {
+            val now = nowProvider()
+            emit(now)
+            val millisIntoMinute = Math.floorMod(now, 60_000L)
+            delay((60_000L - millisIntoMinute).coerceIn(1L, 60_000L))
+        }
+    }
 
     override fun observeDashboardSummary(lowStockThreshold: Long): Flow<DashboardSummary> {
         val threshold = lowStockThreshold.coerceIn(0L, 1_000_000L)

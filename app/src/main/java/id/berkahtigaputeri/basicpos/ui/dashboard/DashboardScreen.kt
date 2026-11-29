@@ -40,6 +40,8 @@ fun DashboardScreen(
     onOpenCashier: () -> Unit
 ) {
     val summary by viewModel.summary.collectAsStateWithLifecycle()
+    val growthState by viewModel.salesGrowth.collectAsStateWithLifecycle()
+    val selectedSalesPeriod by viewModel.selectedSalesPeriod.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -88,7 +90,7 @@ fun DashboardScreen(
                         ) {
                             SummaryCard(
                                 modifier = Modifier.weight(1f),
-                                label = "Penjualan hari ini",
+                                label = "Total nilai transaksi hari ini (termasuk pajak)",
                                 value = Rupiah.from(summary!!.totalSalesTodayRupiah).formatIdr()
                             )
                             SummaryCard(
@@ -145,6 +147,16 @@ fun DashboardScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                SalesGrowthSection(
+                    periodType = selectedSalesPeriod,
+                    state = growthState,
+                    onPeriodSelected = viewModel::selectSalesPeriod,
+                    onCandleSelected = viewModel::selectSalesCandle,
+                    onOpenCashier = onOpenCashier
+                )
             }
 
             item {

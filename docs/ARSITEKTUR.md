@@ -57,3 +57,23 @@ Fondasi menggunakan `AppContainer` manual. Tidak ada Hilt/Dagger untuk menghinda
 
 ## Identitas aplikasi
 Application ID yang ditetapkan pemilik untuk build berikutnya dari domain `berkahtigaputeri.co.id`: `id.co.berkahtigaputeri.btp`. Pastikan package tersedia di Play Console sebelum publikasi pertama. Namespace Kotlin internal tetap `id.berkahtigaputeri.basicpos`; Android Gradle Plugin mendukung pemisahan `namespace` dari `applicationId`. Periksa ketersediaan package dan pastikan belum ada publikasi pertama dengan ID lama di Play Console sebelum signed release. Set repository Actions Variable `BTP_APPLICATION_ID` persis ke application ID ini. Jangan mengubah applicationId setelah publikasi pertama.
+
+
+## Analisis pertumbuhan penjualan lokal
+
+Fitur **Analisis Pertumbuhan Penjualan** membaca header transaksi Room yang tersimpan di perangkat. Nilai omzet analitik dihitung sebagai `subtotalRupiah - discountRupiah` (setelah diskon, sebelum pajak). Nilai `totalRupiah` dan query dashboard yang sudah ada tidak diubah; keduanya tetap merepresentasikan total transaksi termasuk pajak. `paidRupiah`, `changeRupiah`, pajak, stok, serta item katalog contoh bukan sumber omzet analitik.
+
+Setiap candle membandingkan dua rentang setengah-terbuka `[startInclusive, endExclusive)`: **Open** adalah omzet periode pembanding tepat sebelumnya dan **Close** omzet periode terpilih. Selisih adalah `Close - Open`; persentase dihitung dengan `BigDecimal`, pembulatan satu angka desimal `HALF_UP`. Semua nilai Rupiah dan penjumlahan disimpan/dihitung sebagai `Long`; operasi integer yang berisiko overflow menggunakan pemeriksaan overflow. Tidak ada nilai High/Low atau wick buatan.
+
+- Harian menggunakan hari kalender lokal dan membandingkan tanggal sebelumnya pada jam lokal yang setara.
+- Mingguan dimulai hari Senin dan berakhir sebelum Senin berikutnya; periode berjalan dibandingkan dengan bagian minggu sebelumnya sampai hari/jam yang sama.
+- Bulanan mengikuti batas kalender; periode berjalan dibandingkan dengan waktu kalender yang setara. Jika bulan pembanding lebih pendek daripada hari berjalan, kedua rentang dibatasi pada jumlah hari penuh yang sama.
+- Batas waktu dihitung menggunakan zona waktu perangkat. Perhitungan kalender menerima sumber waktu dan zona waktu sebagai dependency agar dapat diuji secara deterministik. Query agregasi memakai indeks `createdAtEpochMillis`, satu query rentang untuk seluruh riwayat yang ditampilkan, dan membagi hari cutoff menjadi segmen sebelum/sesudah cutoff. Jumlah transaksi dan jumlah omzet dihasilkan oleh query dan rentang yang sama.
+
+Jika Open dan Close sama-sama nol, persentase tidak berlaku dan UI menyatakan tidak ada penjualan pada kedua periode. Jika Open nol dan Close positif, persentase juga tidak berlaku; UI tidak mengarang pertumbuhan 100%. Jika Open positif dan Close nol, pertumbuhan -100%. Rata-rata omzet per transaksi hanya dihitung ketika jumlah transaksi lebih dari nol.
+
+**Insight Penjualan** adalah mesin aturan deterministik yang berjalan sepenuhnya di perangkat berdasarkan omzet, jumlah transaksi, rata-rata omzet per transaksi, dan perbandingan historis yang memiliki bukti transaksi/omzet. Rekomendasi tidak mengklaim sebab-akibat atau variabel eksternal. Fitur ini bukan integrasi LLM/AI generatif dan tidak mengirim transaksi ke server.
+
+Keterbatasan data saat ini: belum ada status pembatalan, retur/refund, HPP/COGS, snapshot kategori historis, atau alokasi diskon per item. Karena itu analisis tidak menyebut omzet sebagai laba, tidak mengurangi retur, dan tidak mengatribusikan perubahan omzet ke produk/kategori. Sumber analisis ditampilkan sebagai **“Berdasarkan transaksi yang tersimpan di perangkat.”**
+
+Fitur hanya menambah query/proyeksi dan model domain. Entity Room, file schema ekspor, versi database v2, serta format backup/restore tidak berubah; tidak diperlukan migrasi database atau perubahan permission jaringan.
