@@ -173,4 +173,56 @@ class SalesPeriodCalculatorTest {
         assertEquals(25L * 60L * 60L * 1_000L,
             window.selectedEndExclusiveEpochMillis - window.comparisonEndExclusiveEpochMillis)
     }
+
+    
+    @Test
+    fun weeklyComparisonPreservesLocalCutoffAcrossSpringForward() {
+        val dstZone = TimeZone.getTimeZone("America/New_York")
+        val now = atInZone("2024-03-10 12:00", dstZone)
+        val window = SalesPeriodCalculator.buildWindows(
+            SalesPeriodType.WEEKLY, now, historyCount = 1, timeZone = dstZone
+        ).single()
+
+        assertEquals(atInZone("2024-03-04 00:00", dstZone), window.periodStartEpochMillis)
+        assertEquals(atInZone("2024-02-26 00:00", dstZone), window.comparisonStartEpochMillis)
+        assertEquals(atInZone("2024-03-03 12:00", dstZone) + 1L, window.comparisonEndExclusiveEpochMillis)
+        assertEquals(now + 1L, window.selectedEndExclusiveEpochMillis)
+        assertEquals(167L * 60L * 60L * 1_000L,
+            window.selectedEndExclusiveEpochMillis - window.comparisonEndExclusiveEpochMillis)
+        assertTrue(window.isComparisonPartial)
+    }
+
+    @Test
+    fun weeklyComparisonPreservesLocalCutoffAcrossFallBack() {
+        val dstZone = TimeZone.getTimeZone("America/New_York")
+        val now = atInZone("2024-11-03 12:00", dstZone)
+        val window = SalesPeriodCalculator.buildWindows(
+            SalesPeriodType.WEEKLY, now, historyCount = 1, timeZone = dstZone
+        ).single()
+
+        assertEquals(atInZone("2024-10-28 00:00", dstZone), window.periodStartEpochMillis)
+        assertEquals(atInZone("2024-10-21 00:00", dstZone), window.comparisonStartEpochMillis)
+        assertEquals(atInZone("2024-10-27 12:00", dstZone) + 1L, window.comparisonEndExclusiveEpochMillis)
+        assertEquals(now + 1L, window.selectedEndExclusiveEpochMillis)
+        assertEquals(169L * 60L * 60L * 1_000L,
+            window.selectedEndExclusiveEpochMillis - window.comparisonEndExclusiveEpochMillis)
+        assertTrue(window.isComparisonPartial)
+    }
+
+    @Test
+    fun monthlyComparisonPreservesLocalCutoffAcrossSpringForward() {
+        val dstZone = TimeZone.getTimeZone("America/New_York")
+        val now = atInZone("2024-03-10 12:00", dstZone)
+        val window = SalesPeriodCalculator.buildWindows(
+            SalesPeriodType.MONTHLY, now, historyCount = 1, timeZone = dstZone
+        ).single()
+
+        assertEquals(atInZone("2024-03-01 00:00", dstZone), window.periodStartEpochMillis)
+        assertEquals(atInZone("2024-02-01 00:00", dstZone), window.comparisonStartEpochMillis)
+        assertEquals(atInZone("2024-02-10 12:00", dstZone) + 1L, window.comparisonEndExclusiveEpochMillis)
+        assertEquals(now + 1L, window.selectedEndExclusiveEpochMillis)
+        assertEquals(695L * 60L * 60L * 1_000L,
+            window.selectedEndExclusiveEpochMillis - window.comparisonEndExclusiveEpochMillis)
+        assertTrue(window.isComparisonPartial)
+    }
 }
