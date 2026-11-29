@@ -42,6 +42,7 @@ fun DashboardScreen(
     val summary by viewModel.summary.collectAsStateWithLifecycle()
     val growthState by viewModel.salesGrowth.collectAsStateWithLifecycle()
     val selectedSalesPeriod by viewModel.selectedSalesPeriod.collectAsStateWithLifecycle()
+    val predictiveState by viewModel.predictiveIntelligence.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -157,6 +158,10 @@ fun DashboardScreen(
                     onCandleSelected = viewModel::selectSalesCandle,
                     onOpenCashier = onOpenCashier
                 )
+            }
+
+            item {
+                PredictiveIntelligenceSection(state = predictiveState)
             }
 
             item {

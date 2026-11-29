@@ -221,3 +221,11 @@ Mesin **Insight Penjualan / Analisis Otomatis lokal** adalah aturan deterministi
 Batasan: data transaksi belum memiliki status pembatalan, retur/refund, HPP, kategori historis pada item, atau distribusi diskon per item. Maka metrik ini bukan laba/keuntungan, bukan omzet setelah retur, dan tidak dapat menjelaskan penyebab kenaikan maupun mengatribusikan omzet pada produk. Tidak ada data transaksi contoh yang dibuat oleh fitur ini; katalog produk contoh tidak dihitung sebagai penjualan.
 
 Perubahan hanya menambah query baca Room, projection, model, repository Flow, ViewModel, Canvas Compose, dan pengujian. Entity, Room schema version 2, migration, serta backup JSON tetap tidak berubah.
+
+## Level 2 — Prediksi & Pemantauan Penjualan
+
+Dashboard menambahkan prediksi omzet tujuh hari lengkap berikutnya, estimasi laju penjualan dan cakupan stok bersyarat, serta kandidat pola penjualan tidak biasa. Fitur menghitung secara lokal dari transaksi tersimpan; tidak menggunakan API AI generatif, model ML terlatih, backend, Firebase, analytics, maupun izin INTERNET. Detail metode, aturan kesiapan data, batasan, dan pengujian dijelaskan dalam PREDIKSI_PEMANTAUAN_PENJUALAN.md.
+
+Omzet Level 2 tetap subtotalRupiah - discountRupiah, setelah diskon dan sebelum pajak. Definisi KPI lama yang menggunakan total transaksi tidak berubah. Prediksi tidak dibuat saat data kurang dari 56 hari kalender lengkap dan berurutan. Estimasi cakupan stok memerlukan jendela transaksi lengkap 28 hari dan penjualan pada minimal tiga tanggal berbeda; perhitungan tidak mengetahui penerimaan stok maupun koreksi stok. Kandidat anomali hanya menunjukkan deviasi statistik dan harus ditafsirkan manusia.
+
+Implementasi hanya menambah query baca/proyeksi Room; entity, database version 2, file schema, migrasi, dan JSON backup tidak berubah.
