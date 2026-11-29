@@ -3,8 +3,6 @@ package id.berkahtigaputeri.basicpos.ui.dashboard
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,13 +20,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -50,6 +48,9 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+
+private val SalesGrowthCandleWidth = 64.dp
+private val SalesGrowthCandleSpacing = 6.dp
 
 @Composable
 fun SalesGrowthSection(
@@ -211,10 +212,29 @@ fun SalesGrowthChart(
     val maxAmount = candles.maxOfOrNull {
         max(it.openSalesAmountRupiah, it.closeSalesAmountRupiah)
     }?.coerceAtLeast(1L) ?: 1L
+    val scrollState = rememberScrollState()
+    val density = LocalDensity.current
+
+    // Position the selected candle deterministically. This avoids relying on bring-into-view
+    // propagation through a horizontalScroll parent, which is not consistent on all Compose
+    // Foundation versions used by the supported Android build.
+    LaunchedEffect(selectedPeriodStart, candles.size, scrollState.maxValue) {
+        val selectedIndex = candles.indexOfFirst {
+            it.periodStartEpochMillis == selectedPeriodStart
+        }
+        if (selectedIndex >= 0) {
+            val itemStride = SalesGrowthCandleWidth + SalesGrowthCandleSpacing
+            val targetOffset = with(density) {
+                (itemStride * selectedIndex.toFloat()).roundToPx()
+            }
+            scrollState.animateScrollTo(targetOffset.coerceAtMost(scrollState.maxValue))
+        }
+    }
+
     Row(
-        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+        modifier = modifier.fillMaxWidth().horizontalScroll(scrollState)
             .testTag("sales-growth.chart"),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(SalesGrowthCandleSpacing),
         verticalAlignment = Alignment.Bottom
     ) {
         candles.forEach { candle ->
@@ -238,10 +258,6 @@ private fun SalesGrowthCandleItem(
     onClick: () -> Unit
 ) {
     val color = growthColor(candle.comparisonState)
-    val bringIntoViewRequester = remember { BringIntoViewRequester() }
-    LaunchedEffect(selected) {
-        if (selected) bringIntoViewRequester.bringIntoView()
-    }
     val description = buildString {
         append("Periode ${candleLabel(candle, periodType)}. Open ")
         append(Rupiah.from(candle.openSalesAmountRupiah).formatIdr())
@@ -254,8 +270,7 @@ private fun SalesGrowthCandleItem(
     }
     Surface(
         modifier = Modifier
-            .bringIntoViewRequester(bringIntoViewRequester)
-            .width(64.dp)
+            .width(SalesGrowthCandleWidth)
             .clip(RoundedCornerShape(10.dp))
             .clickable(
                 role = Role.Button,
