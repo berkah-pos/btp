@@ -157,6 +157,7 @@ private fun StockPanel(products: List<ProductSalesVelocityEstimate>) {
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         Text("Pemantauan stok", style = MaterialTheme.typography.titleMedium)
+        Text("Estimasi berdasarkan penjualan tercatat", style = MaterialTheme.typography.bodySmall)
         if (eligible.isEmpty()) {
             Text(
                 when {

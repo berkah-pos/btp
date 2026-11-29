@@ -215,6 +215,7 @@ class PredictiveIntelligenceSectionTest {
         composeRule.onNodeWithTag("predictive.forecast.total").assertIsDisplayed()
         composeRule.onNodeWithText(Rupiah.from(700_000L).formatIdr()).assertIsDisplayed()
         composeRule.onNodeWithTag("predictive.stock.product-11").assertIsDisplayed()
+        composeRule.onNodeWithText("Estimasi berdasarkan penjualan tercatat").assertIsDisplayed()
         composeRule.onNodeWithTag("predictive.stock.product-12").assertIsDisplayed()
         composeRule.onNodeWithText("Estimasi cakupan: 14,0 hari").assertIsDisplayed()
     }
