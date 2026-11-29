@@ -17,6 +17,13 @@ class SalesPeriodCalculatorTest {
             isLenient = false
         }.parse(value)!!.time
 
+
+    private fun atInZone(value: String, timeZone: TimeZone): Long =
+        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).apply {
+            this.timeZone = timeZone
+            isLenient = false
+        }.parse(value)!!.time
+
     private fun atMillis(value: String): Long =
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT).apply {
             timeZone = zone
@@ -135,5 +142,35 @@ class SalesPeriodCalculatorTest {
         assertEquals(localMidnight, SalesPeriodCalculator.startOfPeriod(
             SalesPeriodType.DAILY, at("2026-11-29 10:00"), zone
         ))
+    }
+
+
+    @Test
+    fun dailyComparisonUsesEquivalentLocalTimeAcrossSpringForward() {
+        val dstZone = TimeZone.getTimeZone("America/New_York")
+        val now = atInZone("2024-03-10 12:00", dstZone)
+        val window = SalesPeriodCalculator.buildWindows(
+            SalesPeriodType.DAILY, now, historyCount = 1, timeZone = dstZone
+        ).single()
+
+        assertEquals(atInZone("2024-03-10 00:00", dstZone), window.periodStartEpochMillis)
+        assertEquals(atInZone("2024-03-09 12:00", dstZone) + 1L, window.comparisonEndExclusiveEpochMillis)
+        assertEquals(now + 1L, window.selectedEndExclusiveEpochMillis)
+        assertEquals(23L * 60L * 60L * 1_000L,
+            window.selectedEndExclusiveEpochMillis - window.comparisonEndExclusiveEpochMillis)
+    }
+
+    @Test
+    fun dailyComparisonUsesEquivalentLocalTimeAcrossFallBack() {
+        val dstZone = TimeZone.getTimeZone("America/New_York")
+        val now = atInZone("2024-11-03 12:00", dstZone)
+        val window = SalesPeriodCalculator.buildWindows(
+            SalesPeriodType.DAILY, now, historyCount = 1, timeZone = dstZone
+        ).single()
+
+        assertEquals(atInZone("2024-11-02 12:00", dstZone) + 1L, window.comparisonEndExclusiveEpochMillis)
+        assertEquals(now + 1L, window.selectedEndExclusiveEpochMillis)
+        assertEquals(25L * 60L * 60L * 1_000L,
+            window.selectedEndExclusiveEpochMillis - window.comparisonEndExclusiveEpochMillis)
     }
 }
