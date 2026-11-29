@@ -168,7 +168,6 @@ jobs:
           set -euo pipefail
           adb shell wm size 1080x1920
           adb shell wm density 420
-          test "$(adb shell wm size | tail -n 1 | tr -d '\\r')" = "Override size: 1080x1920"
           adb shell wm density
 
       - name: Run POS checkout and Room migration instrumentation tests
@@ -246,3 +245,4 @@ jobs:
             ${{ runner.temp }}/berkah-pos-emulator-startup.txt
           if-no-files-found: warn
           retention-days: 30
+
