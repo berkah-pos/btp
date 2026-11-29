@@ -28,6 +28,7 @@ enum class SalesForecastMethod(val label: String) {
 data class ForecastCandidateScore(
     val method: SalesForecastMethod,
     val maeRupiah: BigDecimal,
+    val totalAbsoluteErrorRupiah: BigDecimal,
     val evaluatedDays: Int,
     val validationWindows: Int,
     val validationStartDates: List<String>

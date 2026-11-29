@@ -43,7 +43,7 @@ Riwayat harian dibatasi sampai 365 hari. Tanggal transaksi paling awal dikeluark
 
 Rolling-origin backtesting dimulai setelah 28 hari pelatihan. Setiap origin memprediksi tujuh hari berikutnya, membandingkannya dengan aktual, lalu maju tujuh hari. Setiap kandidat hanya menerima prefiks data sebelum origin tersebut; observasi validasi tidak masuk ke pelatihan pada origin yang sama.
 
-Seleksi memakai MAE atas semua hari validasi. Kandidat dengan MAE terendah dipilih; jika skor sama, urutan deterministik mempertahankan seasonal-naive sebagai benchmark. Kandidat lain tidak dapat menggantikan seasonal-naive bila MAE-nya lebih buruk.
+Seleksi menghitung MAE atas semua hari validasi. Pembanding internal memakai jumlah absolut error presisi penuh (seluruh kandidat menggunakan tanggal validasi yang sama), bukan MAE yang telah dibulatkan untuk tampilan. Kandidat dengan MAE terendah dipilih; jika skor sama, urutan deterministik mempertahankan seasonal-naive sebagai benchmark. Kandidat lain tidak dapat menggantikan seasonal-naive bila MAE-nya lebih buruk.
 
 **MAE = jumlah nilai absolut (aktual - prediksi) / jumlah hari validasi**
 

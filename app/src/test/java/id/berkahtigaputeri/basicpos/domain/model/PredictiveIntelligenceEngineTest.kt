@@ -167,6 +167,41 @@ class PredictiveIntelligenceEngineTest {
     }
 
     @Test
+    fun candidateSelectionUsesUnroundedAbsoluteErrorWhenDisplayedMaeTies() {
+        val candidates = listOf(
+            ForecastCandidateScore(
+                method = SalesForecastMethod.SEASONAL_NAIVE,
+                maeRupiah = BigDecimal("2.98"),
+                totalAbsoluteErrorRupiah = BigDecimal("1001"),
+                evaluatedDays = 336,
+                validationWindows = 48,
+                validationStartDates = emptyList()
+            ),
+            ForecastCandidateScore(
+                method = SalesForecastMethod.RECENT_WEEKDAY_MEDIAN,
+                maeRupiah = BigDecimal("2.98"),
+                totalAbsoluteErrorRupiah = BigDecimal("1000"),
+                evaluatedDays = 336,
+                validationWindows = 48,
+                validationStartDates = emptyList()
+            ),
+            ForecastCandidateScore(
+                method = SalesForecastMethod.TRAILING_7_DAY_AVERAGE,
+                maeRupiah = BigDecimal("3.57"),
+                totalAbsoluteErrorRupiah = BigDecimal("1200"),
+                evaluatedDays = 336,
+                validationWindows = 48,
+                validationStartDates = emptyList()
+            )
+        )
+
+        assertEquals(
+            SalesForecastMethod.RECENT_WEEKDAY_MEDIAN,
+            PredictiveIntelligenceEngine.selectCandidate(candidates).method
+        )
+    }
+
+    @Test
     fun flatCandidateScoresKeepSeasonalNaiveAsDeterministicTieBreak() {
         val result = PredictiveIntelligenceEngine.forecast(history(), future())
 

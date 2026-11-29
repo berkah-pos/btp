@@ -88,7 +88,6 @@ class PosRepositoryImpl(
                 timeZone
             )
             PredictiveWindow(
-                nowEpochMillis = now,
                 timeZone = timeZone,
                 today = today,
                 historyLookbackStart = historyLookbackStart,
@@ -182,7 +181,6 @@ class PosRepositoryImpl(
     }
 
     private data class PredictiveWindow(
-        val nowEpochMillis: Long,
         val timeZone: TimeZone,
         val today: PredictiveCalendarDay,
         val historyLookbackStart: PredictiveCalendarDay,

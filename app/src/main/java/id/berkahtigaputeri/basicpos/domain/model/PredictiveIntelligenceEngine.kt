@@ -81,17 +81,7 @@ object PredictiveIntelligenceEngine {
         val seasonalNaive = candidateScores.single {
             it.method == SalesForecastMethod.SEASONAL_NAIVE
         }
-        val best = candidateScores.minWithOrNull(
-            compareBy<ForecastCandidateScore> { it.maeRupiah }
-                .thenBy { it.method.ordinal }
-        ) ?: seasonalNaive
-
-        // A complex candidate can only replace the benchmark when its chronological MAE is lower.
-        val selected = if (best.maeRupiah.compareTo(seasonalNaive.maeRupiah) <= 0) {
-            best
-        } else {
-            seasonalNaive
-        }
+        val selected = selectCandidate(candidateScores)
 
         val values = forecastWeek(selected.method, history, futureDays)
         val total = values.fold(0L) { sum, value -> Math.addExact(sum, value) }
@@ -210,10 +200,32 @@ object PredictiveIntelligenceEngine {
                 method = method,
                 maeRupiah = totalAbsoluteErrors.getValue(method)
                     .divide(BigDecimal.valueOf(count.toLong()), 2, RoundingMode.HALF_UP),
+                totalAbsoluteErrorRupiah = totalAbsoluteErrors.getValue(method),
                 evaluatedDays = count,
                 validationWindows = windows,
                 validationStartDates = validationDates.getValue(method).toList()
             )
+        }
+    }
+
+    internal fun selectCandidate(
+        candidateScores: List<ForecastCandidateScore>
+    ): ForecastCandidateScore {
+        require(candidateScores.isNotEmpty()) { "Minimal satu kandidat forecast harus tersedia." }
+        val seasonalNaive = candidateScores.single {
+            it.method == SalesForecastMethod.SEASONAL_NAIVE
+        }
+        val best = candidateScores.minWithOrNull(
+            compareBy<ForecastCandidateScore> { it.totalAbsoluteErrorRupiah }
+                .thenBy { it.method.ordinal }
+        ) ?: seasonalNaive
+
+        // All candidates share the same validation dates, so comparing exact absolute-error
+        // totals is equivalent to comparing MAE and avoids a display-rounding tie.
+        return if (best.totalAbsoluteErrorRupiah.compareTo(seasonalNaive.totalAbsoluteErrorRupiah) <= 0) {
+            best
+        } else {
+            seasonalNaive
         }
     }
 
