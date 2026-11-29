@@ -133,7 +133,7 @@ object PredictiveIntelligenceEngine {
                 }.divide(BigDecimal.valueOf(FORECAST_HORIZON_DAYS.toLong()), 0, RoundingMode.HALF_UP)
             }
 
-        return futureDays.mapIndexed { index, target ->
+        return futureDays.map { target ->
             val estimate = when (method) {
                 SalesForecastMethod.SEASONAL_NAIVE -> {
                     val previousCompletedWeekday = training.lastOrNull {
