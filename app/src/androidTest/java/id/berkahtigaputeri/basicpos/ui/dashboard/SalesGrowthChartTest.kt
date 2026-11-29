@@ -105,7 +105,12 @@ class SalesGrowthChartTest {
             MaterialTheme {
                 SalesGrowthSection(
                     periodType = selectedPeriod,
-                    state = SalesGrowthUiState.Empty(summary, candle),
+                    state = SalesGrowthUiState.Empty(
+                        summary = summary,
+                        selectedCandle = candle,
+                        selectedInsight = id.berkahtigaputeri.basicpos.domain.model.SalesInsightEngine
+                            .analyzeForCandle(candle, listOf(candle))
+                    ),
                     onPeriodSelected = { selectedPeriod = it },
                     onCandleSelected = {},
                     onOpenCashier = { openedCashier = true }
