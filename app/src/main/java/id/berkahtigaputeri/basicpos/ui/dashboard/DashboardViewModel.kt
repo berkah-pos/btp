@@ -9,6 +9,7 @@ import id.berkahtigaputeri.basicpos.domain.model.SalesGrowthCandle
 import id.berkahtigaputeri.basicpos.domain.model.SalesGrowthSummary
 import id.berkahtigaputeri.basicpos.domain.model.SalesInsightEngine
 import id.berkahtigaputeri.basicpos.domain.model.SalesInsightResult
+import id.berkahtigaputeri.basicpos.domain.model.PredictiveIntelligenceSummary
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -40,6 +41,12 @@ sealed interface SalesGrowthUiState {
     data class Error(val message: String) : SalesGrowthUiState
 }
 
+sealed interface PredictiveIntelligenceUiState {
+    data object Loading : PredictiveIntelligenceUiState
+    data class Available(val summary: PredictiveIntelligenceSummary) : PredictiveIntelligenceUiState
+    data class Error(val message: String) : PredictiveIntelligenceUiState
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class DashboardViewModel(
     repository: PosRepository,
@@ -52,6 +59,25 @@ class DashboardViewModel(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = null
         )
+
+    val predictiveIntelligence: StateFlow<PredictiveIntelligenceUiState> =
+        repository.observePredictiveIntelligence()
+            .map<PredictiveIntelligenceSummary, PredictiveIntelligenceUiState> {
+                PredictiveIntelligenceUiState.Available(it)
+            }
+            .onStart { emit(PredictiveIntelligenceUiState.Loading) }
+            .catch {
+                emit(
+                    PredictiveIntelligenceUiState.Error(
+                        "Analisis prediktif tidak dapat dimuat. Periksa penyimpanan lokal dan coba lagi."
+                    )
+                )
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = PredictiveIntelligenceUiState.Loading
+            )
 
     private val selectedPeriod = MutableStateFlow(SalesPeriodType.DAILY)
     val selectedSalesPeriod: StateFlow<SalesPeriodType> = selectedPeriod

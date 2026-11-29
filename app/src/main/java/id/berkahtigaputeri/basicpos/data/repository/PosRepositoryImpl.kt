@@ -21,6 +21,12 @@ import id.berkahtigaputeri.basicpos.domain.model.SalesGrowthCalculator
 import id.berkahtigaputeri.basicpos.domain.model.SalesGrowthSummary
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodCalculator
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
+import id.berkahtigaputeri.basicpos.domain.model.DailyTurnoverObservation
+import id.berkahtigaputeri.basicpos.domain.model.PredictiveCalendar
+import id.berkahtigaputeri.basicpos.domain.model.PredictiveCalendarDay
+import id.berkahtigaputeri.basicpos.domain.model.PredictiveIntelligenceEngine
+import id.berkahtigaputeri.basicpos.domain.model.PredictiveIntelligenceSummary
+import id.berkahtigaputeri.basicpos.domain.model.ProductVelocityInput
 import id.berkahtigaputeri.basicpos.domain.model.StoreProfile
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -30,6 +36,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Dispatchers
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -65,6 +73,122 @@ class PosRepositoryImpl(
     override fun observeLowStockProducts(threshold: Long, limit: Int): Flow<List<Product>> =
         dao.observeLowStockProducts(threshold.coerceAtLeast(0), limit.coerceIn(1, 100))
             .map { rows -> rows.map(::toDomain) }
+
+    override fun observePredictiveIntelligence(): Flow<PredictiveIntelligenceSummary> =
+        combine(
+            predictiveRefreshClock(),
+            dao.observeEarliestTransactionTimestamp()
+        ) { now, earliestTimestamp ->
+            val timeZone = timeZoneProvider()
+            val today = PredictiveCalendar.dayAt(now, timeZone)
+            val historyLookbackStart = PredictiveCalendar.shift(today, -365, timeZone)
+            val productWindowStart = PredictiveCalendar.shift(
+                today,
+                -PredictiveIntelligenceEngine.PRODUCT_WINDOW_DAYS,
+                timeZone
+            )
+            PredictiveWindow(
+                nowEpochMillis = now,
+                timeZone = timeZone,
+                today = today,
+                historyLookbackStart = historyLookbackStart,
+                productWindowStart = productWindowStart,
+                earliestTimestamp = earliestTimestamp
+            )
+        }.flatMapLatest { window ->
+            combine(
+                dao.observeDailyPredictiveSalesBetween(
+                    startInclusive = window.historyLookbackStart.startEpochMillis,
+                    endExclusive = window.today.startEpochMillis
+                ),
+                dao.observeProductSalesVelocityBetween(
+                    startInclusive = window.productWindowStart.startEpochMillis,
+                    endExclusive = window.today.startEpochMillis
+                )
+            ) { dailyRows, productRows ->
+                val firstFullHistoryDay = window.earliestTimestamp?.let { earliest ->
+                    PredictiveCalendar.shift(
+                        PredictiveCalendar.dayAt(earliest, window.timeZone),
+                        1,
+                        window.timeZone
+                    ).let { firstFull ->
+                        if (firstFull.ordinal < window.historyLookbackStart.ordinal) {
+                            window.historyLookbackStart
+                        } else {
+                            firstFull
+                        }
+                    }
+                }
+                val historyStart = firstFullHistoryDay
+                    ?: window.today
+                val dailyByDate = dailyRows.associateBy { it.localDate }
+                val dailyHistory = buildList {
+                    var day = historyStart
+                    while (day.ordinal < window.today.ordinal) {
+                        val row = dailyByDate[day.localDate]
+                        add(
+                            DailyTurnoverObservation(
+                                day = day,
+                                turnoverRupiah = row?.turnoverRupiah ?: 0L,
+                                transactionCount = row?.transactionCount ?: 0L
+                            )
+                        )
+                        day = PredictiveCalendar.shift(day, 1, window.timeZone)
+                    }
+                }
+                val futureDays = (1..PredictiveIntelligenceEngine.FORECAST_HORIZON_DAYS)
+                    .map { offset -> PredictiveCalendar.shift(window.today, offset, window.timeZone) }
+                val productHistoryCovered = window.earliestTimestamp != null &&
+                    window.earliestTimestamp <= window.productWindowStart.startEpochMillis
+                val productInputs = productRows.map { row ->
+                    ProductVelocityInput(
+                        productId = row.productId,
+                        productName = row.productName,
+                        sku = row.sku,
+                        currentStockQuantity = row.currentStockQuantity,
+                        unitsSold = row.unitsSold,
+                        distinctSalesDates = row.distinctSalesDates,
+                        historyCoverageSufficient = productHistoryCovered
+                    )
+                }
+
+                PredictiveIntelligenceSummary(
+                    forecast = PredictiveIntelligenceEngine.forecast(dailyHistory, futureDays),
+                    productVelocity = PredictiveIntelligenceEngine.estimateProductSalesVelocity(
+                        products = productInputs,
+                        calendarDays = PredictiveIntelligenceEngine.PRODUCT_WINDOW_DAYS
+                    ),
+                    anomalies = PredictiveIntelligenceEngine.detectSalesAnomalies(dailyHistory)
+                )
+            }
+        }.flowOn(Dispatchers.Default)
+
+    /**
+     * Predictive observations use complete local calendar days only. A new committed
+     * transaction invalidates Room flows; the clock re-evaluates at the next local midnight.
+     */
+    private fun predictiveRefreshClock(): Flow<Long> = flow {
+        while (true) {
+            val now = nowProvider()
+            emit(now)
+            val zone = timeZoneProvider()
+            val tomorrow = PredictiveCalendar.shift(
+                PredictiveCalendar.dayAt(now, zone),
+                1,
+                zone
+            )
+            delay((tomorrow.startEpochMillis - now).coerceAtLeast(1_000L))
+        }
+    }
+
+    private data class PredictiveWindow(
+        val nowEpochMillis: Long,
+        val timeZone: TimeZone,
+        val today: PredictiveCalendarDay,
+        val historyLookbackStart: PredictiveCalendarDay,
+        val productWindowStart: PredictiveCalendarDay,
+        val earliestTimestamp: Long?
+    )
 
     override fun observeSalesGrowth(periodType: SalesPeriodType): Flow<SalesGrowthSummary> =
         combine(

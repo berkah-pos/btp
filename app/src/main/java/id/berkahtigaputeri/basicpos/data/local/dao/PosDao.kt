@@ -20,6 +20,23 @@ data class DailySalesGrowthProjection(
     val transactionCount: Long
 )
 
+/** One row per local completed calendar day for predictive analysis. */
+data class DailyPredictiveSalesProjection(
+    val localDate: String,
+    val turnoverRupiah: Long,
+    val transactionCount: Long
+)
+
+/** Current products with matched item sales inside a bounded transaction-time window. */
+data class ProductSalesVelocityProjection(
+    val productId: Long,
+    val productName: String,
+    val sku: String?,
+    val currentStockQuantity: Long,
+    val unitsSold: Long,
+    val distinctSalesDates: Long
+)
+
 @Dao
 interface PosDao {
     @Query("SELECT COUNT(*) FROM products")
@@ -33,6 +50,60 @@ interface PosDao {
 
     @Query("SELECT COUNT(*) FROM sales_transactions")
     fun observeTransactionCount(): Flow<Long>
+
+    @Query("SELECT MIN(createdAtEpochMillis) FROM sales_transactions")
+    fun observeEarliestTransactionTimestamp(): Flow<Long?>
+
+    @Query(
+        """
+        SELECT
+            COALESCE(strftime('%Y-%m-%d', createdAtEpochMillis / 1000, 'unixepoch', 'localtime'), '') AS localDate,
+            COALESCE(SUM(subtotalRupiah - discountRupiah), 0) AS turnoverRupiah,
+            COUNT(*) AS transactionCount
+        FROM sales_transactions
+        WHERE createdAtEpochMillis >= :startInclusive
+          AND createdAtEpochMillis < :endExclusive
+        GROUP BY COALESCE(strftime('%Y-%m-%d', createdAtEpochMillis / 1000, 'unixepoch', 'localtime'), '')
+        ORDER BY localDate ASC
+        """
+    )
+    fun observeDailyPredictiveSalesBetween(
+        startInclusive: Long,
+        endExclusive: Long
+    ): Flow<List<DailyPredictiveSalesProjection>>
+
+    /**
+     * Products are the left-side source: deleted historical product references and null IDs
+     * never become phantom products. The transaction timestamp bounds item attribution.
+     */
+    @Query(
+        """
+        SELECT
+            p.id AS productId,
+            p.name AS productName,
+            p.sku AS sku,
+            p.stockQuantity AS currentStockQuantity,
+            COALESCE(SUM(CASE WHEN st.id IS NOT NULL THEN ti.quantity ELSE 0 END), 0) AS unitsSold,
+            COUNT(DISTINCT CASE
+                WHEN st.id IS NOT NULL
+                THEN strftime('%Y-%m-%d', st.createdAtEpochMillis / 1000, 'unixepoch', 'localtime')
+                ELSE NULL
+            END) AS distinctSalesDates
+        FROM products AS p
+        LEFT JOIN transaction_items AS ti
+            ON ti.productId = p.id
+        LEFT JOIN sales_transactions AS st
+            ON st.id = ti.transactionId
+           AND st.createdAtEpochMillis >= :startInclusive
+           AND st.createdAtEpochMillis < :endExclusive
+        GROUP BY p.id, p.name, p.sku, p.stockQuantity
+        ORDER BY p.name COLLATE NOCASE ASC
+        """
+    )
+    fun observeProductSalesVelocityBetween(
+        startInclusive: Long,
+        endExclusive: Long
+    ): Flow<List<ProductSalesVelocityProjection>>
 
     @Query(
         """SELECT * FROM products
