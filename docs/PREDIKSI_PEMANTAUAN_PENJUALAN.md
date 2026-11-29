@@ -55,7 +55,7 @@ Nominal tetap Long; rata-rata menggunakan BigDecimal dan pembulatan HALF_UP. Pen
 
 Jendela memakai 28 hari kalender lokal lengkap yang berakhir pada hari ini secara eksklusif. Penjualan item diagregasi berdasarkan timestamp transaksi terkait, bukan timestamp produk atau harga katalog sekarang.
 
-Query dimulai dari tabel products aktif dan melakukan join ke transaction_items.productId serta sales_transactions. Karena itu:
+Query dibatasi terlebih dahulu pada transaksi dalam jendela timestamp 28 hari, mengaitkan item melalui transactionId, mengagregasi per productId, lalu melakukan LEFT JOIN ke tabel products aktif. Urutan ini membatasi pemrosesan item ke transaksi dalam rentang analisis, sementara produk tanpa penjualan tetap dapat ditampilkan. Karena itu:
 
 - ID null tidak diagregasi menjadi produk semu.
 - Item historis yang merujuk produk terhapus tidak muncul sebagai produk aktif.
