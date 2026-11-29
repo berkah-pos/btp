@@ -3,6 +3,7 @@ package id.berkahtigaputeri.basicpos
 import android.graphics.Bitmap
 import android.content.ContentValues
 import android.provider.MediaStore
+import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -45,6 +46,12 @@ class PlayStoreScreenshotCaptureTest {
 
     @Test
     fun capturePlayStorePhoneScreenshotsFromRunningApp() {
+        // The headless Google APIs emulator can leave its idle Pixel Launcher process
+        // unresponsive while the POS activity is foregrounded. Stop that background-only
+        // launcher process so its system ANR dialog cannot cover the captured app screens.
+        stopHeadlessEmulatorLauncher()
+        composeRule.waitForIdle()
+
         // Add only the app's explicit sample catalogue. This operation does not seed sales.
         composeRule.onNodeWithTag("nav.products").performClick()
         composeRule.onNodeWithText("Coba dengan data contoh").performClick()
@@ -140,6 +147,13 @@ class PlayStoreScreenshotCaptureTest {
         dao.getAllProductsForBackup()
             .filter { it.sku in sampleSkus }
             .forEach { dao.deleteProduct(it) }
+    }
+
+    private fun stopHeadlessEmulatorLauncher() {
+        val shellOutput = instrumentation.uiAutomation.executeShellCommand(
+            "am force-stop com.google.android.apps.nexuslauncher"
+        )
+        ParcelFileDescriptor.AutoCloseInputStream(shellOutput).use { it.readBytes() }
     }
 
     private fun capture(fileName: String) {
