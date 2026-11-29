@@ -176,17 +176,15 @@ jobs:
       - name: Collect and validate authentic Play Store screenshots
         run: |
           set -euo pipefail
-          TEST_APP_ID="$(python3 -c 'import json; print(json.load(open("app/build/outputs/apk/androidTest/debug/output-metadata.json", encoding="utf-8"))["applicationId"])')"
-          echo "Collecting screenshots from instrumentation APK sandbox: ${TEST_APP_ID}"
-          echo "Installed BERKAH POS packages:"
-          adb shell pm list packages | grep -i 'berkahtigaputeri' || true
-          DEVICE_DIR="files/play-store-screenshots"
-          adb shell run-as "${TEST_APP_ID}" test -d "${DEVICE_DIR}" || {
-            echo "Screenshot directory not found in instrumentation sandbox: ${DEVICE_DIR}"
-            adb shell run-as "${TEST_APP_ID}" find files -maxdepth 3 -type f -name '*.png' -print || true
+          DEVICE_DIR="/sdcard/Pictures/BERKAH_POS_Play_Store"
+          echo "Collecting authentic screenshots from shared MediaStore path: ${DEVICE_DIR}"
+          adb shell test -d "${DEVICE_DIR}" || {
+            echo "Screenshot directory not found: ${DEVICE_DIR}"
+            adb shell find /sdcard/Pictures -maxdepth 3 -type f -name '*.png' -print || true
             exit 1
           }
           mkdir -p play-store-screenshots
+          adb pull "${DEVICE_DIR}/." play-store-screenshots/
           expected_files=(
             "01-ringkasan-usaha.png"
             "02-katalog-produk.png"
@@ -196,14 +194,16 @@ jobs:
             "06-riwayat-transaksi.png"
             "07-detail-struk.png"
           )
-          for file in "${expected_files[@]}"; do
-            echo "Pulling ${file}"
-            adb exec-out run-as "${TEST_APP_ID}" cat "${DEVICE_DIR}/${file}" > "play-store-screenshots/${file}"
-            test -s "play-store-screenshots/${file}" || {
-              echo "Screenshot transfer produced an empty file: ${file}"
-              exit 1
-            }
-          done
+          actual_files="$(find play-store-screenshots -maxdepth 1 -type f -name '*.png' -printf '%f\n' | sort)"
+          expected_list="$(printf '%s\n' "${expected_files[@]}" | sort)"
+          if [ "${actual_files}" != "${expected_list}" ]; then
+            echo "Screenshot set mismatch."
+            echo "Expected:"
+            printf '%s\n' "${expected_list}"
+            echo "Actual:"
+            printf '%s\n' "${actual_files}"
+            exit 1
+          fi
           python3 - <<'PY'
           from pathlib import Path
           import struct
