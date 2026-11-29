@@ -103,7 +103,7 @@ object PredictiveIntelligenceEngine {
             candidateScores = candidateScores,
             explanation = when (selected.method) {
                 SalesForecastMethod.SEASONAL_NAIVE ->
-                    "Setiap hari menggunakan omzet pada hari yang sama di minggu sebelumnya. Metode dipilih berdasarkan MAE terendah pada backtesting kronologis."
+                    "Setiap hari menggunakan observasi lengkap terakhir dengan hari lokal yang sama; hari berjalan yang belum lengkap tidak digunakan. Metode dipilih berdasarkan MAE terendah pada backtesting kronologis."
                 SalesForecastMethod.RECENT_WEEKDAY_MEDIAN ->
                     "Setiap hari menggunakan median maksimal delapan observasi terbaru pada hari lokal yang sama. Metode dipilih berdasarkan MAE terendah pada backtesting kronologis."
                 SalesForecastMethod.TRAILING_7_DAY_AVERAGE ->
@@ -136,10 +136,12 @@ object PredictiveIntelligenceEngine {
         return futureDays.mapIndexed { index, target ->
             val estimate = when (method) {
                 SalesForecastMethod.SEASONAL_NAIVE -> {
-                    require(training.size >= FORECAST_HORIZON_DAYS) {
-                        "Baseline musiman-naif memerlukan tujuh hari pelatihan."
-                    }
-                    BigDecimal.valueOf(training[training.size - FORECAST_HORIZON_DAYS + index].turnoverRupiah)
+                    val previousCompletedWeekday = training.lastOrNull {
+                        it.day.dayOfWeek == target.dayOfWeek
+                    } ?: throw IllegalArgumentException(
+                        "Tidak ada observasi lengkap untuk hari lokal yang sama."
+                    )
+                    BigDecimal.valueOf(previousCompletedWeekday.turnoverRupiah)
                 }
                 SalesForecastMethod.RECENT_WEEKDAY_MEDIAN -> {
                     val weekdayValues = training.asSequence()
