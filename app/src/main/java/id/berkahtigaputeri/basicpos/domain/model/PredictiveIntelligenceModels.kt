@@ -20,7 +20,7 @@ enum class SalesForecastStatus {
 }
 
 enum class SalesForecastMethod(val label: String) {
-    SEASONAL_NAIVE("Musiman-naif — hari yang sama pada minggu sebelumnya"),
+    SEASONAL_NAIVE("Musiman-naif — observasi lengkap terakhir pada hari yang sama"),
     RECENT_WEEKDAY_MEDIAN("Median terbaru untuk hari yang sama"),
     TRAILING_7_DAY_AVERAGE("Rata-rata bergerak tujuh hari")
 }
