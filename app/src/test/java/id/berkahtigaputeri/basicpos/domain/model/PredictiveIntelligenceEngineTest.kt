@@ -37,7 +37,8 @@ class PredictiveIntelligenceEngineTest {
         }
 
     private fun future(): List<PredictiveCalendarDay> =
-        (56 until 63).map(::day)
+        // Day 56 represents the incomplete current day and is excluded from analysis.
+        (57 until 64).map(::day)
 
     @Test
     fun emptyShortAndDiscontinuousHistoryReturnInsufficientState() {
