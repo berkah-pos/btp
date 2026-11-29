@@ -149,8 +149,7 @@ class PlayStoreScreenshotCaptureTest {
         val bitmap: Bitmap = instrumentation.uiAutomation.takeScreenshot()
             ?: error("Android UI screenshot capture returned null for $fileName")
         val targetDirectory = File(
-            instrumentation.targetContext.getExternalFilesDir(null)
-                ?: error("App external files directory is unavailable"),
+            instrumentation.targetContext.filesDir,
             "play-store-screenshots"
         )
         check(targetDirectory.mkdirs() || targetDirectory.isDirectory) {
