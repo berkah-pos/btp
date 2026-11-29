@@ -22,8 +22,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlinx.coroutines.runBlocking
-import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Captures genuine BERKAH POS UI screens from the API 36 Android emulator.
