@@ -443,11 +443,19 @@ object PredictiveIntelligenceEngine {
         futureDays: List<PredictiveCalendarDay>
     ): Boolean {
         if (futureDays.size != FORECAST_HORIZON_DAYS || history.isEmpty()) return false
-        var previous = history.last().day.ordinal
-        return futureDays.all { day ->
-            val valid = previous != Long.MAX_VALUE && day.ordinal == previous + 1L
-            previous = day.ordinal
-            valid
+        // The current local day is intentionally excluded from both history and forecast.
+        // Therefore the next complete forecast day is two calendar days after the last
+        // completed historical observation (yesterday -> today -> tomorrow).
+        val lastCompletedOrdinal = history.last().day.ordinal
+        if (lastCompletedOrdinal > Long.MAX_VALUE - 2L) return false
+        var expectedOrdinal = lastCompletedOrdinal + 2L
+        for (index in futureDays.indices) {
+            if (futureDays[index].ordinal != expectedOrdinal) return false
+            if (index < futureDays.lastIndex) {
+                if (expectedOrdinal == Long.MAX_VALUE) return false
+                expectedOrdinal++
+            }
         }
+        return true
     }
 }
