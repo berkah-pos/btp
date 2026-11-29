@@ -94,7 +94,7 @@ BTP_SAAS_URL tetap kosong secara default. BTP_SUPPORT_EMAIL dapat mengganti emai
 
 - [Arsitektur](docs/ARSITEKTUR.md)
 - [Kebijakan Privasi — draf](docs/PRIVACY_POLICY.md)
-- [Syarat dan Ketentuan — draf](docs/TERMS_OF_SERVICE.md)
+- [Syarat dan Ketentuan](docs/TERMS_OF_SERVICE.md)
 - [Google Play checklist](docs/PLAY_STORE_CHECKLIST.md)
 - [Data Safety source review](docs/DATA_SAFETY_REVIEW.md)
 - [Release process](docs/RELEASE_PROCESS.md)
