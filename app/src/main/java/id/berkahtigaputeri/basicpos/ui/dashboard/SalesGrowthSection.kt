@@ -3,6 +3,8 @@ package id.berkahtigaputeri.basicpos.ui.dashboard
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +21,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -234,6 +238,10 @@ private fun SalesGrowthCandleItem(
     onClick: () -> Unit
 ) {
     val color = growthColor(candle.comparisonState)
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(selected) {
+        if (selected) bringIntoViewRequester.bringIntoView()
+    }
     val description = buildString {
         append("Periode ${candleLabel(candle, periodType)}. Open ")
         append(Rupiah.from(candle.openSalesAmountRupiah).formatIdr())
@@ -245,7 +253,9 @@ private fun SalesGrowthCandleItem(
         append(formatGrowth(candle))
     }
     Surface(
-        modifier = Modifier.width(64.dp)
+        modifier = Modifier
+            .bringIntoViewRequester(bringIntoViewRequester)
+            .width(64.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(
                 role = Role.Button,
