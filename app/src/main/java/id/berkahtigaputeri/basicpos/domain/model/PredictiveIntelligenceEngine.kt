@@ -383,11 +383,13 @@ object PredictiveIntelligenceEngine {
                             SalesAnomalyMetric.TURNOVER -> current.turnoverRupiah
                             SalesAnomalyMetric.TRANSACTION_COUNT -> current.transactionCount
                         }
-                        val score = BigDecimal.valueOf(observed)
+                        val scoreNumerator = BigDecimal.valueOf(observed)
                             .subtract(center)
                             .multiply(modifiedZMultiplier)
-                            .divide(mad, 8, RoundingMode.HALF_UP)
-                        if (score.abs().compareTo(modifiedZThreshold) > 0) {
+                        val score = scoreNumerator.divide(mad, 8, RoundingMode.HALF_UP)
+                        // Compare the exact numerator before rounding the displayed score.
+                        // This preserves the strict > 3.5 boundary even for values very close to it.
+                        if (scoreNumerator.abs().compareTo(mad.multiply(modifiedZThreshold)) > 0) {
                             candidates.add(
                                 SalesAnomalyCandidate(
                                     day = current.day,
