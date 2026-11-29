@@ -329,13 +329,13 @@ private fun SalesGrowthCandleDetails(
             )
             if (candle.hasCommonElapsedCutoff) {
                 Text(
-                    "Perbandingan memakai durasi bersama hingga batas hari yang sama pada kedua bulan.",
+                    "Cutoff bersama: pembanding berakhir ${formatInstant(candle.comparisonEndExclusiveEpochMillis)}; periode terpilih berakhir ${formatInstant(candle.selectedEndExclusiveEpochMillis)}.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else if (candle.isCurrentPeriodIncomplete) {
                 Text(
-                    "Periode sedang berjalan; kedua rentang dibatasi pada waktu lokal yang setara.",
+                    "Cutoff setara: pembanding berakhir ${formatInstant(candle.comparisonEndExclusiveEpochMillis)}; periode terpilih berakhir ${formatInstant(candle.selectedEndExclusiveEpochMillis)}.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -433,7 +433,7 @@ private fun formatAverage(value: BigDecimal?): String {
 }
 
 private fun formatInstant(epochMillis: Long): String =
-    SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.forLanguageTag("id-ID"))
+    SimpleDateFormat("dd MMM yyyy, HH:mm:ss.SSS", Locale.forLanguageTag("id-ID"))
         .format(Date(epochMillis))
 
 private fun candleLabel(candle: SalesGrowthCandle, periodType: SalesPeriodType): String = when (periodType) {

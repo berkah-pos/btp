@@ -4,7 +4,8 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
-import kotlinx.coroutines.Channel
+import id.berkahtigaputeri.basicpos.data.local.dao.DailySalesGrowthProjection
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first

@@ -3,12 +3,11 @@ package id.berkahtigaputeri.basicpos.ui.dashboard
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -34,7 +33,7 @@ class SalesGrowthChartTest {
             candle(start = 1_800_086_400_000L, open = 120_000L, close = 90_000L),
             candle(start = 1_800_172_800_000L, open = 90_000L, close = 90_000L)
         )
-        var selected by mutableLongStateOf(candles.first().periodStartEpochMillis)
+        var selected by mutableStateOf(candles.first().periodStartEpochMillis)
 
         composeRule.setContent {
             MaterialTheme {
@@ -48,7 +47,8 @@ class SalesGrowthChartTest {
         }
 
         val target = candles[1].periodStartEpochMillis
-        composeRule.onNodeWithTag("sales-growth-candle-$target").assertExists().performClick()
+        composeRule.onNodeWithTag("sales-growth-candle-$target").fetchSemanticsNode()
+        composeRule.onNodeWithTag("sales-growth-candle-$target").performClick()
         composeRule.runOnIdle {
             assertEquals(target, selected)
         }
@@ -77,9 +77,9 @@ class SalesGrowthChartTest {
             }
         }
 
-        composeRule.onNodeWithTag("sales-growth.chart").assertExists()
+        composeRule.onNodeWithTag("sales-growth.chart").fetchSemanticsNode()
         candles.forEach { candle ->
-            composeRule.onNodeWithTag("sales-growth-candle-${candle.periodStartEpochMillis}").assertExists()
+            composeRule.onNodeWithTag("sales-growth-candle-${candle.periodStartEpochMillis}").fetchSemanticsNode()
         }
     }
 
