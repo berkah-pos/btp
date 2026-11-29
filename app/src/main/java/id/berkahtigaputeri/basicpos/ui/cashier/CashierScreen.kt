@@ -91,7 +91,8 @@ fun CashierScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 16.dp)
+                .testTag("cashier.list"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
