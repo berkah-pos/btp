@@ -353,7 +353,7 @@ Jangan mengirim file backup atau data pelanggan melalui email kecuali benar-bena
         )
         LegalDocument.TERMS -> AlertDialog(
             onDismissRequest = { legalDocument = null },
-            title = { Text("Syarat dan Ketentuan — Draf") },
+            title = { Text("Syarat dan Ketentuan — Versi 1.1") },
             text = {
                 Column(
                     modifier = Modifier
@@ -362,35 +362,58 @@ Jangan mengirim file backup atau data pelanggan melalui email kecuali benar-bena
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        """Status: DRAF — perlu pemeriksaan dan persetujuan pengelola.
+                        """BERKAH POS — Syarat dan Ketentuan
+Versi 1.1 — berlaku 30 November 2026.
+Pengelola: Berkah Tiga Puteri.
+Website resmi: https://berkahtigaputeri.co.id/.
 
-1. Ruang lingkup
-BERKAH POS adalah aplikasi pencatatan kasir lokal yang dapat digunakan tanpa akun atau server.
+Harap membaca ketentuan ini sebelum menggunakan aplikasi. Jika Anda tidak menyetujuinya, hentikan penggunaan aplikasi.
+
+1. Pengelola dan ruang lingkup
+BERKAH POS dikelola oleh Berkah Tiga Puteri. Ketentuan ini berlaku untuk versi Android yang menyediakan fungsi Point of Sale lokal, termasuk pengelolaan produk dan stok, pencatatan transaksi, pembayaran, struk, dan analisis penjualan pada perangkat. Aplikasi saat ini dapat digunakan tanpa akun atau backend. Ketentuan ini tidak membentuk perjanjian langganan atau pembelian layanan. Layanan online atau SaaS di masa mendatang memerlukan ketentuan khusus sebelum digunakan.
 
 2. Tanggung jawab pengguna
-Pengguna bertanggung jawab atas ketepatan nama produk, harga, stok, pajak, diskon, dan nominal pembayaran yang dimasukkan.
+Pengguna bertanggung jawab atas kebenaran data produk, SKU, harga, stok, pajak, diskon, jumlah barang, pembayaran, profil toko, dan transaksi. Periksa transaksi sebelum menyelesaikan pembayaran. Pengguna tetap bertanggung jawab atas pembukuan, pajak, kewajiban kepada konsumen, dan kepatuhan usaha. BERKAH POS bukan pengganti penasihat hukum, konsultan pajak, atau akuntan. Pengguna hanya boleh memproses data pribadi jika memiliki dasar dan kewenangan yang diperlukan serta memenuhi kewajiban pemberitahuan dan pemrosesan menurut hukum.
 
-3. Backup dan pemulihan
-Backup JSON dapat berisi profil, katalog, stok, transaksi, rincian struk, dan ambang stok rendah. File tidak dienkripsi oleh aplikasi. Pengguna bertanggung jawab menyimpan backup secara aman dan memeriksa file sebelum membagikannya. Restore mengganti data lokal setelah validasi berhasil.
+3. Penyimpanan data dan backup
+Data POS disimpan secara lokal pada perangkat. Pengelola tidak menerima salinan data POS pada server dan tidak dapat melihat, mengubah, atau memulihkannya dari jarak jauh. Backup JSON dapat berisi profil toko, kategori, produk, stok, transaksi, snapshot identitas toko, rincian struk, dan preferensi. File backup tidak dienkripsi oleh aplikasi. Pengguna bertanggung jawab menyimpan file dengan aman, membatasi akses, menguji pemulihan, dan menghapus salinan yang tidak diperlukan. Data yang tidak memiliki backup dapat hilang akibat kerusakan perangkat, reset, penghapusan aplikasi, atau kegagalan penyimpanan.
 
-4. Batas penggunaan
-Aplikasi tidak menggantikan kewajiban pembukuan, perpajakan, perlindungan konsumen, atau ketentuan usaha yang berlaku.
+4. Analisis dan informasi penjualan
+Dashboard, Insight Penjualan, Sales Growth Candle, prediksi omzet, sales velocity, estimasi cakupan stok, dan kandidat anomali dihitung secara deterministik di perangkat. Analisis bukan model machine learning terlatih atau layanan AI generatif eksternal. Hasilnya adalah informasi bantu, bukan jaminan hasil usaha, saran pembelian, tanggal pasti stok habis, atau bukti kecurangan. Kandidat anomali harus diperiksa pengguna. Omzet analitik dihitung setelah diskon dan sebelum pajak; bukan laba atau laba bersih dan belum memperhitungkan retur/refund yang tidak tercatat.
 
-5. Ketersediaan dan kehilangan data
-Pengembang tidak menjamin aplikasi bebas gangguan pada semua perangkat. Pengguna bertanggung jawab membuat dan menguji backup. Data yang tidak dibackup dapat hilang akibat kerusakan, reset, atau penghapusan aplikasi.
+5. Penggunaan yang diperbolehkan
+Gunakan aplikasi secara sah. Jangan mengganggu keamanan atau integritas aplikasi, memperoleh akses tanpa kewenangan, menyebarkan kode berbahaya, atau melanggar hak pihak lain maupun peraturan. Ketentuan ini tidak membatasi hak pengguna yang tidak dapat dikesampingkan oleh hukum, termasuk hak konsumen.
 
-6. Layanan SaaS
-Informasi SaaS BERKAH TIGA PUTERI bersifat informatif. Dokumen ini tidak mengaktifkan pembayaran atau langganan.
+6. Hak kekayaan intelektual
+Nama BERKAH POS, identitas Pengelola, desain, tampilan, teks, materi, dan komponen aplikasi dimiliki Pengelola atau pemegang hak masing-masing. Pengguna memperoleh hak terbatas dan tidak eksklusif untuk menggunakan aplikasi sesuai fungsi yang disediakan. Penggunaan di luar izin hukum atau persetujuan tertulis tidak diperbolehkan.
 
-7. Kontak
-Pemilik dan pengelola aplikasi: Berkah Tiga Puteri.
-Email resmi untuk dukungan dan pertanyaan privasi: admin@berkahtigaputeri.co.id.
-Telepon resmi: ${BuildConfig.SUPPORT_PHONE}.
-Website resmi: https://berkahtigaputeri.co.id/."""
+7. Ketersediaan dan layanan pihak ketiga
+Pengelola dapat memperbarui, memelihara, mengubah, atau menghentikan fitur untuk alasan operasional, keamanan, atau pengembangan. Aplikasi tidak dijamin selalu bebas gangguan pada semua perangkat dan kondisi. Jika pengguna memilih berbagi struk, konten diteruskan ke aplikasi penerima pilihannya. Aplikasi pihak ketiga tunduk pada ketentuan dan kebijakan penyedianya.
+
+8. Batas tanggung jawab
+Sepanjang diperbolehkan hukum, Pengelola tidak bertanggung jawab atas keputusan usaha yang hanya didasarkan pada estimasi yang belum diverifikasi, kesalahan data masukan pengguna, atau kehilangan backup di luar penguasaan Pengelola. Ketentuan ini tidak menghapus tanggung jawab yang tidak boleh dikesampingkan hukum, termasuk hak konsumen.
+
+9. Hukum dan penyelesaian perselisihan
+Ketentuan ini ditafsirkan berdasarkan hukum Republik Indonesia. Para pihak dapat terlebih dahulu mengupayakan musyawarah melalui kanal kontak resmi. Jika tidak tercapai kesepakatan, penyelesaian dapat ditempuh melalui lembaga atau pengadilan yang berwenang sesuai peraturan perundang-undangan. Hak untuk mengajukan pengaduan atau upaya hukum tetap berlaku.
+
+10. Perubahan ketentuan
+Pengelola dapat memperbarui ketentuan jika aplikasi atau peraturan berubah. Versi dan tanggal berlaku terbaru dicantumkan pada dokumentasi resmi. Penggunaan setelah perubahan dipublikasikan berarti pengguna melanjutkan penggunaan berdasarkan ketentuan terbaru, dengan tetap memperhatikan hak yang dilindungi hukum.
+
+11. Kontak resmi
+Pengelola: Berkah Tiga Puteri.
+Email: admin@berkahtigaputeri.co.id.
+Telepon: ${BuildConfig.SUPPORT_PHONE}.
+Website: https://berkahtigaputeri.co.id/.
+Alamat korespondensi tidak dipublikasikan pada halaman kontak resmi. Gunakan email atau telepon di atas untuk korespondensi."""
                     )
                 }
             },
             confirmButton = {
+                TextButton(onClick = { uriHandler.openUri("https://berkahtigaputeri.co.id/syarat-ketentuan/") }) {
+                    Text("Baca versi lengkap")
+                }
+            },
+            dismissButton = {
                 TextButton(onClick = { legalDocument = null }) { Text("Tutup") }
             }
         )

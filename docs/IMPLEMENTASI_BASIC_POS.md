@@ -49,7 +49,7 @@ Data toko, produk, kategori, SKU, harga, stok, transaksi, item struk, dan prefer
 
 Ekspor backup dilakukan setelah pengguna memilih lokasi. JSON **tidak dienkripsi oleh aplikasi**; file dapat berisi seluruh data toko dan riwayat transaksi, sehingga harus disimpan di tempat aman. Berbagi struk diteruskan melalui chooser Android ke aplikasi yang dipilih pengguna.
 
-Privacy Policy dan Terms di repo tetap draf. Sebelum publikasi, lengkapi pengendali legal, alamat korespondensi, kontak privasi/dukungan, dan URL HTTPS publik. Data Safety form harus sesuai binary final dan semua SDK transitif; dokumen review bukan pengganti form Play Console.
+Dokumen Syarat dan Ketentuan versi 1.1 telah difinalisasi pada `docs/TERMS_OF_SERVICE.md` dan dipublikasikan di https://berkahtigaputeri.co.id/syarat-ketentuan/. Kebijakan Privasi dalam repository Android ini masih berupa draf; gunakan kebijakan privasi publik versi terbaru pada website sampai dokumen internal diselaraskan. Data Safety form tetap harus sesuai binary final dan seluruh SDK transitif; dokumen review bukan pengganti form Play Console. Data Safety form harus sesuai binary final dan semua SDK transitif; dokumen review bukan pengganti form Play Console.
 
 ## 5. Struktur proyek saat ini
 
