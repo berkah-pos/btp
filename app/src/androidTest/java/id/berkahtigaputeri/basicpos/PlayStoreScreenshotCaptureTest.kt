@@ -9,9 +9,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performTextInput
-import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -77,7 +77,7 @@ class PlayStoreScreenshotCaptureTest {
         composeRule.onNodeWithTag("cashier.list")
             .performScrollToNode(hasTestTag("cashier.paid"))
         composeRule.onNodeWithTag("cashier.paid").performTextInput("20000")
-        pressBack()
+        composeRule.onNodeWithTag("cashier.paid").performImeAction()
         composeRule.waitForIdle()
         capture("04-pembayaran.png")
 
