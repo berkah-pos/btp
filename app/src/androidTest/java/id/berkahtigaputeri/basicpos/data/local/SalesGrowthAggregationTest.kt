@@ -5,6 +5,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
 import id.berkahtigaputeri.basicpos.data.local.dao.DailySalesGrowthProjection
+import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
+import id.berkahtigaputeri.basicpos.domain.model.CheckoutLine
+import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
+import id.berkahtigaputeri.basicpos.domain.model.Product
+import id.berkahtigaputeri.basicpos.domain.model.SalesGrowthSummary
+import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
+import java.util.TimeZone
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.collect
@@ -86,6 +93,56 @@ class SalesGrowthAggregationTest {
             assertEquals(13_000L, updated.single().salesAmountRupiah)
             assertEquals(1L, updated.single().transactionCount)
             assertEquals(1, updated.single().cutoffSegment)
+        } finally {
+            job.cancelAndJoin()
+            emissions.close()
+        }
+    }
+
+
+    @Test
+    fun repositoryRefreshesGrowthWindowImmediatelyAfterCheckout() = runBlocking {
+        val repository = PosRepositoryImpl(
+            database = database,
+            nowProvider = { System.currentTimeMillis() },
+            timeZoneProvider = { TimeZone.getDefault() }
+        )
+        repository.saveProduct(
+            Product(
+                name = "Produk uji pertumbuhan",
+                priceRupiah = 1_000L,
+                stockQuantity = 5L
+            )
+        )
+        val product = repository.observeProducts().first().single()
+        val emissions = Channel<SalesGrowthSummary>(Channel.UNLIMITED)
+        val job = launch {
+            repository.observeSalesGrowth(SalesPeriodType.DAILY)
+                .collect { emissions.send(it) }
+        }
+
+        try {
+            val initial = withTimeout(5_000L) { emissions.receive() }
+            assertEquals(0L, initial.candles.last().closeTransactionCount)
+
+            repository.checkout(
+                CheckoutRequest(
+                    lines = listOf(CheckoutLine(productId = product.id, quantity = 1L)),
+                    discountRupiah = 100L,
+                    taxRupiah = 50L,
+                    paidRupiah = 950L
+                )
+            )
+
+            val updated = withTimeout(5_000L) {
+                var candidate: SalesGrowthSummary
+                do {
+                    candidate = emissions.receive()
+                } while (candidate.candles.last().closeTransactionCount != 1L)
+                candidate
+            }
+            assertEquals(900L, updated.candles.last().closeSalesAmountRupiah)
+            assertEquals(1L, updated.candles.last().closeTransactionCount)
         } finally {
             job.cancelAndJoin()
             emissions.close()
