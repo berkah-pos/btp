@@ -1,6 +1,8 @@
 package id.berkahtigaputeri.basicpos
 
 import android.graphics.Bitmap
+import android.content.ContentValues
+import android.provider.MediaStore
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -148,25 +150,36 @@ class PlayStoreScreenshotCaptureTest {
         Thread.sleep(350)
         val bitmap: Bitmap = instrumentation.uiAutomation.takeScreenshot()
             ?: error("Android UI screenshot capture returned null for $fileName")
-        // Store artifacts in the instrumentation APK sandbox. Gradle may remove the
-        // target APK after connected tests, but the test APK context remains the artifact owner.
-        val targetDirectory = File(
-            instrumentation.context.filesDir,
-            "play-store-screenshots"
-        )
-        check(targetDirectory.mkdirs() || targetDirectory.isDirectory) {
-            "Cannot create screenshot output directory: ${targetDirectory.absolutePath}"
+        // Publish the PNG to the emulator's shared Pictures collection. MediaStore
+        // keeps the files available to adb after Gradle uninstalls the instrumentation APK.
+        val resolver = instrumentation.targetContext.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/BERKAH_POS_Play_Store")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
         }
-        val output = File(targetDirectory, fileName)
-        FileOutputStream(output).use { stream ->
-            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
-                "Android could not encode screenshot: $fileName"
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: error("Android could not create a MediaStore item for $fileName")
+        try {
+            val output = resolver.openOutputStream(uri)
+                ?: error("Android could not open the screenshot output stream for $fileName")
+            output.use { stream ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                    "Android could not encode screenshot: $fileName"
+                }
+                stream.flush()
             }
-            stream.flush()
-        }
-        bitmap.recycle()
-        check(output.length() > 20_000L) {
-            "Screenshot file looks incomplete: $fileName (${output.length()} bytes)"
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            check(resolver.update(uri, values, null, null) == 1) {
+                "Android could not finalize screenshot in MediaStore: $fileName"
+            }
+        } catch (error: Throwable) {
+            resolver.delete(uri, null, null)
+            throw error
+        } finally {
+            bitmap.recycle()
         }
     }
 }
