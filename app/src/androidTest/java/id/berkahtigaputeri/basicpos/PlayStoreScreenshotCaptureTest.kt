@@ -1,7 +1,6 @@
 package id.berkahtigaputeri.basicpos
 
 import android.graphics.Bitmap
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -13,9 +12,12 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.FileOutputStream
 
@@ -34,6 +36,11 @@ class PlayStoreScreenshotCaptureTest {
     private val instrumentation
         get() = InstrumentationRegistry.getInstrumentation()
 
+    private val testApplication: BerkahPosTestApplication
+        get() = instrumentation.targetContext.applicationContext as BerkahPosTestApplication
+
+    private val sampleSkus = setOf("CONTOH-001", "CONTOH-002", "CONTOH-003")
+
     @Test
     fun capturePlayStorePhoneScreenshotsFromRunningApp() {
         // Add only the app's explicit sample catalogue. This operation does not seed sales.
@@ -45,8 +52,13 @@ class PlayStoreScreenshotCaptureTest {
             composeRule.onAllNodesWithTag("product.card.CONTOH-001")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onAllNodesWithTag("product.card.CONTOH-002").assertCountEquals(1)
-        composeRule.onAllNodesWithTag("product.card.CONTOH-003").assertCountEquals(1)
+        // LazyColumn composes only visible rows. Verify all three rows in the isolated database,
+        // while the capture shows the first real catalogue card on screen.
+        val seededProducts = runBlocking {
+            testApplication.instrumentationDatabase.posDao().getAllProductsForBackup()
+                .count { it.sku in sampleSkus }
+        }
+        assertEquals(3, seededProducts)
         capture("02-katalog-produk.png")
 
         // Add one sample product to the cart and capture the real cashier workflow.
@@ -96,6 +108,32 @@ class PlayStoreScreenshotCaptureTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         capture("01-ringkasan-usaha.png")
+    }
+
+    @After
+    fun removeOnlyThisCaptureTestData() = runBlocking {
+        // The instrumentation runner provides a dedicated test database, never a user database.
+        val database = testApplication.instrumentationDatabase
+        val dao = database.posDao()
+        val sampleSaleIds = dao.getAllTransactionItemsForBackup()
+            .filter { it.skuSnapshot in sampleSkus }
+            .map { it.transactionId }
+            .distinct()
+
+        sampleSaleIds.forEach { saleId ->
+            database.openHelper.writableDatabase.execSQL(
+                "DELETE FROM transaction_items WHERE transactionId = ?",
+                arrayOf(saleId)
+            )
+            database.openHelper.writableDatabase.execSQL(
+                "DELETE FROM sales_transactions WHERE id = ?",
+                arrayOf(saleId)
+            )
+        }
+
+        dao.getAllProductsForBackup()
+            .filter { it.sku in sampleSkus }
+            .forEach { dao.deleteProduct(it) }
     }
 
     private fun capture(fileName: String) {
