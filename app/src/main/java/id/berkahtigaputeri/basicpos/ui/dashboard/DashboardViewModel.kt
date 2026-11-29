@@ -33,7 +33,8 @@ sealed interface SalesGrowthUiState {
 
     data class Empty(
         val summary: SalesGrowthSummary,
-        val selectedCandle: SalesGrowthCandle
+        val selectedCandle: SalesGrowthCandle,
+        val selectedInsight: SalesInsightResult
     ) : SalesGrowthUiState
 
     data class Error(val message: String) : SalesGrowthUiState
