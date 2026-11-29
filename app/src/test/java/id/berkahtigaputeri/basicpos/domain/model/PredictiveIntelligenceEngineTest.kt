@@ -108,6 +108,22 @@ class PredictiveIntelligenceEngineTest {
     }
 
     @Test
+    fun seasonalNaiveSkipsIncompleteCurrentDayAndUsesLatestCompletedWeekday() {
+        val result = PredictiveIntelligenceEngine.forecastWeek(
+            SalesForecastMethod.SEASONAL_NAIVE,
+            history(turnover = { index -> index.toLong() * 1_000L }),
+            future()
+        )
+
+        // The final forecast weekday would match the incomplete current day (index 56),
+        // so it must use the latest completed observation two weeks earlier (index 49).
+        assertEquals(
+            listOf(50_000L, 51_000L, 52_000L, 53_000L, 54_000L, 55_000L, 49_000L),
+            result
+        )
+    }
+
+    @Test
     fun weekdayMedianUsesTheLatestSameWeekdayObservationsAndRoundsHalfUp() {
         val training = history(28, turnover = { index ->
             when (index) {
