@@ -176,12 +176,14 @@ jobs:
       - name: Collect and validate authentic Play Store screenshots
         run: |
           set -euo pipefail
-          APP_ID="$(python3 -c 'import json; print(json.load(open("app/build/outputs/apk/debug/output-metadata.json", encoding="utf-8"))["applicationId"])')"
-          echo "Collecting screenshots from debug application ID via run-as: ${APP_ID}"
+          TEST_APP_ID="$(python3 -c 'import json; print(json.load(open("app/build/outputs/apk/androidTest/debug/output-metadata.json", encoding="utf-8"))["applicationId"])')"
+          echo "Collecting screenshots from instrumentation APK sandbox: ${TEST_APP_ID}"
+          echo "Installed BERKAH POS packages:"
+          adb shell pm list packages | grep -i 'berkahtigaputeri' || true
           DEVICE_DIR="files/play-store-screenshots"
-          adb shell run-as "${APP_ID}" test -d "${DEVICE_DIR}" || {
-            echo "Screenshot directory not found in app sandbox: ${DEVICE_DIR}"
-            adb shell run-as "${APP_ID}" find files -maxdepth 3 -type f -name '*.png' -print || true
+          adb shell run-as "${TEST_APP_ID}" test -d "${DEVICE_DIR}" || {
+            echo "Screenshot directory not found in instrumentation sandbox: ${DEVICE_DIR}"
+            adb shell run-as "${TEST_APP_ID}" find files -maxdepth 3 -type f -name '*.png' -print || true
             exit 1
           }
           mkdir -p play-store-screenshots
@@ -196,7 +198,7 @@ jobs:
           )
           for file in "${expected_files[@]}"; do
             echo "Pulling ${file}"
-            adb exec-out run-as "${APP_ID}" cat "${DEVICE_DIR}/${file}" > "play-store-screenshots/${file}"
+            adb exec-out run-as "${TEST_APP_ID}" cat "${DEVICE_DIR}/${file}" > "play-store-screenshots/${file}"
             test -s "play-store-screenshots/${file}" || {
               echo "Screenshot transfer produced an empty file: ${file}"
               exit 1
