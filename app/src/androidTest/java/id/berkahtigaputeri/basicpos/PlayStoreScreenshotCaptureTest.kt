@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performTextInput
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -72,13 +74,17 @@ class PlayStoreScreenshotCaptureTest {
         capture("03-kasir-keranjang.png")
 
         // Enter payment through the real UI. Hide the keyboard before capturing.
-        composeRule.onNodeWithTag("cashier.paid").performScrollTo().performTextInput("20000")
+        composeRule.onNodeWithTag("cashier.list")
+            .performScrollToNode(hasTestTag("cashier.paid"))
+        composeRule.onNodeWithTag("cashier.paid").performTextInput("20000")
         pressBack()
         composeRule.waitForIdle()
         capture("04-pembayaran.png")
 
         // Complete one genuine checkout in the isolated instrumentation database.
-        composeRule.onNodeWithTag("cashier.checkout").performScrollTo().assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("cashier.list")
+            .performScrollToNode(hasTestTag("cashier.checkout"))
+        composeRule.onNodeWithTag("cashier.checkout").assertIsEnabled().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithTag("cashier.receipt.title")
                 .fetchSemanticsNodes().isNotEmpty()
