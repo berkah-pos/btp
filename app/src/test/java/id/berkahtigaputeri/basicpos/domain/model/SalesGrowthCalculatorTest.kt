@@ -112,7 +112,8 @@ class SalesGrowthCalculatorTest {
 
     @Test
     fun salesOnlyInOpenComparisonRemainVisibleAndMakeHistoryAvailable() {
-        val start = 1_800_000_000_000L
+        // UTC midnight: Open and Close must occupy adjacent local calendar dates.
+        val start = 1_799_971_200_000L
         val end = start + 86_400_000L
         val window = SalesPeriodWindow(
             periodStartEpochMillis = start,

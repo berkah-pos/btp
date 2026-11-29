@@ -110,7 +110,7 @@ class PlayStoreScreenshotCaptureTest {
         // Finish with the business dashboard populated by that same checkout.
         composeRule.onNodeWithTag("nav.dashboard").performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onAllNodesWithText("Penjualan hari ini")
+            composeRule.onAllNodesWithText("Total nilai transaksi hari ini (termasuk pajak)")
                 .fetchSemanticsNodes().isNotEmpty()
         }
         capture("01-ringkasan-usaha.png")
