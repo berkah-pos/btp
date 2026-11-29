@@ -35,7 +35,7 @@ Riwayat harian dibatasi sampai 365 hari. Tanggal transaksi paling awal dikeluark
 
 ### Kandidat metode
 
-1. **Seasonal-naive:** omzet pada hari yang sama di minggu sebelumnya.
+1. **Seasonal-naive:** observasi lengkap terakhir dengan weekday yang sama. Untuk enam hari pertama, ini biasanya observasi pada minggu sebelumnya; jika weekday terakhir bertepatan dengan hari berjalan yang belum lengkap, gunakan observasi lengkap sebelumnya dan jangan memasukkan hari berjalan.
 2. **Median weekday terbaru:** median hingga delapan observasi pelatihan terbaru pada weekday lokal yang sama.
 3. **Rata-rata bergerak tujuh hari:** rata-rata tujuh observasi kalender lengkap terakhir.
 
