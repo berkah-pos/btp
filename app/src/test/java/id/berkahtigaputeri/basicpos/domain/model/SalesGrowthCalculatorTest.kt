@@ -93,7 +93,7 @@ class SalesGrowthCalculatorTest {
 
     @Test
     fun aggregateRangeFailsClosedOnLongOverflow() {
-        val start = 1_800_000_000_000L
+        val start = 1_799_971_200_000L
         val end = start + 86_400_000L
         val rows = listOf(
             SalesDailyAggregate("2027-01-15", 0, Long.MAX_VALUE, 1L),

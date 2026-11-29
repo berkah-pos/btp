@@ -120,8 +120,8 @@ class SalesPeriodCalculatorTest {
             SalesPeriodType.MONTHLY, at("2026-11-29 17:00"), timeZone = zone
         )
         assertEquals(12, windows.size)
-        assertEquals(at("2025-11-01 00:00"), windows.first().periodStartEpochMillis)
-        assertEquals(at("2025-10-01 00:00"), windows.first().comparisonStartEpochMillis)
+        assertEquals(at("2025-12-01 00:00"), windows.first().periodStartEpochMillis)
+        assertEquals(at("2025-11-01 00:00"), windows.first().comparisonStartEpochMillis)
         assertEquals(at("2026-11-01 00:00"), windows.last().periodStartEpochMillis)
     }
 
