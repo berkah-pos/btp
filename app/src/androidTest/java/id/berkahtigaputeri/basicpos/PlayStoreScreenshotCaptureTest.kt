@@ -17,12 +17,15 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlinx.coroutines.runBlocking
+import java.util.Calendar
 
 /**
  * Captures genuine BERKAH POS UI screens from the API 36 Android emulator.
@@ -120,6 +123,14 @@ class PlayStoreScreenshotCaptureTest {
             composeRule.onAllNodesWithText("Total nilai transaksi hari ini (termasuk pajak)")
                 .fetchSemanticsNodes().isNotEmpty()
         }
+
+        // Populate historical comparisons only in this isolated screenshot-test database.
+        // The dates are relative to the device's current local calendar, never hard-coded.
+        runBlocking { seedHistoricalSalesForGrowth() }
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText("+25,0%")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         capture("01-ringkasan-usaha.png")
 
         // Capture the full Sales Growth Intelligence card as a dedicated feature image.
@@ -156,6 +167,55 @@ class PlayStoreScreenshotCaptureTest {
         dao.getAllProductsForBackup()
             .filter { it.sku in sampleSkus }
             .forEach { dao.deleteProduct(it) }
+    }
+
+    private suspend fun seedHistoricalSalesForGrowth() {
+        val dao = testApplication.instrumentationDatabase.posDao()
+        val sampleProduct = dao.getAllProductsForBackup().single { it.sku == "CONTOH-001" }
+        val amountsByDaysAgo = listOf(
+            7 to 8_000L,
+            6 to 9_000L,
+            5 to 10_000L,
+            4 to 12_000L,
+            3 to 13_000L,
+            2 to 14_000L,
+            1 to 12_000L
+        )
+        val now = System.currentTimeMillis()
+
+        amountsByDaysAgo.forEach { (daysAgo, amountRupiah) ->
+            val createdAt = Calendar.getInstance().apply {
+                timeInMillis = now
+                add(Calendar.DAY_OF_YEAR, -daysAgo)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            val transactionId = dao.insertTransaction(
+                SalesTransactionEntity(
+                    transactionNumber = "CAPTURE-HISTORY-$daysAgo",
+                    createdAtEpochMillis = createdAt,
+                    subtotalRupiah = amountRupiah,
+                    discountRupiah = 0L,
+                    taxRupiah = 0L,
+                    totalRupiah = amountRupiah,
+                    paidRupiah = amountRupiah,
+                    changeRupiah = 0L
+                )
+            )
+            dao.insertTransactionItems(
+                listOf(
+                    TransactionItemEntity(
+                        transactionId = transactionId,
+                        productId = sampleProduct.id,
+                        productNameSnapshot = sampleProduct.name,
+                        skuSnapshot = sampleProduct.sku,
+                        unitPriceRupiah = amountRupiah,
+                        quantity = 1L,
+                        lineTotalRupiah = amountRupiah
+                    )
+                )
+            )
+        }
     }
 
     private fun stopHeadlessEmulatorLauncher() {
