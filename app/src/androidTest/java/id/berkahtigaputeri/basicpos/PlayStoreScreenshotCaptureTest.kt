@@ -121,6 +121,15 @@ class PlayStoreScreenshotCaptureTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         capture("01-ringkasan-usaha.png")
+
+        // Capture the full Sales Growth Intelligence card as a dedicated feature image.
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("sales-growth.chart")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("sales-growth.section").performScrollTo()
+        composeRule.waitForIdle()
+        capture("08-analisis-pertumbuhan.png")
     }
 
     @After
