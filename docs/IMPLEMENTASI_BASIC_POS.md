@@ -49,7 +49,7 @@ Data toko, produk, kategori, SKU, harga, stok, transaksi, item struk, dan prefer
 
 Ekspor backup dilakukan setelah pengguna memilih lokasi. JSON **tidak dienkripsi oleh aplikasi**; file dapat berisi seluruh data toko dan riwayat transaksi, sehingga harus disimpan di tempat aman. Berbagi struk diteruskan melalui chooser Android ke aplikasi yang dipilih pengguna.
 
-Dokumen Syarat dan Ketentuan versi 1.1 telah difinalisasi pada `docs/TERMS_OF_SERVICE.md` dan dipublikasikan di https://berkahtigaputeri.co.id/syarat-ketentuan/. Kebijakan Privasi dalam repository Android ini masih berupa draf; gunakan kebijakan privasi publik versi terbaru pada website sampai dokumen internal diselaraskan. Data Safety form tetap harus sesuai binary final dan seluruh SDK transitif; dokumen review bukan pengganti form Play Console. Data Safety form harus sesuai binary final dan semua SDK transitif; dokumen review bukan pengganti form Play Console.
+Dokumen Syarat dan Ketentuan versi 1.1 telah difinalisasi pada `docs/TERMS_OF_SERVICE.md` dan dipublikasikan di https://berkahtigaputeri.co.id/syarat-ketentuan/. Dokumen Kebijakan Privasi di repository Android ini masih berupa draf; gunakan kebijakan privasi publik versi terbaru pada website sampai dokumen internal diselaraskan. Data Safety form harus sesuai binary final dan seluruh SDK transitif; dokumen review bukan pengganti form Play Console.
 
 ## 5. Struktur proyek saat ini
 
@@ -182,7 +182,7 @@ Android CI #125 dan POS/Room instrumentation #75 selesai sukses pada head `1eda0
 - Retensi, penghapusan akun/data, TLS, dan Data Safety review sebelum menambah jalur data jaringan.
 
 ### Batch 5 — rilis Google Play
-- Lengkapi Privacy Policy publik HTTPS, Terms, kontak, alamat, Data Safety, Ads, content rating, target audience, dan screenshot aktual.
+- Privacy Policy publik HTTPS dan Syarat dan Ketentuan v1.1 sudah tersedia. Untuk kesiapan Google Play, lanjutkan sinkronisasi dokumen privasi internal serta kelengkapan Data Safety, Ads, content rating, target audience, dan screenshot aktual.
 - Buat akun developer Organization melalui perwakilan resmi perusahaan yang memenuhi persyaratan usia Google; siapkan D-U-N-S, dokumen legal, identitas authorized representative, payments profile, email, telepon, dan website organisasi.
 - Konfirmasi application ID saat membuat app di Play Console.
 - Buat upload key dan simpan hanya di GitHub Environment Secrets; bangun signed AAB, periksa signature/certificate, lalu internal testing dan Pre-launch Report.
@@ -192,7 +192,7 @@ Android CI #125 dan POS/Room instrumentation #75 selesai sukses pada head `1eda0
 - Application ID sudah dipatok di Gradle dan tercantum di merged release manifest, tetapi belum dikonfirmasi tersedia/terdaftar di Play Console.
 - Developer Organization account dan identitas organisasi belum diverifikasi.
 - D-U-N-S serta dokumen badan usaha/perwakilan belum diverifikasi.
-- Privacy Policy publik, alamat resmi, email privasi/dukungan, dan URL SaaS belum tersedia.
+- Kebijakan Privasi publik dan email/telepon dukungan sudah tersedia; alamat korespondensi tidak dipublikasikan dan URL SaaS belum dikonfigurasi. Dokumen Kebijakan Privasi internal masih perlu diselaraskan dengan versi publik.
 - Build #125 mencatat `BTP_SAAS_URL` dan `BTP_SUPPORT_EMAIL` kosong, jadi tautan SaaS/email tidak aktif.
 - Upload keystore belum disiapkan; AAB masih unsigned.
 - Screenshot perangkat fisik dan Pre-launch Report belum tersedia.
