@@ -298,6 +298,27 @@ class PredictiveIntelligenceEngineTest {
     }
 
     @Test
+    fun zeroRecordedSalesWithIncompleteHistoryIsInsufficientNotNoSales() {
+        val estimate = PredictiveIntelligenceEngine.estimateProductSalesVelocity(
+            listOf(
+                ProductVelocityInput(
+                    productId = 3,
+                    productName = "Riwayat belum lengkap",
+                    sku = null,
+                    currentStockQuantity = 10,
+                    unitsSold = 0,
+                    distinctSalesDates = 0,
+                    historyCoverageSufficient = false
+                )
+            )
+        ).single()
+
+        assertEquals(ProductCoverageStatus.INSUFFICIENT_HISTORY, estimate.status)
+        assertNull(estimate.averageUnitsPerCalendarDay)
+        assertNull(estimate.estimatedCoverageDays)
+    }
+
+    @Test
     fun noSalesAndZeroStockAreReportedWithoutCoverageEstimate() {
         val estimates = PredictiveIntelligenceEngine.estimateProductSalesVelocity(
             listOf(

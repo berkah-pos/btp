@@ -102,6 +102,39 @@ class PredictiveIntelligenceSectionTest {
     }
 
     @Test
+    fun incompleteProductHistoryIsNotPresentedAsNoRecordedSales() {
+        val product = ProductSalesVelocityEstimate(
+            productId = 9L,
+            productName = "Produk baru",
+            sku = null,
+            unitsSoldInWindow = 0L,
+            distinctSalesDates = 0L,
+            averageUnitsPerCalendarDay = null,
+            currentStockQuantity = 10L,
+            estimatedCoverageDays = null,
+            status = ProductCoverageStatus.INSUFFICIENT_HISTORY,
+            explanation = "Riwayat transaksi belum mencakup seluruh 28 hari kalender yang diperlukan."
+        )
+        composeRule.setContent {
+            MaterialTheme {
+                PredictiveIntelligenceSection(
+                    PredictiveIntelligenceUiState.Available(
+                        PredictiveIntelligenceSummary(
+                            forecast = forecast(SalesForecastStatus.INSUFFICIENT_HISTORY, 10),
+                            productVelocity = listOf(product),
+                            anomalies = SalesAnomalyAnalysis(0, 0, 0, 0, emptyList())
+                        )
+                    )
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(
+            "Riwayat penjualan belum mencakup seluruh 28 hari kalender; status penjualan belum dapat dipastikan."
+        ).assertIsDisplayed()
+    }
+
+    @Test
     fun zeroStockConditionIsShownWithoutCoverageEstimate() {
         val zeroStock = ProductSalesVelocityEstimate(
             productId = 5L,

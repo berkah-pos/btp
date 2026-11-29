@@ -149,6 +149,9 @@ private fun StockPanel(products: List<ProductSalesVelocityEstimate>) {
     val eligible = products.filter { it.status == ProductCoverageStatus.ELIGIBLE }.take(5)
     val outOfStock = products.filter { it.status == ProductCoverageStatus.OUT_OF_STOCK }.take(3)
     val hasAnySales = products.any { it.unitsSoldInWindow > 0L }
+    val hasInsufficientHistory = products.any {
+        it.status == ProductCoverageStatus.INSUFFICIENT_HISTORY
+    }
     Column(
         modifier = Modifier.fillMaxWidth().testTag("predictive.stock"),
         verticalArrangement = Arrangement.spacedBy(7.dp)
@@ -158,7 +161,9 @@ private fun StockPanel(products: List<ProductSalesVelocityEstimate>) {
             Text(
                 when {
                     products.isEmpty() -> "Belum ada produk yang dapat dianalisis."
-                    !hasAnySales -> "Belum ada penjualan produk yang tercatat dalam jendela analisis."
+                    hasInsufficientHistory && !hasAnySales ->
+                        "Riwayat penjualan belum mencakup seluruh 28 hari kalender; status penjualan belum dapat dipastikan."
+                    !hasAnySales -> "Belum ada penjualan produk yang tercatat dalam 28 hari kalender lengkap."
                     else -> "Belum ada produk yang memenuhi bukti minimum untuk estimasi cakupan stok."
                 },
                 style = MaterialTheme.typography.bodyMedium,

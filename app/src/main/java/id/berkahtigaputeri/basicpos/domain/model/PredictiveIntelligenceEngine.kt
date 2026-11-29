@@ -280,6 +280,18 @@ object PredictiveIntelligenceEngine {
                     status = ProductCoverageStatus.OUT_OF_STOCK,
                     explanation = "Stok saat ini 0 unit. Perkiraan cakupan hari tidak dihitung."
                 )
+                !product.historyCoverageSufficient -> ProductSalesVelocityEstimate(
+                    productId = product.productId,
+                    productName = product.productName,
+                    sku = product.sku,
+                    unitsSoldInWindow = product.unitsSold,
+                    distinctSalesDates = product.distinctSalesDates,
+                    averageUnitsPerCalendarDay = null,
+                    currentStockQuantity = product.currentStockQuantity,
+                    estimatedCoverageDays = null,
+                    status = ProductCoverageStatus.INSUFFICIENT_HISTORY,
+                    explanation = "Riwayat transaksi belum mencakup seluruh 28 hari kalender yang diperlukan; status penjualan dan cakupan stok belum dapat dipastikan."
+                )
                 product.unitsSold == 0L -> ProductSalesVelocityEstimate(
                     productId = product.productId,
                     productName = product.productName,
@@ -291,18 +303,6 @@ object PredictiveIntelligenceEngine {
                     estimatedCoverageDays = null,
                     status = ProductCoverageStatus.NO_RECORDED_SALES,
                     explanation = "Tidak ada penjualan produk yang tercatat dalam 28 hari lengkap. Ini bukan bukti bahwa permintaan pelanggan nol."
-                )
-                !product.historyCoverageSufficient -> ProductSalesVelocityEstimate(
-                    productId = product.productId,
-                    productName = product.productName,
-                    sku = product.sku,
-                    unitsSoldInWindow = product.unitsSold,
-                    distinctSalesDates = product.distinctSalesDates,
-                    averageUnitsPerCalendarDay = null,
-                    currentStockQuantity = product.currentStockQuantity,
-                    estimatedCoverageDays = null,
-                    status = ProductCoverageStatus.INSUFFICIENT_HISTORY,
-                    explanation = "Riwayat transaksi belum mencakup seluruh 28 hari kalender yang diperlukan; cakupan stok tidak dihitung."
                 )
                 product.distinctSalesDates < minimumDistinctSalesDates -> ProductSalesVelocityEstimate(
                     productId = product.productId,
