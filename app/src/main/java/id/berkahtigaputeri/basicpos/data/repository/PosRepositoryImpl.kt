@@ -67,7 +67,13 @@ class PosRepositoryImpl(
             .map { rows -> rows.map(::toDomain) }
 
     override fun observeSalesGrowth(periodType: SalesPeriodType): Flow<SalesGrowthSummary> =
-        salesGrowthClock().flatMapLatest { now ->
+        combine(
+            salesGrowthClock(),
+            dao.observeTransactionCount()
+        ) { _, _ ->
+            // Rebuild the bounded query using a fresh cutoff whenever a checkout is committed.
+            nowProvider()
+        }.flatMapLatest { now ->
             val timeZone = timeZoneProvider()
             val windows = SalesPeriodCalculator.buildWindows(
                 periodType = periodType,
@@ -97,18 +103,6 @@ class PosRepositoryImpl(
             }
         }
 
-    /**
-     * Refreshes partial-period cutoffs at minute boundaries. Room still emits immediately
-     * when checkout inserts a transaction inside the observed range.
-     */
-    private fun salesGrowthClock(): Flow<Long> = flow {
-        while (true) {
-            val now = nowProvider()
-            emit(now)
-            val millisIntoMinute = Math.floorMod(now, 60_000L)
-            delay((60_000L - millisIntoMinute).coerceIn(1L, 60_000L))
-        }
-    }
 
     override fun observeDashboardSummary(lowStockThreshold: Long): Flow<DashboardSummary> {
         val threshold = lowStockThreshold.coerceIn(0L, 1_000_000L)
@@ -418,4 +412,8 @@ class PosRepositoryImpl(
     companion object {
         const val DEFAULT_LOW_STOCK_THRESHOLD = 5L
     }
-}
+}    /**
+     * Refreshes partial-period cutoffs at minute boundaries. Transaction-count invalidations
+     * also rebuild the bounded query so a newly committed checkout is included immediately.
+     */
+
