@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -28,6 +29,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
@@ -51,6 +54,7 @@ fun CashierScreen(
     val receipt by viewModel.receipt.collectAsState()
     val isSubmitting by viewModel.isSubmitting.collectAsState()
     val cartHasCurrentStock = cart.all { it.product.stockQuantity >= it.quantity }
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     var discountText by remember { mutableStateOf("0") }
     var taxText by remember { mutableStateOf("0") }
@@ -210,7 +214,13 @@ fun CashierScreen(
                     onValueChange = { paidText = it.filter(Char::isDigit) },
                     modifier = Modifier.fillMaxWidth().testTag("cashier.paid"),
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { keyboardController?.hide() }
+                    ),
                     enabled = !isSubmitting,
                     label = { Text("Uang diterima") }
                 )
