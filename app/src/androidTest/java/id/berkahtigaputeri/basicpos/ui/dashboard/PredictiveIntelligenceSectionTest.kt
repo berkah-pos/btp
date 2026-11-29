@@ -226,7 +226,7 @@ class PredictiveIntelligenceSectionTest {
             day = PredictiveCalendar.shift(day, -1, utc),
             metric = SalesAnomalyMetric.TURNOVER,
             observedValue = 100_000L,
-            historicalMedian = BigDecimal("50_000"),
+            historicalMedian = BigDecimal("50000"),
             modifiedZScore = BigDecimal("4.2"),
             baselineObservationCount = 8
         )
