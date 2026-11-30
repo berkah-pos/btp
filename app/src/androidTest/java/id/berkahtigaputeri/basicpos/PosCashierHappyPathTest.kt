@@ -45,6 +45,7 @@ class PosCashierHappyPathTest {
         composeRule.onNodeWithTag("product.name").performTextInput(productName)
         composeRule.onNodeWithTag("product.sku").performTextInput(sku)
         composeRule.onNodeWithTag("product.barcode").performScrollTo().performTextInput(barcode)
+        composeRule.onNodeWithTag("product.averageCost").performTextInput("7500")
         composeRule.onNodeWithTag("product.price").performTextInput("12500")
         composeRule.onNodeWithTag("product.stock").performTextReplacement("3")
         composeRule.onNodeWithTag("product.save").performClick()

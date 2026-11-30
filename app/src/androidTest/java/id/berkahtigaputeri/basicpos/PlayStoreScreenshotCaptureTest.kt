@@ -283,6 +283,10 @@ class PlayStoreScreenshotCaptureTest {
             val createdAt = Calendar.getInstance().apply {
                 timeInMillis = now
                 add(Calendar.DAY_OF_YEAR, -daysAgo)
+                // Keep all comparison rows safely before today's partial-period cutoff,
+                // independent of the emulator's wall-clock hour at test execution.
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 5)
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
             }.timeInMillis

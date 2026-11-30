@@ -8,6 +8,10 @@ import java.math.BigInteger
  */
 object InventoryCostingCalculator {
     private val ZERO = BigInteger.ZERO
+    private val LONG_MIN = BigInteger.valueOf(Long.MIN_VALUE)
+    private val LONG_MAX = BigInteger.valueOf(Long.MAX_VALUE)
+    private val INT_MIN = BigInteger.valueOf(Int.MIN_VALUE.toLong())
+    private val INT_MAX = BigInteger.valueOf(Int.MAX_VALUE.toLong())
 
     fun averageCost(inventoryValueRupiah: Long, stockQuantity: Long): Long? {
         require(inventoryValueRupiah >= 0 && stockQuantity >= 0)
@@ -15,7 +19,7 @@ object InventoryCostingCalculator {
         return divideHalfUp(
             BigInteger.valueOf(inventoryValueRupiah),
             BigInteger.valueOf(stockQuantity)
-        ).longValueExact()
+        ).toLongExactCompat()
     }
 
     /**
@@ -34,7 +38,7 @@ object InventoryCostingCalculator {
         return divideHalfUp(
             BigInteger.valueOf(inventoryValueRupiah).multiply(BigInteger.valueOf(issueQuantity)),
             BigInteger.valueOf(stockQuantity)
-        ).longValueExact()
+        ).toLongExactCompat()
     }
 
     /**
@@ -58,11 +62,11 @@ object InventoryCostingCalculator {
         }
         val result = shares.map { it.floor }.toMutableList()
         val floorSum = result.fold(ZERO, BigInteger::add)
-        val remainderCount = BigInteger.valueOf(totalToAllocate).subtract(floorSum).intValueExact()
+        val remainderCount = BigInteger.valueOf(totalToAllocate).subtract(floorSum).toIntExactCompat()
         shares.sortedWith(compareByDescending<Share> { it.remainder }.thenBy { it.index })
             .take(remainderCount)
             .forEach { share -> result[share.index] = result[share.index].add(BigInteger.ONE) }
-        return result.map { it.longValueExact() }
+        return result.map { it.toLongExactCompat() }
     }
 
     /** Cumulative allocation makes repeated partial returns sum to the exact original amount. */
@@ -73,7 +77,22 @@ object InventoryCostingCalculator {
         return BigInteger.valueOf(total)
             .multiply(BigInteger.valueOf(cumulativeQuantity))
             .divide(BigInteger.valueOf(originalQuantity))
-            .longValueExact()
+            .toLongExactCompat()
+    }
+
+    /** Exact primitive conversion without API-31 BigInteger.longValueExact(). */
+    private fun BigInteger.toLongExactCompat(): Long {
+        if (this < LONG_MIN || this > LONG_MAX) {
+            throw ArithmeticException("BigInteger value is outside the Long range.")
+        }
+        return toLong()
+    }
+
+    private fun BigInteger.toIntExactCompat(): Int {
+        if (this < INT_MIN || this > INT_MAX) {
+            throw ArithmeticException("BigInteger value is outside the Int range.")
+        }
+        return toInt()
     }
 
     private fun divideHalfUp(numerator: BigInteger, denominator: BigInteger): BigInteger {
