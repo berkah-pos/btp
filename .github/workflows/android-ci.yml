@@ -871,12 +871,14 @@ jobs:
           unzip -p "$APKS" universal.apk > "$APK"
           test -s "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$APK"
-          DEBUGGABLE="$(apkanalyzer manifest debuggable "$APK")"
+          APKANALYZER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer -print -quit)"
+          test -x "$APKANALYZER"
+          DEBUGGABLE="$("$APKANALYZER" manifest debuggable "$APK")"
           test "$DEBUGGABLE" = "false" || {
             echo "::error::Generated release APK is debuggable."
             exit 1
           }
-          aapt dump badging "$APK" | grep -Fq "package: name='id.co.berkahtigaputeri.btp'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -Fq "package: name='id.co.berkahtigaputeri.btp'"
           sha256sum "$APK" > android-release/berkah-pos-release-universal.apk.sha256
 
       - name: Upload signed release artifact
