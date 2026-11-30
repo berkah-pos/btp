@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Upsert
+import androidx.room.Transaction
 import id.berkahtigaputeri.basicpos.data.local.entity.CategoryEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
@@ -191,6 +192,29 @@ interface PosDao {
 
     @Upsert
     suspend fun upsertProduct(product: ProductEntity)
+
+    @Query("SELECT * FROM products WHERE sku = :sku LIMIT 1")
+    suspend fun getProductBySku(sku: String): ProductEntity?
+
+    /**
+     * Room @Upsert uses SQLite's REPLACE behavior for conflicting unique indexes.
+     * Check secondary identifiers inside the same write transaction so a duplicate barcode/SKU
+     * cannot silently replace an unrelated product row.
+     */
+    @Transaction
+    suspend fun upsertProductWithUniqueIdentifiers(product: ProductEntity) {
+        val duplicateSku = product.sku?.let { getProductBySku(it) }
+        require(duplicateSku == null || duplicateSku.id == product.id) {
+            "SKU sudah digunakan oleh produk lain."
+        }
+
+        val duplicateBarcode = product.barcode?.let { getProductByBarcode(it) }
+        require(duplicateBarcode == null || duplicateBarcode.id == product.id) {
+            "Barcode sudah digunakan oleh produk lain."
+        }
+
+        upsertProduct(product)
+    }
 
     @Delete
     suspend fun deleteProduct(product: ProductEntity)
