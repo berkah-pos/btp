@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -31,16 +32,21 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.ChecksumException
+import com.google.zxing.DecodeHintType
+import com.google.zxing.FormatException
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.NotFoundException
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.common.HybridBinarizer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * On-device barcode reader. The bundled ML Kit model works without a network connection.
- * The callback is delivered once per dialog session to avoid duplicate cart additions.
+ * Local camera barcode reader. CameraX supplies YUV frames and ZXing decodes them on-device.
+ * One result is delivered per scanner session to prevent duplicate cart additions.
  */
 @Composable
 fun BarcodeScannerDialog(
@@ -121,76 +127,102 @@ private fun BarcodeCameraPreview(
         val executor = Executors.newSingleThreadExecutor()
         val delivered = AtomicBoolean(false)
         val disposed = AtomicBoolean(false)
-        val scannerOptions = BarcodeScannerOptions.Builder()
-            .setBarcodeFormats(
-                Barcode.FORMAT_EAN_13,
-                Barcode.FORMAT_EAN_8,
-                Barcode.FORMAT_UPC_A,
-                Barcode.FORMAT_UPC_E,
-                Barcode.FORMAT_CODE_128,
-                Barcode.FORMAT_CODE_39,
-                Barcode.FORMAT_ITF
+        val errorReported = AtomicBoolean(false)
+        val reader = MultiFormatReader().apply {
+            setHints(
+                mapOf(
+                    DecodeHintType.POSSIBLE_FORMATS to listOf(
+                        BarcodeFormat.EAN_13,
+                        BarcodeFormat.EAN_8,
+                        BarcodeFormat.UPC_A,
+                        BarcodeFormat.UPC_E,
+                        BarcodeFormat.CODE_128,
+                        BarcodeFormat.CODE_39,
+                        BarcodeFormat.ITF
+                    ),
+                    DecodeHintType.TRY_HARDER to true
+                )
             )
-            .build()
-        val scanner = BarcodeScanning.getClient(scannerOptions)
+        }
         val providerFuture = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null
 
         providerFuture.addListener({
-            if (disposed.get()) return@addListener
-            try {
-                val cameraProvider = providerFuture.get()
-                provider = cameraProvider
-                val preview = Preview.Builder().build().also {
-                    it.surfaceProvider = previewView.surfaceProvider
-                }
-                val analysis = ImageAnalysis.Builder()
-                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                    .build()
-                analysis.setAnalyzer(executor) { imageProxy ->
-                    val mediaImage = imageProxy.image
-                    if (mediaImage == null || delivered.get() || disposed.get()) {
-                        imageProxy.close()
-                    } else {
-                        val image = InputImage.fromMediaImage(
-                            mediaImage,
-                            imageProxy.imageInfo.rotationDegrees
+            if (!disposed.get()) {
+                try {
+                    val cameraProvider = providerFuture.get()
+                    provider = cameraProvider
+                    val preview = Preview.Builder().build().also {
+                        it.surfaceProvider = previewView.surfaceProvider
+                    }
+                    val analysis = ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .build()
+
+                    analysis.setAnalyzer(executor) { imageProxy ->
+                        try {
+                            if (!disposed.get() && !delivered.get()) {
+                                val bitmap = imageProxy.toBarcodeBitmap()
+                                if (bitmap != null) {
+                                    val value = try {
+                                        reader.decodeWithState(bitmap).text
+                                    } catch (_: NotFoundException) {
+                                        null
+                                    } catch (_: ChecksumException) {
+                                        null
+                                    } catch (_: FormatException) {
+                                        null
+                                    } finally {
+                                        reader.reset()
+                                    }
+                                    if (
+                                        value != null &&
+                                        value.isNotBlank() &&
+                                        delivered.compareAndSet(false, true)
+                                    ) {
+                                        mainExecutor.execute {
+                                            if (!disposed.get()) onBarcodeDetected(value)
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (error: Exception) {
+                            if (!disposed.get() && errorReported.compareAndSet(false, true)) {
+                                mainExecutor.execute {
+                                    if (!disposed.get()) {
+                                        onError(
+                                            error.message
+                                                ?: "Pemindai mengalami kendala. Coba buka pemindai kembali."
+                                        )
+                                    }
+                                }
+                            }
+                        } finally {
+                            imageProxy.close()
+                        }
+                    }
+
+                    cameraProvider.unbindAll()
+                    cameraProvider.bindToLifecycle(
+                        lifecycleOwner,
+                        CameraSelector.DEFAULT_BACK_CAMERA,
+                        preview,
+                        analysis
+                    )
+                } catch (error: Exception) {
+                    if (!disposed.get()) {
+                        onError(
+                            error.message ?: "Kamera tidak dapat diaktifkan pada perangkat ini."
                         )
-                        scanner.process(image)
-                            .addOnSuccessListener(mainExecutor) { barcodes ->
-                                val value = barcodes.firstNotNullOfOrNull { barcode ->
-                                    barcode.rawValue?.trim()?.takeIf(String::isNotEmpty)
-                                }
-                                if (
-                                    value != null &&
-                                    !disposed.get() &&
-                                    delivered.compareAndSet(false, true)
-                                ) {
-                                    onBarcodeDetected(value)
-                                }
-                            }
-                            .addOnFailureListener(mainExecutor) {
-                                onError("Barcode tidak terbaca. Coba atur jarak dan pencahayaan.")
-                            }
-                            .addOnCompleteListener { imageProxy.close() }
                     }
                 }
-                cameraProvider.unbindAll()
-                cameraProvider.bindToLifecycle(
-                    lifecycleOwner,
-                    CameraSelector.DEFAULT_BACK_CAMERA,
-                    preview,
-                    analysis
-                )
-            } catch (error: Exception) {
-                onError(error.message ?: "Kamera tidak dapat diaktifkan pada perangkat ini.")
             }
         }, mainExecutor)
 
         onDispose {
             disposed.set(true)
             provider?.unbindAll()
-            scanner.close()
+            reader.reset()
             executor.shutdown()
         }
     }
@@ -202,3 +234,91 @@ private fun BarcodeCameraPreview(
             .height(300.dp)
     )
 }
+
+/**
+ * Converts only the Y (luminance) plane, respecting CameraX row/pixel strides, then applies
+ * the frame rotation before handing it to ZXing's YUV luminance source.
+ */
+private fun ImageProxy.toBarcodeBitmap(): BinaryBitmap? {
+    val plane = planes.firstOrNull() ?: return null
+    val frameWidth = width
+    val frameHeight = height
+    if (frameWidth <= 0 || frameHeight <= 0) return null
+
+    val buffer = plane.buffer.duplicate()
+    val basePosition = buffer.position()
+    val bufferLimit = buffer.limit()
+    val luminance = ByteArray(frameWidth * frameHeight)
+
+    for (row in 0 until frameHeight) {
+        val rowStart = basePosition + row * plane.rowStride
+        for (column in 0 until frameWidth) {
+            val index = rowStart + column * plane.pixelStride
+            if (index >= bufferLimit) return null
+            luminance[row * frameWidth + column] = buffer.get(index)
+        }
+    }
+
+    val rotated = rotateLuminance(
+        data = luminance,
+        width = frameWidth,
+        height = frameHeight,
+        rotationDegrees = imageInfo.rotationDegrees
+    )
+    val source = PlanarYUVLuminanceSource(
+        rotated.bytes,
+        rotated.width,
+        rotated.height,
+        0,
+        0,
+        rotated.width,
+        rotated.height,
+        false
+    )
+    return BinaryBitmap(HybridBinarizer(source))
+}
+
+private data class RotatedLuminance(
+    val bytes: ByteArray,
+    val width: Int,
+    val height: Int
+)
+
+private fun rotateLuminance(
+    data: ByteArray,
+    width: Int,
+    height: Int,
+    rotationDegrees: Int
+): RotatedLuminance =
+    when (rotationDegrees.mod(360)) {
+        0 -> RotatedLuminance(data, width, height)
+        90 -> {
+            val rotated = ByteArray(data.size)
+            for (y in 0 until height) {
+                for (x in 0 until width) {
+                    rotated[x * height + (height - 1 - y)] = data[y * width + x]
+                }
+            }
+            RotatedLuminance(rotated, height, width)
+        }
+        180 -> {
+            val rotated = ByteArray(data.size)
+            for (y in 0 until height) {
+                for (x in 0 until width) {
+                    rotated[(height - 1 - y) * width + (width - 1 - x)] =
+                        data[y * width + x]
+                }
+            }
+            RotatedLuminance(rotated, width, height)
+        }
+        270 -> {
+            val rotated = ByteArray(data.size)
+            for (y in 0 until height) {
+                for (x in 0 until width) {
+                    rotated[(width - 1 - x) * height + y] = data[y * width + x]
+                }
+            }
+            RotatedLuminance(rotated, height, width)
+        }
+        else -> RotatedLuminance(data, width, height)
+    }
