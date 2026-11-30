@@ -1,10 +1,13 @@
 package id.berkahtigaputeri.basicpos.navigation
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -14,6 +17,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -64,13 +68,23 @@ private val destinations = listOf(
 @Composable
 fun PosNavigation() {
     val application = LocalContext.current.applicationContext as BerkahPosApplication
-    val demoMode by application.container.demoModeController.isDemoMode.collectAsState(
-        initial = false
+    val demoMode by application.container.demoModeController.isDemoMode.collectAsState<Boolean?>(
+        initial = null
     )
 
-    // Recreate navigation entries and view models when switching databases.
-    key(demoMode) {
-        PosNavigationContent(application, demoMode)
+    // Do not briefly render the merchant database while the persisted mode is being loaded.
+    if (demoMode == null) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator()
+        }
+    } else {
+        // Recreate navigation entries and view models when switching databases.
+        key(demoMode) {
+            PosNavigationContent(application, demoMode == true)
+        }
     }
 }
 
