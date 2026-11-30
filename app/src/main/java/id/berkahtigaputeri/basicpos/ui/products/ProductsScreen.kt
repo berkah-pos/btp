@@ -47,6 +47,7 @@ import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.Category
 import id.berkahtigaputeri.basicpos.domain.model.Product
+import id.berkahtigaputeri.basicpos.ui.barcode.BarcodeScannerDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,7 +103,7 @@ fun ProductsScreen(
                 onValueChange = viewModel::updateQuery,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                label = { Text("Cari nama produk atau SKU") }
+                label = { Text("Cari nama, SKU, atau barcode") }
             )
 
             if (message != null) {
@@ -285,6 +286,8 @@ private fun ProductEditorDialog(
 ) {
     var name by remember(product?.id) { mutableStateOf(product?.name.orEmpty()) }
     var sku by remember(product?.id) { mutableStateOf(product?.sku.orEmpty()) }
+    var barcode by remember(product?.id) { mutableStateOf(product?.barcode.orEmpty()) }
+    var showBarcodeScanner by remember(product?.id) { mutableStateOf(false) }
     var price by remember(product?.id) {
         mutableStateOf(product?.priceRupiah?.toString().orEmpty())
     }
@@ -319,6 +322,21 @@ private fun ProductEditorDialog(
                     singleLine = true,
                     label = { Text("SKU (opsional)") }
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = barcode,
+                        onValueChange = { barcode = it.filter(Char::isLetterOrDigit) },
+                        modifier = Modifier.weight(1f).testTag("product.barcode"),
+                        singleLine = true,
+                        label = { Text("Barcode (opsional)") }
+                    )
+                    OutlinedButton(onClick = { showBarcodeScanner = true }) {
+                        Text("Scan")
+                    }
+                }
                 OutlinedTextField(
                     value = price,
                     onValueChange = { price = it.filter(Char::isDigit) },
@@ -397,6 +415,7 @@ private fun ProductEditorDialog(
                                 id = product?.id ?: 0,
                                 name = name,
                                 sku = sku,
+                                barcode = barcode,
                                 priceRupiah = parsedPrice!!,
                                 stockQuantity = parsedStock!!,
                                 categoryId = categoryId
@@ -410,6 +429,16 @@ private fun ProductEditorDialog(
             TextButton(onClick = onDismiss) { Text("Batal") }
         }
     )
+
+    if (showBarcodeScanner) {
+        BarcodeScannerDialog(
+            onBarcodeDetected = { value ->
+                barcode = value
+                showBarcodeScanner = false
+            },
+            onDismiss = { showBarcodeScanner = false }
+        )
+    }
 }
 
 @Composable
