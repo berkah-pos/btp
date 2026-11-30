@@ -58,7 +58,9 @@ No login, no registration, and no account credentials are required. Open the app
 ## Required graphics
 - App icon: source at `docs/store-assets/app-icon.svg`; render as a 512x512 32-bit PNG with alpha for Play Console.
 - Feature graphic: source at `docs/store-assets/feature-graphic.svg`; render as a 1024x500 24-bit PNG/JPEG without alpha.
-- Phone screenshots: NOT PROVIDED. They must be captured from the actual tested application, not generated mockups or placeholder screens.
+- Phone screenshots: **CAPTURED — 11 authentic PNGs** from the running Android UI on API 36 emulator at 1080×1920. Evidence: [PR #10](https://github.com/berkah-pos/btp/pull/10), [workflow run #167](https://github.com/berkah-pos/btp/actions/runs/46369799198), artifact `berkah-pos-phone-screenshots-167`. The isolated instrumentation database uses synthetic demo history; these are not customer transactions.
+- Play Store upload status: **NOT YET CURATED / NOT UPLOADED**. Review and select up to 8 strongest phone screenshots for the listing; keep the complete 11-screen set for internal evidence and campaign use.
+- Campaign/demo material: prepared separately from the captured screens; all sample values and charts must retain the synthetic-data disclosure.
 - Preview video: optional and not prepared.
 
 ## Release notes draft — initial release
