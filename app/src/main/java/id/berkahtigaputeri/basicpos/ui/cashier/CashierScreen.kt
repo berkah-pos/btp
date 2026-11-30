@@ -114,7 +114,7 @@ fun CashierScreen(
                 OutlinedTextField(
                     value = query,
                     onValueChange = viewModel::updateQuery,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("cashier.search"),
                     singleLine = true,
                     label = { Text("Cari nama, SKU, atau barcode") }
                 )
