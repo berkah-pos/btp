@@ -15,7 +15,8 @@ Fondasi MVP POS tersedia pada `main` melalui [PR #1](https://github.com/berkah-p
 - Riwayat transaksi, detail item snapshot, dan berbagi struk. Identitas toko dan rincian item disimpan sebagai snapshot saat checkout agar struk historis tidak berubah ketika master data diperbarui.
 - Backup/restore JSON lokal melalui Android Storage Access Framework.
 - Informasi pemilik dan kontak resmi aplikasi: Berkah Tiga Puteri, admin@berkahtigaputeri.co.id, +6288298980621, dan https://berkahtigaputeri.co.id/.
-- Data contoh eksplisit yang hanya menambahkan katalog produk berlabel `[CONTOH]`, tanpa transaksi palsu.
+- Katalog contoh dasar tiga produk yang tidak membuat transaksi palsu.
+- Interactive Demo Mode terisolasi dengan 24 produk, enam kategori, 120 hari kalender lengkap histori sintetis, lebih dari 500 transaksi demo, dan data yang memadai untuk memperlihatkan kesiapan analitik Sales Growth dan Predictive Intelligence. Mode ini memakai file Room, DataStore, repository, serta backup service terpisah; data usaha utama tidak dicampur. Lihat [docs/DEMO_MODE.md](docs/DEMO_MODE.md).
 
 ## Validasi cloud yang teramati
 
