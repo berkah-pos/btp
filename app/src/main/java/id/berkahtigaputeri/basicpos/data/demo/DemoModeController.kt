@@ -16,10 +16,11 @@ import kotlinx.coroutines.flow.map
  */
 class DemoModeController(
     context: Context,
-    private val seeder: DemoDataSeeder
+    private val seeder: DemoDataSeeder,
+    dataStoreName: String = DATA_STORE_NAME
 ) {
     private val dataStore: DataStore<Preferences> = PreferenceDataStoreFactory.create(
-        produceFile = { context.applicationContext.preferencesDataStoreFile(DATA_STORE_NAME) }
+        produceFile = { context.applicationContext.preferencesDataStoreFile(dataStoreName) }
     )
 
     val isDemoMode: Flow<Boolean> = dataStore.data.map { it[DEMO_MODE_KEY] ?: false }
