@@ -28,7 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -66,8 +66,8 @@ fun ProductsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Produk") },
+            BerkahPosTopAppBar(
+                pageTitle = "Produk",
                 actions = {
                     TextButton(onClick = { showCategoryDialog = true }) {
                         Text("Kategori")

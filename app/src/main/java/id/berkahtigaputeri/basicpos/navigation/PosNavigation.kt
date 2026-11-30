@@ -31,6 +31,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import id.berkahtigaputeri.basicpos.BerkahPosApplication
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import id.berkahtigaputeri.basicpos.ui.cashier.CashierScreen
 import id.berkahtigaputeri.basicpos.ui.cashier.CashierViewModel
 import id.berkahtigaputeri.basicpos.ui.dashboard.DashboardScreen
@@ -94,6 +95,7 @@ private fun PosNavigationContent(
     isDemoMode: Boolean
 ) {
     val runtime = application.container.runtime(isDemoMode)
+    val isDarkTheme by application.appearancePreferences.isDarkTheme.collectAsState(initial = false)
     val coroutineScope = rememberCoroutineScope()
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -127,7 +129,10 @@ private fun PosNavigationContent(
             }
         },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp
+            ) {
                 destinations.forEach { destination ->
                     NavigationBarItem(
                         modifier = Modifier.testTag("nav.${destination.route}"),
@@ -142,7 +147,14 @@ private fun PosNavigationContent(
                             }
                         },
                         icon = { Text(destination.symbol) },
-                        label = { Text(destination.label) }
+                        label = {
+                            Text(
+                                destination.label,
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
                     )
                 }
             }
@@ -195,6 +207,12 @@ private fun PosNavigationContent(
                 SettingsScreen(
                     viewModel = settingsViewModel,
                     isDemoMode = isDemoMode,
+                    isDarkTheme = isDarkTheme,
+                    onDarkThemeChange = { enabled ->
+                        coroutineScope.launch {
+                            application.appearancePreferences.setDarkTheme(enabled)
+                        }
+                    },
                     onEnterDemoMode = {
                         coroutineScope.launch {
                             application.container.demoModeController.enterDemoMode()
