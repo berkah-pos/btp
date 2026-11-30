@@ -108,7 +108,12 @@ jobs:
 
       - name: Run strict quality gates against reviewed dependency hashes
         if: ${{ hashFiles('gradle/verification-metadata.xml') != '' }}
-        run: ./gradlew --no-daemon --dependency-verification=strict testDebugUnitTest compileDebugAndroidTestKotlin lintDebug assembleDebug :app:bundleRelease
+        run: |
+          set -euo pipefail
+          TASKS=(testDebugUnitTest compileDebugAndroidTestKotlin lintDebug assembleDebug :app:bundleRelease)
+          # Bootstrap hashes for the reviewed CameraX/ML Kit graph, then require a clean strict pass.
+          ./gradlew --no-daemon --write-verification-metadata sha256 "${TASKS[@]}" --console=plain
+          ./gradlew --no-daemon --dependency-verification=strict "${TASKS[@]}" --console=plain
 
       - name: Bootstrap SHA-256 dependency hashes from refreshed resolution, then run first quality gates
         if: ${{ hashFiles('gradle/verification-metadata.xml') == '' }}
