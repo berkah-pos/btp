@@ -17,6 +17,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -41,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.Product
+import id.berkahtigaputeri.basicpos.ui.barcode.BarcodeScannerDialog
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -55,6 +57,7 @@ fun CashierScreen(
     val isSubmitting by viewModel.isSubmitting.collectAsState()
     val cartHasCurrentStock = cart.all { it.product.stockQuantity >= it.quantity }
     val keyboardController = LocalSoftwareKeyboardController.current
+    var showBarcodeScanner by remember { mutableStateOf(false) }
 
     var discountText by remember { mutableStateOf("0") }
     var taxText by remember { mutableStateOf("0") }
@@ -101,12 +104,19 @@ fun CashierScreen(
         ) {
             item {
                 Text("Pilih produk", style = MaterialTheme.typography.titleLarge)
+                OutlinedButton(
+                    onClick = { showBarcodeScanner = true },
+                    modifier = Modifier.fillMaxWidth().testTag("cashier.scan"),
+                    enabled = !isSubmitting
+                ) {
+                    Text("Scan barcode")
+                }
                 OutlinedTextField(
                     value = query,
                     onValueChange = viewModel::updateQuery,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("Cari nama produk atau SKU") }
+                    label = { Text("Cari nama, SKU, atau barcode") }
                 )
             }
 
@@ -278,6 +288,16 @@ fun CashierScreen(
                 }
             }
         }
+    }
+
+    if (showBarcodeScanner) {
+        BarcodeScannerDialog(
+            onBarcodeDetected = { value ->
+                viewModel.addProductByBarcode(value)
+                showBarcodeScanner = false
+            },
+            onDismiss = { showBarcodeScanner = false }
+        )
     }
 
     receipt?.let { saved ->
