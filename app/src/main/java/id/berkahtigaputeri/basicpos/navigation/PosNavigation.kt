@@ -68,8 +68,8 @@ private val destinations = listOf(
 @Composable
 fun PosNavigation() {
     val application = LocalContext.current.applicationContext as BerkahPosApplication
-    val demoMode by application.container.demoModeController.isDemoMode.collectAsState<Boolean?>(
-        initial = null
+    val demoMode by application.container.demoModeController.isDemoMode.collectAsState(
+        initial = null as Boolean?
     )
 
     // Do not briefly render the merchant database while the persisted mode is being loaded.
