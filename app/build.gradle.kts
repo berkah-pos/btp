@@ -89,6 +89,7 @@ android {
     signingConfigs {
         if (hasCompleteSigningValues) {
             create("release") {
+                storeType = "JKS"
                 storeFile = file(uploadKeystorePath!!)
                 storePassword = uploadStorePassword
                 keyAlias = uploadKeyAlias

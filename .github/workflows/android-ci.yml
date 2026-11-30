@@ -845,6 +845,42 @@ jobs:
             ./gradlew --no-daemon --version
           } > android-release/build-report.txt
 
+      - name: Build installable universal APK from the signed AAB
+        env:
+          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          AAB="app/build/outputs/bundle/release/app-release.aab"
+          APKS="$RUNNER_TEMP/berkah-pos-release.apks"
+          APK="android-release/berkah-pos-release-universal.apk"
+          test -s "$AAB"
+          test -s "$RUNNER_TEMP/bundletool.jar"
+          mkdir -p android-release
+
+          java -jar "$RUNNER_TEMP/bundletool.jar" build-apks \
+            --bundle="$AAB" \
+            --output="$APKS" \
+            --mode=universal \
+            --ks="$ANDROID_UPLOAD_KEYSTORE_PATH" \
+            --ks-key-alias="$ANDROID_UPLOAD_KEY_ALIAS" \
+            --ks-pass="pass:$ANDROID_UPLOAD_STORE_PASSWORD" \
+            --key-pass="pass:$ANDROID_UPLOAD_KEY_PASSWORD"
+
+          unzip -p "$APKS" universal.apk > "$APK"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$APK"
+          APKANALYZER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer -print -quit)"
+          test -x "$APKANALYZER"
+          DEBUGGABLE="$("$APKANALYZER" manifest debuggable "$APK")"
+          test "$DEBUGGABLE" = "false" || {
+            echo "::error::Generated release APK is debuggable."
+            exit 1
+          }
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -Fq "package: name='id.co.berkahtigaputeri.btp'"
+          sha256sum "$APK" > android-release/berkah-pos-release-universal.apk.sha256
+
       - name: Upload signed release artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
