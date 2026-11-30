@@ -145,17 +145,21 @@ class PlayStoreScreenshotCaptureTest {
         // Capture Level 2 from the production dashboard composable using a synthetic,
         // isolated 120-day history. No real customer or production database is involved.
         runBlocking { seedHistoricalSalesForPredictiveIntelligence() }
+        val productIdForCapture = runBlocking {
+            testApplication.instrumentationDatabase.posDao().getAllProductsForBackup()
+                .single { it.sku == "CONTOH-001" }.id
+        }
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithTag("predictive.forecast.total")
                 .fetchSemanticsNodes().isNotEmpty() &&
-                composeRule.onAllNodesWithTag("predictive.stock.product-${sampleProductId()}")
+                composeRule.onAllNodesWithTag("predictive.stock.product-$productIdForCapture")
                     .fetchSemanticsNodes().isNotEmpty()
         }
 
         composeRule.onNodeWithTag("predictive.forecast.total").performScrollTo()
         capture("09-prediksi-omzet-7-hari.png")
 
-        composeRule.onNodeWithTag("predictive.stock.product-${sampleProductId()}").performScrollTo()
+        composeRule.onNodeWithTag("predictive.stock.product-$productIdForCapture").performScrollTo()
         capture("10-sales-velocity-cakupan-stok.png")
 
         composeRule.onNodeWithTag("predictive.anomalies").performScrollTo()
@@ -258,10 +262,6 @@ class PlayStoreScreenshotCaptureTest {
             )
         }
     }
-
-    private suspend fun sampleProductId(): Long =
-        testApplication.instrumentationDatabase.posDao().getAllProductsForBackup()
-            .single { it.sku == "CONTOH-001" }.id
 
     private suspend fun seedHistoricalSalesForGrowth() {
         val dao = testApplication.instrumentationDatabase.posDao()
