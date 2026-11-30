@@ -1,15 +1,25 @@
 package id.berkahtigaputeri.basicpos.navigation
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -27,6 +37,7 @@ import id.berkahtigaputeri.basicpos.ui.settings.SettingsScreen
 import id.berkahtigaputeri.basicpos.ui.settings.SettingsViewModel
 import id.berkahtigaputeri.basicpos.ui.transactions.TransactionsScreen
 import id.berkahtigaputeri.basicpos.ui.transactions.TransactionsViewModel
+import kotlinx.coroutines.launch
 
 private object PosRoute {
     const val DASHBOARD = "dashboard"
@@ -52,17 +63,60 @@ private val destinations = listOf(
 
 @Composable
 fun PosNavigation() {
-    val navController = rememberNavController()
     val application = LocalContext.current.applicationContext as BerkahPosApplication
+    val demoMode by application.container.demoModeController.isDemoMode.collectAsState(
+        initial = false
+    )
+
+    // Recreate navigation entries and view models when switching databases.
+    key(demoMode) {
+        PosNavigationContent(application, demoMode)
+    }
+}
+
+@Composable
+private fun PosNavigationContent(
+    application: BerkahPosApplication,
+    isDemoMode: Boolean
+) {
+    val runtime = application.container.runtime(isDemoMode)
+    val coroutineScope = rememberCoroutineScope()
+    val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
     Scaffold(
+        topBar = {
+            if (isDemoMode) {
+                Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "MODE DEMO • DATA SINTETIS",
+                            modifier = Modifier.padding(vertical = 9.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        TextButton(
+                            onClick = {
+                                coroutineScope.launch {
+                                    application.container.demoModeController.exitDemoMode()
+                                }
+                            }
+                        ) {
+                            Text("Keluar demo")
+                        }
+                    }
+                }
+            }
+        },
         bottomBar = {
             NavigationBar {
                 destinations.forEach { destination ->
                     NavigationBarItem(
-                        modifier = Modifier.testTag("nav.${destination.route}"),
+                        modifier = Modifier.testTag("nav.\${destination.route}"),
                         selected = currentRoute == destination.route,
                         onClick = {
                             navController.navigate(destination.route) {
@@ -88,8 +142,8 @@ fun PosNavigation() {
             composable(PosRoute.DASHBOARD) {
                 val dashboardViewModel: DashboardViewModel = viewModel(
                     factory = DashboardViewModel.Factory(
-                        application.container.posRepository,
-                        application.container.preferencesRepository
+                        runtime.posRepository,
+                        runtime.preferencesRepository
                     )
                 )
                 DashboardScreen(
@@ -100,31 +154,49 @@ fun PosNavigation() {
             }
             composable(PosRoute.PRODUCTS) {
                 val productsViewModel: ProductsViewModel = viewModel(
-                    factory = ProductsViewModel.Factory(application.container.posRepository)
+                    factory = ProductsViewModel.Factory(runtime.posRepository)
                 )
                 ProductsScreen(viewModel = productsViewModel)
             }
             composable(PosRoute.CASHIER) {
                 val cashierViewModel: CashierViewModel = viewModel(
-                    factory = CashierViewModel.Factory(application.container.posRepository)
+                    factory = CashierViewModel.Factory(runtime.posRepository)
                 )
                 CashierScreen(viewModel = cashierViewModel)
             }
             composable(PosRoute.TRANSACTIONS) {
                 val transactionsViewModel: TransactionsViewModel = viewModel(
-                    factory = TransactionsViewModel.Factory(application.container.posRepository)
+                    factory = TransactionsViewModel.Factory(runtime.posRepository)
                 )
                 TransactionsScreen(viewModel = transactionsViewModel)
             }
             composable(PosRoute.SETTINGS) {
                 val settingsViewModel: SettingsViewModel = viewModel(
                     factory = SettingsViewModel.Factory(
-                        application.container.posRepository,
-                        application.container.backupService,
-                        application.container.preferencesRepository
+                        runtime.posRepository,
+                        runtime.backupService,
+                        runtime.preferencesRepository
                     )
                 )
-                SettingsScreen(viewModel = settingsViewModel)
+                SettingsScreen(
+                    viewModel = settingsViewModel,
+                    isDemoMode = isDemoMode,
+                    onEnterDemoMode = {
+                        coroutineScope.launch {
+                            application.container.demoModeController.enterDemoMode()
+                        }
+                    },
+                    onResetDemoMode = {
+                        coroutineScope.launch {
+                            application.container.demoModeController.resetDemoData()
+                        }
+                    },
+                    onExitDemoMode = {
+                        coroutineScope.launch {
+                            application.container.demoModeController.exitDemoMode()
+                        }
+                    }
+                )
             }
         }
     }
