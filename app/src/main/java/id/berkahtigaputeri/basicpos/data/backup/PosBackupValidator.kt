@@ -41,11 +41,14 @@ internal object PosBackupValidator {
             it.name.isNotBlank() && it.priceRupiah >= 0 && it.stockQuantity >= 0 &&
                 it.updatedAtEpochMillis >= 0 &&
                 (it.categoryId == null || it.categoryId in categoryIds) &&
-                (it.sku == null || it.sku.isNotBlank())
+                (it.sku == null || it.sku.isNotBlank()) &&
+                (it.barcode == null || it.barcode.isNotBlank())
         }) { "Data produk atau referensi kategori tidak valid." }
 
         val skus = products.mapNotNull { it.sku?.trim()?.takeIf(String::isNotEmpty) }
         require(skus.toSet().size == skus.size) { "Terdapat SKU produk ganda." }
+        val barcodes = products.mapNotNull { it.barcode?.trim()?.takeIf(String::isNotEmpty) }
+        require(barcodes.toSet().size == barcodes.size) { "Terdapat barcode produk ganda." }
 
         val transactionIds = transactions.map { it.id }.toSet()
         require(transactions.all { sale ->

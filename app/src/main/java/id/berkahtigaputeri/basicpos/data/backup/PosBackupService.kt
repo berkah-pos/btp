@@ -187,6 +187,7 @@ class PosBackupService(
 
     private fun ProductEntity.toJson() = JSONObject()
         .put("id", id).put("name", name).put("sku", sku ?: JSONObject.NULL)
+        .put("barcode", barcode ?: JSONObject.NULL)
         .put("priceRupiah", priceRupiah).put("stockQuantity", stockQuantity)
         .put("categoryId", categoryId ?: JSONObject.NULL).put("updatedAtEpochMillis", updatedAtEpochMillis)
 
@@ -226,6 +227,7 @@ class PosBackupService(
 
     private fun JSONObject.toProduct() = ProductEntity(
         id = long("id"), name = getString("name"), sku = optionalString("sku"),
+        barcode = optionalString("barcode"),
         priceRupiah = long("priceRupiah"), stockQuantity = long("stockQuantity"),
         categoryId = optionalLong("categoryId"), updatedAtEpochMillis = long("updatedAtEpochMillis")
     )
@@ -282,9 +284,9 @@ class PosBackupService(
 
     companion object {
         private const val FORMAT_NAME = "BERKAH_POS_BACKUP"
-        private const val SCHEMA_VERSION = 3
-        // Version 2 predates transaction-level store snapshots; missing snapshot keys decode as null.
-        private val SUPPORTED_SCHEMA_VERSIONS = setOf(2L, SCHEMA_VERSION.toLong())
+        private const val SCHEMA_VERSION = 4
+        // Versions 2 and 3 predate product barcode support; absent values restore as null.
+        private val SUPPORTED_SCHEMA_VERSIONS = setOf(2L, 3L, SCHEMA_VERSION.toLong())
         private const val MAX_BACKUP_BYTES = 25 * 1024 * 1024
         private const val MAX_CATEGORIES = 5_000
         private const val MAX_PRODUCTS = 50_000
