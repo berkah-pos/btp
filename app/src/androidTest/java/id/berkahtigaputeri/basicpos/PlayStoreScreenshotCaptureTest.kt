@@ -166,7 +166,7 @@ class PlayStoreScreenshotCaptureTest {
 
         composeRule.onNodeWithTag("predictive.anomalies").performScrollTo()
         composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onAllNodesWithText("Skor deviasi: 4,2 (n=8)")
+            composeRule.onAllNodesWithText("Skor deviasi: 4,2 (n=16)")
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Teramati: Rp 124.920").performScrollTo()
@@ -220,7 +220,7 @@ class PlayStoreScreenshotCaptureTest {
         // Seed 120 consecutive local calendar dates. The data is deliberately synthetic and
         // exists only in the isolated instrumentation database to exercise real app UI states.
         // One recent date is a controlled outlier; its same-weekday baseline has median Rp100k,
-        // MAD Rp4k, eight observations, and a displayed modified Z-score rounded to 4,2.
+        // MAD Rp4k, sixteen same-weekday observations in the 120-day baseline window, and a displayed modified Z-score rounded to 4,2.
         for (daysAgo in 1..120) {
             val createdAt = Calendar.getInstance().apply {
                 timeInMillis = now
