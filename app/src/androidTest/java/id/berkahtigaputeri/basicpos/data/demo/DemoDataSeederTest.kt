@@ -45,6 +45,46 @@ class DemoDataSeederTest {
     }
 
     @Test
+    fun demoModeSeedsOnlyTheDemoDatabase() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val productionDatabase = Room.inMemoryDatabaseBuilder(
+            context,
+            BerkahPosDatabase::class.java
+        ).allowMainThreadQueries().build()
+        val demoDatabase = Room.inMemoryDatabaseBuilder(
+            context,
+            BerkahPosDatabase::class.java
+        ).allowMainThreadQueries().build()
+
+        try {
+            val controller = DemoModeController(
+                context = context,
+                seeder = DemoDataSeeder(
+                    database = demoDatabase,
+                    nowProvider = { fixedNow },
+                    timeZoneProvider = { utc }
+                )
+            )
+            controller.exitDemoMode()
+            controller.enterDemoMode()
+
+            assertTrue(controller.isDemoMode.first())
+            assertEquals(24L, demoDatabase.posDao().getProductCountOnce())
+            assertEquals(
+                "Entering demo mode must not write into the merchant database.",
+                0L,
+                productionDatabase.posDao().getProductCountOnce()
+            )
+
+            controller.exitDemoMode()
+            assertTrue(!controller.isDemoMode.first())
+        } finally {
+            productionDatabase.close()
+            demoDatabase.close()
+        }
+    }
+
+    @Test
     fun seedProvidesCompletePredictiveHistoryAndIsIdempotent() = runBlocking {
         val dao = database.posDao()
         val seeder = DemoDataSeeder(
