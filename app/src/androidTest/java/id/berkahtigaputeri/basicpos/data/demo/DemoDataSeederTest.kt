@@ -63,7 +63,8 @@ class DemoDataSeederTest {
                     database = demoDatabase,
                     nowProvider = { fixedNow },
                     timeZoneProvider = { utc }
-                )
+                ),
+                dataStoreName = "berkah_pos_demo_mode_instrumentation_test"
             )
             controller.exitDemoMode()
             controller.enterDemoMode()
