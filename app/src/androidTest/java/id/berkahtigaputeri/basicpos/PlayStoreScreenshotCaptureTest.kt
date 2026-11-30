@@ -166,10 +166,10 @@ class PlayStoreScreenshotCaptureTest {
 
         composeRule.onNodeWithTag("predictive.anomalies").performScrollTo()
         composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onAllNodesWithText("Skor deviasi: 4,2 (n=16)")
+            composeRule.onAllNodesWithTag("predictive.anomaly.candidate")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Teramati: Rp 124.920").performScrollTo()
+        composeRule.onNodeWithTag("predictive.anomaly.candidate").performScrollTo()
         capture("11-kandidat-anomali-statistik.png")
     }
 
