@@ -18,6 +18,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -47,7 +48,11 @@ private enum class LegalDocument { PRIVACY, TERMS }
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    viewModel: SettingsViewModel
+    viewModel: SettingsViewModel,
+    isDemoMode: Boolean,
+    onEnterDemoMode: () -> Unit,
+    onResetDemoMode: () -> Unit,
+    onExitDemoMode: () -> Unit
 ) {
     val profile by viewModel.profile.collectAsState()
     val message by viewModel.message.collectAsState()
@@ -57,6 +62,7 @@ fun SettingsScreen(
     val uriHandler = LocalUriHandler.current
 
     var showRestoreConfirmation by remember { mutableStateOf(false) }
+    var showDemoResetConfirmation by remember { mutableStateOf(false) }
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -101,6 +107,46 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Mode demonstrasi AI Insight", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (isDemoMode) {
+                            "Anda sedang menggunakan database demo terpisah. Produk, transaksi, stok, profil, dan preferensi demo tidak bercampur dengan data usaha utama."
+                        } else {
+                            "Coba seluruh alur POS dan AI Insight Level 1–2 menggunakan katalog 24 produk dan histori transaksi sintetis 120 hari. Data usaha utama tetap terpisah dan tidak diubah."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (isDemoMode) {
+                        OutlinedButton(
+                            onClick = { showDemoResetConfirmation = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Reset data demonstrasi")
+                        }
+                        TextButton(
+                            onClick = onExitDemoMode,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Keluar dari mode demo")
+                        }
+                    } else {
+                        Button(
+                            onClick = onEnterDemoMode,
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !backupBusy && !saving
+                        ) {
+                            Text("Mulai demonstrasi AI Insight")
+                        }
+                    }
+                }
+            }
+
             Text("Profil usaha", style = MaterialTheme.typography.titleLarge)
             Text(
                 "Informasi ini digunakan pada data toko dan struk transaksi.",
@@ -418,6 +464,33 @@ Alamat korespondensi tidak dipublikasikan pada halaman kontak resmi. Gunakan ema
             }
         )
         null -> Unit
+    }
+
+    if (showDemoResetConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showDemoResetConfirmation = false },
+            title = { Text("Reset data demonstrasi?") },
+            text = {
+                Text(
+                    "Seluruh perubahan di database demo akan diganti dengan dataset sintetis awal. Database usaha utama tidak terpengaruh."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDemoResetConfirmation = false
+                        onResetDemoMode()
+                    }
+                ) {
+                    Text("Reset demo")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDemoResetConfirmation = false }) {
+                    Text("Batal")
+                }
+            }
+        )
     }
 
     if (showRestoreConfirmation) {
