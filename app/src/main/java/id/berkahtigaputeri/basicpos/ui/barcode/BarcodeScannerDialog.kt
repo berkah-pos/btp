@@ -121,6 +121,7 @@ private fun BarcodeCameraPreview(
     DisposableEffect(lifecycleOwner, previewView) {
         val executor = Executors.newSingleThreadExecutor()
         val delivered = AtomicBoolean(false)
+        val disposed = AtomicBoolean(false)
         val scannerOptions = BarcodeScannerOptions.Builder()
             .setBarcodeFormats(
                 Barcode.FORMAT_EAN_13,
@@ -137,6 +138,7 @@ private fun BarcodeCameraPreview(
         var provider: ProcessCameraProvider? = null
 
         providerFuture.addListener({
+            if (disposed.get()) return@addListener
             try {
                 val cameraProvider = providerFuture.get()
                 provider = cameraProvider
@@ -148,7 +150,7 @@ private fun BarcodeCameraPreview(
                     .build()
                 analysis.setAnalyzer(executor) { imageProxy ->
                     val mediaImage = imageProxy.image
-                    if (mediaImage == null || delivered.get()) {
+                    if (mediaImage == null || delivered.get() || disposed.get()) {
                         imageProxy.close()
                     } else {
                         val image = InputImage.fromMediaImage(
@@ -160,7 +162,11 @@ private fun BarcodeCameraPreview(
                                 val value = barcodes.firstNotNullOfOrNull { barcode ->
                                     barcode.rawValue?.trim()?.takeIf(String::isNotEmpty)
                                 }
-                                if (value != null && delivered.compareAndSet(false, true)) {
+                                if (
+                                    value != null &&
+                                    !disposed.get() &&
+                                    delivered.compareAndSet(false, true)
+                                ) {
                                     onBarcodeDetected(value)
                                 }
                             }
@@ -183,6 +189,7 @@ private fun BarcodeCameraPreview(
         }, mainExecutor)
 
         onDispose {
+            disposed.set(true)
             provider?.unbindAll()
             scanner.close()
             executor.shutdown()

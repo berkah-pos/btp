@@ -252,6 +252,13 @@ private fun ProductCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            product.barcode?.let { value ->
+                Text(
+                    text = "Barcode: $value",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             if (category != null) {
                 Text(
                     text = "Kategori: ${category.name}",
@@ -328,7 +335,7 @@ private fun ProductEditorDialog(
                 ) {
                     OutlinedTextField(
                         value = barcode,
-                        onValueChange = { barcode = it.filter(Char::isLetterOrDigit) },
+                        onValueChange = { barcode = it.filterNot(Char::isWhitespace) },
                         modifier = Modifier.weight(1f).testTag("product.barcode"),
                         singleLine = true,
                         label = { Text("Barcode (opsional)") }
