@@ -4,6 +4,7 @@ data class Product(
     val id: Long = 0,
     val name: String,
     val sku: String? = null,
+    val barcode: String? = null,
     val priceRupiah: Long,
     val stockQuantity: Long,
     val categoryId: Long? = null

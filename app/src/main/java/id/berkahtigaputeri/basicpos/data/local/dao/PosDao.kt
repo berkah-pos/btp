@@ -118,12 +118,16 @@ interface PosDao {
         WHERE :query = ''
            OR name LIKE '%' || :query || '%' COLLATE NOCASE
            OR COALESCE(sku, '') LIKE '%' || :query || '%' COLLATE NOCASE
+           OR COALESCE(barcode, '') LIKE '%' || :query || '%' COLLATE NOCASE
         ORDER BY name COLLATE NOCASE ASC"""
     )
     fun observeProducts(query: String): Flow<List<ProductEntity>>
 
     @Query("SELECT * FROM products WHERE id = :productId LIMIT 1")
     suspend fun getProductById(productId: Long): ProductEntity?
+
+    @Query("SELECT * FROM products WHERE barcode = :barcode LIMIT 1")
+    suspend fun getProductByBarcode(barcode: String): ProductEntity?
 
     @Query("SELECT COUNT(*) FROM products WHERE stockQuantity <= :threshold")
     fun observeLowStockCount(threshold: Long): Flow<Long>
