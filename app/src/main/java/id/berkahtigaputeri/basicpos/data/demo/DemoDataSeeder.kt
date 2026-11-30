@@ -7,6 +7,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.StoreProfileEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
+import id.berkahtigaputeri.basicpos.domain.model.InventoryCostingCalculator
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -135,9 +136,30 @@ class DemoDataSeeder(
                     priceRupiah = product.priceRupiah,
                     stockQuantity = DEMO_CURRENT_STOCK[index],
                     categoryId = product.categoryId,
-                    updatedAtEpochMillis = now
+                    updatedAtEpochMillis = now,
+                    inventoryValueRupiah = Math.multiplyExact(
+                        DEMO_CURRENT_STOCK[index],
+                        product.demoCostRupiah
+                    )
                 )
             )
+        }
+        products.forEachIndexed { index, product ->
+            val stock = DEMO_CURRENT_STOCK[index]
+            if (stock > 0L) {
+                dao.insertInventoryAdjustment(
+                    InventoryAdjustmentEntity(
+                        productId = (index + 1).toLong(),
+                        productNameSnapshot = product.name,
+                        adjustmentType = "OPENING",
+                        quantity = stock,
+                        inventoryValueChangeRupiah = Math.multiplyExact(stock, product.demoCostRupiah),
+                        financialLossRupiah = null,
+                        note = "Saldo awal persediaan demo sintetis",
+                        createdAtEpochMillis = now
+                    )
+                )
+            }
         }
 
         drafts.forEach { draft ->
@@ -168,7 +190,11 @@ class DemoDataSeeder(
                         skuSnapshot = product.sku,
                         unitPriceRupiah = product.priceRupiah,
                         quantity = line.quantity,
-                        lineTotalRupiah = line.lineTotalRupiah
+                        lineTotalRupiah = line.lineTotalRupiah,
+                        lineCostRupiah = line.lineCostRupiah,
+                        unitCostRupiah = product.demoCostRupiah,
+                        lineDiscountRupiah = line.lineDiscountRupiah,
+                        lineTaxRupiah = 0L
                     )
                 }
             )
@@ -202,7 +228,8 @@ class DemoDataSeeder(
                     DemoTransactionLine(
                         productIndex = productIndex,
                         quantity = quantity,
-                        lineTotalRupiah = lineTotal
+                        lineTotalRupiah = lineTotal,
+                        lineCostRupiah = Math.multiplyExact(product.demoCostRupiah, quantity)
                     )
                 )
             }
@@ -212,6 +239,13 @@ class DemoDataSeeder(
             Math.addExact(total, line.lineTotalRupiah)
         }
         val discount = if (sequence % 5 == 0) subtotal / 20L else 0L
+        val discountAllocations = InventoryCostingCalculator.allocateProportionally(
+            discount,
+            lines.map { it.lineTotalRupiah }
+        )
+        val finalLines = lines.mapIndexed { index, line ->
+            line.copy(lineDiscountRupiah = discountAllocations[index])
+        }
         val total = subtotal - discount
         val year = day.get(Calendar.YEAR)
         val month = day.get(Calendar.MONTH) + 1
@@ -231,7 +265,7 @@ class DemoDataSeeder(
             subtotalRupiah = subtotal,
             discountRupiah = discount,
             totalRupiah = total,
-            lines = lines
+            lines = finalLines
         )
     }
 
@@ -276,12 +310,18 @@ class DemoDataSeeder(
         val sku: String,
         val priceRupiah: Long,
         val categoryId: Long
-    )
+    ) {
+        /** Synthetic 65% cost ratio for demo-only records; it is not merchant accounting data. */
+        val demoCostRupiah: Long
+            get() = Math.multiplyExact(priceRupiah, 65L) / 100L
+    }
 
     private data class DemoTransactionLine(
         val productIndex: Int,
         val quantity: Long,
-        val lineTotalRupiah: Long
+        val lineTotalRupiah: Long,
+        val lineCostRupiah: Long = 0L,
+        val lineDiscountRupiah: Long = 0L
     )
 
     private data class TransactionDraft(

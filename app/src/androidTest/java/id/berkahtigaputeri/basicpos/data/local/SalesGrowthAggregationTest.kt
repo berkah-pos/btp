@@ -111,7 +111,8 @@ class SalesGrowthAggregationTest {
             Product(
                 name = "Produk uji pertumbuhan",
                 priceRupiah = 1_000L,
-                stockQuantity = 5L
+                stockQuantity = 5L,
+                inputAverageCostRupiah = 600L
             )
         )
         val product = repository.observeProducts().first().single()

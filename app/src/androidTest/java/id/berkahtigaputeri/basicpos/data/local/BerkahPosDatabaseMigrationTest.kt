@@ -99,6 +99,35 @@ class BerkahPosDatabaseMigrationTest {
                 assertTrue(it.moveToFirst())
                 assertTrue("Existing products must migrate with a null barcode.", it.isNull(0))
             }
+
+            assertTrue(
+                "Migration 3→4 must add an exact inventory carrying-value column.",
+                "inventoryValueRupiah" in tableColumns(migrated, "products")
+            )
+            assertTrue(
+                "Legacy inventory value must remain unknown, never inferred from sales price.",
+                migrated.query("SELECT inventoryValueRupiah FROM products WHERE id = 20").use {
+                    it.moveToFirst() && it.isNull(0)
+                }
+            )
+            assertTrue(
+                "Legacy transaction item cost must remain unknown.",
+                "lineCostRupiah" in tableColumns(migrated, "transaction_items")
+            )
+            assertTrue(
+                "New purchase ledger table must be present after migration.",
+                tableExists(migrated, "inventory_purchases")
+            )
+            assertTrue(
+                "New expense ledger table must be present after migration.",
+                tableExists(migrated, "operating_expenses")
+            )
+            assertTrue(
+                "New sales return ledger table must be present after migration.",
+                tableExists(migrated, "sales_returns")
+            )
+            assertEquals(0L, scalarLong(migrated, "SELECT COUNT(*) FROM inventory_purchases"))
+            assertEquals(0L, scalarLong(migrated, "SELECT COUNT(*) FROM operating_expenses"))
         } finally {
             room.close()
             context.deleteDatabase(databaseName)
@@ -162,11 +191,79 @@ class BerkahPosDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migratesRealVersionThreeDatabaseToFourAndPreservesExistingSales() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val databaseName = "room-real-v3-to-v4.db"
+        createLegacyDatabase(
+            context = context,
+            databaseName = databaseName,
+            includeHistoricalProductId = true,
+            includeHistoricalReceiptSnapshots = true
+        )
+
+        // Bring the authentic historical v1 fixture to the exact v3 layout, then stamp the
+        // exported v3 Room identity hash. Opening the v4 Room database must execute 3→4 only.
+        val versionThree = context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null)
+        try {
+            versionThree.execSQL("ALTER TABLE products ADD COLUMN barcode TEXT")
+            versionThree.execSQL("CREATE UNIQUE INDEX index_products_barcode ON products(barcode)")
+            versionThree.execSQL(
+                "UPDATE room_master_table SET identity_hash = '2134176e6ea200ef62f0cbb3fb37f022' WHERE id = 42"
+            )
+            versionThree.version = 3
+        } finally {
+            versionThree.close()
+        }
+
+        val room = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
+            .addMigrations(BerkahPosDatabase.MIGRATION_3_4)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val migrated = room.openHelper.writableDatabase
+            assertEquals(4, migrated.version)
+            assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM sales_transactions"))
+            assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM transaction_items"))
+            assertEquals(25_000L, scalarLong(
+                migrated,
+                "SELECT lineTotalRupiah FROM transaction_items WHERE id = 40"
+            ))
+            assertTrue(
+                "Legacy stock value must remain unknown after v3→v4.",
+                migrated.query("SELECT inventoryValueRupiah FROM products WHERE id = 20").use {
+                    it.moveToFirst() && it.isNull(0)
+                }
+            )
+            assertTrue(
+                "Legacy HPP must remain unknown after v3→v4.",
+                migrated.query("SELECT lineCostRupiah FROM transaction_items WHERE id = 40").use {
+                    it.moveToFirst() && it.isNull(0)
+                }
+            )
+            assertTrue(tableExists(migrated, "inventory_purchases"))
+            assertTrue(tableExists(migrated, "inventory_purchase_items"))
+            assertTrue(tableExists(migrated, "operating_expenses"))
+            assertTrue(tableExists(migrated, "inventory_adjustments"))
+            assertTrue(tableExists(migrated, "sales_returns"))
+            assertTrue(tableExists(migrated, "sales_return_items"))
+            assertEquals(1L, scalarLong(
+                migrated,
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='index' " +
+                    "AND name='index_sales_return_items_sourceTransactionItemId'"
+            ))
+        } finally {
+            room.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
     private fun openMigratedDatabase(context: Context, databaseName: String): BerkahPosDatabase =
         Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
             .addMigrations(
                 BerkahPosDatabase.MIGRATION_1_2,
-                BerkahPosDatabase.MIGRATION_2_3
+                BerkahPosDatabase.MIGRATION_2_3,
+                BerkahPosDatabase.MIGRATION_3_4
             )
             .allowMainThreadQueries()
             .build()
@@ -319,6 +416,15 @@ class BerkahPosDatabaseMigrationTest {
                 "quantity, lineTotalRupiah) " +
                 "VALUES (40, 30, 'Kopi', 'KOPI-01', 12500, 2, 25000)"
         )
+    }
+
+    private fun tableExists(
+        database: SupportSQLiteDatabase,
+        tableName: String
+    ): Boolean = database.query(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '$tableName'"
+    ).use { cursor ->
+        cursor.moveToFirst() && cursor.getLong(0) == 1L
     }
 
     private fun tableColumns(

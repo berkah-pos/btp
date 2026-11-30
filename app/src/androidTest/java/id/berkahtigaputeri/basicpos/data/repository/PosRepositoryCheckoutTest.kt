@@ -53,7 +53,8 @@ class PosRepositoryCheckoutTest {
                 sku = "SUSU-01",
                 barcode = barcode,
                 priceRupiah = 7_500,
-                stockQuantity = 12
+                stockQuantity = 12,
+                inputAverageCostRupiah = 4_500
             )
         )
 
@@ -69,7 +70,8 @@ class PosRepositoryCheckoutTest {
                     name = "Produk duplikat",
                     barcode = barcode,
                     priceRupiah = 1_000,
-                    stockQuantity = 1
+                    stockQuantity = 1,
+                    inputAverageCostRupiah = 400
                 )
             )
         }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -31,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -40,6 +42,8 @@ import androidx.compose.ui.semantics.semantics
 import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.SaleReceipt
+import id.berkahtigaputeri.basicpos.domain.model.SalesReturnLineInput
+import id.berkahtigaputeri.basicpos.domain.model.SalesReturnRequest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -54,6 +58,13 @@ fun TransactionsScreen(
     val query by viewModel.searchQuery.collectAsState()
     val receipt by viewModel.receipt.collectAsState()
     val message by viewModel.message.collectAsState()
+    var returningReceipt by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<SaleReceipt?>(null) }
+    var returnQuantities by androidx.compose.runtime.remember(returningReceipt?.sale?.id) {
+        androidx.compose.runtime.mutableStateOf<Map<Long, String>>(emptyMap())
+    }
+    var restockSelections by androidx.compose.runtime.remember(returningReceipt?.sale?.id) {
+        androidx.compose.runtime.mutableStateOf<Map<Long, Boolean>>(emptyMap())
+    }
 
     Scaffold(
         topBar = { BerkahPosTopAppBar(pageTitle = "Riwayat transaksi") }
@@ -151,18 +162,110 @@ fun TransactionsScreen(
             title = { Text("Struk transaksi", modifier = Modifier.testTag("transactions.receipt.title")) },
             text = { ReceiptDetails(saved) },
             confirmButton = {
-                Button(onClick = {
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, buildReceiptText(saved))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { returningReceipt = saved }) {
+                        Text("Retur barang")
                     }
-                    context.startActivity(Intent.createChooser(intent, "Bagikan struk"))
-                }) {
-                    Text("Bagikan")
+                    Button(onClick = {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, buildReceiptText(saved))
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Bagikan struk"))
+                    }) {
+                        Text("Bagikan")
+                    }
                 }
             },
             dismissButton = {
                 TextButton(onClick = viewModel::closeReceipt) { Text("Tutup") }
+            }
+        )
+    }
+    returningReceipt?.let { returnReceipt ->
+        AlertDialog(
+            onDismissRequest = { returningReceipt = null },
+            title = { Text("Retur barang") },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Transaksi ${returnReceipt.sale.transactionNumber}. Masukkan jumlah yang dikembalikan. Retur direkam pada tanggal sekarang; pajak dicatat sebagai pengembalian pajak, bukan pendapatan.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    returnReceipt.items.forEach { item ->
+                        val remaining = item.quantity - item.returnedQuantity
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(item.productName, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Terjual: ${item.quantity} • Sudah diretur: ${item.returnedQuantity} • Sisa: $remaining",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                OutlinedTextField(
+                                    value = returnQuantities[item.id] ?: "0",
+                                    onValueChange = {
+                                        returnQuantities = returnQuantities + (item.id to it.filter(Char::isDigit))
+                                    },
+                                    modifier = Modifier.fillMaxWidth().testTag("return.quantity.${item.id}"),
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    label = { Text("Jumlah retur (maks. $remaining)") },
+                                    enabled = remaining > 0
+                                )
+                                val restockAllowed = item.unitCostRupiah != null && item.productId != null
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = restockSelections[item.id] ?: false,
+                                        onCheckedChange = { checked ->
+                                            restockSelections = restockSelections + (item.id to checked)
+                                        },
+                                        enabled = restockAllowed && remaining > 0
+                                    )
+                                    Text("Barang layak jual dan masuk kembali ke stok")
+                                }
+                                if (!restockAllowed) {
+                                    Text(
+                                        "HPP transaksi ini tidak tercatat atau produk telah dihapus; restock otomatis tidak tersedia.",
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val lines = returnReceipt.items.mapNotNull { item ->
+                        val qty = returnQuantities[item.id]?.toLongOrNull() ?: 0L
+                        if (qty <= 0) null else SalesReturnLineInput(
+                            sourceTransactionItemId = item.id,
+                            quantity = qty,
+                            restock = restockSelections[item.id] ?: false
+                        )
+                    }
+                    if (lines.isEmpty()) {
+                        returningReceipt = null
+                    } else {
+                        viewModel.returnItems(
+                            SalesReturnRequest(
+                                sourceTransactionId = returnReceipt.sale.id,
+                                lines = lines,
+                                note = "Retur melalui riwayat transaksi"
+                            )
+                        )
+                        returningReceipt = null
+                        viewModel.closeReceipt()
+                    }
+                }) { Text("Simpan retur") }
+            },
+            dismissButton = {
+                TextButton(onClick = { returningReceipt = null }) { Text("Kembali") }
             }
         )
     }

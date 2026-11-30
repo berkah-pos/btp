@@ -11,6 +11,12 @@ import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.StoreProfileEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryPurchaseEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryPurchaseItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
 import kotlinx.coroutines.flow.Flow
 
 /** One row per local calendar day and side of the active comparison cutoff. */
@@ -26,6 +32,20 @@ data class DailyPredictiveSalesProjection(
     val localDate: String,
     val turnoverRupiah: Long,
     val transactionCount: Long
+)
+
+/** Exact accounting aggregates for one bounded local-calendar period. */
+data class ProfitLossProjection(
+    val grossSalesRupiah: Long,
+    val discountRupiah: Long,
+    val salesReturnRupiah: Long,
+    val grossHppRupiah: Long,
+    val returnCostRupiah: Long,
+    val operatingExpenseRupiah: Long,
+    val inventoryLossRupiah: Long,
+    val transactionCount: Long,
+    val unknownCostQuantity: Long,
+    val unknownInventoryLossQuantity: Long
 )
 
 /** Current products with matched item sales inside a bounded transaction-time window. */
@@ -193,6 +213,9 @@ interface PosDao {
     @Upsert
     suspend fun upsertProduct(product: ProductEntity)
 
+    @Insert
+    suspend fun insertProductAndGetId(product: ProductEntity): Long
+
     @Query("SELECT * FROM products WHERE sku = :sku LIMIT 1")
     suspend fun getProductBySku(sku: String): ProductEntity?
 
@@ -202,7 +225,7 @@ interface PosDao {
      * cannot silently replace an unrelated product row.
      */
     @Transaction
-    suspend fun upsertProductWithUniqueIdentifiers(product: ProductEntity) {
+    suspend fun upsertProductWithUniqueIdentifiers(product: ProductEntity): Long {
         val duplicateSku = product.sku?.let { getProductBySku(it) }
         require(duplicateSku == null || duplicateSku.id == product.id) {
             "SKU sudah digunakan oleh produk lain."
@@ -213,7 +236,12 @@ interface PosDao {
             "Barcode sudah digunakan oleh produk lain."
         }
 
-        upsertProduct(product)
+        return if (product.id == 0L) {
+            insertProductAndGetId(product)
+        } else {
+            upsertProduct(product)
+            product.id
+        }
     }
 
     @Delete
@@ -274,4 +302,168 @@ interface PosDao {
 
     @Query("UPDATE products SET stockQuantity = stockQuantity - :quantity WHERE id = :productId AND stockQuantity >= :quantity")
     suspend fun decrementStockIfAvailable(productId: Long, quantity: Long): Int
+
+    // Inventory acquisition and exact carrying value.
+    @Query("SELECT * FROM inventory_purchases ORDER BY purchasedAtEpochMillis DESC, id DESC")
+    fun observePurchases(): Flow<List<InventoryPurchaseEntity>>
+
+    @Insert
+    suspend fun insertPurchase(purchase: InventoryPurchaseEntity): Long
+
+    @Insert
+    suspend fun insertPurchaseItems(items: List<InventoryPurchaseItemEntity>)
+
+    @Query("UPDATE products SET stockQuantity = :stockQuantity, inventoryValueRupiah = :inventoryValueRupiah WHERE id = :productId")
+    suspend fun updateProductInventory(
+        productId: Long,
+        stockQuantity: Long,
+        inventoryValueRupiah: Long?
+    ): Int
+
+    // Expenses are voided, never physically deleted.
+    @Query("SELECT * FROM operating_expenses WHERE incurredAtEpochMillis >= :startInclusive AND incurredAtEpochMillis < :endExclusive ORDER BY incurredAtEpochMillis DESC, id DESC")
+    fun observeOperatingExpensesBetween(
+        startInclusive: Long,
+        endExclusive: Long
+    ): Flow<List<OperatingExpenseEntity>>
+
+    @Insert
+    suspend fun insertOperatingExpense(expense: OperatingExpenseEntity): Long
+
+    @Query("UPDATE operating_expenses SET isVoided = 1 WHERE id = :expenseId AND isVoided = 0")
+    suspend fun voidOperatingExpense(expenseId: Long): Int
+
+    // Opening balance, baseline valuation, and inventory shrinkage.
+    @Insert
+    suspend fun insertInventoryAdjustment(adjustment: InventoryAdjustmentEntity): Long
+
+    @Query("UPDATE products SET stockQuantity = stockQuantity - :quantity, inventoryValueRupiah = :inventoryValueRupiah WHERE id = :productId AND stockQuantity >= :quantity")
+    suspend fun reduceInventoryForLoss(
+        productId: Long,
+        quantity: Long,
+        inventoryValueRupiah: Long?
+    ): Int
+
+    // Sales return uses original item snapshots and cumulative partial-return allocation.
+    @Query("SELECT COALESCE(SUM(quantity), 0) FROM sales_return_items WHERE sourceTransactionItemId = :itemId")
+    suspend fun getReturnedQuantity(itemId: Long): Long
+
+    @Query("SELECT COALESCE(SUM(quantity), 0) FROM sales_return_items WHERE sourceTransactionItemId = :itemId AND restocked = 1")
+    suspend fun getRestockedReturnQuantity(itemId: Long): Long
+
+    @Query("SELECT COALESCE(SUM(salesReversalRupiah), 0) FROM sales_return_items WHERE sourceTransactionItemId = :itemId")
+    suspend fun getReturnedSalesReversal(itemId: Long): Long
+
+    @Query("SELECT COALESCE(SUM(taxReversalRupiah), 0) FROM sales_return_items WHERE sourceTransactionItemId = :itemId")
+    suspend fun getReturnedTaxReversal(itemId: Long): Long
+
+    @Query("SELECT COALESCE(SUM(lineCostReversalRupiah), 0) FROM sales_return_items WHERE sourceTransactionItemId = :itemId")
+    suspend fun getReturnedCostReversal(itemId: Long): Long
+
+    @Insert
+    suspend fun insertSalesReturn(saleReturn: SalesReturnEntity): Long
+
+    @Insert
+    suspend fun insertSalesReturnItems(items: List<SalesReturnItemEntity>)
+
+    // P&L is based on exact line-cost snapshots; unit average rounding is never multiplied back.
+    @Query(
+        """
+        SELECT
+            COALESCE((SELECT SUM(subtotalRupiah) FROM sales_transactions
+                WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive), 0) AS grossSalesRupiah,
+            COALESCE((SELECT SUM(discountRupiah) FROM sales_transactions
+                WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive), 0) AS discountRupiah,
+            COALESCE((SELECT SUM(salesReversalRupiah) FROM sales_returns
+                WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive), 0) AS salesReturnRupiah,
+            COALESCE((SELECT SUM(ti.lineCostRupiah) FROM transaction_items ti
+                INNER JOIN sales_transactions st ON st.id = ti.transactionId
+                WHERE st.createdAtEpochMillis >= :startInclusive AND st.createdAtEpochMillis < :endExclusive
+                  AND ti.lineCostRupiah IS NOT NULL), 0) AS grossHppRupiah,
+            COALESCE((SELECT SUM(costReversalRupiah) FROM sales_returns
+                WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive), 0) AS returnCostRupiah,
+            COALESCE((SELECT SUM(amountRupiah) FROM operating_expenses
+                WHERE incurredAtEpochMillis >= :startInclusive AND incurredAtEpochMillis < :endExclusive
+                  AND isVoided = 0), 0) AS operatingExpenseRupiah,
+            COALESCE((SELECT SUM(financialLossRupiah) FROM inventory_adjustments
+                WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive
+                  AND adjustmentType = 'LOSS'), 0) AS inventoryLossRupiah,
+            (SELECT COUNT(*) FROM sales_transactions
+                WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive) AS transactionCount,
+            COALESCE((SELECT SUM(ti.quantity) FROM transaction_items ti
+                INNER JOIN sales_transactions st ON st.id = ti.transactionId
+                WHERE st.createdAtEpochMillis >= :startInclusive AND st.createdAtEpochMillis < :endExclusive
+                  AND ti.lineCostRupiah IS NULL), 0)
+              + COALESCE((SELECT SUM(sri.quantity) FROM sales_return_items sri
+                INNER JOIN sales_returns sr ON sr.id = sri.returnId
+                INNER JOIN transaction_items sourceItem ON sourceItem.id = sri.sourceTransactionItemId
+                INNER JOIN sales_transactions sourceSale ON sourceSale.id = sourceItem.transactionId
+                WHERE sr.createdAtEpochMillis >= :startInclusive AND sr.createdAtEpochMillis < :endExclusive
+                  AND sourceItem.lineCostRupiah IS NULL
+                  AND (sourceSale.createdAtEpochMillis < :startInclusive
+                       OR sourceSale.createdAtEpochMillis >= :endExclusive)), 0) AS unknownCostQuantity,
+            COALESCE((SELECT SUM(quantity) FROM inventory_adjustments
+                WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive
+                  AND adjustmentType = 'LOSS' AND financialLossRupiah IS NULL), 0) AS unknownInventoryLossQuantity
+        """
+    )
+    fun observeProfitLossBetween(
+        startInclusive: Long,
+        endExclusive: Long
+    ): Flow<ProfitLossProjection>
+
+    // Backup/restore must preserve the full stock, cost, expense, and return ledger.
+    @Query("SELECT * FROM inventory_purchases ORDER BY id ASC")
+    suspend fun getAllPurchasesForBackup(): List<InventoryPurchaseEntity>
+
+    @Query("SELECT * FROM inventory_purchase_items ORDER BY id ASC")
+    suspend fun getAllPurchaseItemsForBackup(): List<InventoryPurchaseItemEntity>
+
+    @Query("SELECT * FROM operating_expenses ORDER BY id ASC")
+    suspend fun getAllOperatingExpensesForBackup(): List<OperatingExpenseEntity>
+
+    @Query("SELECT * FROM inventory_adjustments ORDER BY id ASC")
+    suspend fun getAllInventoryAdjustmentsForBackup(): List<InventoryAdjustmentEntity>
+
+    @Query("SELECT * FROM sales_returns ORDER BY id ASC")
+    suspend fun getAllSalesReturnsForBackup(): List<SalesReturnEntity>
+
+    @Query("SELECT * FROM sales_return_items ORDER BY id ASC")
+    suspend fun getAllSalesReturnItemsForBackup(): List<SalesReturnItemEntity>
+
+    @Query("DELETE FROM sales_return_items")
+    suspend fun deleteAllSalesReturnItems()
+
+    @Query("DELETE FROM sales_returns")
+    suspend fun deleteAllSalesReturns()
+
+    @Query("DELETE FROM inventory_purchase_items")
+    suspend fun deleteAllPurchaseItems()
+
+    @Query("DELETE FROM inventory_purchases")
+    suspend fun deleteAllPurchases()
+
+    @Query("DELETE FROM operating_expenses")
+    suspend fun deleteAllOperatingExpenses()
+
+    @Query("DELETE FROM inventory_adjustments")
+    suspend fun deleteAllInventoryAdjustments()
+
+    @Insert
+    suspend fun insertPurchasesForBackup(rows: List<InventoryPurchaseEntity>)
+
+    @Insert
+    suspend fun insertPurchaseItemsForBackup(rows: List<InventoryPurchaseItemEntity>)
+
+    @Insert
+    suspend fun insertOperatingExpensesForBackup(rows: List<OperatingExpenseEntity>)
+
+    @Insert
+    suspend fun insertInventoryAdjustmentsForBackup(rows: List<InventoryAdjustmentEntity>)
+
+    @Insert
+    suspend fun insertSalesReturnsForBackup(rows: List<SalesReturnEntity>)
+
+    @Insert
+    suspend fun insertSalesReturnItemsForBackup(rows: List<SalesReturnItemEntity>)
 }

@@ -10,6 +10,12 @@ import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.StoreProfileEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryPurchaseEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryPurchaseItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
 
 @Database(
     entities = [
@@ -17,9 +23,15 @@ import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
         CategoryEntity::class,
         ProductEntity::class,
         SalesTransactionEntity::class,
-        TransactionItemEntity::class
+        TransactionItemEntity::class,
+        InventoryPurchaseEntity::class,
+        InventoryPurchaseItemEntity::class,
+        OperatingExpenseEntity::class,
+        InventoryAdjustmentEntity::class,
+        SalesReturnEntity::class,
+        SalesReturnItemEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class BerkahPosDatabase : RoomDatabase() {
@@ -61,6 +73,115 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                             "ON `products` (`barcode`)"
                     )
                 }
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.ensureColumn("products", "inventoryValueRupiah", "INTEGER")
+                database.ensureColumn("transaction_items", "lineCostRupiah", "INTEGER")
+                database.ensureColumn("transaction_items", "unitCostRupiah", "INTEGER")
+                database.ensureColumn("transaction_items", "lineDiscountRupiah", "INTEGER")
+                database.ensureColumn("transaction_items", "lineTaxRupiah", "INTEGER")
+
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS inventory_purchases (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        purchaseNumber TEXT NOT NULL,
+                        supplierName TEXT,
+                        purchasedAtEpochMillis INTEGER NOT NULL,
+                        subtotalRupiah INTEGER NOT NULL,
+                        additionalCostRupiah INTEGER NOT NULL,
+                        totalCostRupiah INTEGER NOT NULL,
+                        note TEXT
+                    )
+                """.trimIndent())
+                database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_inventory_purchases_purchaseNumber ON inventory_purchases(purchaseNumber)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_inventory_purchases_purchasedAtEpochMillis ON inventory_purchases(purchasedAtEpochMillis)")
+
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS inventory_purchase_items (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        purchaseId INTEGER NOT NULL,
+                        productId INTEGER,
+                        productNameSnapshot TEXT NOT NULL,
+                        skuSnapshot TEXT,
+                        quantity INTEGER NOT NULL,
+                        unitPurchaseCostRupiah INTEGER NOT NULL,
+                        lineSubtotalRupiah INTEGER NOT NULL,
+                        allocatedAdditionalCostRupiah INTEGER NOT NULL,
+                        inventoryValueAfterRupiah INTEGER NOT NULL,
+                        FOREIGN KEY(purchaseId) REFERENCES inventory_purchases(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_inventory_purchase_items_purchaseId ON inventory_purchase_items(purchaseId)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_inventory_purchase_items_productId ON inventory_purchase_items(productId)")
+
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS operating_expenses (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        category TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        amountRupiah INTEGER NOT NULL,
+                        incurredAtEpochMillis INTEGER NOT NULL,
+                        isVoided INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_operating_expenses_incurredAtEpochMillis ON operating_expenses(incurredAtEpochMillis)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_operating_expenses_category ON operating_expenses(category)")
+
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS inventory_adjustments (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        productId INTEGER,
+                        productNameSnapshot TEXT NOT NULL,
+                        adjustmentType TEXT NOT NULL,
+                        quantity INTEGER NOT NULL,
+                        inventoryValueChangeRupiah INTEGER,
+                        financialLossRupiah INTEGER,
+                        note TEXT,
+                        createdAtEpochMillis INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_inventory_adjustments_createdAtEpochMillis ON inventory_adjustments(createdAtEpochMillis)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_inventory_adjustments_productId ON inventory_adjustments(productId)")
+
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS sales_returns (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        returnNumber TEXT NOT NULL,
+                        sourceTransactionId INTEGER NOT NULL,
+                        createdAtEpochMillis INTEGER NOT NULL,
+                        salesReversalRupiah INTEGER NOT NULL,
+                        taxReversalRupiah INTEGER NOT NULL,
+                        refundCashRupiah INTEGER NOT NULL,
+                        costReversalRupiah INTEGER NOT NULL,
+                        note TEXT,
+                        FOREIGN KEY(sourceTransactionId) REFERENCES sales_transactions(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_sales_returns_returnNumber ON sales_returns(returnNumber)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_sales_returns_sourceTransactionId ON sales_returns(sourceTransactionId)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_sales_returns_createdAtEpochMillis ON sales_returns(createdAtEpochMillis)")
+
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS sales_return_items (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        returnId INTEGER NOT NULL,
+                        sourceTransactionItemId INTEGER NOT NULL,
+                        productId INTEGER,
+                        productNameSnapshot TEXT NOT NULL,
+                        quantity INTEGER NOT NULL,
+                        salesReversalRupiah INTEGER NOT NULL,
+                        taxReversalRupiah INTEGER NOT NULL,
+                        lineCostReversalRupiah INTEGER,
+                        restocked INTEGER NOT NULL,
+                        FOREIGN KEY(returnId) REFERENCES sales_returns(id) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(sourceTransactionItemId) REFERENCES transaction_items(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_sales_return_items_returnId ON sales_return_items(returnId)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_sales_return_items_sourceTransactionItemId ON sales_return_items(sourceTransactionItemId)")
             }
         }
 

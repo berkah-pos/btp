@@ -5,6 +5,12 @@ import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.StoreProfileEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryPurchaseEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryPurchaseItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -187,6 +193,114 @@ class PosBackupValidatorTest {
                 listOf(product),
                 listOf(transaction),
                 listOf(item.copy(quantity = 1, lineTotalRupiah = 12_500))
+            )
+        }
+    }
+
+    @Test
+    fun validatesPurchasesExpensesStockAdjustmentsAndReturnsAsOneSnapshot() {
+        val purchase = InventoryPurchaseEntity(
+            id = 1,
+            purchaseNumber = "BTP-PB-20261201-001",
+            supplierName = "Pemasok",
+            purchasedAtEpochMillis = 300,
+            subtotalRupiah = 5_000,
+            additionalCostRupiah = 500,
+            totalCostRupiah = 5_500
+        )
+        val purchaseItem = InventoryPurchaseItemEntity(
+            id = 1,
+            purchaseId = 1,
+            productId = 1,
+            productNameSnapshot = "Kopi",
+            skuSnapshot = "KOPI-01",
+            quantity = 1,
+            unitPurchaseCostRupiah = 5_000,
+            lineSubtotalRupiah = 5_000,
+            allocatedAdditionalCostRupiah = 500,
+            inventoryValueAfterRupiah = 105_500
+        )
+        val expense = OperatingExpenseEntity(
+            id = 1,
+            category = "Listrik",
+            description = "Tagihan bulan berjalan",
+            amountRupiah = 25_000,
+            incurredAtEpochMillis = 400
+        )
+        val opening = InventoryAdjustmentEntity(
+            id = 1,
+            productId = 1,
+            productNameSnapshot = "Kopi",
+            adjustmentType = "OPENING",
+            quantity = 10,
+            inventoryValueChangeRupiah = 100_000,
+            financialLossRupiah = null,
+            note = "Saldo awal",
+            createdAtEpochMillis = 100
+        )
+        val saleReturn = SalesReturnEntity(
+            id = 1,
+            returnNumber = "BTP-RET-20261201-001",
+            sourceTransactionId = 1,
+            createdAtEpochMillis = 500,
+            salesReversalRupiah = 10_000,
+            taxReversalRupiah = 600,
+            refundCashRupiah = 10_600,
+            costReversalRupiah = 0
+        )
+        val returnItem = SalesReturnItemEntity(
+            id = 1,
+            returnId = 1,
+            sourceTransactionItemId = 1,
+            productId = 1,
+            productNameSnapshot = "Kopi",
+            quantity = 1,
+            salesReversalRupiah = 10_000,
+            taxReversalRupiah = 600,
+            lineCostReversalRupiah = null,
+            restocked = false
+        )
+
+        PosBackupValidator.validate(
+            profile = profile,
+            categories = listOf(category),
+            products = listOf(product.copy(inventoryValueRupiah = 100_000)),
+            transactions = listOf(transaction),
+            items = listOf(item),
+            purchases = listOf(purchase),
+            purchaseItems = listOf(purchaseItem),
+            expenses = listOf(expense),
+            adjustments = listOf(opening),
+            returns = listOf(saleReturn),
+            returnItems = listOf(returnItem)
+        )
+    }
+
+    @Test
+    fun rejectsPurchaseHeaderThatDoesNotMatchAllocatedItemCosts() {
+        val purchase = InventoryPurchaseEntity(
+            id = 1,
+            purchaseNumber = "BTP-PB-001",
+            purchasedAtEpochMillis = 300,
+            subtotalRupiah = 5_000,
+            additionalCostRupiah = 500,
+            totalCostRupiah = 5_500
+        )
+        val purchaseItem = InventoryPurchaseItemEntity(
+            id = 1,
+            purchaseId = 1,
+            productId = 1,
+            productNameSnapshot = "Kopi",
+            quantity = 1,
+            unitPurchaseCostRupiah = 5_000,
+            lineSubtotalRupiah = 5_000,
+            allocatedAdditionalCostRupiah = 400,
+            inventoryValueAfterRupiah = 105_400
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            PosBackupValidator.validate(
+                profile, listOf(category), listOf(product), listOf(transaction), listOf(item),
+                purchases = listOf(purchase), purchaseItems = listOf(purchaseItem)
             )
         }
     }

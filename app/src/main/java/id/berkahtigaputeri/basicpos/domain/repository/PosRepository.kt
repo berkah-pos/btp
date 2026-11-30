@@ -11,6 +11,14 @@ import id.berkahtigaputeri.basicpos.domain.model.SalesGrowthSummary
 import id.berkahtigaputeri.basicpos.domain.model.PredictiveIntelligenceSummary
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.model.StoreProfile
+import id.berkahtigaputeri.basicpos.domain.model.PurchaseRequest
+import id.berkahtigaputeri.basicpos.domain.model.PurchaseRecord
+import id.berkahtigaputeri.basicpos.domain.model.OperatingExpense
+import id.berkahtigaputeri.basicpos.domain.model.StockLossRequest
+import id.berkahtigaputeri.basicpos.domain.model.SalesReturnRequest
+import id.berkahtigaputeri.basicpos.domain.model.ProfitLossPeriod
+import id.berkahtigaputeri.basicpos.domain.model.ProfitLossSummary
+import id.berkahtigaputeri.basicpos.domain.model.ProfitLossExpenseRow
 import kotlinx.coroutines.flow.Flow
 
 interface PosRepository {
@@ -33,4 +41,13 @@ interface PosRepository {
     suspend fun checkout(request: CheckoutRequest): SaleReceipt
     suspend fun getTransactionItems(transactionId: Long): List<SaleItem>
     suspend fun getTransactionReceipt(transactionId: Long): SaleReceipt?
+
+    fun observePurchases(): Flow<List<PurchaseRecord>>
+    suspend fun recordPurchase(request: PurchaseRequest): PurchaseRecord
+    suspend fun recordStockLoss(request: StockLossRequest)
+    fun observeProfitLoss(period: ProfitLossPeriod): Flow<ProfitLossSummary>
+    fun observeOperatingExpenses(period: ProfitLossPeriod): Flow<List<ProfitLossExpenseRow>>
+    suspend fun recordOperatingExpense(expense: OperatingExpense)
+    suspend fun voidOperatingExpense(expenseId: Long)
+    suspend fun returnSaleItems(request: SalesReturnRequest)
 }

@@ -51,6 +51,26 @@ Ekspor backup dilakukan setelah pengguna memilih lokasi. JSON **tidak dienkripsi
 
 Dokumen Syarat dan Ketentuan versi 1.1 telah difinalisasi pada `docs/TERMS_OF_SERVICE.md` dan dipublikasikan di https://berkahtigaputeri.co.id/syarat-ketentuan/. Dokumen Kebijakan Privasi di repository Android ini masih berupa draf; gunakan kebijakan privasi publik versi terbaru pada website sampai dokumen internal diselaraskan. Data Safety form harus sesuai binary final dan seluruh SDK transitif; dokumen review bukan pengganti form Play Console.
 
+
+## 4. Costing persediaan dan laporan laba-rugi
+
+- Form Produk memisahkan **modal rata-rata** dan **harga jual kasir**. Produk baru dengan stok awal wajib memiliki modal awal; baseline untuk stok warisan hanya dapat diisi selama nilai persediaannya belum diketahui.
+- Harga modal rata-rata adalah nilai tampilan yang diturunkan dari `inventoryValueRupiah / stockQuantity`. Nilai persediaan total disimpan sebagai integer Rupiah. Setiap checkout mengeluarkan proporsi nilai persediaan dan menyimpan snapshot `lineCostRupiah` yang exact pada baris transaksi; unit average yang dibulatkan bukan dasar HPP.
+- Pembelian stok dan landed cost menambah nilai aset persediaan. Biaya tambahan dialokasikan proporsional pada nilai baris pembelian. Pembelian bukan biaya laba-rugi sampai barang terjual.
+- Diskon dan pajak transaksi dialokasikan dan disimpan per item untuk perhitungan retur parsial. Pajak yang dipungut tidak dianggap pendapatan.
+- Retur dapat mengembalikan sebagian jumlah. HPP hanya dibalik ketika item benar-benar direstock; jika tidak restock, HPP tetap sebagai biaya barang yang tidak kembali ke persediaan.
+- Biaya operasional dapat dicatat dan dibatalkan secara audit (soft void). Kehilangan/rusak stok dicatat terpisah sebagai kerugian persediaan.
+- Laporan mendukung periode harian, mingguan, bulanan, dan rentang kustom. Laba yang ditampilkan adalah laba operasional sebelum pajak penghasilan dan belum mencakup biaya yang tidak dicatat pengguna.
+- Produk/penjualan lama yang tidak memiliki nilai modal tetap ditandai belum diketahui. Checkout legacy tetap bisa berlangsung, tetapi laporan menampilkan status sementara sampai baseline stok yang masih ada dilengkapi; HPP historis tidak dibuat-buat.
+
+Rumus operasional:
+
+- Penjualan bersih = penjualan kotor − diskon − retur.
+- Laba kotor = penjualan bersih − HPP bersih.
+- Laba operasional = laba kotor − biaya operasional − kerugian persediaan.
+
+Semua nominal uang menggunakan integer Rupiah `Long` dan pemeriksaan overflow. Semua data tersimpan lokal di Room; tidak ada model AI generatif atau layanan jarak jauh dalam modul finansial.
+
 ## 5. Struktur proyek saat ini
 
 ```text

@@ -36,6 +36,10 @@ import id.berkahtigaputeri.basicpos.ui.cashier.CashierScreen
 import id.berkahtigaputeri.basicpos.ui.cashier.CashierViewModel
 import id.berkahtigaputeri.basicpos.ui.dashboard.DashboardScreen
 import id.berkahtigaputeri.basicpos.ui.dashboard.DashboardViewModel
+import id.berkahtigaputeri.basicpos.ui.purchases.PurchaseScreen
+import id.berkahtigaputeri.basicpos.ui.purchases.PurchaseViewModel
+import id.berkahtigaputeri.basicpos.ui.finance.FinanceScreen
+import id.berkahtigaputeri.basicpos.ui.finance.FinanceViewModel
 import id.berkahtigaputeri.basicpos.ui.products.ProductsScreen
 import id.berkahtigaputeri.basicpos.ui.products.ProductsViewModel
 import id.berkahtigaputeri.basicpos.ui.settings.SettingsScreen
@@ -50,6 +54,8 @@ private object PosRoute {
     const val CASHIER = "cashier"
     const val TRANSACTIONS = "transactions"
     const val SETTINGS = "settings"
+    const val PURCHASES = "purchases"
+    const val FINANCE = "finance"
 }
 
 private data class NavigationDestination(
@@ -175,14 +181,18 @@ private fun PosNavigationContent(
                 DashboardScreen(
                     viewModel = dashboardViewModel,
                     onAddFirstProduct = { navController.navigate(PosRoute.PRODUCTS) },
-                    onOpenCashier = { navController.navigate(PosRoute.CASHIER) }
+                    onOpenCashier = { navController.navigate(PosRoute.CASHIER) },
+                    onOpenFinance = { navController.navigate(PosRoute.FINANCE) }
                 )
             }
             composable(PosRoute.PRODUCTS) {
                 val productsViewModel: ProductsViewModel = viewModel(
                     factory = ProductsViewModel.Factory(runtime.posRepository)
                 )
-                ProductsScreen(viewModel = productsViewModel)
+                ProductsScreen(
+                    viewModel = productsViewModel,
+                    onOpenPurchases = { navController.navigate(PosRoute.PURCHASES) }
+                )
             }
             composable(PosRoute.CASHIER) {
                 val cashierViewModel: CashierViewModel = viewModel(
@@ -195,6 +205,18 @@ private fun PosNavigationContent(
                     factory = TransactionsViewModel.Factory(runtime.posRepository)
                 )
                 TransactionsScreen(viewModel = transactionsViewModel)
+            }
+            composable(PosRoute.PURCHASES) {
+                val purchaseViewModel: PurchaseViewModel = viewModel(
+                    factory = PurchaseViewModel.Factory(runtime.posRepository)
+                )
+                PurchaseScreen(viewModel = purchaseViewModel)
+            }
+            composable(PosRoute.FINANCE) {
+                val financeViewModel: FinanceViewModel = viewModel(
+                    factory = FinanceViewModel.Factory(runtime.posRepository)
+                )
+                FinanceScreen(viewModel = financeViewModel)
             }
             composable(PosRoute.SETTINGS) {
                 val settingsViewModel: SettingsViewModel = viewModel(
