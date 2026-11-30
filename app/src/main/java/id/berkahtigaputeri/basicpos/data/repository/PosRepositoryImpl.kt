@@ -56,6 +56,10 @@ class PosRepositoryImpl(
     override fun observeProducts(query: String): Flow<List<Product>> =
         dao.observeProducts(query.trim()).map { rows -> rows.map(::toDomain) }
 
+    override suspend fun findProductByBarcode(barcode: String): Product? =
+        barcode.trim().takeIf(String::isNotEmpty)
+            ?.let { dao.getProductByBarcode(it)?.let(::toDomain) }
+
     override fun observeCategories(): Flow<List<Category>> =
         dao.observeCategories().map { rows ->
             rows.map { Category(id = it.id, name = it.name) }
@@ -293,11 +297,13 @@ class PosRepositoryImpl(
         require(product.priceRupiah >= 0) { "Harga tidak boleh negatif." }
         require(product.stockQuantity >= 0) { "Stok tidak boleh negatif." }
         val normalizedSku = product.sku?.trim()?.takeIf(String::isNotEmpty)
+        val normalizedBarcode = product.barcode?.trim()?.takeIf(String::isNotEmpty)
         dao.upsertProduct(
             ProductEntity(
                 id = product.id,
                 name = product.name.trim(),
                 sku = normalizedSku,
+                barcode = normalizedBarcode,
                 priceRupiah = product.priceRupiah,
                 stockQuantity = product.stockQuantity,
                 categoryId = product.categoryId,
@@ -494,6 +500,7 @@ class PosRepositoryImpl(
         id = row.id,
         name = row.name,
         sku = row.sku,
+        barcode = row.barcode,
         priceRupiah = row.priceRupiah,
         stockQuantity = row.stockQuantity,
         categoryId = row.categoryId

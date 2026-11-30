@@ -19,7 +19,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
         SalesTransactionEntity::class,
         TransactionItemEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class BerkahPosDatabase : RoomDatabase() {
@@ -47,6 +47,18 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                     database.execSQL(
                         "CREATE INDEX IF NOT EXISTS `index_transaction_items_productId` " +
                             "ON `transaction_items` (`productId`)"
+                    )
+                }
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.ensureColumn("products", "barcode", "TEXT")
+                if ("index_products_barcode" !in database.indexNames("products")) {
+                    database.execSQL(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS `index_products_barcode` " +
+                            "ON `products` (`barcode`)"
                     )
                 }
             }
