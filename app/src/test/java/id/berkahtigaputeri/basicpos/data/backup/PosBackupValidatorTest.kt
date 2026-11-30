@@ -111,7 +111,10 @@ class PosBackupValidatorTest {
             PosBackupValidator.validate(
                 profile,
                 listOf(category),
-                listOf(product, product.copy(id = 2, sku = " KOPI-02", barcode = " 8991234567890 ")),
+                listOf(
+                    product.copy(barcode = "8991234567890"),
+                    product.copy(id = 2, sku = "KOPI-02", barcode = " 8991234567890 ")
+                ),
                 listOf(transaction),
                 listOf(item)
             )
