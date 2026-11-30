@@ -60,8 +60,9 @@ class DemoDataSeeder(
         val drafts = mutableListOf<TransactionDraft>()
         var transactionSequence = 0
 
-        // 120 full historical days, plus three transactions on today's partial calendar day.
-        for (dayOffset in -120 until 0) {
+        // 121 recorded dates produce 120 conservative complete days after the analytics engine
+        // excludes the first date (its first transaction is not at midnight), plus today's partial day.
+        for (dayOffset in -121 until 0) {
             val day = (today.clone() as Calendar).apply {
                 add(Calendar.DAY_OF_YEAR, dayOffset)
             }
@@ -123,6 +124,9 @@ class DemoDataSeeder(
         }
 
         products.forEachIndexed { index, product ->
+            check(soldUnits[index] > 0L) {
+                "Setiap produk demo harus memiliki bukti penjualan sintetis."
+            }
             dao.upsertProduct(
                 ProductEntity(
                     id = (index + 1).toLong(),
