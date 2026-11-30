@@ -298,7 +298,7 @@ class PosRepositoryImpl(
         require(product.stockQuantity >= 0) { "Stok tidak boleh negatif." }
         val normalizedSku = product.sku?.trim()?.takeIf(String::isNotEmpty)
         val normalizedBarcode = product.barcode?.trim()?.takeIf(String::isNotEmpty)
-        dao.upsertProduct(
+        dao.upsertProductWithUniqueIdentifiers(
             ProductEntity(
                 id = product.id,
                 name = product.name.trim(),
