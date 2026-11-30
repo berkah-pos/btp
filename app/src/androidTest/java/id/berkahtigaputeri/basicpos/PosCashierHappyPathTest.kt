@@ -37,12 +37,14 @@ class PosCashierHappyPathTest {
         val suffix = UUID.randomUUID().toString().take(8).uppercase()
         val productName = "E2E POS $suffix"
         val sku = "E2E-$suffix"
+        val barcode = "89912345${suffix.filter(Char::isDigit).padEnd(5, '0').take(5)}"
         testSku = sku
 
         composeRule.onNodeWithTag("dashboard.add-first-product").assertIsEnabled().performClick()
         composeRule.onNodeWithTag("products.add").performClick()
         composeRule.onNodeWithTag("product.name").performTextInput(productName)
         composeRule.onNodeWithTag("product.sku").performTextInput(sku)
+        composeRule.onNodeWithTag("product.barcode").performScrollTo().performTextInput(barcode)
         composeRule.onNodeWithTag("product.price").performTextInput("12500")
         composeRule.onNodeWithTag("product.stock").performTextReplacement("3")
         composeRule.onNodeWithTag("product.save").performClick()
@@ -52,6 +54,7 @@ class PosCashierHappyPathTest {
         }
 
         composeRule.onNodeWithTag("nav.cashier").performClick()
+        composeRule.onNodeWithTag("cashier.search").performTextInput(barcode)
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithTag("cashier.add.$sku").fetchSemanticsNodes().isNotEmpty()
         }
@@ -72,6 +75,7 @@ class PosCashierHappyPathTest {
             dao.getAllProductsForBackup().single { it.sku == sku }
         }
         assertEquals(2L, savedProduct.stockQuantity)
+        assertEquals(barcode, savedProduct.barcode)
         assertEquals(1, runBlocking {
             dao.getAllTransactionItemsForBackup().count {
                 it.transactionId == sale.id && it.skuSnapshot == sku

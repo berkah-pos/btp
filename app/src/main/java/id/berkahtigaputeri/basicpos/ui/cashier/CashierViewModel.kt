@@ -68,6 +68,24 @@ class CashierViewModel(
         query.value = value
     }
 
+    fun addProductByBarcode(barcode: String) {
+        if (mutableSubmitting.value) return
+        viewModelScope.launch {
+            try {
+                val product = repository.findProductByBarcode(barcode)
+                if (product == null) {
+                    mutableMessage.value = "Barcode $barcode belum terdaftar. Tambahkan pada menu Produk."
+                } else {
+                    addProduct(product)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableMessage.value = error.message ?: "Barcode tidak dapat diproses."
+            }
+        }
+    }
+
     fun addProduct(product: Product) {
         if (mutableSubmitting.value) return
         val current = mutableCart.value

@@ -27,7 +27,10 @@ open class BerkahPosApplication : Application() {
             BerkahPosDatabase::class.java,
             databaseName
         )
-            .addMigrations(BerkahPosDatabase.MIGRATION_1_2)
+            .addMigrations(
+                BerkahPosDatabase.MIGRATION_1_2,
+                BerkahPosDatabase.MIGRATION_2_3
+            )
             .build()
 
         // The demo database has a distinct filename, independent Room instance, preferences,
@@ -37,7 +40,10 @@ open class BerkahPosApplication : Application() {
             BerkahPosDatabase::class.java,
             DEMO_DATABASE_NAME
         )
-            .addMigrations(BerkahPosDatabase.MIGRATION_1_2)
+            .addMigrations(
+                BerkahPosDatabase.MIGRATION_1_2,
+                BerkahPosDatabase.MIGRATION_2_3
+            )
             .build()
 
         val productionPreferences = UserPreferencesRepository(applicationContext, preferencesName)

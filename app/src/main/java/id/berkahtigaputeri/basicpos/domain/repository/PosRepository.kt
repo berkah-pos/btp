@@ -18,6 +18,7 @@ interface PosRepository {
     fun observeSalesGrowth(periodType: SalesPeriodType): Flow<SalesGrowthSummary>
     fun observePredictiveIntelligence(): Flow<PredictiveIntelligenceSummary>
     fun observeProducts(query: String = ""): Flow<List<Product>>
+    suspend fun findProductByBarcode(barcode: String): Product?
     fun observeCategories(): Flow<List<Category>>
     fun observeStoreProfile(): Flow<StoreProfile?>
     fun observeRecentTransactions(limit: Int = 20): Flow<List<SaleSummary>>

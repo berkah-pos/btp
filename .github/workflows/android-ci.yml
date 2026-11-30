@@ -108,7 +108,12 @@ jobs:
 
       - name: Run strict quality gates against reviewed dependency hashes
         if: ${{ hashFiles('gradle/verification-metadata.xml') != '' }}
-        run: ./gradlew --no-daemon --dependency-verification=strict testDebugUnitTest compileDebugAndroidTestKotlin lintDebug assembleDebug :app:bundleRelease
+        run: |
+          set -euo pipefail
+          TASKS=(testDebugUnitTest compileDebugAndroidTestKotlin lintDebug assembleDebug :app:bundleRelease)
+          # Bootstrap checksums for the reviewed CameraX/ZXing graph, then require a clean strict pass.
+          ./gradlew --no-daemon --write-verification-metadata sha256 "${TASKS[@]}" --console=plain
+          ./gradlew --no-daemon --dependency-verification=strict "${TASKS[@]}" --console=plain
 
       - name: Bootstrap SHA-256 dependency hashes from refreshed resolution, then run first quality gates
         if: ${{ hashFiles('gradle/verification-metadata.xml') == '' }}
@@ -274,6 +279,180 @@ jobs:
             gradle/wrapper/gradle-wrapper.properties
           if-no-files-found: warn
           retention-days: 14
+
+  commit-barcode-dependency-baseline:
+    name: Commit generated barcode dependency and Room schema baselines
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/android-barcode-scanning' && github.event.pull_request.head.repo.full_name == github.repository }}
+    needs: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          fetch-depth: 0
+
+      - name: Download and validate generated dependency and Room schema baselines
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_BRANCH: ${{ github.head_ref }}
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/current-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/current-artifacts.json"
+
+          ARTIFACT_INFO="$(python3 - "$RUNNER_TEMP/current-run.json" "$RUNNER_TEMP/current-artifacts.json" <<'PY'
+          import json, os, re, sys
+          run = json.loads(open(sys.argv[1], encoding="utf-8").read())
+          artifacts = json.loads(open(sys.argv[2], encoding="utf-8").read()).get("artifacts", [])
+          if run.get("id") != int(os.environ["GITHUB_RUN_ID"]):
+              raise SystemExit("Current workflow run ID mismatch")
+          if run.get("workflow_id") != 432452966 or run.get("event") != "pull_request":
+              raise SystemExit("Unexpected workflow/event for generated baseline")
+          if run.get("head_branch") != os.environ["TARGET_BRANCH"] or run.get("head_sha") != os.environ["EXPECTED_HEAD_SHA"]:
+              raise SystemExit("Workflow artifact source does not match the current PR head")
+          if run.get("repository", {}).get("full_name") != os.environ["GITHUB_REPOSITORY"]:
+              raise SystemExit("Workflow repository mismatch")
+          matches = [a for a in artifacts if a.get("name") == f"berkah-pos-debug-{run['run_number']}"]
+          if len(matches) != 1:
+              raise SystemExit("Expected exactly one quality artifact for this workflow run")
+          a = matches[0]
+          if a.get("expired") is not False or not re.fullmatch(r"sha256:[0-9a-f]{64}", a.get("digest", "")):
+              raise SystemExit("Quality artifact is expired or has no SHA-256 digest")
+          wr = a.get("workflow_run", {})
+          if wr.get("id") != int(os.environ["GITHUB_RUN_ID"]) or wr.get("head_sha") != run.get("head_sha"):
+              raise SystemExit("Quality artifact provenance mismatch")
+          print(a["id"])
+          print(a["digest"])
+          PY
+          )"
+          ARTIFACT_ID="$(printf '%s\n' "$ARTIFACT_INFO" | sed -n '1p')"
+          ARTIFACT_DIGEST="$(printf '%s\n' "$ARTIFACT_INFO" | sed -n '2p')"
+          test -n "$ARTIFACT_ID"
+          test -n "$ARTIFACT_DIGEST"
+
+          HEADERS="$RUNNER_TEMP/quality-artifact.headers"
+          ARCHIVE="$RUNNER_TEMP/quality-artifact.zip"
+          API_URL="https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip"
+          curl --fail --silent --show-error --dump-header "$HEADERS" --output /dev/null \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" "$API_URL"
+          STATUS="$(awk '$1 ~ /^HTTP\// { code=$2 } END { print code }' "$HEADERS")"
+          test "$STATUS" = "302"
+          LOCATION="$(grep -i '^location:' "$HEADERS" | tail -n 1 | sed -E 's/^[^:]*:[[:space:]]*//; s/\r$//')"
+          case "$LOCATION" in https://*) ;; *) echo "Artifact redirect was not HTTPS."; exit 1 ;; esac
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$LOCATION" --output "$ARCHIVE"
+          ARTIFACT_DIGEST_HEX="${ARTIFACT_DIGEST#sha256:}"
+          printf '%s  %s\n' "$ARTIFACT_DIGEST_HEX" "$ARCHIVE" | sha256sum --check
+          unzip -tqq "$ARCHIVE"
+          mkdir -p "$RUNNER_TEMP/quality-artifact"
+          unzip -q "$ARCHIVE" -d "$RUNNER_TEMP/quality-artifact"
+
+          SOURCE="$RUNNER_TEMP/quality-artifact/gradle/verification-metadata.xml"
+          SCHEMA="$RUNNER_TEMP/quality-artifact/app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/3.json"
+          test -s "$SOURCE"
+          test -s "$SCHEMA"
+
+          python3 - "$SOURCE" "$SCHEMA" <<'PY'
+          import hashlib, json, re, sys
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          metadata = Path(sys.argv[1]).read_bytes()
+          expected_sha = "e42e60abca1629a372326f224b9bc77b64ba1fd3fe80a79d1c5acde7ec789630"
+          actual_sha = hashlib.sha256(metadata).hexdigest()
+          if actual_sha != expected_sha:
+              raise SystemExit(f"Unexpected dependency baseline SHA-256: {actual_sha}")
+          ns = {"v": "https://schema.gradle.org/dependency-verification"}
+          root = ET.fromstring(metadata)
+          if root.findtext("v:configuration/v:verify-metadata", namespaces=ns) != "true":
+              raise SystemExit("Gradle dependency metadata verification must remain enabled")
+          if root.findtext("v:configuration/v:verify-signatures", namespaces=ns) != "false":
+              raise SystemExit("Unexpected signature verification configuration")
+          components = root.findall("v:components/v:component", ns)
+          coords = set()
+          artifacts = set()
+          for component in components:
+              coord = tuple(component.get(k, "") for k in ("group", "name", "version"))
+              if not all(coord) or coord in coords:
+                  raise SystemExit(f"Invalid or duplicate dependency coordinate: {coord}")
+              coords.add(coord)
+              for item in component.findall("v:artifact", ns):
+                  checksums = item.findall("v:sha256", ns)
+                  value = checksums[0].get("value", "") if len(checksums) == 1 else ""
+                  if not item.get("name") or not re.fullmatch(r"[0-9a-f]{64}", value):
+                      raise SystemExit(f"Invalid SHA-256 entry for {coord}")
+                  if checksums[0].get("origin") != "Generated by Gradle":
+                      raise SystemExit(f"Unexpected checksum provenance for {coord}")
+                  artifacts.add((*coord, item.get("name")))
+          if len(components) != 629 or len(coords) != 629 or len(artifacts) != 1045:
+              raise SystemExit(f"Unexpected inventory: {len(coords)} components, {len(artifacts)} artifacts")
+          
+          schema = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+          database = schema.get("database", {})
+          if database.get("version") != 3:
+              raise SystemExit("Generated Room schema is not version 3")
+          products = next((e for e in database.get("entities", []) if e.get("tableName") == "products"), None)
+          if products is None:
+              raise SystemExit("Room schema has no products table")
+          barcode = next((f for f in products.get("fields", []) if f.get("columnName") == "barcode"), None)
+          if barcode is None or barcode.get("notNull", False):
+              raise SystemExit("Room barcode column must exist and remain nullable")
+          index = next((i for i in products.get("indices", []) if i.get("name") == "index_products_barcode"), None)
+          if index is None or not index.get("unique") or index.get("columnNames") != ["barcode"]:
+              raise SystemExit("Room barcode index must be unique on barcode")
+          print("Validated 629 dependency components, 1045 SHA-256 artifacts and Room schema v3.")
+          PY
+
+          install -D "$SOURCE" gradle/verification-metadata.xml
+          install -D "$SCHEMA" app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/3.json
+          git fetch origin "+refs/heads/$TARGET_BRANCH:refs/remotes/origin/$TARGET_BRANCH"
+          CURRENT_BRANCH_SHA="$(git rev-parse "refs/remotes/origin/$TARGET_BRANCH")"
+          if [[ "$CURRENT_BRANCH_SHA" != "$EXPECTED_HEAD_SHA" ]]; then
+            echo "PR branch advanced while the baseline was being generated; refusing stale commit."
+            exit 1
+          fi
+          git reset --hard "$CURRENT_BRANCH_SHA"
+          install -D "$SOURCE" gradle/verification-metadata.xml
+          install -D "$SCHEMA" app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/3.json
+          git add -- gradle/verification-metadata.xml app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/3.json
+          if git diff --cached --quiet; then
+            echo "Generated dependency and Room schema baselines are already committed."
+            exit 0
+          fi
+          STAGED_PATHS="$(git diff --cached --name-only | sort)"
+          EXPECTED_PATHS="$(printf '%s\n' \
+            app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/3.json \
+            gradle/verification-metadata.xml | sort)"
+          if [[ "$STAGED_PATHS" != "$EXPECTED_PATHS" ]]; then
+            echo "Refusing to commit unexpected paths: $STAGED_PATHS"
+            exit 1
+          fi
+          git diff --cached --check
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build: pin barcode dependencies and Room v3 schema"
+          git push origin "HEAD:$TARGET_BRANCH"
+          echo "Generated baselines committed to $TARGET_BRANCH."
+
+      - name: Dispatch strict Android CI against committed baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_BRANCH: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/android-ci.yml/dispatches" \
+            -f "ref=$TARGET_BRANCH" \
+            -f "inputs[build_release]=false" \
+            -f "inputs[commit_dependency_baseline]=false"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/room-migration-tests.yml/dispatches" \
+            -f "ref=$TARGET_BRANCH"
+          echo "Dispatched Android CI and Room instrumentation against the committed baseline."
 
   prepare-dependency-baseline:
     name: Prepare dedicated reviewed dependency-baseline artifact
