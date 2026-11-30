@@ -130,7 +130,7 @@ private fun PosNavigationContent(
             NavigationBar {
                 destinations.forEach { destination ->
                     NavigationBarItem(
-                        modifier = Modifier.testTag("nav.\${destination.route}"),
+                        modifier = Modifier.testTag("nav.${destination.route}"),
                         selected = currentRoute == destination.route,
                         onClick = {
                             navController.navigate(destination.route) {
