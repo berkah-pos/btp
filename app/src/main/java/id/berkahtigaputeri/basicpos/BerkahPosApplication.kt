@@ -6,6 +6,7 @@ import id.berkahtigaputeri.basicpos.data.backup.PosBackupService
 import id.berkahtigaputeri.basicpos.data.demo.DemoDataSeeder
 import id.berkahtigaputeri.basicpos.data.demo.DemoModeController
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
+import id.berkahtigaputeri.basicpos.data.preferences.AppearancePreferencesRepository
 import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
@@ -19,8 +20,12 @@ open class BerkahPosApplication : Application() {
     lateinit var container: AppContainer
         private set
 
+    lateinit var appearancePreferences: AppearancePreferencesRepository
+        private set
+
     override fun onCreate() {
         super.onCreate()
+        appearancePreferences = AppearancePreferencesRepository(applicationContext)
 
         database = Room.databaseBuilder(
             applicationContext,

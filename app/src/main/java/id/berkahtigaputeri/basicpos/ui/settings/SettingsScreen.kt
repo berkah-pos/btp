@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,7 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
@@ -35,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import id.berkahtigaputeri.basicpos.BuildConfig
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -50,6 +52,8 @@ private enum class LegalDocument { PRIVACY, TERMS }
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     isDemoMode: Boolean,
+    isDarkTheme: Boolean,
+    onDarkThemeChange: (Boolean) -> Unit,
     onEnterDemoMode: () -> Unit,
     onResetDemoMode: () -> Unit,
     onExitDemoMode: () -> Unit
@@ -97,7 +101,7 @@ fun SettingsScreen(
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Pengaturan") }) }
+        topBar = { BerkahPosTopAppBar(pageTitle = "Pengaturan") }
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -107,6 +111,46 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Tampilan aplikasi", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Pilih tampilan yang paling nyaman. Pilihan disimpan di perangkat dan berlaku untuk seluruh menu BERKAH POS.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (isDarkTheme) {
+                            OutlinedButton(
+                                onClick = { onDarkThemeChange(false) },
+                                modifier = Modifier.weight(1f).testTag("settings.theme.light")
+                            ) { Text("☀ Terang") }
+                            Button(
+                                onClick = { onDarkThemeChange(true) },
+                                modifier = Modifier.weight(1f).testTag("settings.theme.dark")
+                            ) { Text("☾ Gelap") }
+                        } else {
+                            Button(
+                                onClick = { onDarkThemeChange(false) },
+                                modifier = Modifier.weight(1f).testTag("settings.theme.light")
+                            ) { Text("☀ Terang") }
+                            OutlinedButton(
+                                onClick = { onDarkThemeChange(true) },
+                                modifier = Modifier.weight(1f).testTag("settings.theme.dark")
+                            ) { Text("☾ Gelap") }
+                        }
+                    }
+                    Text(
+                        if (isDarkTheme) "Tema aktif: Dark Premium" else "Tema aktif: Light Premium",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),

@@ -24,7 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -56,7 +56,7 @@ fun TransactionsScreen(
     val message by viewModel.message.collectAsState()
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Riwayat transaksi") }) }
+        topBar = { BerkahPosTopAppBar(pageTitle = "Riwayat transaksi") }
     ) { innerPadding ->
         Column(
             modifier = Modifier

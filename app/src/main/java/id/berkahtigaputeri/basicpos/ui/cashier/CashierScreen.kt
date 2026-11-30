@@ -22,7 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -92,7 +92,7 @@ fun CashierScreen(
     val change = if (total != null && paid != null && paid >= total) paid - total else null
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Kasir") }) }
+        topBar = { BerkahPosTopAppBar(pageTitle = "Kasir") }
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
@@ -360,7 +360,7 @@ private fun CashierProductCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            TextButton(
+            Button(
                 onClick = onAdd,
                 modifier = Modifier
                     .testTag("cashier.add.${product.sku ?: product.id}")
