@@ -3,6 +3,8 @@ package id.berkahtigaputeri.basicpos
 import android.app.Application
 import androidx.room.Room
 import id.berkahtigaputeri.basicpos.data.backup.PosBackupService
+import id.berkahtigaputeri.basicpos.data.demo.DemoDataSeeder
+import id.berkahtigaputeri.basicpos.data.demo.DemoModeController
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
@@ -12,12 +14,14 @@ open class BerkahPosApplication : Application() {
     protected open val databaseName: String = "berkah-pos.db"
     protected open val preferencesName: String = UserPreferencesRepository.DEFAULT_DATASTORE_NAME
     protected lateinit var database: BerkahPosDatabase
+    private lateinit var demoDatabase: BerkahPosDatabase
 
     lateinit var container: AppContainer
         private set
 
     override fun onCreate() {
         super.onCreate()
+
         database = Room.databaseBuilder(
             applicationContext,
             BerkahPosDatabase::class.java,
@@ -25,21 +29,63 @@ open class BerkahPosApplication : Application() {
         )
             .addMigrations(BerkahPosDatabase.MIGRATION_1_2)
             .build()
-        val preferencesRepository = UserPreferencesRepository(applicationContext, preferencesName)
-        container = AppContainer(
-            posRepository = PosRepositoryImpl(database),
-            preferencesRepository = preferencesRepository,
-            backupService = PosBackupService(
-                database = database,
-                contentResolver = contentResolver,
-                preferencesRepository = preferencesRepository
-            )
+
+        // The demo database has a distinct filename, independent Room instance, preferences,
+        // repository and backup service. Switching modes cannot mix demo and merchant records.
+        demoDatabase = Room.databaseBuilder(
+            applicationContext,
+            BerkahPosDatabase::class.java,
+            DEMO_DATABASE_NAME
         )
+            .addMigrations(BerkahPosDatabase.MIGRATION_1_2)
+            .build()
+
+        val productionPreferences = UserPreferencesRepository(applicationContext, preferencesName)
+        val demoPreferences = UserPreferencesRepository(
+            applicationContext,
+            DEMO_PREFERENCES_NAME
+        )
+        val demoSeeder = DemoDataSeeder(demoDatabase)
+
+        container = AppContainer(
+            production = PosRuntime(
+                posRepository = PosRepositoryImpl(database),
+                preferencesRepository = productionPreferences,
+                backupService = PosBackupService(
+                    database = database,
+                    contentResolver = contentResolver,
+                    preferencesRepository = productionPreferences
+                )
+            ),
+            demo = PosRuntime(
+                posRepository = PosRepositoryImpl(demoDatabase),
+                preferencesRepository = demoPreferences,
+                backupService = PosBackupService(
+                    database = demoDatabase,
+                    contentResolver = contentResolver,
+                    preferencesRepository = demoPreferences
+                )
+            ),
+            demoModeController = DemoModeController(applicationContext, demoSeeder)
+        )
+    }
+
+    companion object {
+        const val DEMO_DATABASE_NAME = "berkah-pos-demo.db"
+        const val DEMO_PREFERENCES_NAME = "berkah_pos_demo_settings"
     }
 }
 
-class AppContainer(
+class PosRuntime(
     val posRepository: PosRepository,
     val backupService: PosBackupService,
     val preferencesRepository: UserPreferencesRepository
 )
+
+class AppContainer(
+    val production: PosRuntime,
+    val demo: PosRuntime,
+    val demoModeController: DemoModeController
+) {
+    fun runtime(isDemoMode: Boolean): PosRuntime = if (isDemoMode) demo else production
+}
