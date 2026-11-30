@@ -149,6 +149,8 @@ class PlayStoreScreenshotCaptureTest {
             testApplication.instrumentationDatabase.posDao().getAllProductsForBackup()
                 .single { it.sku == "CONTOH-001" }.id
         }
+        composeRule.onNodeWithTag("dashboard.list")
+            .performScrollToNode(hasTestTag("predictive.section"))
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithTag("predictive.forecast.total")
                 .fetchSemanticsNodes().isNotEmpty() &&
