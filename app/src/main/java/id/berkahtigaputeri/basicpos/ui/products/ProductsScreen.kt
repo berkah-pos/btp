@@ -255,12 +255,13 @@ private fun ProductCard(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.primary
             )
-            if (product.averageCostRupiah != null) {
+            val currentAverageCostRupiah = product.averageCostRupiah
+            if (currentAverageCostRupiah != null) {
                 Text(
-                    "Modal rata-rata: ${Rupiah.from(product.averageCostRupiah).formatIdr()}",
+                    "Modal rata-rata: ${Rupiah.from(currentAverageCostRupiah).formatIdr()}",
                     style = MaterialTheme.typography.bodyMedium
                 )
-                val grossPerUnit = product.priceRupiah - product.averageCostRupiah
+                val grossPerUnit = product.priceRupiah - currentAverageCostRupiah
                 Text(
                     if (grossPerUnit >= 0) {
                         "Estimasi laba kotor/unit: ${Rupiah.from(grossPerUnit).formatIdr()}"

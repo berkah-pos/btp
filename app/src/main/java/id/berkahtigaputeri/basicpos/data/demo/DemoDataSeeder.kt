@@ -7,6 +7,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.StoreProfileEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
 import id.berkahtigaputeri.basicpos.domain.model.InventoryCostingCalculator
 import java.util.Calendar
 import java.util.Locale
@@ -36,6 +37,14 @@ class DemoDataSeeder(
 
     suspend fun resetAndSeed() {
         database.withTransaction {
+            // Clear dependent ledgers before source rows. Demo resets must never retain
+            // purchases, expenses, losses, or returns from a previous synthetic session.
+            dao.deleteAllSalesReturnItems()
+            dao.deleteAllSalesReturns()
+            dao.deleteAllPurchaseItems()
+            dao.deleteAllPurchases()
+            dao.deleteAllOperatingExpenses()
+            dao.deleteAllInventoryAdjustments()
             dao.deleteAllTransactionItems()
             dao.deleteAllTransactions()
             dao.deleteAllProducts()
