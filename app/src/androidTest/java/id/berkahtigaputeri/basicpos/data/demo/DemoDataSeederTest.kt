@@ -7,6 +7,7 @@ import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
 import id.berkahtigaputeri.basicpos.domain.model.ProductCoverageStatus
 import id.berkahtigaputeri.basicpos.domain.model.SalesForecastStatus
+import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import java.util.Calendar
 import java.util.TimeZone
 import kotlinx.coroutines.flow.first
@@ -107,8 +108,14 @@ class DemoDataSeederTest {
             nowProvider = { fixedNow },
             timeZoneProvider = { utc }
         )
-        val intelligence = repository.observePredictiveIntelligence().first()
+        val growth = repository.observeSalesGrowth(SalesPeriodType.DAILY).first()
+        assertTrue("Level 1 needs recorded current and comparison-period sales.", growth.hasRecordedSales)
+        assertTrue(
+            "The daily comparison should contain current and previous-period transactions.",
+            growth.candles.any { it.openTransactionCount > 0L && it.closeTransactionCount > 0L }
+        )
 
+        val intelligence = repository.observePredictiveIntelligence().first()
         assertEquals(SalesForecastStatus.AVAILABLE, intelligence.forecast.status)
         assertTrue(
             "Predictive history must expose at least 120 complete days.",
