@@ -9,6 +9,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.StoreProfileEntity
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutLine
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
+import id.berkahtigaputeri.basicpos.domain.model.Product
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -40,6 +41,39 @@ class PosRepositoryCheckoutTest {
     @After
     fun tearDown() {
         database.close()
+    }
+
+
+    @Test
+    fun productBarcodeLookupIsExactAndDuplicateBarcodesAreRejected() = runBlocking {
+        val barcode = "8991234567890"
+        repository.saveProduct(
+            Product(
+                name = "Susu UHT",
+                sku = "SUSU-01",
+                barcode = barcode,
+                priceRupiah = 7_500,
+                stockQuantity = 12
+            )
+        )
+
+        val found = repository.findProductByBarcode(barcode)
+        assertNotNull(found)
+        assertEquals("Susu UHT", found?.name)
+        assertEquals(barcode, found?.barcode)
+        assertEquals(null, repository.findProductByBarcode("8990000000000"))
+
+        val duplicate = runCatching {
+            repository.saveProduct(
+                Product(
+                    name = "Produk duplikat",
+                    barcode = barcode,
+                    priceRupiah = 1_000,
+                    stockQuantity = 1
+                )
+            )
+        }
+        assertTrue("A barcode must identify one product only.", duplicate.isFailure)
     }
 
     @Test

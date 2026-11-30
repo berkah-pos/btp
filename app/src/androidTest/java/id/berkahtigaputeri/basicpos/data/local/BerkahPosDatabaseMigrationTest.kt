@@ -86,6 +86,19 @@ class BerkahPosDatabaseMigrationTest {
                 "Migration must create the index expected by the v2 Room schema.",
                 "index_transaction_items_productId" in indexNames(migrated, "transaction_items")
             )
+            assertTrue(
+                "Migration 2→3 must add the nullable product barcode column.",
+                "barcode" in tableColumns(migrated, "products")
+            )
+            assertTrue(
+                "Migration 2→3 must create a unique barcode index.",
+                "index_products_barcode" in indexNames(migrated, "products")
+            )
+            val barcode = migrated.query("SELECT barcode FROM products WHERE id = 20")
+            barcode.use {
+                assertTrue(it.moveToFirst())
+                assertTrue("Existing products must migrate with a null barcode.", it.isNull(0))
+            }
         } finally {
             room.close()
             context.deleteDatabase(databaseName)
@@ -151,7 +164,10 @@ class BerkahPosDatabaseMigrationTest {
 
     private fun openMigratedDatabase(context: Context, databaseName: String): BerkahPosDatabase =
         Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
-            .addMigrations(BerkahPosDatabase.MIGRATION_1_2)
+            .addMigrations(
+                BerkahPosDatabase.MIGRATION_1_2,
+                BerkahPosDatabase.MIGRATION_2_3
+            )
             .allowMainThreadQueries()
             .build()
 
