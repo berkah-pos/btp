@@ -141,6 +141,36 @@ class PlayStoreScreenshotCaptureTest {
         composeRule.onNodeWithTag("sales-growth.section").performScrollTo()
         composeRule.waitForIdle()
         capture("08-analisis-pertumbuhan.png")
+
+        // Capture Level 2 from the production dashboard composable using a synthetic,
+        // isolated 120-day history. No real customer or production database is involved.
+        runBlocking { seedHistoricalSalesForPredictiveIntelligence() }
+        val productIdForCapture = runBlocking {
+            testApplication.instrumentationDatabase.posDao().getAllProductsForBackup()
+                .single { it.sku == "CONTOH-001" }.id
+        }
+        composeRule.onNodeWithTag("dashboard.list")
+            .performScrollToNode(hasTestTag("predictive.section"))
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithTag("predictive.forecast.total")
+                .fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithTag("predictive.stock.product-$productIdForCapture")
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag("predictive.forecast.total").performScrollTo()
+        capture("09-prediksi-omzet-7-hari.png")
+
+        composeRule.onNodeWithTag("predictive.stock.product-$productIdForCapture").performScrollTo()
+        capture("10-sales-velocity-cakupan-stok.png")
+
+        composeRule.onNodeWithTag("predictive.anomalies").performScrollTo()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("predictive.anomaly.candidate")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("predictive.anomaly.candidate").performScrollTo()
+        capture("11-kandidat-anomali-statistik.png")
     }
 
     @After
@@ -167,6 +197,72 @@ class PlayStoreScreenshotCaptureTest {
         dao.getAllProductsForBackup()
             .filter { it.sku in sampleSkus }
             .forEach { dao.deleteProduct(it) }
+    }
+
+    private suspend fun seedHistoricalSalesForPredictiveIntelligence() {
+        val dao = testApplication.instrumentationDatabase.posDao()
+        val sampleProduct = dao.getAllProductsForBackup().single { it.sku == "CONTOH-001" }
+        val weeklyTurnoverPattern = listOf(
+            90_000L, 95_000L, 97_000L, 99_000L,
+            101_000L, 103_000L, 105_000L, 110_000L
+        )
+        val growthSalesByDaysAgo = mapOf(
+            7 to 8_000L,
+            6 to 9_000L,
+            5 to 10_000L,
+            4 to 12_000L,
+            3 to 13_000L,
+            2 to 14_000L,
+            1 to 12_000L
+        )
+        val now = System.currentTimeMillis()
+
+        // Seed 120 consecutive local calendar dates. The data is deliberately synthetic and
+        // exists only in the isolated instrumentation database to exercise real app UI states.
+        // One recent date is a controlled outlier; its same-weekday baseline has median Rp100k,
+        // MAD Rp4k, sixteen same-weekday observations in the 120-day baseline window, and a displayed modified Z-score rounded to 4,2.
+        for (daysAgo in 1..120) {
+            val createdAt = Calendar.getInstance().apply {
+                timeInMillis = now
+                add(Calendar.DAY_OF_YEAR, -daysAgo)
+                set(Calendar.HOUR_OF_DAY, 10)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            val weeklyIndex = ((daysAgo - 1) / 7) % weeklyTurnoverPattern.size
+            val baseAmount = if (daysAgo == 4) {
+                112_920L
+            } else {
+                weeklyTurnoverPattern[weeklyIndex]
+            }
+            val turnover = Math.addExact(baseAmount, growthSalesByDaysAgo[daysAgo] ?: 0L)
+            val transactionId = dao.insertTransaction(
+                SalesTransactionEntity(
+                    transactionNumber = "CAPTURE-PREDICTIVE-$daysAgo",
+                    createdAtEpochMillis = createdAt,
+                    subtotalRupiah = turnover,
+                    discountRupiah = 0L,
+                    taxRupiah = 0L,
+                    totalRupiah = turnover,
+                    paidRupiah = turnover,
+                    changeRupiah = 0L
+                )
+            )
+            dao.insertTransactionItems(
+                listOf(
+                    TransactionItemEntity(
+                        transactionId = transactionId,
+                        productId = sampleProduct.id,
+                        productNameSnapshot = sampleProduct.name,
+                        skuSnapshot = sampleProduct.sku,
+                        unitPriceRupiah = turnover,
+                        quantity = 1L,
+                        lineTotalRupiah = turnover
+                    )
+                )
+            )
+        }
     }
 
     private suspend fun seedHistoricalSalesForGrowth() {

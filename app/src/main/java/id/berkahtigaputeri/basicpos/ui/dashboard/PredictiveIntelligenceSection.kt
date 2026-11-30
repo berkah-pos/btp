@@ -278,7 +278,7 @@ private fun AnomalyRow(candidate: SalesAnomalyCandidate) {
             formatDecimal(candidate.historicalMedian) + " transaksi"
     }
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag("predictive.anomaly.candidate"),
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = MaterialTheme.shapes.medium
     ) {
