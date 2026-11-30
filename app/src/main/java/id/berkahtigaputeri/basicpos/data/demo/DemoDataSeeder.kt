@@ -295,8 +295,8 @@ class DemoDataSeeder(
 
     private companion object {
         const val TODAY_TRANSACTION_COUNT = 3
-        const val HOUR_MILLIS = 60L * MINUTE_MILLIS
         const val MINUTE_MILLIS = 60_000L
+        const val HOUR_MILLIS = 60L * MINUTE_MILLIS
         const val DEMO_CHANGE_RUPIAH = 5_000L
         val DEMO_CURRENT_STOCK = listOf(
             0L, 2L, 3L, 4L, 5L, 8L, 12L, 18L, 25L, 30L, 7L, 15L,
