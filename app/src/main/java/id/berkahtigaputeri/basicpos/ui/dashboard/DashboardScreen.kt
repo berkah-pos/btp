@@ -64,7 +64,8 @@ fun DashboardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 20.dp)
+                .testTag("dashboard.list"),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
