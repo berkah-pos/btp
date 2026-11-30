@@ -74,6 +74,10 @@ class PosRepositoryCheckoutTest {
             )
         }
         assertTrue("A barcode must identify one product only.", duplicate.isFailure)
+        assertEquals(1L, database.posDao().getProductCountOnce())
+        val retainedProduct = repository.findProductByBarcode(barcode)
+        assertEquals(found?.id, retainedProduct?.id)
+        assertEquals("Susu UHT", retainedProduct?.name)
     }
 
     @Test
