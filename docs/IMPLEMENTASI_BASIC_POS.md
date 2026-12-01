@@ -49,7 +49,7 @@ Data toko, produk, kategori, SKU, harga, stok, transaksi, item struk, dan prefer
 
 Ekspor backup dilakukan setelah pengguna memilih lokasi. JSON **tidak dienkripsi oleh aplikasi**; file dapat berisi seluruh data toko dan riwayat transaksi, sehingga harus disimpan di tempat aman. Berbagi struk diteruskan melalui chooser Android ke aplikasi yang dipilih pengguna.
 
-Dokumen Syarat dan Ketentuan versi 1.1 telah difinalisasi pada `docs/TERMS_OF_SERVICE.md` dan dipublikasikan di https://berkahtigaputeri.co.id/syarat-ketentuan/. Dokumen Kebijakan Privasi di repository Android ini masih berupa draf; gunakan kebijakan privasi publik versi terbaru pada website sampai dokumen internal diselaraskan. Data Safety form harus sesuai binary final dan seluruh SDK transitif; dokumen review bukan pengganti form Play Console.
+Dokumen Syarat dan Ketentuan versi 1.1 telah difinalisasi pada `docs/TERMS_OF_SERVICE.md` dan dipublikasikan di https://berkahtigaputeri.co.id/syarat-ketentuan/. Kebijakan Privasi internal dan publik diselaraskan pada versi 1.3 (1 Desember 2026). Perubahan kategori data, izin, atau alur pemrosesan harus diperbarui pada kedua dokumen sebelum rilis. Data Safety form harus sesuai binary final dan seluruh SDK transitif; dokumen review bukan pengganti form Play Console.
 
 
 ## 4. Costing persediaan dan laporan laba-rugi
@@ -212,7 +212,7 @@ Android CI #125 dan POS/Room instrumentation #75 selesai sukses pada head `1eda0
 - Application ID sudah dipatok di Gradle dan tercantum di merged release manifest, tetapi belum dikonfirmasi tersedia/terdaftar di Play Console.
 - Developer Organization account dan identitas organisasi belum diverifikasi.
 - D-U-N-S serta dokumen badan usaha/perwakilan belum diverifikasi.
-- Kebijakan Privasi publik dan email/telepon dukungan sudah tersedia; alamat korespondensi tidak dipublikasikan dan URL SaaS belum dikonfigurasi. Dokumen Kebijakan Privasi internal masih perlu diselaraskan dengan versi publik.
+- Kebijakan Privasi publik dan email/telepon dukungan sudah tersedia; alamat korespondensi tidak dipublikasikan dan URL SaaS belum dikonfigurasi. Dokumen Kebijakan Privasi internal telah diselaraskan dengan versi publik 1.3 dengan versi publik.
 - Build #125 mencatat `BTP_SAAS_URL` dan `BTP_SUPPORT_EMAIL` kosong, jadi tautan SaaS/email tidak aktif.
 - Upload keystore belum disiapkan; AAB masih unsigned.
 - Screenshot perangkat fisik dan Pre-launch Report belum tersedia.
