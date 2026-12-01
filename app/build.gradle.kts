@@ -124,10 +124,11 @@ android {
             isDebuggable = true
             isMinifyEnabled = false
             isShrinkResources = false
+            // Keep project configuration usable for ordinary CI/unit-test tasks,
+            // which intentionally do not receive release secrets. The QA workflow
+            // validates that all signing values exist before invoking assembleQa.
             if (hasCompleteSigningValues) {
                 signingConfig = signingConfigs.getByName("release")
-            } else {
-                throw GradleException("QA APK requires the persistent upload keystore; configure all ANDROID_UPLOAD_* signing values.")
             }
         }
     }
