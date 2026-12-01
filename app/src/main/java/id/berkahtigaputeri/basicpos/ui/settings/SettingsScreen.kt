@@ -1,5 +1,6 @@
 package id.berkahtigaputeri.basicpos.ui.settings
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
@@ -27,6 +28,7 @@ import androidx.compose.material3.TextButton
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -66,16 +68,35 @@ fun SettingsScreen(
     val uriHandler = LocalUriHandler.current
 
     var showRestoreConfirmation by remember { mutableStateOf(false) }
+    var showExportPasswordDialog by remember { mutableStateOf(false) }
+    var showRestorePasswordDialog by remember { mutableStateOf(false) }
     var showDemoResetConfirmation by remember { mutableStateOf(false) }
+    var exportBackupPassword by remember { mutableStateOf("") }
+    var confirmExportBackupPassword by remember { mutableStateOf("") }
+    var pendingExportBackupPassword by remember { mutableStateOf<String?>(null) }
+    var restoreBackupPassword by remember { mutableStateOf("") }
+    var backupPasswordError by remember { mutableStateOf<String?>(null) }
+    var selectedRestoreUri by remember { mutableStateOf<Uri?>(null) }
     val exportBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
-        if (uri != null) viewModel.exportBackup(uri)
+        val password = pendingExportBackupPassword
+        if (uri != null && password != null) {
+            viewModel.exportBackup(uri, password.toCharArray())
+        }
+        pendingExportBackupPassword = null
+        exportBackupPassword = ""
+        confirmExportBackupPassword = ""
     }
     val importBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) viewModel.restoreBackup(uri)
+        if (uri != null) {
+            selectedRestoreUri = uri
+            restoreBackupPassword = ""
+            backupPasswordError = null
+            showRestorePasswordDialog = true
+        }
     }
 
     var storeName by remember { mutableStateOf("") }
@@ -351,21 +372,26 @@ fun SettingsScreen(
 
             Text("Backup dan pemulihan", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Cadangan mencakup profil toko, kategori, produk, stok dan nilai persediaan, transaksi, pembelian, beban operasional, penyesuaian stok, retur, serta ambang stok rendah. File JSON tidak dienkripsi oleh aplikasi; simpan di lokasi yang aman.",
+                "Backup baru dienkripsi dengan AES-256-GCM. Anda membuat kata sandi 12–128 karakter; simpan secara terpisah karena kata sandi tidak dapat dipulihkan. File JSON lama tetap dapat dipulihkan, tetapi tidak memiliki enkripsi.",
                 style = MaterialTheme.typography.bodyMedium
             )
             Button(
-                onClick = { exportBackupLauncher.launch("berkah-pos-backup.json") },
+                onClick = {
+                    backupPasswordError = null
+                    exportBackupPassword = ""
+                    confirmExportBackupPassword = ""
+                    showExportPasswordDialog = true
+                },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !backupBusy
             ) {
-                Text(if (backupBusy) "Memproses..." else "Ekspor backup JSON")
+                Text(if (backupBusy) "Memproses..." else "Ekspor backup terenkripsi")
             }
             TextButton(
                 onClick = { showRestoreConfirmation = true },
                 enabled = !backupBusy
             ) {
-                Text("Pulihkan dari file JSON")
+                Text("Pulihkan dari file backup")
             }
             Text(
                 "Pemulihan akan mengganti seluruh data POS lokal dengan isi file cadangan. Simpan backup terbaru sebelum melanjutkan.",
@@ -567,7 +593,9 @@ Alamat korespondensi tidak dipublikasikan pada halaman kontak resmi. Gunakan ema
                 TextButton(
                     onClick = {
                         showRestoreConfirmation = false
-                        importBackupLauncher.launch(arrayOf("application/json", "text/json"))
+                        importBackupLauncher.launch(
+                            arrayOf("application/octet-stream", "application/json", "text/json")
+                        )
                     }
                 ) { Text("Pilih file backup") }
             },
@@ -578,4 +606,149 @@ Alamat korespondensi tidak dipublikasikan pada halaman kontak resmi. Gunakan ema
             }
         )
     }
+
+    if (showExportPasswordDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showExportPasswordDialog = false
+                exportBackupPassword = ""
+                confirmExportBackupPassword = ""
+                backupPasswordError = null
+            },
+            title = { Text("Enkripsi backup baru") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Buat kata sandi 12–128 karakter untuk membuka file backup di perangkat ini atau perangkat lain. Kata sandi tidak disimpan oleh aplikasi dan tidak dapat dipulihkan."
+                    )
+                    OutlinedTextField(
+                        value = exportBackupPassword,
+                        onValueChange = {
+                            exportBackupPassword = it
+                            backupPasswordError = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Kata sandi backup") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    )
+                    OutlinedTextField(
+                        value = confirmExportBackupPassword,
+                        onValueChange = {
+                            confirmExportBackupPassword = it
+                            backupPasswordError = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Ulangi kata sandi") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    )
+                    if (backupPasswordError != null) {
+                        Text(
+                            backupPasswordError!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        when {
+                            exportBackupPassword.length !in 12..128 ->
+                                backupPasswordError = "Kata sandi harus 12–128 karakter."
+                            exportBackupPassword != confirmExportBackupPassword ->
+                                backupPasswordError = "Konfirmasi kata sandi tidak sama."
+                            else -> {
+                                pendingExportBackupPassword = exportBackupPassword
+                                showExportPasswordDialog = false
+                                backupPasswordError = null
+                                exportBackupLauncher.launch("berkah-pos-backup.btpbackup")
+                            }
+                        }
+                    }
+                ) { Text("Lanjutkan") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showExportPasswordDialog = false
+                        exportBackupPassword = ""
+                        confirmExportBackupPassword = ""
+                        backupPasswordError = null
+                    }
+                ) { Text("Batal") }
+            }
+        )
+    }
+
+    if (showRestorePasswordDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showRestorePasswordDialog = false
+                selectedRestoreUri = null
+                restoreBackupPassword = ""
+                backupPasswordError = null
+            },
+            title = { Text("Kata sandi backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Untuk file .btpbackup, masukkan kata sandi yang digunakan saat ekspor. Untuk file JSON lama yang belum dienkripsi, biarkan kolom ini kosong."
+                    )
+                    OutlinedTextField(
+                        value = restoreBackupPassword,
+                        onValueChange = {
+                            restoreBackupPassword = it
+                            backupPasswordError = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Kata sandi backup (opsional untuk JSON lama)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    )
+                    if (backupPasswordError != null) {
+                        Text(
+                            backupPasswordError!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val uri = selectedRestoreUri
+                        if (uri != null) {
+                            val password = restoreBackupPassword
+                                .takeIf { it.isNotEmpty() }
+                                ?.toCharArray()
+                            showRestorePasswordDialog = false
+                            selectedRestoreUri = null
+                            restoreBackupPassword = ""
+                            backupPasswordError = null
+                            viewModel.restoreBackup(uri, password)
+                        }
+                    },
+                    enabled = !backupBusy
+                ) { Text("Pulihkan backup") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showRestorePasswordDialog = false
+                        selectedRestoreUri = null
+                        restoreBackupPassword = ""
+                        backupPasswordError = null
+                    }
+                ) { Text("Batal") }
+            }
+        )
+    }
+
 }
