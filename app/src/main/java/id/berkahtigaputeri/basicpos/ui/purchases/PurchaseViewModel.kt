@@ -27,20 +27,30 @@ class PurchaseViewModel(
     private val mutableMessage = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = mutableMessage.asStateFlow()
 
+    private val mutableIsSaving = MutableStateFlow(false)
+    val isSaving: StateFlow<Boolean> = mutableIsSaving.asStateFlow()
+
     fun dismissMessage() {
         mutableMessage.value = null
     }
 
-    fun savePurchase(request: PurchaseRequest) {
+    fun savePurchase(request: PurchaseRequest, onSaved: () -> Unit) {
+        // Guard synchronously so two rapid taps cannot enqueue duplicate purchases.
+        if (mutableIsSaving.value) return
+        mutableIsSaving.value = true
         viewModelScope.launch {
             try {
                 val saved = repository.recordPurchase(request)
                 mutableMessage.value =
                     "Pembelian ${saved.purchaseNumber} tersimpan. Stok dan nilai modal rata-rata sudah diperbarui."
+                onSaved()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                // Keep the form draft intact; the screen can display this validation/storage error.
                 mutableMessage.value = error.message ?: "Pembelian tidak dapat disimpan."
+            } finally {
+                mutableIsSaving.value = false
             }
         }
     }
