@@ -21,16 +21,16 @@ import javax.crypto.spec.SecretKeySpec
  * it remains available on the app's minimum API level (24).
  */
 internal object PosBackupEncryption {
-    const val MIN_PASSWORD_LENGTH = 12
-    const val MAX_PASSWORD_LENGTH = 128
-    const val ENVELOPE_OVERHEAD_BYTES = 8 + SALT_BYTES + IV_BYTES + TAG_BYTES
-
     private const val PBKDF2_ITERATIONS = 600_000
     private const val KEY_BYTES = 32
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
     private const val TAG_BITS = 128
     private const val TAG_BYTES = TAG_BITS / 8
+
+    const val MIN_PASSWORD_LENGTH = 12
+    const val MAX_PASSWORD_LENGTH = 128
+    const val ENVELOPE_OVERHEAD_BYTES = 8 + SALT_BYTES + IV_BYTES + TAG_BYTES
 
     private val magic = byteArrayOf(
         0x42, 0x54, 0x50, 0x42, 0x4B, 0x50, 0x30, 0x31
