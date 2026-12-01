@@ -132,21 +132,7 @@ class PosBackupService(
             output.toByteArray()
         }
 
-        val payload = try {
-            if (PosBackupEncryption.isEncryptedBackup(bytes)) {
-                val backupPassword = password
-                    ?: throw IllegalArgumentException("File backup terenkripsi memerlukan kata sandi.")
-                PosBackupEncryption.decrypt(bytes, backupPassword)
-            } else {
-                require(password == null || password.all { it.isWhitespace() }) {
-                    "File JSON lama tidak dienkripsi. Kosongkan kata sandi untuk memulihkannya."
-                }
-                bytes
-            }
-        } catch (error: Exception) {
-            bytes.fill(0)
-            throw error
-        }
+        val payload = PosBackupPayloadReader.unwrap(bytes, password)
         val root = try {
             require(payload.size <= MAX_BACKUP_BYTES) {
                 "Isi file cadangan melebihi batas 25 MB."
