@@ -80,6 +80,14 @@ class PosBackupEncryptionTest {
     }
 
     @Test
+    fun legacyJsonIsRecognizedAsUnencryptedAndNotAsEnvelope() {
+        val legacyJson = """{"format":"BERKAH_POS_BACKUP","schemaVersion":5}"""
+            .toByteArray(Charsets.UTF_8)
+
+        assertFalse(PosBackupEncryption.isEncryptedBackup(legacyJson))
+    }
+
+    @Test
     fun exportRejectsPasswordsBelowMinimumLength() {
         assertThrows(IllegalArgumentException::class.java) {
             PosBackupEncryption.encrypt(
@@ -90,19 +98,20 @@ class PosBackupEncryptionTest {
     }
 
     @Test
-    fun pbkdf2HmacSha256MatchesKnownTestVector() {
+    fun pbkdf2HmacSha256MatchesKnownTwoIterationTestVector() {
         val key = PosBackupEncryption.deriveKey(
             password = "password".toCharArray(),
             salt = "salt".toByteArray(Charsets.US_ASCII),
-            iterations = 1
+            iterations = 2
         )
 
         assertArrayEquals(
             byteArrayOf(
-                0x12, 0x0f, 0xb6, 0xcf.toByte(), 0xfc.toByte(), 0xf8.toByte(), 0xb3.toByte(), 0x2c,
-                0x43, 0xe7.toByte(), 0x22, 0x52, 0x56, 0xc4.toByte(), 0xf8.toByte(), 0x37,
-                0xa8.toByte(), 0x65.toByte(), 0x48, 0xc9.toByte(), 0x2c, 0xcc.toByte(), 0x35,
-                0x48, 0x08, 0x05, 0x98.toByte(), 0x7c, 0xb7.toByte(), 0x0b, 0xe1.toByte(), 0x7b
+                0xae.toByte(), 0x4d, 0x0c, 0x95.toByte(), 0xaf.toByte(), 0x6b, 0x46,
+                0xd3.toByte(), 0x2d, 0x0a, 0xdf.toByte(), 0xf9.toByte(), 0x28,
+                0xf0.toByte(), 0x6d, 0xd0.toByte(), 0x2a, 0x30, 0x3f, 0x8e.toByte(),
+                0xf3.toByte(), 0xc2.toByte(), 0x51, 0xdf.toByte(), 0xd6.toByte(),
+                0xe2.toByte(), 0xd8.toByte(), 0x5a, 0x95.toByte(), 0x47, 0x4c, 0x43
             ),
             key
         )
