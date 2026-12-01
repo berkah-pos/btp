@@ -351,7 +351,7 @@ fun SettingsScreen(
 
             Text("Backup dan pemulihan", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Cadangan mencakup profil toko, kategori, produk, stok, transaksi, rincian struk, dan ambang stok rendah. File JSON tidak dienkripsi oleh aplikasi; simpan di lokasi yang aman.",
+                "Cadangan mencakup profil toko, kategori, produk, stok dan nilai persediaan, transaksi, pembelian, beban operasional, penyesuaian stok, retur, serta ambang stok rendah. File JSON tidak dienkripsi oleh aplikasi; simpan di lokasi yang aman.",
                 style = MaterialTheme.typography.bodyMedium
             )
             Button(
@@ -556,7 +556,7 @@ Alamat korespondensi tidak dipublikasikan pada halaman kontak resmi. Gunakan ema
             title = { Text("Ganti data POS lokal?") },
             text = {
                 Text(
-                    "Data profil toko, produk, stok, kategori, transaksi, rincian struk, dan ambang stok rendah saat ini akan diganti oleh isi file backup. Operasi hanya diterapkan setelah file lolos validasi."
+                    "Data profil toko, produk, stok dan nilai persediaan, kategori, transaksi, pembelian, beban operasional, penyesuaian stok, retur, serta ambang stok rendah saat ini akan diganti oleh isi file backup. Operasi hanya diterapkan setelah file lolos validasi."
                 )
             },
             confirmButton = {
