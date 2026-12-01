@@ -404,7 +404,7 @@ fun SettingsScreen(
                 ) {
                     Text(
                         """Kebijakan Privasi BERKAH POS
-Versi 1.0 — terakhir diperbarui 29 November 2026.
+Versi 1.3 — terakhir diperbarui 1 Desember 2026.
 
 Pengelola aplikasi
 Berkah Tiga Puteri adalah pemilik dan pengelola aplikasi BERKAH POS.
@@ -413,14 +413,27 @@ Telepon resmi: ${BuildConfig.SUPPORT_PHONE}.
 Website: https://berkahtigaputeri.co.id/.
 Kebijakan lengkap: https://berkahtigaputeri.co.id/kebijakan-privasi/.
 
-Data yang disimpan
-Aplikasi dapat menyimpan nama toko, nama pemilik toko, alamat dan nomor telepon toko, catatan struk, kategori, produk, SKU, harga, stok, transaksi, rincian item, serta preferensi ambang stok rendah. Data disimpan secara lokal melalui SQLite/Room dan Preferences DataStore.
+Data yang disimpan dan diproses
+Aplikasi menyimpan data operasional usaha yang dimasukkan pengguna, termasuk:
+- Profil toko: nama toko, nama pemilik, alamat, nomor telepon, catatan bawah struk, dan snapshot informasi toko pada transaksi.
+- Katalog dan persediaan: kategori, nama produk, SKU, barcode, harga jual, jumlah stok, serta nilai persediaan dan biaya pokok yang tercatat.
+- Penjualan: nomor dan waktu transaksi, subtotal, diskon, pajak, total, jumlah dibayar, kembalian, rincian produk, kuantitas, harga, dan snapshot nama produk/SKU.
+- Pembelian persediaan: nomor dan tanggal pembelian, nama pemasok, catatan, subtotal, biaya tambahan, total biaya perolehan, rincian barang, kuantitas, harga beli, alokasi biaya tambahan, dan nilai persediaan setelah pembelian.
+- Beban operasional: kategori, uraian, nominal, tanggal pencatatan, dan status pembatalan.
+- Penyesuaian persediaan: jenis penyesuaian, produk, kuantitas, perubahan nilai persediaan, nilai kerugian finansial, catatan, dan waktu pencatatan.
+- Retur penjualan: nomor dan tanggal retur, transaksi asal, nilai pembalikan penjualan dan pajak, nilai pengembalian kas, pembalikan biaya pokok, rincian barang yang diretur, kuantitas, dan status barang dikembalikan ke stok.
+- Preferensi aplikasi, termasuk ambang stok rendah dan pilihan tampilan yang disimpan pada perangkat.
+
+Data tersebut disimpan secara lokal melalui SQLite/Room dan Preferences DataStore. Data yang dimasukkan pengguna dapat memuat informasi pribadi milik pemilik toko, pemasok, atau pelanggan; pengguna bertanggung jawab memastikan dasar pemrosesan dan pemberitahuan yang diperlukan sebelum memasukkannya.
 
 Pengiriman data
 Fungsi POS inti tidak memerlukan akun, sinkronisasi, atau server. Pada source/build yang diperiksa, aplikasi tidak mendeklarasikan izin INTERNET dan tidak menyertakan SDK iklan, analitik, Firebase, atau pelaporan crash pihak ketiga. Data POS lokal tidak dikirimkan ke server Berkah Tiga Puteri.
 
+Analisis di perangkat
+Dashboard dan fitur Insight membaca data transaksi, produk, persediaan, pembelian, retur, dan beban yang relevan untuk menghasilkan ringkasan penjualan, pertumbuhan, prediksi omzet, kecepatan penjualan produk, estimasi cakupan stok, dan kandidat anomali. Perhitungan analitik dijalankan di perangkat; hasilnya merupakan informasi bantu dan bukan jaminan atau nasihat profesional.
+
 Backup dan berbagi
-Backup JSON dibuat melalui pemilih file Android dan dapat memuat profil toko, kategori, produk, stok, transaksi, rincian struk, dan ambang stok rendah. File backup tidak dienkripsi oleh aplikasi; pengguna bertanggung jawab atas lokasi penyimpanan dan aksesnya. Berbagi struk hanya dilakukan setelah pengguna memilih aplikasi penerima.
+Backup JSON dibuat melalui pemilih file Android dan dapat memuat profil toko, kategori, produk, stok dan nilai persediaan, transaksi dan rincian item, pembelian dan rincian pembelian, beban operasional, penyesuaian persediaan, retur dan rincian retur, serta preferensi ambang stok rendah. File backup tidak dienkripsi oleh aplikasi; pengguna bertanggung jawab atas lokasi penyimpanan dan aksesnya. Berbagi struk hanya dilakukan setelah pengguna memilih aplikasi penerima.
 
 Retensi dan penghapusan
 Data lokal tetap tersimpan sampai pengguna mengubah atau menghapusnya, menghapus data aplikasi melalui pengaturan Android, atau menghapus aplikasi. File backup yang diekspor harus dihapus sendiri oleh pengguna bila tidak lagi diperlukan.
