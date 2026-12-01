@@ -138,7 +138,7 @@ class PosBackupService(
                     ?: throw IllegalArgumentException("File backup terenkripsi memerlukan kata sandi.")
                 PosBackupEncryption.decrypt(bytes, backupPassword)
             } else {
-                require(password.isNullOrEmpty() || password.all { it.isWhitespace() }) {
+                require(password == null || password.all { it.isWhitespace() }) {
                     "File JSON lama tidak dienkripsi. Kosongkan kata sandi untuk memulihkannya."
                 }
                 bytes
