@@ -114,6 +114,22 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        // QA is a separately installable, debuggable build signed with the same
+        // persistent upload key so subsequent QA builds can update in place.
+        create("qa") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".qa"
+            versionNameSuffix = "-qa"
+            matchingFallbacks += listOf("debug")
+            isDebuggable = true
+            isMinifyEnabled = false
+            isShrinkResources = false
+            if (hasCompleteSigningValues) {
+                signingConfig = signingConfigs.getByName("release")
+            } else {
+                throw GradleException("QA APK requires the persistent upload keystore; configure all ANDROID_UPLOAD_* signing values.")
+            }
+        }
     }
 
     sourceSets {
