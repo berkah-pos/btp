@@ -13,7 +13,7 @@ Fondasi MVP POS tersedia pada `main` melalui [PR #1](https://github.com/berkah-p
 - CRUD produk, kategori, stok, pencarian nama/SKU/barcode, input barcode manual, serta pemindaian kamera offline pada form produk dan kasir. Pemindaian mendukung EAN-13/EAN-8, UPC-A/UPC-E, Code 128/39, dan ITF.
 - Kasir, keranjang, diskon/pajak nominal, pembayaran, kembalian, dan checkout Room atomik.
 - Riwayat transaksi, detail item snapshot, dan berbagi struk. Identitas toko dan rincian item disimpan sebagai snapshot saat checkout agar struk historis tidak berubah ketika master data diperbarui.
-- Backup/restore JSON lokal melalui Android Storage Access Framework.
+- Backup/restore lokal melalui Android Storage Access Framework; ekspor baru berupa file `.btpbackup` terenkripsi, sedangkan JSON legacy tetap dapat dipulihkan.
 - Informasi pemilik dan kontak resmi aplikasi: Berkah Tiga Puteri, admin@berkahtigaputeri.co.id, +6288298980621, dan https://berkahtigaputeri.co.id/.
 - Katalog contoh dasar tiga produk yang tidak membuat transaksi palsu.
 - Interactive Demo Mode terisolasi dengan 24 produk, enam kategori, 120 hari kalender lengkap histori sintetis, lebih dari 500 transaksi demo, dan data yang memadai untuk memperlihatkan kesiapan analitik Sales Growth dan Predictive Intelligence. Mode ini memakai file Room, DataStore, repository, serta backup service terpisah; data usaha utama tidak dicampur. Lihat [docs/DEMO_MODE.md](docs/DEMO_MODE.md).
@@ -58,9 +58,9 @@ Artifacts:
 
 - Room memakai schema versi 3 dengan migration berantai `1 → 2 → 3`; migration barcode menambahkan kolom nullable dan indeks unik tanpa mengubah data produk yang sudah ada. Schema v1 asli dan bentuk historis diuji dengan fixture SQLite nyata.
 - Checkout menyimpan header transaksi, item snapshot, pengurangan stok, dan snapshot profil toko dalam satu transaksi Room.
-- Backup JSON versi 4 menerima format versi 2 dan 3; barcode produk ikut diekspor, sedangkan backup lama memulihkannya sebagai null. Validator memeriksa relasi, nominal, duplikasi ID/SKU/barcode/nomor transaksi, dan overflow sebelum restore.
+- Payload backup JSON versi 5 mencakup barcode, costing, pembelian, beban, penyesuaian persediaan, dan retur. Ekspor baru membungkus payload tersebut dalam file `.btpbackup` terenkripsi; pemulihan tetap menerima JSON legacy versi 2–5. Validator memeriksa relasi, nominal, duplikasi ID/SKU/barcode/nomor transaksi, dan overflow sebelum restore.
 - Room dan Preferences DataStore tidak berbagi satu transaksi ACID. Restore memakai kompensasi preference dan satu operation gate aplikasi untuk menyerialkan backup/restore dengan mutasi profil dan ambang stok.
-- File backup JSON tidak dienkripsi oleh aplikasi; pengguna harus menyimpannya secara aman.
+- Ekspor backup baru memakai AES-256-GCM dengan kunci dari PBKDF2-HMAC-SHA256 (600.000 iterasi); password 12–128 karakter tidak disimpan aplikasi. File JSON legacy tetap plaintext dan harus diamankan pengguna.
 
 ## Identitas aplikasi
 
@@ -102,7 +102,7 @@ BTP_SAAS_URL tetap kosong secara default. BTP_SUPPORT_EMAIL dapat mengganti emai
 
 ## Backup dan privasi
 
-Backup JSON versi 3 berada di lokasi pilihan pengguna dan **tidak dienkripsi oleh aplikasi**. File memuat profil toko, kategori, produk, stok, transaksi, snapshot identitas toko per transaksi, rincian struk, dan preferensi ambang stok rendah. Restore tetap menerima backup versi 2; transaksi lama tanpa snapshot tetap menampilkan identitas toko sebagai tidak tersedia, bukan mengambil profil terbaru. Decoder UTF-8 strict menolak byte sequence malformed atau truncated alih-alih diam-diam menggantinya dengan karakter pengganti; ketiga test decoder lulus pada Android CI #125. Automatic Android backup dan transfer perangkat dikecualikan melalui manifest serta aturan backup legacy/Android 12+. Backup POS tetap dilakukan manual melalui file JSON yang dipilih pengguna.
+Ekspor backup saat ini menggunakan file `.btpbackup` dengan payload JSON schema v5 yang dienkripsi AES-256-GCM; kunci diturunkan dari kata sandi pengguna melalui PBKDF2-HMAC-SHA256 600.000 iterasi dan salt/IV acak. File JSON legacy schema v2–v5 tetap dapat dipulihkan tanpa enkripsi. File backup mencakup profil toko, katalog, stok dan nilai persediaan, transaksi dan snapshot, pembelian, beban, penyesuaian, retur, dan preferensi. Kata sandi tidak disimpan aplikasi dan tidak dapat dipulihkan; pengguna harus menyimpannya terpisah dari file. Restore memvalidasi format, relasi, nominal, ID, SKU/barcode, dan konsistensi sebelum mengganti database. Automatic Android backup/transfer perangkat dikecualikan; backup POS dilakukan manual melalui Storage Access Framework.
 
 ## Repository public
 
