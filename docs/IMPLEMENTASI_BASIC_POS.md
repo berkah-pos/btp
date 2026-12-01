@@ -47,9 +47,9 @@ Diskon dan pajak yang ada berupa nominal, bukan persen dan bukan perhitungan paj
 
 Data toko, produk, kategori, SKU, harga, stok, transaksi, item struk, dan preferensi disimpan lokal di Room/DataStore. Release manifest yang diaudit tidak meminta INTERNET; dependency review tidak menemukan Firebase, analytics, crash-reporting, ad SDK, atau HTTP client.
 
-Ekspor backup dilakukan setelah pengguna memilih lokasi. JSON **tidak dienkripsi oleh aplikasi**; file dapat berisi seluruh data toko dan riwayat transaksi, sehingga harus disimpan di tempat aman. Berbagi struk diteruskan melalui chooser Android ke aplikasi yang dipilih pengguna.
+Ekspor backup baru dilakukan melalui Android Storage Access Framework ke file `.btpbackup` dengan payload JSON yang dienkripsi AES-256-GCM. Kunci diturunkan menggunakan PBKDF2-HMAC-SHA256 600.000 iterasi dari kata sandi 12–128 karakter pilihan pengguna; aplikasi tidak menyimpan atau mengirim kata sandi, dan operator tidak dapat memulihkannya. File JSON legacy tetap dapat dipulihkan tetapi tidak dienkripsi. Pengguna harus menyimpan file dan kata sandi secara terpisah. Berbagi struk diteruskan melalui chooser Android ke aplikasi yang dipilih pengguna.
 
-Dokumen Syarat dan Ketentuan versi 1.1 telah difinalisasi pada `docs/TERMS_OF_SERVICE.md` dan dipublikasikan di https://berkahtigaputeri.co.id/syarat-ketentuan/. Dokumen Kebijakan Privasi di repository Android ini masih berupa draf; gunakan kebijakan privasi publik versi terbaru pada website sampai dokumen internal diselaraskan. Data Safety form harus sesuai binary final dan seluruh SDK transitif; dokumen review bukan pengganti form Play Console.
+Dokumen internal pada cabang ini diperbarui ke Syarat dan Ketentuan versi 1.3 serta Kebijakan Privasi versi 1.4. Publikasi website harus menggunakan versi legal yang sama dan dikoordinasikan dengan rilis Android yang memuat perubahan terkait. Data Safety form harus sesuai binary final dan seluruh SDK transitif; dokumen review bukan pengganti form Play Console.
 
 
 ## 4. Costing persediaan dan laporan laba-rugi

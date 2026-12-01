@@ -40,8 +40,10 @@ class PosBackupService(
         }
     }
 
-    suspend fun exportTo(uri: Uri) = operationGate.withExclusiveOperation {
-        withContext(Dispatchers.IO) {
+    suspend fun exportTo(uri: Uri, password: CharArray) =
+        try {
+            operationGate.withExclusiveOperation {
+                withContext(Dispatchers.IO) {
         val lowStockThreshold = preferencesRepository.lowStockThreshold.first()
         val json = database.withTransaction {
             val dao = database.posDao()
@@ -88,14 +90,30 @@ class PosBackupService(
         require(payload.size <= MAX_BACKUP_BYTES) {
             "Ukuran backup melebihi batas 25 MB. Kurangi jumlah data sebelum mengekspor."
         }
-        val output = contentResolver.openOutputStream(uri, "wt")
-            ?: throw IllegalStateException("File tujuan tidak dapat dibuka.")
-        output.use { it.write(payload) }
+        var encryptedPayload: ByteArray? = null
+        try {
+            val encrypted = PosBackupEncryption.encrypt(payload, password)
+            encryptedPayload = encrypted
+            require(encrypted.size <= MAX_ENCRYPTED_BACKUP_BYTES) {
+                "Ukuran file backup terenkripsi melebihi batas yang didukung."
+            }
+            val output = contentResolver.openOutputStream(uri, "wt")
+                ?: throw IllegalStateException("File tujuan tidak dapat dibuka.")
+            output.use { it.write(encrypted) }
+        } finally {
+            payload.fill(0)
+            encryptedPayload?.fill(0)
         }
-    }
+                }
+            }
+        } finally {
+            password.fill('\u0000')
+        }
 
-    suspend fun restoreFrom(uri: Uri): RestoreSummary = operationGate.withExclusiveOperation {
-        withContext(Dispatchers.IO) {
+    suspend fun restoreFrom(uri: Uri, password: CharArray? = null): RestoreSummary =
+        try {
+            operationGate.withExclusiveOperation {
+                withContext(Dispatchers.IO) {
         val input = contentResolver.openInputStream(uri)
             ?: throw IllegalArgumentException("File cadangan tidak dapat dibuka.")
         val bytes = input.use { stream ->
@@ -106,7 +124,7 @@ class PosBackupService(
                 val count = stream.read(buffer)
                 if (count < 0) break
                 total += count
-                require(total <= MAX_BACKUP_BYTES) {
+                require(total <= MAX_ENCRYPTED_BACKUP_BYTES) {
                     "Ukuran file cadangan melebihi batas 25 MB."
                 }
                 output.write(buffer, 0, count)
@@ -114,8 +132,18 @@ class PosBackupService(
             output.toByteArray()
         }
 
-        val root = runCatching { JSONObject(PosBackupPayloadDecoder.decodeUtf8(bytes)) }
-            .getOrElse { throw IllegalArgumentException("File bukan JSON yang valid.", it) }
+        val payload = PosBackupPayloadReader.unwrap(bytes, password)
+        val root = try {
+            require(payload.size <= MAX_BACKUP_BYTES) {
+                "Isi file cadangan melebihi batas 25 MB."
+            }
+            JSONObject(PosBackupPayloadDecoder.decodeUtf8(payload))
+        } catch (error: Exception) {
+            throw IllegalArgumentException("File bukan JSON cadangan BERKAH POS yang valid.", error)
+        } finally {
+            if (payload !== bytes) payload.fill(0)
+            bytes.fill(0)
+        }
         require(root.getString("format") == FORMAT_NAME) {
             "Format file bukan cadangan BERKAH POS."
         }
@@ -211,8 +239,11 @@ class PosBackupService(
             items.size,
             restoredLowStockThreshold
         )
+                }
+            }
+        } finally {
+            password?.fill('\u0000')
         }
-    }
 
     private inline fun <T> JSONArray?.decode(limit: Int, convert: (JSONObject) -> T): List<T> {
         val array = this ?: JSONArray()
@@ -454,6 +485,8 @@ class PosBackupService(
         // Versions 2-4 predate inventory, purchasing, expense, and sales-return ledgers.
         private val SUPPORTED_SCHEMA_VERSIONS = setOf(2L, 3L, 4L, SCHEMA_VERSION.toLong())
         private const val MAX_BACKUP_BYTES = 25 * 1024 * 1024
+        private const val MAX_ENCRYPTED_BACKUP_BYTES =
+            MAX_BACKUP_BYTES + PosBackupEncryption.ENVELOPE_OVERHEAD_BYTES
         private const val MAX_CATEGORIES = 5_000
         private const val MAX_PRODUCTS = 50_000
         private const val MAX_TRANSACTIONS = 100_000

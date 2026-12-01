@@ -31,14 +31,14 @@ Kelola pencatatan penjualan dan informasi operasional usaha melalui BERKAH POS. 
 - **Ringkasan usaha:** pantau penjualan hari ini, jumlah transaksi, jumlah produk, dan stok rendah.
 - **Riwayat dan struk:** lihat rincian transaksi dan bagikan struk melalui aplikasi yang Anda pilih.
 - **Profil toko:** atur nama toko, pemilik, alamat, nomor telepon, dan catatan struk.
-- **Backup dan pemulihan:** ekspor atau pulihkan profil, produk, stok, transaksi, struk, dan ambang stok rendah melalui file JSON yang Anda pilih sendiri.
+- **Backup dan pemulihan:** ekspor data usaha ke file `.btpbackup` terenkripsi dengan kata sandi pilihan pengguna, lalu pulihkan di perangkat yang sama atau perangkat lain. Backup JSON dari versi lama tetap bisa dipulihkan, tetapi tidak dienkripsi.
 
 **Privasi dan penggunaan**
 - Tidak memerlukan akun.
 - Fungsi POS inti dirancang berjalan tanpa koneksi internet.
 - Data usaha disimpan di perangkat menggunakan SQLite.
 - Tidak menggunakan Firebase, analytics, crash reporting, atau SDK iklan pihak ketiga pada rancangan aplikasi ini.
-- File backup JSON tidak dienkripsi oleh aplikasi. Simpan file cadangan di tempat aman dan jangan membagikannya kepada orang yang tidak dipercaya.
+- Ekspor backup baru dienkripsi di file `.btpbackup` menggunakan AES-256-GCM; kata sandi dibuat pengguna dan tidak disimpan aplikasi. File JSON backup lama tetap plaintext. Simpan file dan kata sandi secara terpisah.
 
 Pada versi Android saat ini, BERKAH POS merupakan aplikasi POS lokal yang tidak memerlukan akun. Pemilik dan pengelola aplikasi adalah Berkah Tiga Puteri. Website resmi: https://berkahtigaputeri.co.id/ Email dukungan: admin@berkahtigaputeri.co.id. Telepon dukungan: +6288298980621. Kebijakan Privasi: https://berkahtigaputeri.co.id/kebijakan-privasi/.
 
@@ -64,4 +64,4 @@ No login, no registration, and no account credentials are required. Open the app
 - Preview video: optional and not prepared.
 
 ## Release notes draft — initial release
-Rilis awal BERKAH POS dengan kasir offline, katalog produk, pencatatan stok, riwayat transaksi, struk, profil toko, dan backup JSON. Finalize this text after the tested release binary is available.
+Rilis BERKAH POS dengan kasir offline, katalog produk, pencatatan stok, riwayat transaksi, struk, profil toko, dan ekspor backup terenkripsi dengan pemulihan file JSON legacy. Finalize this text after the tested release binary is available.

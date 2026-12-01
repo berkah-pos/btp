@@ -32,7 +32,7 @@ The debug release-variant manifest and dependency inventory are inspection evide
 - Profil toko, kategori, produk, stok, header transaksi, item transaksi, and low-stock threshold preferences are stored locally using Room/SQLite and Preferences DataStore.
 - No account or registration flow exists.
 - The app does not declare the Android INTERNET permission and POS workflows are designed to work offline.
-- Manual JSON backup uses Android Storage Access Framework. The user chooses the destination or source file. Backup JSON is not encrypted by the app.
+- Backup and restore use Android Storage Access Framework. New exports use a password-protected `.btpbackup` file: AES-256-GCM with a key derived using PBKDF2-HMAC-SHA256 (600,000 iterations). The password is user-created, is not stored or transmitted by the app, and cannot be recovered by the operator. Legacy plaintext JSON backup payloads (schema versions 2–5) remain importable for compatibility and are not encrypted.
 - Receipt sharing uses Android's system chooser after the user selects Share; the user selects the receiving app.
 - The SaaS information link opens an external browser only when a real HTTPS URL has been configured. Support email opens the user's selected email app.
 - The app does not upload POS data to a BERKAH TIGA PUTERI backend.
@@ -45,8 +45,8 @@ Google Play's Data Safety rules distinguish data processed only on-device from d
 
 - Data collected off-device by BERKAH POS: candidate **No**.
 - Data shared by developer-operated services: candidate **No**; user-directed export/share must be assessed under the user-initiated transfer rule.
-- Data processed locally: shop profile, categories, products, SKU, prices, stock, sales, receipt details, and low-stock preferences.
-- Data in transit: the app has no INTERNET permission in the inspected merged release manifest. JSON backups are not encrypted by the app at rest; the app does not upload them.
+- Data processed locally: shop profile, categories, products, SKU/barcodes, sales prices, stock and inventory value, sales and receipt details, purchasing/supplier/cost records, operating expenses, stock adjustments, sales returns, and low-stock/theme preferences.
+- Data in transit: the app has no INTERNET permission in the inspected merged release manifest and does not upload POS data or backup files. New `.btpbackup` exports are encrypted at the file layer; imported legacy JSON files remain plaintext. The backup password is not transmitted.
 - Account deletion: not applicable while no account/login exists. The app has no in-app wipe-all-data control; users can clear app storage or uninstall through Android.
 - SDKs: release runtime inventory reviewed as above. Re-review all transitive dependencies on every dependency change.
 

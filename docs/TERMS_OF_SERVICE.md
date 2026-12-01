@@ -1,8 +1,8 @@
 # Syarat dan Ketentuan BERKAH POS
 
 **Pengelola:** Berkah Tiga Puteri  
-**Versi:** 1.1  
-**Tanggal berlaku:** 30 November 2026  
+**Versi:** 1.3  
+**Tanggal berlaku:** 1 Desember 2026  
 **Website resmi:** https://berkahtigaputeri.co.id/
 
 Harap membaca ketentuan ini sebelum menggunakan aplikasi BERKAH POS. Dengan menggunakan aplikasi, Anda menyatakan telah membaca dan memahami ketentuan yang berlaku. Apabila Anda tidak menyetujuinya, hentikan penggunaan aplikasi.
@@ -25,7 +25,7 @@ Pengguna hanya boleh memasukkan atau memproses data pribadi apabila memiliki das
 
 Pada versi aplikasi saat ini, data POS disimpan secara lokal pada perangkat menggunakan penyimpanan aplikasi. Pengelola tidak menerima atau menyimpan salinan data POS tersebut pada server Pengelola dan tidak dapat melihat, mengubah, atau memulihkannya dari jarak jauh.
 
-Pengguna dapat mengekspor atau memulihkan backup melalui pemilih file Android. File backup JSON dapat berisi profil toko, kategori, produk, stok, transaksi, snapshot identitas toko, rincian struk, dan preferensi. **File backup JSON tidak dienkripsi oleh aplikasi.** Pengguna bertanggung jawab memilih lokasi penyimpanan yang aman, membatasi akses, memastikan file cadangan dapat dibaca, serta menghapus salinan yang tidak lagi diperlukan. Kehilangan akses ke perangkat atau file backup dapat menyebabkan data tidak dapat dipulihkan.
+Pengguna dapat mengekspor atau memulihkan backup melalui pemilih file Android. Backup memuat profil toko, kategori, produk, stok dan nilai persediaan, transaksi dan rincian item, pembelian, beban operasional, penyesuaian persediaan, retur, serta preferensi. Ekspor baru menghasilkan file `.btpbackup` dengan payload JSON yang dienkripsi menggunakan **AES-256-GCM**; kunci diturunkan dari kata sandi pengguna melalui **PBKDF2-HMAC-SHA256 dengan 600.000 iterasi**, salt acak, dan IV acak. Kata sandi harus 12–128 karakter dan tidak disimpan atau dapat dipulihkan oleh aplikasi. File JSON dari versi lama tetap dapat dipulihkan, tetapi tidak dienkripsi. Pengguna bertanggung jawab menyimpan file dan kata sandi secara terpisah, membatasi akses, serta menghapus salinan yang tidak lagi diperlukan. Kehilangan kata sandi file terenkripsi atau akses ke perangkat/file backup dapat menyebabkan data tidak dapat dipulihkan.
 
 Pengelola tidak menjamin pemulihan data yang hilang akibat kerusakan perangkat, penghapusan aplikasi, reset perangkat, atau kegagalan media penyimpanan. Lakukan backup berkala dan periksa apakah file cadangan dapat dipulihkan.
 
@@ -35,7 +35,11 @@ Dashboard, Insight Penjualan, Sales Growth Candle, prediksi omzet, sales velocit
 
 Hasil analisis merupakan informasi bantu dan estimasi berdasarkan catatan yang tersedia, bukan jaminan hasil usaha, saran pembelian, penetapan tanggal pasti kehabisan stok, atau kesimpulan bahwa telah terjadi kecurangan. Kandidat anomali harus diperiksa pengguna dan bukan bukti pelanggaran atau penyebab perubahan. Pengguna perlu menilai hasil bersama kondisi usaha sebenarnya.
 
-Untuk analitik penjualan, omzet dihitung setelah diskon dan sebelum pajak. Angka omzet tersebut bukan laba atau laba bersih dan belum memperhitungkan retur atau pengembalian dana yang tidak tercatat pada skema aplikasi saat ini.
+Untuk analitik penjualan, omzet dihitung dari subtotal transaksi dikurangi diskon dan sebelum pajak. Metrik ini tidak mengurangi pembalikan penjualan dari retur yang tercatat, sehingga omzet analitik tidak sama dengan penjualan bersih pada laporan laba-rugi.
+
+Fitur retur mencatat pembalikan penjualan, pajak, dan HPP terkait secara lokal. Pada laporan laba-rugi, penjualan bersih dihitung dari subtotal penjualan dikurangi diskon dan nilai pembalikan penjualan retur yang tercatat. Pembalikan HPP retur diperhitungkan berdasarkan nilai biaya item yang tersimpan. Pencatatan retur tidak memproses pembayaran atau transfer dana secara otomatis; pengguna tetap bertanggung jawab menyelesaikan pengembalian dana kepada pembeli.
+
+Hasil analitik dan laporan bergantung pada data yang dimasukkan dan dicatat pengguna. Nilai modal atau HPP yang tidak tersedia pada transaksi lama tidak dapat dianggap sebagai nilai yang diketahui.
 
 ## 5. Penggunaan yang diperbolehkan
 

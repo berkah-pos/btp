@@ -73,29 +73,36 @@ class SettingsViewModel(
         }
     }
 
-    fun exportBackup(uri: Uri) {
-        if (mutableBackupBusy.value) return
+    fun exportBackup(uri: Uri, password: CharArray) {
+        if (mutableBackupBusy.value) {
+            password.fill('\u0000')
+            return
+        }
         viewModelScope.launch {
             mutableBackupBusy.value = true
             try {
-                backupService.exportTo(uri)
-                mutableMessage.value = "Backup JSON berhasil dibuat. Simpan file di lokasi yang aman."
+                backupService.exportTo(uri, password)
+                mutableMessage.value = "Backup terenkripsi berhasil dibuat. Simpan kata sandinya secara terpisah; kata sandi tidak dapat dipulihkan."
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 mutableMessage.value = error.message ?: "Backup tidak dapat dibuat."
             } finally {
+                password.fill('\u0000')
                 mutableBackupBusy.value = false
             }
         }
     }
 
-    fun restoreBackup(uri: Uri) {
-        if (mutableBackupBusy.value) return
+    fun restoreBackup(uri: Uri, password: CharArray?) {
+        if (mutableBackupBusy.value) {
+            password?.fill('\u0000')
+            return
+        }
         viewModelScope.launch {
             mutableBackupBusy.value = true
             try {
-                val summary = backupService.restoreFrom(uri)
+                val summary = backupService.restoreFrom(uri, password)
                 mutableMessage.value =
                     "Pemulihan berhasil: ${summary.productCount} produk, ${summary.categoryCount} kategori, ${summary.transactionCount} transaksi. Ambang stok: ${summary.lowStockThreshold} unit."
             } catch (cancelled: CancellationException) {
@@ -103,6 +110,7 @@ class SettingsViewModel(
             } catch (error: Exception) {
                 mutableMessage.value = error.message ?: "File cadangan tidak valid atau gagal dipulihkan."
             } finally {
+                password?.fill('\u0000')
                 mutableBackupBusy.value = false
             }
         }
