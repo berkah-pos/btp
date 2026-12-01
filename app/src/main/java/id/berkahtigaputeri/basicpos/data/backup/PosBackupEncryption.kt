@@ -3,6 +3,7 @@ package id.berkahtigaputeri.basicpos.data.backup
 import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import java.security.GeneralSecurityException
 import java.security.SecureRandom
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
@@ -97,6 +98,11 @@ internal object PosBackupEncryption {
                         "Kata sandi salah atau file backup terenkripsi rusak.",
                         error
                     )
+                } catch (error: GeneralSecurityException) {
+                    throw IllegalArgumentException(
+                        "File backup terenkripsi tidak dapat dibuka atau telah rusak.",
+                        error
+                    )
                 }
             } finally {
                 key.fill(0)
@@ -122,7 +128,9 @@ internal object PosBackupEncryption {
                 .onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT)
                 .encode(CharBuffer.wrap(password))
-            ByteArray(encoded.remaining()).also(encoded::get)
+            val bytes = ByteArray(encoded.remaining())
+            encoded.get(bytes)
+            bytes
         } catch (error: Exception) {
             throw IllegalArgumentException("Kata sandi backup bukan teks yang valid.", error)
         }
