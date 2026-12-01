@@ -114,8 +114,8 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
-        // QA is a separately installable, debuggable build signed with the same
-        // persistent upload key so subsequent QA builds can update in place.
+        // QA uses its own application ID and the Android debug signing identity.
+        // This keeps device testing independent from production signing secrets.
         create("qa") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".qa"
@@ -124,12 +124,10 @@ android {
             isDebuggable = true
             isMinifyEnabled = false
             isShrinkResources = false
-            // Keep project configuration usable for ordinary CI/unit-test tasks,
-            // which intentionally do not receive release secrets. The QA workflow
-            // validates that all signing values exist before invoking assembleQa.
-            if (hasCompleteSigningValues) {
-                signingConfig = signingConfigs.getByName("release")
-            }
+            // QA builds are for local/device testing, not Play distribution.
+            // Use the standard debug signer so QA remains buildable without access
+            // to production upload-key secrets. The .qa application ID is isolated.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

@@ -286,11 +286,10 @@ jobs:
           retention-days: 14
 
   qa-apk:
-    name: Signed QA APK for side-by-side device testing
+    name: Debug-signed QA APK for side-by-side device testing
     needs: quality
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_qa == true }}
     runs-on: ubuntu-24.04
-    environment: android-release
     timeout-minutes: 25
     permissions:
       contents: read
@@ -322,29 +321,13 @@ jobs:
           gradle-version: "9.7.0"
           cache-provider: basic
 
-      - name: Configure persistent upload keystore
+      - name: Build QA APK with isolated debug signing identity
         env:
-          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
-        run: |
-          set -euo pipefail
-          test -n "$ANDROID_UPLOAD_KEYSTORE_BASE64" || { echo "::error::Missing android-release secret ANDROID_UPLOAD_KEYSTORE_BASE64."; exit 1; }
-          printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/berkah-upload.jks"
-          test -s "$RUNNER_TEMP/berkah-upload.jks"
-          echo "ANDROID_UPLOAD_KEYSTORE_PATH=$RUNNER_TEMP/berkah-upload.jks" >> "$GITHUB_ENV"
-
-      - name: Build QA APK with persistent upload signing identity
-        env:
-          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
-          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
-          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
           ORG_GRADLE_PROJECT_btpSaasUrl: ${{ vars.BTP_SAAS_URL }}
           ORG_GRADLE_PROJECT_btpSupportEmail: ${{ vars.BTP_SUPPORT_EMAIL }}
           ORG_GRADLE_PROJECT_btpApplicationId: ${{ vars.BTP_APPLICATION_ID }}
         run: |
           set -euo pipefail
-          test -n "$ANDROID_UPLOAD_STORE_PASSWORD"
-          test -n "$ANDROID_UPLOAD_KEY_ALIAS"
-          test -n "$ANDROID_UPLOAD_KEY_PASSWORD"
           test -s gradle/verification-metadata.xml
           gradle --no-daemon --dependency-verification=strict assembleQa --console=plain
           APK="app/build/outputs/apk/qa/app-qa.apk"
@@ -354,8 +337,7 @@ jobs:
           APKANALYZER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer -print -quit)"
           test -x "$APKANALYZER"
           test "$("$APKANALYZER" manifest debuggable "$APK")" = "true"
-          jarsigner -verify -verbose -certs "$APK" > "$RUNNER_TEMP/qa-signature.txt" 2>&1
-          grep -q "jar verified." "$RUNNER_TEMP/qa-signature.txt"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
           mkdir -p qa-release
           cp "$APK" qa-release/BERKAH-POS-QA.apk
           sha256sum qa-release/BERKAH-POS-QA.apk > qa-release/SHA256SUMS
