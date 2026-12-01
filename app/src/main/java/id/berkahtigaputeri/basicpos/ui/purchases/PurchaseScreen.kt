@@ -55,6 +55,7 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
     val products by viewModel.products.collectAsState()
     val purchases by viewModel.purchases.collectAsState()
     val message by viewModel.message.collectAsState()
+    val isSaving by viewModel.isSaving.collectAsState()
 
     var supplier by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
@@ -144,6 +145,17 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                         val candidateLineTotal = if (parsedQuantity != null && parsedUnitCost != null) {
                             runCatching { Math.multiplyExact(parsedQuantity, parsedUnitCost) }.getOrNull()
                         } else null
+                        val selectedProductNeedsBaseline = selectedProduct?.let {
+                            it.stockQuantity > 0L && it.inventoryValueRupiah == null
+                        } == true
+                        if (selectedProductNeedsBaseline) {
+                            Text(
+                                "Modal stok lama belum diketahui. Tetapkan harga modal rata-rata melalui Produk > Edit produk sebelum mencatat pembelian untuk produk ini.",
+                                modifier = Modifier.testTag("purchase.product.baselineWarning"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                         OutlinedButton(
                             onClick = {
                                 val product = selectedProduct
@@ -159,7 +171,7 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = selectedProduct != null &&
+                            enabled = selectedProduct != null && !selectedProductNeedsBaseline &&
                                 parsedQuantity?.let { it > 0 } == true &&
                                 parsedUnitCost?.let { it >= 0 } == true &&
                                 candidateLineTotal != null
@@ -225,7 +237,7 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                         Button(
                             onClick = {
                                 viewModel.savePurchase(
-                                    PurchaseRequest(
+                                    request = PurchaseRequest(
                                         lines = lines.map {
                                             PurchaseLineInput(it.product.id, it.quantity, it.unitCostRupiah)
                                         },
@@ -233,16 +245,21 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                                         additionalCostRupiah = parsedAdditional ?: 0L,
                                         note = note
                                     )
-                                )
-                                lines = emptyList()
-                                supplier = ""
-                                note = ""
-                                additionalCost = "0"
+                                ) {
+                                    // Clear the draft only after the Room transaction has committed.
+                                    lines = emptyList()
+                                    supplier = ""
+                                    note = ""
+                                    additionalCost = "0"
+                                    selectedProduct = null
+                                    quantity = "1"
+                                    unitCost = ""
+                                }
                             },
                             modifier = Modifier.fillMaxWidth().testTag("purchase.save"),
-                            enabled = lines.isNotEmpty() && parsedAdditional != null &&
+                            enabled = !isSaving && lines.isNotEmpty() && parsedAdditional != null &&
                                 parsedAdditional >= 0L && totalCost != null
-                        ) { Text("Simpan pembelian & perbarui persediaan") }
+                        ) { Text(if (isSaving) "Menyimpan pembelian…" else "Simpan pembelian & perbarui persediaan") }
                     }
                 }
             }
