@@ -1,8 +1,8 @@
 # Syarat dan Ketentuan BERKAH POS
 
 **Pengelola:** Berkah Tiga Puteri  
-**Versi:** 1.1  
-**Tanggal berlaku:** 30 November 2026  
+**Versi:** 1.2  
+**Tanggal berlaku:** 1 Desember 2026  
 **Website resmi:** https://berkahtigaputeri.co.id/
 
 Harap membaca ketentuan ini sebelum menggunakan aplikasi BERKAH POS. Dengan menggunakan aplikasi, Anda menyatakan telah membaca dan memahami ketentuan yang berlaku. Apabila Anda tidak menyetujuinya, hentikan penggunaan aplikasi.
@@ -35,7 +35,11 @@ Dashboard, Insight Penjualan, Sales Growth Candle, prediksi omzet, sales velocit
 
 Hasil analisis merupakan informasi bantu dan estimasi berdasarkan catatan yang tersedia, bukan jaminan hasil usaha, saran pembelian, penetapan tanggal pasti kehabisan stok, atau kesimpulan bahwa telah terjadi kecurangan. Kandidat anomali harus diperiksa pengguna dan bukan bukti pelanggaran atau penyebab perubahan. Pengguna perlu menilai hasil bersama kondisi usaha sebenarnya.
 
-Untuk analitik penjualan, omzet dihitung setelah diskon dan sebelum pajak. Angka omzet tersebut bukan laba atau laba bersih dan belum memperhitungkan retur atau pengembalian dana yang tidak tercatat pada skema aplikasi saat ini.
+Untuk analitik penjualan, omzet dihitung dari subtotal transaksi dikurangi diskon dan sebelum pajak. Metrik ini tidak mengurangi pembalikan penjualan dari retur yang tercatat, sehingga omzet analitik tidak sama dengan penjualan bersih pada laporan laba-rugi.
+
+Fitur retur mencatat pembalikan penjualan, pajak, dan HPP terkait secara lokal. Pada laporan laba-rugi, penjualan bersih dihitung dari subtotal penjualan dikurangi diskon dan nilai pembalikan penjualan retur yang tercatat. Pembalikan HPP retur diperhitungkan berdasarkan nilai biaya item yang tersimpan. Pencatatan retur tidak memproses pembayaran atau transfer dana secara otomatis; pengguna tetap bertanggung jawab menyelesaikan pengembalian dana kepada pembeli.
+
+Hasil analitik dan laporan bergantung pada data yang dimasukkan dan dicatat pengguna. Nilai modal atau HPP yang tidak tersedia pada transaksi lama tidak dapat dianggap sebagai nilai yang diketahui.
 
 ## 5. Penggunaan yang diperbolehkan
 
