@@ -94,9 +94,14 @@ class PosBackupService(
         require(encryptedPayload.size <= MAX_ENCRYPTED_BACKUP_BYTES) {
             "Ukuran file backup terenkripsi melebihi batas yang didukung."
         }
-        val output = contentResolver.openOutputStream(uri, "wt")
-            ?: throw IllegalStateException("File tujuan tidak dapat dibuka.")
-        output.use { it.write(encryptedPayload) }
+        try {
+            val output = contentResolver.openOutputStream(uri, "wt")
+                ?: throw IllegalStateException("File tujuan tidak dapat dibuka.")
+            output.use { it.write(encryptedPayload) }
+        } finally {
+            payload.fill(0)
+            encryptedPayload.fill(0)
+        }
                 }
             }
         } finally {
@@ -125,15 +130,20 @@ class PosBackupService(
             output.toByteArray()
         }
 
-        val payload = if (PosBackupEncryption.isEncryptedBackup(bytes)) {
-            val backupPassword = password
-                ?: throw IllegalArgumentException("File backup terenkripsi memerlukan kata sandi.")
-            PosBackupEncryption.decrypt(bytes, backupPassword)
-        } else {
-            require(password.isNullOrEmpty() || password.all { it.isWhitespace() }) {
-                "File JSON lama tidak dienkripsi. Kosongkan kata sandi untuk memulihkannya."
+        val payload = try {
+            if (PosBackupEncryption.isEncryptedBackup(bytes)) {
+                val backupPassword = password
+                    ?: throw IllegalArgumentException("File backup terenkripsi memerlukan kata sandi.")
+                PosBackupEncryption.decrypt(bytes, backupPassword)
+            } else {
+                require(password.isNullOrEmpty() || password.all { it.isWhitespace() }) {
+                    "File JSON lama tidak dienkripsi. Kosongkan kata sandi untuk memulihkannya."
+                }
+                bytes
             }
-            bytes
+        } catch (error: Exception) {
+            bytes.fill(0)
+            throw error
         }
         require(payload.size <= MAX_BACKUP_BYTES) {
             "Isi file cadangan melebihi batas 25 MB."
