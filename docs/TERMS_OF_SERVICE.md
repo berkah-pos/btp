@@ -1,7 +1,7 @@
 # Syarat dan Ketentuan BERKAH POS
 
 **Pengelola:** Berkah Tiga Puteri  
-**Versi:** 1.2  
+**Versi:** 1.3  
 **Tanggal berlaku:** 1 Desember 2026  
 **Website resmi:** https://berkahtigaputeri.co.id/
 
@@ -25,7 +25,7 @@ Pengguna hanya boleh memasukkan atau memproses data pribadi apabila memiliki das
 
 Pada versi aplikasi saat ini, data POS disimpan secara lokal pada perangkat menggunakan penyimpanan aplikasi. Pengelola tidak menerima atau menyimpan salinan data POS tersebut pada server Pengelola dan tidak dapat melihat, mengubah, atau memulihkannya dari jarak jauh.
 
-Pengguna dapat mengekspor atau memulihkan backup melalui pemilih file Android. File backup JSON dapat berisi profil toko, kategori, produk, stok, transaksi, snapshot identitas toko, rincian struk, dan preferensi. **File backup JSON tidak dienkripsi oleh aplikasi.** Pengguna bertanggung jawab memilih lokasi penyimpanan yang aman, membatasi akses, memastikan file cadangan dapat dibaca, serta menghapus salinan yang tidak lagi diperlukan. Kehilangan akses ke perangkat atau file backup dapat menyebabkan data tidak dapat dipulihkan.
+Pengguna dapat mengekspor atau memulihkan backup melalui pemilih file Android. Backup memuat profil toko, kategori, produk, stok dan nilai persediaan, transaksi dan rincian item, pembelian, beban operasional, penyesuaian persediaan, retur, serta preferensi. Ekspor baru menghasilkan file `.btpbackup` dengan payload JSON yang dienkripsi menggunakan **AES-256-GCM**; kunci diturunkan dari kata sandi pengguna melalui **PBKDF2-HMAC-SHA256 dengan 600.000 iterasi**, salt acak, dan IV acak. Kata sandi harus 12–128 karakter dan tidak disimpan atau dapat dipulihkan oleh aplikasi. File JSON dari versi lama tetap dapat dipulihkan, tetapi tidak dienkripsi. Pengguna bertanggung jawab menyimpan file dan kata sandi secara terpisah, membatasi akses, serta menghapus salinan yang tidak lagi diperlukan. Kehilangan kata sandi file terenkripsi atau akses ke perangkat/file backup dapat menyebabkan data tidak dapat dipulihkan.
 
 Pengelola tidak menjamin pemulihan data yang hilang akibat kerusakan perangkat, penghapusan aplikasi, reset perangkat, atau kegagalan media penyimpanan. Lakukan backup berkala dan periksa apakah file cadangan dapat dipulihkan.
 
