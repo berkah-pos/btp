@@ -280,6 +280,89 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  qa-apk:
+    name: Signed QA APK for side-by-side device testing
+    needs: quality
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_qa == true }}
+    runs-on: ubuntu-24.04
+    environment: android-release
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: 15859902
+          packages: "platform-tools build-tools;36.0.0"
+
+      - name: Install Android 17 API 37.1 stable platform
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-37.1" --channel=0
+          test -s "$ANDROID_SDK_ROOT/platforms/android-37.1/android.jar"
+
+      - name: Set up Gradle 9.7.0
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: "9.7.0"
+          cache-provider: basic
+
+      - name: Configure persistent upload keystore
+        env:
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_UPLOAD_KEYSTORE_BASE64" || { echo "::error::Missing android-release secret ANDROID_UPLOAD_KEYSTORE_BASE64."; exit 1; }
+          printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/berkah-upload.jks"
+          test -s "$RUNNER_TEMP/berkah-upload.jks"
+          echo "ANDROID_UPLOAD_KEYSTORE_PATH=$RUNNER_TEMP/berkah-upload.jks" >> "$GITHUB_ENV"
+
+      - name: Build QA APK with persistent upload signing identity
+        env:
+          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_btpSaasUrl: ${{ vars.BTP_SAAS_URL }}
+          ORG_GRADLE_PROJECT_btpSupportEmail: ${{ vars.BTP_SUPPORT_EMAIL }}
+          ORG_GRADLE_PROJECT_btpApplicationId: ${{ vars.BTP_APPLICATION_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_UPLOAD_STORE_PASSWORD"
+          test -n "$ANDROID_UPLOAD_KEY_ALIAS"
+          test -n "$ANDROID_UPLOAD_KEY_PASSWORD"
+          test -s gradle/verification-metadata.xml
+          gradle --no-daemon --dependency-verification=strict assembleQa --console=plain
+          APK="app/build/outputs/apk/qa/app-qa.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -Fq "package: name='id.co.berkahtigaputeri.btp.qa'"
+          APKANALYZER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer -print -quit)"
+          test -x "$APKANALYZER"
+          test "$("$APKANALYZER" manifest debuggable "$APK")" = "true"
+          jarsigner -verify -verbose -certs "$APK" > "$RUNNER_TEMP/qa-signature.txt" 2>&1
+          grep -q "jar verified." "$RUNNER_TEMP/qa-signature.txt"
+          mkdir -p qa-release
+          cp "$APK" qa-release/BERKAH-POS-QA.apk
+          sha256sum qa-release/BERKAH-POS-QA.apk > qa-release/SHA256SUMS
+
+      - name: Upload signed QA APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: berkah-pos-qa-${{ github.run_number }}
+          path: qa-release/
+          if-no-files-found: error
+          retention-days: 30
+
   commit-barcode-dependency-baseline:
     name: Commit generated barcode dependency and Room schema baselines
     if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/android-barcode-scanning' && github.event.pull_request.head.repo.full_name == github.repository }}
