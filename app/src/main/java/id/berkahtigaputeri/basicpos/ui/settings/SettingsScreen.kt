@@ -430,7 +430,7 @@ fun SettingsScreen(
                 ) {
                     Text(
                         """Kebijakan Privasi BERKAH POS
-Versi 1.3 — terakhir diperbarui 1 Desember 2026.
+Versi 1.4 — terakhir diperbarui 1 Desember 2026.
 
 Pengelola aplikasi
 Berkah Tiga Puteri adalah pemilik dan pengelola aplikasi BERKAH POS.
@@ -459,7 +459,7 @@ Analisis di perangkat
 Dashboard dan fitur Insight membaca data transaksi, produk, persediaan, pembelian, retur, dan beban yang relevan untuk menghasilkan ringkasan penjualan, pertumbuhan, prediksi omzet, kecepatan penjualan produk, estimasi cakupan stok, dan kandidat anomali. Perhitungan analitik dijalankan di perangkat; hasilnya merupakan informasi bantu dan bukan jaminan atau nasihat profesional.
 
 Backup dan berbagi
-Backup JSON dibuat melalui pemilih file Android dan dapat memuat profil toko, kategori, produk, stok dan nilai persediaan, transaksi dan rincian item, pembelian dan rincian pembelian, beban operasional, penyesuaian persediaan, retur dan rincian retur, serta preferensi ambang stok rendah. File backup tidak dienkripsi oleh aplikasi; pengguna bertanggung jawab atas lokasi penyimpanan dan aksesnya. Berbagi struk hanya dilakukan setelah pengguna memilih aplikasi penerima.
+Ekspor backup baru dibuat melalui pemilih file Android sebagai .btpbackup dan mengenkripsi payload JSON dengan AES-256-GCM. Payload mencakup profil toko, kategori, produk, stok dan nilai persediaan, transaksi dan rincian item, pembelian dan rincian pembelian, beban operasional, penyesuaian persediaan, retur dan rincian retur, serta preferensi ambang stok rendah. Kunci diturunkan dari kata sandi pilihan pengguna melalui PBKDF2-HMAC-SHA256 600.000 iterasi; kata sandi 12–128 karakter tidak disimpan oleh aplikasi dan tidak dapat dipulihkan. File JSON dari versi lama tetap dapat dipulihkan, tetapi tidak dienkripsi dan harus diamankan secara terpisah. Berbagi struk hanya dilakukan setelah pengguna memilih aplikasi penerima.
 
 Retensi dan penghapusan
 Data lokal tetap tersimpan sampai pengguna mengubah atau menghapusnya, menghapus data aplikasi melalui pengaturan Android, atau menghapus aplikasi. File backup yang diekspor harus dihapus sendiri oleh pengguna bila tidak lagi diperlukan.
@@ -482,7 +482,7 @@ Jangan mengirim file backup atau data pelanggan melalui email kecuali benar-bena
         )
         LegalDocument.TERMS -> AlertDialog(
             onDismissRequest = { legalDocument = null },
-            title = { Text("Syarat dan Ketentuan — Versi 1.2") },
+            title = { Text("Syarat dan Ketentuan — Versi 1.3") },
             text = {
                 Column(
                     modifier = Modifier
@@ -492,7 +492,7 @@ Jangan mengirim file backup atau data pelanggan melalui email kecuali benar-bena
                 ) {
                     Text(
                         """BERKAH POS — Syarat dan Ketentuan
-Versi 1.2 — berlaku 1 Desember 2026.
+Versi 1.3 — berlaku 1 Desember 2026.
 Pengelola: Berkah Tiga Puteri.
 Website resmi: https://berkahtigaputeri.co.id/.
 
@@ -505,7 +505,7 @@ BERKAH POS dikelola oleh Berkah Tiga Puteri. Ketentuan ini berlaku untuk versi A
 Pengguna bertanggung jawab atas kebenaran data produk, SKU, harga, stok, pajak, diskon, jumlah barang, pembayaran, profil toko, dan transaksi. Periksa transaksi sebelum menyelesaikan pembayaran. Pengguna tetap bertanggung jawab atas pembukuan, pajak, kewajiban kepada konsumen, dan kepatuhan usaha. BERKAH POS bukan pengganti penasihat hukum, konsultan pajak, atau akuntan. Pengguna hanya boleh memproses data pribadi jika memiliki dasar dan kewenangan yang diperlukan serta memenuhi kewajiban pemberitahuan dan pemrosesan menurut hukum.
 
 3. Penyimpanan data dan backup
-Data POS disimpan secara lokal pada perangkat. Pengelola tidak menerima salinan data POS pada server dan tidak dapat melihat, mengubah, atau memulihkannya dari jarak jauh. Backup JSON dapat berisi profil toko, kategori, produk, stok, transaksi, snapshot identitas toko, rincian struk, dan preferensi. File backup tidak dienkripsi oleh aplikasi. Pengguna bertanggung jawab menyimpan file dengan aman, membatasi akses, menguji pemulihan, dan menghapus salinan yang tidak diperlukan. Data yang tidak memiliki backup dapat hilang akibat kerusakan perangkat, reset, penghapusan aplikasi, atau kegagalan penyimpanan.
+Data POS disimpan secara lokal pada perangkat. Pengelola tidak menerima salinan data POS pada server dan tidak dapat melihat, mengubah, atau memulihkannya dari jarak jauh. Ekspor backup baru menggunakan file .btpbackup dengan payload JSON yang dienkripsi AES-256-GCM. Kunci diturunkan dari kata sandi pilihan pengguna melalui PBKDF2-HMAC-SHA256 600.000 iterasi; kata sandi 12–128 karakter tidak disimpan oleh aplikasi. File JSON dari versi lama tetap dapat dipulihkan, tetapi tidak dienkripsi. Pengguna bertanggung jawab menyimpan file dan kata sandi secara terpisah, membatasi akses, menguji pemulihan, dan menghapus salinan yang tidak diperlukan. Data yang tidak memiliki backup dapat hilang akibat kerusakan perangkat, reset, penghapusan aplikasi, atau kegagalan penyimpanan.
 
 4. Analisis dan informasi penjualan
 Dashboard, Insight Penjualan, Sales Growth Candle, prediksi omzet, sales velocity, estimasi cakupan stok, dan kandidat anomali dihitung secara deterministik di perangkat. Analisis bukan model machine learning terlatih atau layanan AI generatif eksternal. Hasilnya adalah informasi bantu, bukan jaminan hasil usaha, saran pembelian, tanggal pasti stok habis, atau bukti kecurangan. Kandidat anomali harus diperiksa pengguna. Omzet analitik (termasuk Sales Growth Candle dan prediksi omzet) dihitung dari subtotal transaksi dikurangi diskon, sebelum pajak. Rumus ini tidak mengurangi pembalikan penjualan dari retur yang tercatat, sehingga omzet analitik tidak sama dengan penjualan bersih pada laporan laba-rugi.
