@@ -8,6 +8,7 @@ Room schema JSON hasil ekspor KSP disimpan per versi database. Jangan menghapus 
   Schema v1 asli hasil KSP dikomit melalui commit [`be1797a`](https://github.com/berkah-pos/btp/commit/be1797ad5ff9eab6bca125d4fdb784589edb6647).
 - Version 2: `id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/2.json`.
 - Version 3: `id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/3.json`.
+- Version 4: `id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/4.json`.
 
 Room database saat ini versi **4**. Schema v4 berisi saldo nilai persediaan, snapshot HPP dan alokasi diskon/pajak per item, ledger pembelian, biaya operasional, penyesuaian persediaan, serta retur penjualan. File schema v4 harus dihasilkan KSP dari source yang sama pada build/CI dan disimpan sebagai artefak versi; jangan membuat identity hash schema secara manual.
 
