@@ -114,6 +114,23 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        // QA is a separately installable, debuggable build signed with the same
+        // persistent upload key so subsequent QA builds can update in place.
+        create("qa") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".qa"
+            versionNameSuffix = "-qa"
+            matchingFallbacks += listOf("debug")
+            isDebuggable = true
+            isMinifyEnabled = false
+            isShrinkResources = false
+            // Keep project configuration usable for ordinary CI/unit-test tasks,
+            // which intentionally do not receive release secrets. The QA workflow
+            // validates that all signing values exist before invoking assembleQa.
+            if (hasCompleteSigningValues) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
     }
 
     sourceSets {
