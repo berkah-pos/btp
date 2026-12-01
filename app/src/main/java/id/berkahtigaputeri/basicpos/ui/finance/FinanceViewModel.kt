@@ -1,0 +1,158 @@
+package id.berkahtigaputeri.basicpos.ui.finance
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import id.berkahtigaputeri.basicpos.domain.model.OperatingExpense
+import id.berkahtigaputeri.basicpos.domain.model.ProfitLossExpenseRow
+import id.berkahtigaputeri.basicpos.domain.model.ProfitLossPeriod
+import id.berkahtigaputeri.basicpos.domain.model.ProfitLossSummary
+import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodCalculator
+import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
+import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class FinanceViewModel(
+    private val repository: PosRepository,
+    private val nowProvider: () -> Long = System::currentTimeMillis,
+    private val timeZoneProvider: () -> TimeZone = TimeZone::getDefault
+) : ViewModel() {
+    private val mutablePeriod = MutableStateFlow(presetPeriod(SalesPeriodType.MONTHLY))
+    val period: StateFlow<ProfitLossPeriod> = mutablePeriod.asStateFlow()
+
+    val summary: StateFlow<ProfitLossSummary?> = mutablePeriod
+        .flatMapLatest(repository::observeProfitLoss)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val expenses: StateFlow<List<ProfitLossExpenseRow>> = mutablePeriod
+        .flatMapLatest(repository::observeOperatingExpenses)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val mutableMessage = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = mutableMessage.asStateFlow()
+
+    fun selectPeriod(type: SalesPeriodType) {
+        mutablePeriod.value = presetPeriod(type)
+        mutableMessage.value = null
+    }
+
+    fun selectCustomPeriod(startDate: String, endDate: String) {
+        try {
+            val start = parseLocalDate(startDate)
+            val endStart = parseLocalDate(endDate)
+            require(endStart >= start) { "Tanggal akhir tidak boleh sebelum tanggal awal." }
+            val endExclusive = Calendar.getInstance(timeZoneProvider()).apply {
+                timeInMillis = endStart
+                add(Calendar.DAY_OF_MONTH, 1)
+            }.timeInMillis
+            mutablePeriod.value = ProfitLossPeriod(
+                startInclusiveEpochMillis = start,
+                endExclusiveEpochMillis = endExclusive,
+                label = "Kustom: $startDate s.d. $endDate"
+            )
+            mutableMessage.value = null
+        } catch (error: Exception) {
+            mutableMessage.value = error.message ?: "Rentang tanggal tidak valid. Gunakan format YYYY-MM-DD."
+        }
+    }
+
+    private fun presetPeriod(type: SalesPeriodType): ProfitLossPeriod {
+        val now = nowProvider()
+        val window = SalesPeriodCalculator.buildWindows(
+            periodType = type,
+            nowEpochMillis = now,
+            historyCount = 1,
+            timeZone = timeZoneProvider()
+        ).last()
+        val label = when (type) {
+            SalesPeriodType.DAILY -> "Hari ini"
+            SalesPeriodType.WEEKLY -> "Minggu ini"
+            SalesPeriodType.MONTHLY -> "Bulan ini"
+        }
+        return ProfitLossPeriod(
+            startInclusiveEpochMillis = window.periodStartEpochMillis,
+            endExclusiveEpochMillis = window.selectedEndExclusiveEpochMillis,
+            label = label
+        )
+    }
+
+    private fun parseLocalDate(value: String): Long {
+        require(value.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) {
+            "Format tanggal harus YYYY-MM-DD."
+        }
+        val format = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
+            isLenient = false
+            timeZone = timeZoneProvider()
+        }
+        val parsed = format.parse(value)
+            ?: throw IllegalArgumentException("Tanggal tidak valid.")
+        return Calendar.getInstance(timeZoneProvider()).apply {
+            timeInMillis = parsed.time
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    fun addExpense(category: String, description: String, amountRupiah: Long) {
+        viewModelScope.launch {
+            try {
+                repository.recordOperatingExpense(
+                    OperatingExpense(
+                        category = category,
+                        description = description,
+                        amountRupiah = amountRupiah,
+                        incurredAtEpochMillis = nowProvider()
+                    )
+                )
+                mutableMessage.value = "Biaya operasional berhasil dicatat."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableMessage.value = error.message ?: "Biaya tidak dapat dicatat."
+            }
+        }
+    }
+
+    fun voidExpense(expenseId: Long) {
+        viewModelScope.launch {
+            try {
+                repository.voidOperatingExpense(expenseId)
+                mutableMessage.value = "Biaya dibatalkan dan jejak audit tetap disimpan."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableMessage.value = error.message ?: "Biaya tidak dapat dibatalkan."
+            }
+        }
+    }
+
+    fun dismissMessage() {
+        mutableMessage.value = null
+    }
+
+    class Factory(private val repository: PosRepository) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            if (modelClass.isAssignableFrom(FinanceViewModel::class.java)) {
+                return FinanceViewModel(repository) as T
+            }
+            throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+        }
+    }
+}

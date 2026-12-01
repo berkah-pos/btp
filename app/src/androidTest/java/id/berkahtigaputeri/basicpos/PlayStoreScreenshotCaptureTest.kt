@@ -127,11 +127,19 @@ class PlayStoreScreenshotCaptureTest {
         // Populate historical comparisons only in this isolated screenshot-test database.
         // The dates are relative to the device's current local calendar, never hard-coded.
         runBlocking { seedHistoricalSalesForGrowth() }
+
+        // First preserve the dashboard's top-of-page business overview. Sales Growth is below
+        // the new finance card in a LazyColumn, so it is intentionally brought into composition
+        // only after the overview screenshot has been captured.
+        capture("01-ringkasan-usaha.png")
+
+        // Scroll to the lazy item before looking for its percentage text/semantics.
+        composeRule.onNodeWithTag("dashboard.list")
+            .performScrollToNode(hasTestTag("sales-growth.section"))
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText("+25,0%")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        capture("01-ringkasan-usaha.png")
 
         // Capture the full Sales Growth Intelligence card as a dedicated feature image.
         composeRule.waitUntil(timeoutMillis = 10_000) {
@@ -283,6 +291,10 @@ class PlayStoreScreenshotCaptureTest {
             val createdAt = Calendar.getInstance().apply {
                 timeInMillis = now
                 add(Calendar.DAY_OF_YEAR, -daysAgo)
+                // Keep all comparison rows safely before today's partial-period cutoff,
+                // independent of the emulator's wall-clock hour at test execution.
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
             }.timeInMillis

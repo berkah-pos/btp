@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import id.berkahtigaputeri.basicpos.domain.model.SaleReceipt
 import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
+import id.berkahtigaputeri.basicpos.domain.model.SalesReturnRequest
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CancellationException
@@ -56,6 +57,20 @@ class TransactionsViewModel(
                 throw cancelled
             } catch (error: Exception) {
                 mutableMessage.value = error.message ?: "Rincian transaksi tidak dapat dibuka."
+            }
+        }
+    }
+
+    fun returnItems(request: SalesReturnRequest) {
+        viewModelScope.launch {
+            try {
+                repository.returnSaleItems(request)
+                mutableReceipt.value = null
+                mutableMessage.value = "Retur berhasil dicatat. Stok dan laporan laba-rugi sudah diperbarui."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableMessage.value = error.message ?: "Retur tidak dapat dicatat."
             }
         }
     }

@@ -9,6 +9,12 @@ import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.StoreProfileEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryPurchaseEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryPurchaseItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
 import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -56,6 +62,24 @@ class PosBackupService(
                 })
                 .put("transactionItems", JSONArray().apply {
                     dao.getAllTransactionItemsForBackup().forEach { put(it.toJson()) }
+                })
+                .put("purchases", JSONArray().apply {
+                    dao.getAllPurchasesForBackup().forEach { put(it.toJson()) }
+                })
+                .put("purchaseItems", JSONArray().apply {
+                    dao.getAllPurchaseItemsForBackup().forEach { put(it.toJson()) }
+                })
+                .put("operatingExpenses", JSONArray().apply {
+                    dao.getAllOperatingExpensesForBackup().forEach { put(it.toJson()) }
+                })
+                .put("inventoryAdjustments", JSONArray().apply {
+                    dao.getAllInventoryAdjustmentsForBackup().forEach { put(it.toJson()) }
+                })
+                .put("salesReturns", JSONArray().apply {
+                    dao.getAllSalesReturnsForBackup().forEach { put(it.toJson()) }
+                })
+                .put("salesReturnItems", JSONArray().apply {
+                    dao.getAllSalesReturnItemsForBackup().forEach { put(it.toJson()) }
                 })
                 .toString(2)
         }
@@ -131,8 +155,18 @@ class PosBackupService(
         val products = root.getJSONArray("products").decode(MAX_PRODUCTS) { it.toProduct() }
         val transactions = root.getJSONArray("transactions").decode(MAX_TRANSACTIONS) { it.toTransaction() }
         val items = root.getJSONArray("transactionItems").decode(MAX_ITEMS) { it.toTransactionItem() }
+        // New finance ledgers are absent in legacy schema v2-v4 backups.
+        val purchases = root.optJSONArray("purchases").decode(MAX_TRANSACTIONS) { it.toPurchase() }
+        val purchaseItems = root.optJSONArray("purchaseItems").decode(MAX_ITEMS) { it.toPurchaseItem() }
+        val expenses = root.optJSONArray("operatingExpenses").decode(MAX_TRANSACTIONS) { it.toOperatingExpense() }
+        val adjustments = root.optJSONArray("inventoryAdjustments").decode(MAX_ITEMS) { it.toInventoryAdjustment() }
+        val returns = root.optJSONArray("salesReturns").decode(MAX_TRANSACTIONS) { it.toSalesReturn() }
+        val returnItems = root.optJSONArray("salesReturnItems").decode(MAX_ITEMS) { it.toSalesReturnItem() }
 
-        PosBackupValidator.validate(profile, categories, products, transactions, items)
+        PosBackupValidator.validate(
+            profile, categories, products, transactions, items,
+            purchases, purchaseItems, expenses, adjustments, returns, returnItems
+        )
 
         // Room and DataStore cannot share one ACID transaction. Keep the preference update
         // inside the compensation boundary so a failed/cancelled DataStore write is also handled.
@@ -144,6 +178,12 @@ class PosBackupService(
         ) {
             database.withTransaction {
                 val dao = database.posDao()
+                dao.deleteAllSalesReturnItems()
+                dao.deleteAllSalesReturns()
+                dao.deleteAllPurchaseItems()
+                dao.deleteAllPurchases()
+                dao.deleteAllOperatingExpenses()
+                dao.deleteAllInventoryAdjustments()
                 dao.deleteAllTransactionItems()
                 dao.deleteAllTransactions()
                 dao.deleteAllProducts()
@@ -155,6 +195,12 @@ class PosBackupService(
                 if (products.isNotEmpty()) dao.insertProductsForBackup(products)
                 if (transactions.isNotEmpty()) dao.insertTransactionsForBackup(transactions)
                 if (items.isNotEmpty()) dao.insertTransactionItemsForBackup(items)
+                if (purchases.isNotEmpty()) dao.insertPurchasesForBackup(purchases)
+                if (purchaseItems.isNotEmpty()) dao.insertPurchaseItemsForBackup(purchaseItems)
+                if (expenses.isNotEmpty()) dao.insertOperatingExpensesForBackup(expenses)
+                if (adjustments.isNotEmpty()) dao.insertInventoryAdjustmentsForBackup(adjustments)
+                if (returns.isNotEmpty()) dao.insertSalesReturnsForBackup(returns)
+                if (returnItems.isNotEmpty()) dao.insertSalesReturnItemsForBackup(returnItems)
             }
         }
 
@@ -168,9 +214,10 @@ class PosBackupService(
         }
     }
 
-    private inline fun <T> JSONArray.decode(limit: Int, convert: (JSONObject) -> T): List<T> {
-        require(length() <= limit) { "Jumlah data cadangan melebihi batas." }
-        return List(length()) { getJSONObject(it).let(convert) }
+    private inline fun <T> JSONArray?.decode(limit: Int, convert: (JSONObject) -> T): List<T> {
+        val array = this ?: JSONArray()
+        require(array.length() <= limit) { "Jumlah data cadangan melebihi batas." }
+        return List(array.length()) { array.getJSONObject(it).let(convert) }
     }
 
     private fun StoreProfileEntity.toJson() = JSONObject()
@@ -189,7 +236,9 @@ class PosBackupService(
         .put("id", id).put("name", name).put("sku", sku ?: JSONObject.NULL)
         .put("barcode", barcode ?: JSONObject.NULL)
         .put("priceRupiah", priceRupiah).put("stockQuantity", stockQuantity)
-        .put("categoryId", categoryId ?: JSONObject.NULL).put("updatedAtEpochMillis", updatedAtEpochMillis)
+        .put("categoryId", categoryId ?: JSONObject.NULL)
+        .put("inventoryValueRupiah", inventoryValueRupiah ?: JSONObject.NULL)
+        .put("updatedAtEpochMillis", updatedAtEpochMillis)
 
     private fun SalesTransactionEntity.toJson() = JSONObject()
         .put("id", id).put("transactionNumber", transactionNumber)
@@ -210,6 +259,10 @@ class PosBackupService(
         .put("skuSnapshot", skuSnapshot ?: JSONObject.NULL)
         .put("unitPriceRupiah", unitPriceRupiah).put("quantity", quantity)
         .put("lineTotalRupiah", lineTotalRupiah)
+        .put("lineCostRupiah", lineCostRupiah ?: JSONObject.NULL)
+        .put("unitCostRupiah", unitCostRupiah ?: JSONObject.NULL)
+        .put("lineDiscountRupiah", lineDiscountRupiah ?: JSONObject.NULL)
+        .put("lineTaxRupiah", lineTaxRupiah ?: JSONObject.NULL)
 
     private fun JSONObject.toProfile() = StoreProfileEntity(
         id = long("id").also { require(it == 1L) }.toInt(),
@@ -229,7 +282,9 @@ class PosBackupService(
         id = long("id"), name = getString("name"), sku = optionalString("sku"),
         barcode = optionalString("barcode"),
         priceRupiah = long("priceRupiah"), stockQuantity = long("stockQuantity"),
-        categoryId = optionalLong("categoryId"), updatedAtEpochMillis = long("updatedAtEpochMillis")
+        categoryId = optionalLong("categoryId"),
+        updatedAtEpochMillis = long("updatedAtEpochMillis"),
+        inventoryValueRupiah = optionalLong("inventoryValueRupiah")
     )
 
     private fun JSONObject.toTransaction() = SalesTransactionEntity(
@@ -249,7 +304,118 @@ class PosBackupService(
         id = long("id"), transactionId = long("transactionId"),
         productId = optionalLong("productId"), productNameSnapshot = getString("productNameSnapshot"),
         skuSnapshot = optionalString("skuSnapshot"), unitPriceRupiah = long("unitPriceRupiah"),
-        quantity = long("quantity"), lineTotalRupiah = long("lineTotalRupiah")
+        quantity = long("quantity"), lineTotalRupiah = long("lineTotalRupiah"),
+        lineCostRupiah = optionalLong("lineCostRupiah"),
+        unitCostRupiah = optionalLong("unitCostRupiah"),
+        lineDiscountRupiah = optionalLong("lineDiscountRupiah"),
+        lineTaxRupiah = optionalLong("lineTaxRupiah")
+    )
+
+    private fun InventoryPurchaseEntity.toJson() = JSONObject()
+        .put("id", id).put("purchaseNumber", purchaseNumber)
+        .put("supplierName", supplierName ?: JSONObject.NULL)
+        .put("purchasedAtEpochMillis", purchasedAtEpochMillis)
+        .put("subtotalRupiah", subtotalRupiah)
+        .put("additionalCostRupiah", additionalCostRupiah)
+        .put("totalCostRupiah", totalCostRupiah)
+        .put("note", note ?: JSONObject.NULL)
+
+    private fun InventoryPurchaseItemEntity.toJson() = JSONObject()
+        .put("id", id).put("purchaseId", purchaseId)
+        .put("productId", productId ?: JSONObject.NULL)
+        .put("productNameSnapshot", productNameSnapshot)
+        .put("skuSnapshot", skuSnapshot ?: JSONObject.NULL)
+        .put("quantity", quantity)
+        .put("unitPurchaseCostRupiah", unitPurchaseCostRupiah)
+        .put("lineSubtotalRupiah", lineSubtotalRupiah)
+        .put("allocatedAdditionalCostRupiah", allocatedAdditionalCostRupiah)
+        .put("inventoryValueAfterRupiah", inventoryValueAfterRupiah)
+
+    private fun OperatingExpenseEntity.toJson() = JSONObject()
+        .put("id", id).put("category", category).put("description", description)
+        .put("amountRupiah", amountRupiah).put("incurredAtEpochMillis", incurredAtEpochMillis)
+        .put("isVoided", isVoided)
+
+    private fun InventoryAdjustmentEntity.toJson() = JSONObject()
+        .put("id", id).put("productId", productId ?: JSONObject.NULL)
+        .put("productNameSnapshot", productNameSnapshot).put("adjustmentType", adjustmentType)
+        .put("quantity", quantity)
+        .put("inventoryValueChangeRupiah", inventoryValueChangeRupiah ?: JSONObject.NULL)
+        .put("financialLossRupiah", financialLossRupiah ?: JSONObject.NULL)
+        .put("note", note ?: JSONObject.NULL).put("createdAtEpochMillis", createdAtEpochMillis)
+
+    private fun SalesReturnEntity.toJson() = JSONObject()
+        .put("id", id).put("returnNumber", returnNumber)
+        .put("sourceTransactionId", sourceTransactionId).put("createdAtEpochMillis", createdAtEpochMillis)
+        .put("salesReversalRupiah", salesReversalRupiah).put("taxReversalRupiah", taxReversalRupiah)
+        .put("refundCashRupiah", refundCashRupiah).put("costReversalRupiah", costReversalRupiah)
+        .put("note", note ?: JSONObject.NULL)
+
+    private fun SalesReturnItemEntity.toJson() = JSONObject()
+        .put("id", id).put("returnId", returnId)
+        .put("sourceTransactionItemId", sourceTransactionItemId)
+        .put("productId", productId ?: JSONObject.NULL)
+        .put("productNameSnapshot", productNameSnapshot).put("quantity", quantity)
+        .put("salesReversalRupiah", salesReversalRupiah).put("taxReversalRupiah", taxReversalRupiah)
+        .put("lineCostReversalRupiah", lineCostReversalRupiah ?: JSONObject.NULL)
+        .put("restocked", restocked)
+
+    private fun JSONObject.toPurchase() = InventoryPurchaseEntity(
+        id = long("id"), purchaseNumber = getString("purchaseNumber"),
+        supplierName = optionalString("supplierName"),
+        purchasedAtEpochMillis = long("purchasedAtEpochMillis"),
+        subtotalRupiah = long("subtotalRupiah"),
+        additionalCostRupiah = long("additionalCostRupiah"),
+        totalCostRupiah = long("totalCostRupiah"),
+        note = optionalString("note")
+    )
+
+    private fun JSONObject.toPurchaseItem() = InventoryPurchaseItemEntity(
+        id = long("id"), purchaseId = long("purchaseId"), productId = optionalLong("productId"),
+        productNameSnapshot = getString("productNameSnapshot"),
+        skuSnapshot = optionalString("skuSnapshot"),
+        quantity = long("quantity"), unitPurchaseCostRupiah = long("unitPurchaseCostRupiah"),
+        lineSubtotalRupiah = long("lineSubtotalRupiah"),
+        allocatedAdditionalCostRupiah = long("allocatedAdditionalCostRupiah"),
+        inventoryValueAfterRupiah = long("inventoryValueAfterRupiah")
+    )
+
+    private fun JSONObject.toOperatingExpense() = OperatingExpenseEntity(
+        id = long("id"), category = getString("category"), description = getString("description"),
+        amountRupiah = long("amountRupiah"), incurredAtEpochMillis = long("incurredAtEpochMillis"),
+        isVoided = optBoolean("isVoided", false)
+    )
+
+    private fun JSONObject.toInventoryAdjustment() = InventoryAdjustmentEntity(
+        id = long("id"), productId = optionalLong("productId"),
+        productNameSnapshot = getString("productNameSnapshot"),
+        adjustmentType = getString("adjustmentType"), quantity = long("quantity"),
+        inventoryValueChangeRupiah = optionalLong("inventoryValueChangeRupiah"),
+        financialLossRupiah = optionalLong("financialLossRupiah"),
+        note = optionalString("note"), createdAtEpochMillis = long("createdAtEpochMillis")
+    )
+
+    private fun JSONObject.toSalesReturn() = SalesReturnEntity(
+        id = long("id"), returnNumber = getString("returnNumber"),
+        sourceTransactionId = long("sourceTransactionId"),
+        createdAtEpochMillis = long("createdAtEpochMillis"),
+        salesReversalRupiah = long("salesReversalRupiah"),
+        taxReversalRupiah = long("taxReversalRupiah"),
+        refundCashRupiah = long("refundCashRupiah"),
+        costReversalRupiah = long("costReversalRupiah"),
+        note = optionalString("note")
+    )
+
+    private fun JSONObject.toSalesReturnItem() = SalesReturnItemEntity(
+        id = long("id"), returnId = long("returnId"),
+        sourceTransactionItemId = long("sourceTransactionItemId"),
+        productId = optionalLong("productId"),
+        productNameSnapshot = getString("productNameSnapshot"),
+        quantity = long("quantity"),
+        salesReversalRupiah = long("salesReversalRupiah"),
+        taxReversalRupiah = long("taxReversalRupiah"),
+        lineCostReversalRupiah = optionalLong("lineCostReversalRupiah"),
+        restocked = getBoolean("restocked")
     )
 
     private fun JSONObject.long(key: String): Long {
@@ -284,9 +450,9 @@ class PosBackupService(
 
     companion object {
         private const val FORMAT_NAME = "BERKAH_POS_BACKUP"
-        private const val SCHEMA_VERSION = 4
-        // Versions 2 and 3 predate product barcode support; absent values restore as null.
-        private val SUPPORTED_SCHEMA_VERSIONS = setOf(2L, 3L, SCHEMA_VERSION.toLong())
+        private const val SCHEMA_VERSION = 5
+        // Versions 2-4 predate inventory, purchasing, expense, and sales-return ledgers.
+        private val SUPPORTED_SCHEMA_VERSIONS = setOf(2L, 3L, 4L, SCHEMA_VERSION.toLong())
         private const val MAX_BACKUP_BYTES = 25 * 1024 * 1024
         private const val MAX_CATEGORIES = 5_000
         private const val MAX_PRODUCTS = 50_000

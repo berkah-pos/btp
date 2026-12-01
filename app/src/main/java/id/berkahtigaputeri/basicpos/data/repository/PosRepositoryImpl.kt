@@ -7,6 +7,22 @@ import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.StoreProfileEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
+import id.berkahtigaputeri.basicpos.data.local.dao.ProfitLossProjection
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryPurchaseEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryPurchaseItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
+import id.berkahtigaputeri.basicpos.domain.model.InventoryCostingCalculator
+import id.berkahtigaputeri.basicpos.domain.model.PurchaseRequest
+import id.berkahtigaputeri.basicpos.domain.model.PurchaseRecord
+import id.berkahtigaputeri.basicpos.domain.model.OperatingExpense
+import id.berkahtigaputeri.basicpos.domain.model.StockLossRequest
+import id.berkahtigaputeri.basicpos.domain.model.SalesReturnRequest
+import id.berkahtigaputeri.basicpos.domain.model.ProfitLossPeriod
+import id.berkahtigaputeri.basicpos.domain.model.ProfitLossSummary
+import id.berkahtigaputeri.basicpos.domain.model.ProfitLossExpenseRow
 import id.berkahtigaputeri.basicpos.domain.model.Category
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutCalculator
@@ -294,22 +310,76 @@ class PosRepositoryImpl(
 
     override suspend fun saveProduct(product: Product) {
         require(product.name.isNotBlank()) { "Nama produk wajib diisi." }
-        require(product.priceRupiah >= 0) { "Harga tidak boleh negatif." }
+        require(product.priceRupiah >= 0) { "Harga jual tidak boleh negatif." }
         require(product.stockQuantity >= 0) { "Stok tidak boleh negatif." }
-        val normalizedSku = product.sku?.trim()?.takeIf(String::isNotEmpty)
-        val normalizedBarcode = product.barcode?.trim()?.takeIf(String::isNotEmpty)
-        dao.upsertProductWithUniqueIdentifiers(
-            ProductEntity(
-                id = product.id,
+        require(product.inputAverageCostRupiah == null || product.inputAverageCostRupiah >= 0) {
+            "Harga modal tidak boleh negatif."
+        }
+        val timestamp = nowProvider()
+        database.withTransaction {
+            val existing = if (product.id > 0L) {
+                dao.getProductById(product.id)
+                    ?: throw IllegalArgumentException("Produk yang akan diedit tidak ditemukan.")
+            } else null
+            val inventoryValue = if (existing == null) {
+                when {
+                    product.stockQuantity == 0L -> 0L
+                    product.inputAverageCostRupiah != null ->
+                        Math.multiplyExact(product.stockQuantity, product.inputAverageCostRupiah)
+                    else -> throw IllegalArgumentException("Modal awal wajib diisi untuk produk dengan stok awal.")
+                }
+            } else {
+                require(product.stockQuantity == existing.stockQuantity) {
+                    "Stok tidak dapat diubah melalui form produk. Gunakan menu Pembelian & persediaan."
+                }
+                when {
+                    existing.inventoryValueRupiah != null -> existing.inventoryValueRupiah
+                    existing.stockQuantity > 0L && product.inputAverageCostRupiah != null -> {
+                        val baseline = Math.multiplyExact(existing.stockQuantity, product.inputAverageCostRupiah)
+                        dao.insertInventoryAdjustment(
+                            InventoryAdjustmentEntity(
+                                productId = existing.id,
+                                productNameSnapshot = existing.name,
+                                adjustmentType = "COST_BASELINE",
+                                quantity = existing.stockQuantity,
+                                inventoryValueChangeRupiah = baseline,
+                                financialLossRupiah = null,
+                                note = "Penetapan nilai modal untuk saldo stok lama; tidak mengubah HPP transaksi historis",
+                                createdAtEpochMillis = timestamp
+                            )
+                        )
+                        baseline
+                    }
+                    else -> null
+                }
+            }
+            val entity = ProductEntity(
+                id = existing?.id ?: 0L,
                 name = product.name.trim(),
-                sku = normalizedSku,
-                barcode = normalizedBarcode,
+                sku = product.sku?.trim()?.takeIf(String::isNotEmpty),
+                barcode = product.barcode?.trim()?.takeIf(String::isNotEmpty),
                 priceRupiah = product.priceRupiah,
-                stockQuantity = product.stockQuantity,
+                stockQuantity = existing?.stockQuantity ?: product.stockQuantity,
                 categoryId = product.categoryId,
-                updatedAtEpochMillis = System.currentTimeMillis()
+                updatedAtEpochMillis = timestamp,
+                inventoryValueRupiah = inventoryValue
             )
-        )
+            val savedId = dao.upsertProductWithUniqueIdentifiers(entity)
+            if (existing == null && product.stockQuantity > 0L) {
+                dao.insertInventoryAdjustment(
+                    InventoryAdjustmentEntity(
+                        productId = savedId,
+                        productNameSnapshot = product.name.trim(),
+                        adjustmentType = "OPENING",
+                        quantity = product.stockQuantity,
+                        inventoryValueChangeRupiah = inventoryValue,
+                        financialLossRupiah = null,
+                        note = "Saldo awal persediaan",
+                        createdAtEpochMillis = timestamp
+                    )
+                )
+            }
+        }
     }
 
     override suspend fun seedSampleProducts() {
@@ -317,32 +387,50 @@ class PosRepositoryImpl(
             require(dao.getProductCountOnce() == 0L) {
                 "Data contoh hanya dapat ditambahkan saat daftar produk kosong."
             }
-            val timestamp = System.currentTimeMillis()
-            dao.insertSampleProducts(
-                listOf(
-                    ProductEntity(
-                        name = "[CONTOH] Kopi Susu",
-                        sku = "CONTOH-001",
-                        priceRupiah = 15_000,
-                        stockQuantity = 20,
-                        updatedAtEpochMillis = timestamp
-                    ),
-                    ProductEntity(
-                        name = "[CONTOH] Teh Manis",
-                        sku = "CONTOH-002",
-                        priceRupiah = 8_000,
-                        stockQuantity = 25,
-                        updatedAtEpochMillis = timestamp
-                    ),
-                    ProductEntity(
-                        name = "[CONTOH] Roti Bakar",
-                        sku = "CONTOH-003",
-                        priceRupiah = 18_000,
-                        stockQuantity = 12,
-                        updatedAtEpochMillis = timestamp
-                    )
+            val timestamp = nowProvider()
+            val samples = listOf(
+                ProductEntity(
+                    name = "[CONTOH] Kopi Susu",
+                    sku = "CONTOH-001",
+                    priceRupiah = 15_000,
+                    stockQuantity = 20,
+                    updatedAtEpochMillis = timestamp,
+                    inventoryValueRupiah = 20L * 9_000L
+                ),
+                ProductEntity(
+                    name = "[CONTOH] Teh Manis",
+                    sku = "CONTOH-002",
+                    priceRupiah = 8_000,
+                    stockQuantity = 25,
+                    updatedAtEpochMillis = timestamp,
+                    inventoryValueRupiah = 25L * 4_000L
+                ),
+                ProductEntity(
+                    name = "[CONTOH] Roti Bakar",
+                    sku = "CONTOH-003",
+                    priceRupiah = 18_000,
+                    stockQuantity = 12,
+                    updatedAtEpochMillis = timestamp,
+                    inventoryValueRupiah = 12L * 10_000L
                 )
             )
+            dao.insertSampleProducts(samples)
+            samples.forEach { sample ->
+                val inserted = dao.getProductBySku(sample.sku!!)
+                    ?: throw IllegalStateException("Produk contoh gagal disimpan.")
+                dao.insertInventoryAdjustment(
+                    InventoryAdjustmentEntity(
+                        productId = inserted.id,
+                        productNameSnapshot = inserted.name,
+                        adjustmentType = "OPENING",
+                        quantity = inserted.stockQuantity,
+                        inventoryValueChangeRupiah = inserted.inventoryValueRupiah,
+                        financialLossRupiah = null,
+                        note = "Saldo awal data contoh",
+                        createdAtEpochMillis = timestamp
+                    )
+                )
+            }
         }
     }
 
@@ -384,98 +472,107 @@ class PosRepositoryImpl(
         require(request.discountRupiah >= 0) { "Diskon tidak boleh negatif." }
         require(request.taxRupiah >= 0) { "Pajak tidak boleh negatif." }
         require(request.paidRupiah >= 0) { "Pembayaran tidak boleh negatif." }
-
         return database.withTransaction {
-            val distinctLines = request.lines.groupBy { it.productId }
-                .map { (productId, lines) ->
-                    val quantity = lines.fold(0L) { total, line ->
-                        require(line.quantity > 0) { "Jumlah item harus lebih dari nol." }
-                        Math.addExact(total, line.quantity)
-                    }
-                    productId to quantity
+            val distinctLines = request.lines.groupBy { it.productId }.map { (productId, rows) ->
+                val quantity = rows.fold(0L) { total, line ->
+                    require(line.quantity > 0L) { "Jumlah item harus lebih dari nol." }
+                    Math.addExact(total, line.quantity)
                 }
-
+                productId to quantity
+            }
             val products = distinctLines.map { (productId, quantity) ->
                 val product = dao.getProductById(productId)
                     ?: throw IllegalArgumentException("Produk sudah tidak tersedia.")
-                require(product.stockQuantity >= quantity) {
-                    "Stok ${product.name} tidak mencukupi."
-                }
+                require(product.stockQuantity >= quantity) { "Stok ${product.name} tidak mencukupi." }
                 product to quantity
             }
-
-            val storeProfileSnapshot = dao.getStoreProfileForBackup()
+            val receiptProfile = dao.getStoreProfileForBackup()
             val totals = CheckoutCalculator.calculate(
                 lines = products.map { (product, quantity) ->
-                    CheckoutLineAmount(
-                        unitPriceRupiah = product.priceRupiah,
-                        quantity = quantity
-                    )
+                    CheckoutLineAmount(product.priceRupiah, quantity)
                 },
                 discountRupiah = request.discountRupiah,
                 taxRupiah = request.taxRupiah,
                 paidRupiah = request.paidRupiah
             )
-            val saleItems = products.mapIndexed { index, (product, quantity) ->
+            val discountByLine = InventoryCostingCalculator.allocateProportionally(
+                request.discountRupiah, totals.lineTotalsRupiah
+            )
+            val netLineAmounts = totals.lineTotalsRupiah.mapIndexed { index, value ->
+                Math.subtractExact(value, discountByLine[index])
+            }
+            val taxBases = when {
+                netLineAmounts.any { it > 0L } -> netLineAmounts
+                totals.lineTotalsRupiah.any { it > 0L } -> totals.lineTotalsRupiah
+                else -> products.map { it.second }
+            }
+            val taxByLine = InventoryCostingCalculator.allocateProportionally(request.taxRupiah, taxBases)
+            val now = nowProvider()
+            val transactionNumber = createTransactionNumber(now)
+
+            val itemRows = products.mapIndexed { index, (product, quantity) ->
+                val lineCost = InventoryCostingCalculator.costOfIssue(
+                    product.inventoryValueRupiah, product.stockQuantity, quantity
+                )
+                val nextQuantity = Math.subtractExact(product.stockQuantity, quantity)
+                val nextValue = when {
+                    lineCost != null -> Math.subtractExact(product.inventoryValueRupiah!!, lineCost)
+                    nextQuantity == 0L -> 0L
+                    else -> null
+                }
+                check(dao.updateProductInventory(product.id, nextQuantity, nextValue) == 1) {
+                    "Stok ${product.name} berubah. Silakan ulangi checkout."
+                }
                 TransactionItemEntity(
-                    transactionId = 0,
+                    transactionId = 0L,
                     productId = product.id,
                     productNameSnapshot = product.name,
                     skuSnapshot = product.sku,
                     unitPriceRupiah = product.priceRupiah,
                     quantity = quantity,
-                    lineTotalRupiah = totals.lineTotalsRupiah[index]
+                    lineTotalRupiah = totals.lineTotalsRupiah[index],
+                    lineCostRupiah = lineCost,
+                    unitCostRupiah = lineCost?.let { InventoryCostingCalculator.averageCost(it, quantity) },
+                    lineDiscountRupiah = discountByLine[index],
+                    lineTaxRupiah = taxByLine[index]
                 )
             }
-            val subtotal = totals.subtotalRupiah
-            val total = totals.totalRupiah
-            val change = totals.changeRupiah
-            val createdAt = System.currentTimeMillis()
-            val transactionNumber = createTransactionNumber(createdAt)
-
-            // Stock updates, sale header, and receipt lines commit atomically.
-            products.forEach { (product, quantity) ->
-                val updated = dao.decrementStockIfAvailable(product.id, quantity)
-                check(updated == 1) { "Stok ${product.name} berubah. Silakan ulangi checkout." }
-            }
-
             val transactionId = dao.insertTransaction(
                 SalesTransactionEntity(
                     transactionNumber = transactionNumber,
-                    createdAtEpochMillis = createdAt,
-                    subtotalRupiah = subtotal,
+                    createdAtEpochMillis = now,
+                    subtotalRupiah = totals.subtotalRupiah,
                     discountRupiah = request.discountRupiah,
                     taxRupiah = request.taxRupiah,
-                    totalRupiah = total,
+                    totalRupiah = totals.totalRupiah,
                     paidRupiah = request.paidRupiah,
-                    changeRupiah = change,
-                    storeNameSnapshot = storeProfileSnapshot?.storeName,
-                    storeOwnerSnapshot = storeProfileSnapshot?.ownerName,
-                    storeAddressSnapshot = storeProfileSnapshot?.address,
-                    storePhoneSnapshot = storeProfileSnapshot?.phoneNumber,
-                    receiptFooterSnapshot = storeProfileSnapshot?.receiptFooter
+                    changeRupiah = totals.changeRupiah,
+                    storeNameSnapshot = receiptProfile?.storeName,
+                    storeOwnerSnapshot = receiptProfile?.ownerName,
+                    storeAddressSnapshot = receiptProfile?.address,
+                    storePhoneSnapshot = receiptProfile?.phoneNumber,
+                    receiptFooterSnapshot = receiptProfile?.receiptFooter
                 )
             )
-            val savedItems = saleItems.map { it.copy(transactionId = transactionId) }
-            dao.insertTransactionItems(savedItems)
-
+            dao.insertTransactionItems(itemRows.map { it.copy(transactionId = transactionId) })
+            val receiptItems = dao.getTransactionItems(transactionId).map(::toDomain)
             SaleReceipt(
                 sale = SaleSummary(
                     id = transactionId,
                     transactionNumber = transactionNumber,
-                    createdAtEpochMillis = createdAt,
-                    subtotalRupiah = subtotal,
+                    createdAtEpochMillis = now,
+                    subtotalRupiah = totals.subtotalRupiah,
                     discountRupiah = request.discountRupiah,
                     taxRupiah = request.taxRupiah,
-                    totalRupiah = total,
+                    totalRupiah = totals.totalRupiah,
                     paidRupiah = request.paidRupiah,
-                    changeRupiah = change
+                    changeRupiah = totals.changeRupiah
                 ),
-                subtotalRupiah = subtotal,
+                subtotalRupiah = totals.subtotalRupiah,
                 discountRupiah = request.discountRupiah,
                 taxRupiah = request.taxRupiah,
-                items = savedItems.map(::toDomain),
-                storeProfileSnapshot = storeProfileSnapshot?.let(::toDomain)
+                items = receiptItems,
+                storeProfileSnapshot = receiptProfile?.let(::toDomain)
             )
         }
     }
@@ -485,7 +582,9 @@ class PosRepositoryImpl(
 
     override suspend fun getTransactionReceipt(transactionId: Long): SaleReceipt? {
         val transaction = dao.getTransactionById(transactionId) ?: return null
-        val items = dao.getTransactionItems(transactionId).map(::toDomain)
+        val items = dao.getTransactionItems(transactionId).map { item ->
+            toDomain(item).copy(returnedQuantity = dao.getReturnedQuantity(item.id))
+        }
         return SaleReceipt(
             sale = toDomain(transaction),
             subtotalRupiah = transaction.subtotalRupiah,
@@ -496,6 +595,347 @@ class PosRepositoryImpl(
         )
     }
 
+    override fun observePurchases(): Flow<List<PurchaseRecord>> =
+        dao.observePurchases().map { rows -> rows.map(::toDomain) }
+
+    override suspend fun recordPurchase(request: PurchaseRequest): PurchaseRecord {
+        require(request.lines.isNotEmpty()) { "Minimal satu produk harus ada pada pembelian." }
+        require(request.additionalCostRupiah >= 0L) { "Biaya perolehan tambahan tidak boleh negatif." }
+        require(request.lines.map { it.productId }.toSet().size == request.lines.size) {
+            "Satu produk hanya boleh muncul sekali dalam satu dokumen pembelian."
+        }
+        request.lines.forEach { line ->
+            require(line.productId > 0L && line.quantity > 0L && line.unitPurchaseCostRupiah >= 0L) {
+                "Produk, kuantitas, atau harga beli tidak valid."
+            }
+        }
+        return database.withTransaction {
+            val rows = request.lines.map { line ->
+                val product = dao.getProductById(line.productId)
+                    ?: throw IllegalArgumentException("Produk pembelian tidak ditemukan.")
+                require(product.stockQuantity == 0L || product.inventoryValueRupiah != null) {
+                    "Nilai stok lama ${product.name} belum diketahui. Tetapkan modal baseline sebelum mencatat pembelian."
+                }
+                product to line
+            }
+            val lineSubtotals = rows.map { (_, line) ->
+                Math.multiplyExact(line.unitPurchaseCostRupiah, line.quantity)
+            }
+            val subtotal = lineSubtotals.fold(0L) { total, value -> Math.addExact(total, value) }
+            val acquisitionCostBases = if (lineSubtotals.any { it > 0L }) {
+                lineSubtotals
+            } else {
+                rows.map { (_, line) -> line.quantity }
+            }
+            val costAllocations = InventoryCostingCalculator.allocateProportionally(
+                request.additionalCostRupiah, acquisitionCostBases
+            )
+            val totalCost = Math.addExact(subtotal, request.additionalCostRupiah)
+            val now = nowProvider()
+            val number = createReference("PB", now)
+            val purchaseId = dao.insertPurchase(
+                InventoryPurchaseEntity(
+                    purchaseNumber = number,
+                    supplierName = request.supplierName?.trim()?.takeIf(String::isNotEmpty),
+                    purchasedAtEpochMillis = now,
+                    subtotalRupiah = subtotal,
+                    additionalCostRupiah = request.additionalCostRupiah,
+                    totalCostRupiah = totalCost,
+                    note = request.note?.trim()?.takeIf(String::isNotEmpty)
+                )
+            )
+            val items = rows.mapIndexed { index, (product, line) ->
+                val landedCost = Math.addExact(lineSubtotals[index], costAllocations[index])
+                val nextValue = Math.addExact(product.inventoryValueRupiah ?: 0L, landedCost)
+                val nextQuantity = Math.addExact(product.stockQuantity, line.quantity)
+                check(dao.updateProductInventory(product.id, nextQuantity, nextValue) == 1) {
+                    "Stok ${product.name} berubah saat pembelian diproses."
+                }
+                InventoryPurchaseItemEntity(
+                    purchaseId = purchaseId,
+                    productId = product.id,
+                    productNameSnapshot = product.name,
+                    skuSnapshot = product.sku,
+                    quantity = line.quantity,
+                    unitPurchaseCostRupiah = line.unitPurchaseCostRupiah,
+                    lineSubtotalRupiah = lineSubtotals[index],
+                    allocatedAdditionalCostRupiah = costAllocations[index],
+                    inventoryValueAfterRupiah = nextValue
+                )
+            }
+            dao.insertPurchaseItems(items)
+            PurchaseRecord(
+                id = purchaseId,
+                purchaseNumber = number,
+                supplierName = request.supplierName?.trim()?.takeIf(String::isNotEmpty),
+                purchasedAtEpochMillis = now,
+                subtotalRupiah = subtotal,
+                additionalCostRupiah = request.additionalCostRupiah,
+                totalCostRupiah = totalCost,
+                note = request.note?.trim()?.takeIf(String::isNotEmpty)
+            )
+        }
+    }
+
+    override suspend fun recordStockLoss(request: StockLossRequest) {
+        require(request.productId > 0L && request.quantity > 0L) {
+            "Produk dan jumlah kehilangan stok tidak valid."
+        }
+        require(request.note.isNotBlank()) { "Alasan kehilangan stok wajib diisi." }
+        database.withTransaction {
+            val product = dao.getProductById(request.productId)
+                ?: throw IllegalArgumentException("Produk tidak ditemukan.")
+            require(product.stockQuantity >= request.quantity) { "Jumlah kehilangan melebihi stok yang tersedia." }
+            val lossValue = InventoryCostingCalculator.costOfIssue(
+                product.inventoryValueRupiah, product.stockQuantity, request.quantity
+            )
+            val nextQuantity = Math.subtractExact(product.stockQuantity, request.quantity)
+            val nextValue = when {
+                lossValue != null -> Math.subtractExact(product.inventoryValueRupiah!!, lossValue)
+                nextQuantity == 0L -> 0L
+                else -> null
+            }
+            check(dao.reduceInventoryForLoss(product.id, request.quantity, nextValue) == 1) {
+                "Stok berubah saat kehilangan persediaan diproses."
+            }
+            dao.insertInventoryAdjustment(
+                InventoryAdjustmentEntity(
+                    productId = product.id,
+                    productNameSnapshot = product.name,
+                    adjustmentType = "LOSS",
+                    quantity = request.quantity,
+                    inventoryValueChangeRupiah = lossValue,
+                    financialLossRupiah = lossValue,
+                    note = request.note.trim(),
+                    createdAtEpochMillis = nowProvider()
+                )
+            )
+        }
+    }
+
+    override fun observeProfitLoss(period: ProfitLossPeriod): Flow<ProfitLossSummary> =
+        dao.observeProfitLossBetween(
+            period.startInclusiveEpochMillis,
+            period.endExclusiveEpochMillis
+        ).map { it.toDomain(period) }
+
+    override fun observeOperatingExpenses(period: ProfitLossPeriod): Flow<List<ProfitLossExpenseRow>> =
+        dao.observeOperatingExpensesBetween(
+            period.startInclusiveEpochMillis,
+            period.endExclusiveEpochMillis
+        ).map { rows ->
+            rows.map {
+                ProfitLossExpenseRow(
+                    id = it.id,
+                    category = it.category,
+                    description = it.description,
+                    amountRupiah = it.amountRupiah,
+                    incurredAtEpochMillis = it.incurredAtEpochMillis,
+                    isVoided = it.isVoided
+                )
+            }
+        }
+
+    override suspend fun recordOperatingExpense(expense: OperatingExpense) {
+        require(expense.category.isNotBlank()) { "Kategori biaya wajib diisi." }
+        require(expense.description.isNotBlank()) { "Keterangan biaya wajib diisi." }
+        require(expense.amountRupiah > 0L) { "Nominal biaya harus lebih dari nol." }
+        dao.insertOperatingExpense(
+            OperatingExpenseEntity(
+                category = expense.category.trim(),
+                description = expense.description.trim(),
+                amountRupiah = expense.amountRupiah,
+                incurredAtEpochMillis = expense.incurredAtEpochMillis.takeIf { it > 0L } ?: nowProvider(),
+                isVoided = false
+            )
+        )
+    }
+
+    override suspend fun voidOperatingExpense(expenseId: Long) {
+        require(dao.voidOperatingExpense(expenseId) == 1) {
+            "Biaya tidak ditemukan atau sudah dibatalkan."
+        }
+    }
+
+    override suspend fun returnSaleItems(request: SalesReturnRequest) {
+        require(request.sourceTransactionId > 0L && request.lines.isNotEmpty()) {
+            "Transaksi asal dan minimal satu item retur wajib dipilih."
+        }
+        require(request.lines.map { it.sourceTransactionItemId }.toSet().size == request.lines.size) {
+            "Item yang sama tidak boleh muncul dua kali dalam satu retur."
+        }
+        database.withTransaction {
+            val sale = dao.getTransactionById(request.sourceTransactionId)
+                ?: throw IllegalArgumentException("Transaksi asal tidak ditemukan.")
+            val sourceItems = dao.getTransactionItems(request.sourceTransactionId)
+            require(sourceItems.isNotEmpty()) { "Rincian transaksi asal tidak tersedia." }
+
+            val discounts = if (sourceItems.all { it.lineDiscountRupiah != null }) {
+                sourceItems.map { it.lineDiscountRupiah!! }
+            } else {
+                InventoryCostingCalculator.allocateProportionally(
+                    sale.discountRupiah, sourceItems.map { it.lineTotalRupiah }
+                )
+            }
+            val netLineAmounts = sourceItems.mapIndexed { index, row ->
+                Math.subtractExact(row.lineTotalRupiah, discounts[index])
+            }
+            val taxBases = when {
+                netLineAmounts.any { it > 0L } -> netLineAmounts
+                sourceItems.any { it.lineTotalRupiah > 0L } -> sourceItems.map { it.lineTotalRupiah }
+                else -> sourceItems.map { it.quantity }
+            }
+            val taxes = if (sourceItems.all { it.lineTaxRupiah != null }) {
+                sourceItems.map { it.lineTaxRupiah!! }
+            } else {
+                InventoryCostingCalculator.allocateProportionally(sale.taxRupiah, taxBases)
+            }
+            val byId = sourceItems.mapIndexed { index, row ->
+                row.id to Triple(row, netLineAmounts[index], taxes[index])
+            }.toMap()
+
+            var salesTotal = 0L
+            var taxTotal = 0L
+            var costTotal = 0L
+            val returnRows = mutableListOf<SalesReturnItemEntity>()
+
+            request.lines.forEach { input ->
+                require(input.quantity > 0L) { "Jumlah retur harus lebih dari nol." }
+                val (item, lineNetSales, lineTax) = byId[input.sourceTransactionItemId]
+                    ?: throw IllegalArgumentException("Item tidak termasuk dalam transaksi asal.")
+                val priorReturned = dao.getReturnedQuantity(item.id)
+                val nextReturned = Math.addExact(priorReturned, input.quantity)
+                require(nextReturned <= item.quantity) {
+                    "Jumlah retur ${item.productNameSnapshot} melebihi sisa jumlah yang dapat diretur."
+                }
+                val cumulativeSales = InventoryCostingCalculator.cumulativeProportion(
+                    lineNetSales, nextReturned, item.quantity
+                )
+                val cumulativeTax = InventoryCostingCalculator.cumulativeProportion(
+                    lineTax, nextReturned, item.quantity
+                )
+                val salesReversal = Math.subtractExact(
+                    cumulativeSales, dao.getReturnedSalesReversal(item.id)
+                )
+                val taxReversal = Math.subtractExact(
+                    cumulativeTax, dao.getReturnedTaxReversal(item.id)
+                )
+
+                val costReversal: Long? = when {
+                    item.lineCostRupiah == null -> {
+                        require(!input.restock) {
+                            "HPP transaksi lama tidak tercatat. Barang ini tidak dapat direstok otomatis."
+                        }
+                        null
+                    }
+                    input.restock -> {
+                        val nextRestocked = Math.addExact(
+                            dao.getRestockedReturnQuantity(item.id), input.quantity
+                        )
+                        val cumulativeRestockedCost = InventoryCostingCalculator.cumulativeProportion(
+                            item.lineCostRupiah, nextRestocked, item.quantity
+                        )
+                        Math.subtractExact(
+                            cumulativeRestockedCost,
+                            dao.getReturnedCostReversal(item.id)
+                        )
+                    }
+                    else -> 0L
+                }
+
+                if (input.restock) {
+                    require(item.productId != null) {
+                        "Produk asal sudah dihapus dan tidak dapat ditambahkan kembali ke stok."
+                    }
+                    val product = dao.getProductById(item.productId)
+                        ?: throw IllegalArgumentException("Produk asal tidak ditemukan.")
+                    require(product.inventoryValueRupiah != null || product.stockQuantity == 0L) {
+                        "Nilai stok saat ini belum diketahui. Tetapkan modal baseline sebelum restock retur."
+                    }
+                    val restoredValue = costReversal
+                        ?: throw IllegalArgumentException("Nilai modal retur tidak tersedia.")
+                    val nextStock = Math.addExact(product.stockQuantity, input.quantity)
+                    val nextValue = Math.addExact(product.inventoryValueRupiah ?: 0L, restoredValue)
+                    check(dao.updateProductInventory(product.id, nextStock, nextValue) == 1) {
+                        "Stok berubah saat retur diproses."
+                    }
+                    costTotal = Math.addExact(costTotal, restoredValue)
+                }
+
+                salesTotal = Math.addExact(salesTotal, salesReversal)
+                taxTotal = Math.addExact(taxTotal, taxReversal)
+                returnRows += SalesReturnItemEntity(
+                    returnId = 0L,
+                    sourceTransactionItemId = item.id,
+                    productId = item.productId,
+                    productNameSnapshot = item.productNameSnapshot,
+                    quantity = input.quantity,
+                    salesReversalRupiah = salesReversal,
+                    taxReversalRupiah = taxReversal,
+                    lineCostReversalRupiah = costReversal,
+                    restocked = input.restock
+                )
+            }
+
+            val now = nowProvider()
+            val returnId = dao.insertSalesReturn(
+                SalesReturnEntity(
+                    returnNumber = createReference("RET", now),
+                    sourceTransactionId = sale.id,
+                    createdAtEpochMillis = now,
+                    salesReversalRupiah = salesTotal,
+                    taxReversalRupiah = taxTotal,
+                    refundCashRupiah = Math.addExact(salesTotal, taxTotal),
+                    costReversalRupiah = costTotal,
+                    note = request.note?.trim()?.takeIf(String::isNotEmpty)
+                )
+            )
+            dao.insertSalesReturnItems(returnRows.map { it.copy(returnId = returnId) })
+        }
+    }
+
+    private fun ProfitLossProjection.toDomain(period: ProfitLossPeriod): ProfitLossSummary {
+        val netSales = Math.subtractExact(
+            Math.subtractExact(grossSalesRupiah, discountRupiah), salesReturnRupiah
+        )
+        val netHpp = Math.subtractExact(grossHppRupiah, returnCostRupiah)
+        val grossProfit = Math.subtractExact(netSales, netHpp)
+        val netProfit = Math.subtractExact(
+            Math.subtractExact(grossProfit, operatingExpenseRupiah), inventoryLossRupiah
+        )
+        return ProfitLossSummary(
+            period = period,
+            grossSalesRupiah = grossSalesRupiah,
+            discountRupiah = discountRupiah,
+            salesReturnRupiah = salesReturnRupiah,
+            netSalesRupiah = netSales,
+            costOfGoodsSoldRupiah = netHpp,
+            grossProfitRupiah = grossProfit,
+            operatingExpenseRupiah = operatingExpenseRupiah,
+            inventoryLossRupiah = inventoryLossRupiah,
+            netProfitRupiah = netProfit,
+            transactionCount = transactionCount,
+            unknownCostQuantity = unknownCostQuantity,
+            unknownInventoryLossQuantity = unknownInventoryLossQuantity
+        )
+    }
+
+    private fun toDomain(row: InventoryPurchaseEntity) = PurchaseRecord(
+        id = row.id,
+        purchaseNumber = row.purchaseNumber,
+        supplierName = row.supplierName,
+        purchasedAtEpochMillis = row.purchasedAtEpochMillis,
+        subtotalRupiah = row.subtotalRupiah,
+        additionalCostRupiah = row.additionalCostRupiah,
+        totalCostRupiah = row.totalCostRupiah,
+        note = row.note
+    )
+
+    private fun createReference(prefix: String, epochMillis: Long): String {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date(epochMillis))
+        return "BTP-$prefix-$stamp-${UUID.randomUUID().toString().take(8).uppercase(Locale.ROOT)}"
+    }
+
     private fun toDomain(row: ProductEntity) = Product(
         id = row.id,
         name = row.name,
@@ -503,7 +943,9 @@ class PosRepositoryImpl(
         barcode = row.barcode,
         priceRupiah = row.priceRupiah,
         stockQuantity = row.stockQuantity,
-        categoryId = row.categoryId
+        categoryId = row.categoryId,
+        inventoryValueRupiah = row.inventoryValueRupiah,
+        inputAverageCostRupiah = null
     )
 
     private fun toDomain(row: StoreProfileEntity) = StoreProfile(
@@ -543,7 +985,12 @@ class PosRepositoryImpl(
         sku = row.skuSnapshot,
         unitPriceRupiah = row.unitPriceRupiah,
         quantity = row.quantity,
-        lineTotalRupiah = row.lineTotalRupiah
+        lineTotalRupiah = row.lineTotalRupiah,
+        id = row.id,
+        lineCostRupiah = row.lineCostRupiah,
+        unitCostRupiah = row.unitCostRupiah,
+        lineDiscountRupiah = row.lineDiscountRupiah ?: 0L,
+        lineTaxRupiah = row.lineTaxRupiah ?: 0L
     )
 
     private fun createTransactionNumber(epochMillis: Long): String {
@@ -554,8 +1001,4 @@ class PosRepositoryImpl(
     companion object {
         const val DEFAULT_LOW_STOCK_THRESHOLD = 5L
     }
-}    /**
-     * Refreshes partial-period cutoffs at minute boundaries. Transaction-count invalidations
-     * also rebuild the bounded query so a newly committed checkout is included immediately.
-     */
-
+}

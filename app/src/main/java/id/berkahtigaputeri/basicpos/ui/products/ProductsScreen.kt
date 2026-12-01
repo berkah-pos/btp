@@ -52,7 +52,8 @@ import id.berkahtigaputeri.basicpos.ui.barcode.BarcodeScannerDialog
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProductsScreen(
-    viewModel: ProductsViewModel
+    viewModel: ProductsViewModel,
+    onOpenPurchases: () -> Unit
 ) {
     val products by viewModel.products.collectAsState()
     val categories by viewModel.categories.collectAsState()
@@ -105,6 +106,12 @@ fun ProductsScreen(
                 singleLine = true,
                 label = { Text("Cari nama, SKU, atau barcode") }
             )
+            OutlinedButton(
+                onClick = onOpenPurchases,
+                modifier = Modifier.fillMaxWidth().testTag("products.open-purchases")
+            ) {
+                Text("Pembelian & persediaan")
+            }
 
             if (message != null) {
                 Card(
@@ -244,9 +251,33 @@ private fun ProductCard(
         ) {
             Text(product.name, style = MaterialTheme.typography.titleMedium)
             Text(
-                text = Rupiah.from(product.priceRupiah).formatIdr(),
-                style = MaterialTheme.typography.bodyLarge
+                text = "Harga jual kasir: ${Rupiah.from(product.priceRupiah).formatIdr()}",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.primary
             )
+            val currentAverageCostRupiah = product.averageCostRupiah
+            if (currentAverageCostRupiah != null) {
+                Text(
+                    "Modal rata-rata: ${Rupiah.from(currentAverageCostRupiah).formatIdr()}",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                val grossPerUnit = product.priceRupiah - currentAverageCostRupiah
+                Text(
+                    if (grossPerUnit >= 0) {
+                        "Estimasi laba kotor/unit: ${Rupiah.from(grossPerUnit).formatIdr()}"
+                    } else {
+                        "Harga jual di bawah modal: ${Rupiah.from(-grossPerUnit).formatIdr()}"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (grossPerUnit >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                )
+            } else {
+                Text(
+                    "Modal belum ditetapkan. Laporan laba belum lengkap untuk produk ini.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             Text(
                 text = "Stok: ${product.stockQuantity} unit  •  SKU: ${product.sku ?: "—"}",
                 style = MaterialTheme.typography.bodySmall,
@@ -298,6 +329,9 @@ private fun ProductEditorDialog(
     var price by remember(product?.id) {
         mutableStateOf(product?.priceRupiah?.toString().orEmpty())
     }
+    var averageCost by remember(product?.id) {
+        mutableStateOf(product?.averageCostRupiah?.toString().orEmpty())
+    }
     var stock by remember(product?.id) {
         mutableStateOf(product?.stockQuantity?.toString() ?: "0")
     }
@@ -345,20 +379,43 @@ private fun ProductEditorDialog(
                     }
                 }
                 OutlinedTextField(
+                    value = averageCost,
+                    onValueChange = { averageCost = it.filter(Char::isDigit) },
+                    modifier = Modifier.fillMaxWidth().testTag("product.averageCost"),
+                    singleLine = true,
+                    enabled = product == null || (product.stockQuantity > 0 && product.inventoryValueRupiah == null),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    label = { Text("Harga modal rata-rata (Rupiah)") },
+                    supportingText = {
+                        Text(
+                            when {
+                                product == null -> "Wajib jika saldo awal stok lebih dari nol."
+                                product.stockQuantity == 0L -> "Modal akan terbentuk dari pembelian stok."
+                                product.inventoryValueRupiah == null -> "Tetapkan modal baseline untuk stok lama. Tidak mengubah HPP transaksi historis."
+                                else -> "Modal diturunkan dari nilai persediaan; ubah melalui pembelian, bukan form ini."
+                            }
+                        )
+                    }
+                )
+                OutlinedTextField(
                     value = price,
                     onValueChange = { price = it.filter(Char::isDigit) },
                     modifier = Modifier.fillMaxWidth().testTag("product.price"),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    label = { Text("Harga jual (Rupiah)") }
+                    label = { Text("Harga jual kasir (Rupiah)") }
                 )
                 OutlinedTextField(
                     value = stock,
                     onValueChange = { stock = it.filter(Char::isDigit) },
                     modifier = Modifier.fillMaxWidth().testTag("product.stock"),
                     singleLine = true,
+                    enabled = product == null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    label = { Text("Stok") }
+                    label = { Text("Stok awal") },
+                    supportingText = {
+                        Text(if (product == null) "Stok setelah ini dikelola melalui menu Pembelian & persediaan." else "Stok produk hanya berubah melalui pembelian atau penyesuaian persediaan.")
+                    }
                 )
                 Box {
                     OutlinedButton(
@@ -409,11 +466,17 @@ private fun ProductEditorDialog(
                 modifier = Modifier.testTag("product.save"),
                 onClick = {
                     val parsedPrice = price.toLongOrNull()
+                    val parsedAverageCost = averageCost.takeIf(String::isNotBlank)?.toLongOrNull()
                     val parsedStock = stock.toLongOrNull()
                     validationMessage = when {
                         name.isBlank() -> "Nama produk wajib diisi."
-                        parsedPrice == null -> "Harga tidak valid."
+                        parsedPrice == null -> "Harga jual tidak valid."
+                        averageCost.isNotBlank() && parsedAverageCost == null -> "Harga modal tidak valid."
                         parsedStock == null -> "Stok tidak valid."
+                        product == null && parsedStock > 0 && parsedAverageCost == null ->
+                            "Harga modal awal wajib diisi untuk stok awal."
+                        product != null && parsedStock != product.stockQuantity ->
+                            "Stok hanya dapat diubah melalui menu Pembelian & persediaan."
                         else -> null
                     }
                     if (validationMessage == null) {
@@ -425,7 +488,9 @@ private fun ProductEditorDialog(
                                 barcode = barcode,
                                 priceRupiah = parsedPrice!!,
                                 stockQuantity = parsedStock!!,
-                                categoryId = categoryId
+                                categoryId = categoryId,
+                                inventoryValueRupiah = product?.inventoryValueRupiah,
+                                inputAverageCostRupiah = parsedAverageCost
                             )
                         )
                     }

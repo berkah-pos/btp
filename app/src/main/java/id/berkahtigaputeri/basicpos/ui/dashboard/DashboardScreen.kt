@@ -37,7 +37,8 @@ private fun formatDashboardTimestamp(epochMillis: Long): String =
 fun DashboardScreen(
     viewModel: DashboardViewModel,
     onAddFirstProduct: () -> Unit,
-    onOpenCashier: () -> Unit
+    onOpenCashier: () -> Unit,
+    onOpenFinance: () -> Unit
 ) {
     val summary by viewModel.summary.collectAsStateWithLifecycle()
     val growthState by viewModel.salesGrowth.collectAsStateWithLifecycle()
@@ -134,6 +135,22 @@ fun DashboardScreen(
                         ) {
                             Text("Buka kasir")
                         }
+                    }
+                }
+            }
+
+            item {
+                SectionCard(title = "Keuangan usaha") {
+                    Text(
+                        "Pantau penjualan bersih, HPP, laba kotor, biaya operasional, dan laba bersih.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = onOpenFinance,
+                        modifier = Modifier.fillMaxWidth().testTag("dashboard.open-finance")
+                    ) {
+                        Text("Buka laporan laba-rugi")
                     }
                 }
             }

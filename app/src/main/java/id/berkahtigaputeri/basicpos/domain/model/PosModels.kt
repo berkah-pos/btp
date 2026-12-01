@@ -7,13 +7,18 @@ data class Product(
     val barcode: String? = null,
     val priceRupiah: Long,
     val stockQuantity: Long,
-    val categoryId: Long? = null
-)
+    val categoryId: Long? = null,
+    val inventoryValueRupiah: Long? = null,
+    /** Write-only input for initial/baseline valuation; the persisted value is inventoryValueRupiah. */
+    val inputAverageCostRupiah: Long? = null
+) {
+    val averageCostRupiah: Long?
+        get() = inventoryValueRupiah?.let {
+            InventoryCostingCalculator.averageCost(it, stockQuantity)
+        }
+}
 
-data class Category(
-    val id: Long = 0,
-    val name: String
-)
+data class Category(val id: Long = 0, val name: String)
 
 data class StoreProfile(
     val storeName: String,
@@ -41,13 +46,16 @@ data class SaleItem(
     val sku: String?,
     val unitPriceRupiah: Long,
     val quantity: Long,
-    val lineTotalRupiah: Long
+    val lineTotalRupiah: Long,
+    val id: Long = 0,
+    val lineCostRupiah: Long? = null,
+    val unitCostRupiah: Long? = null,
+    val lineDiscountRupiah: Long = 0,
+    val lineTaxRupiah: Long = 0,
+    val returnedQuantity: Long = 0
 )
 
-data class CheckoutLine(
-    val productId: Long,
-    val quantity: Long
-)
+data class CheckoutLine(val productId: Long, val quantity: Long)
 
 data class CheckoutRequest(
     val lines: List<CheckoutLine>,

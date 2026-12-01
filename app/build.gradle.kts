@@ -135,6 +135,17 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+/*
+ * Room KSP exports one schema JSON file to a shared directory for all build variants.
+ * Ensure debug KSP owns the first write before the release variant reads/updates that
+ * same versioned schema; otherwise parallel KSP workers can observe a zero-byte file.
+ */
+tasks.configureEach {
+    if (name == "kspReleaseKotlin") {
+        mustRunAfter("kspDebugKotlin")
+    }
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
