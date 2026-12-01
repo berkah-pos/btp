@@ -128,14 +128,15 @@ internal object PosBackupEncryption {
                 .onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT)
                 .encode(CharBuffer.wrap(password))
-            val bytes = ByteArray(encoded.remaining())
-            encoded.get(bytes)
-            bytes
+            try {
+                ByteArray(encoded.remaining()).also(encoded::get)
+            } finally {
+                if (encoded.hasArray()) encoded.array().fill(0)
+            }
         } catch (error: Exception) {
             throw IllegalArgumentException("Kata sandi backup bukan teks yang valid.", error)
         }
 
-        val mac = Mac.getInstance("HmacSHA256")
         val block = ByteArray(salt.size + 4)
         salt.copyInto(block)
         block[block.lastIndex - 3] = 0
@@ -143,25 +144,31 @@ internal object PosBackupEncryption {
         block[block.lastIndex - 1] = 0
         block[block.lastIndex] = 1
 
-        var u = byteArrayOf()
+        var u = ByteArray(KEY_BYTES)
+        var next = ByteArray(KEY_BYTES)
         try {
+            val mac = Mac.getInstance("HmacSHA256")
             mac.init(SecretKeySpec(passwordBytes, "HmacSHA256"))
-            u = mac.doFinal(block)
+            mac.update(block)
+            mac.doFinal(u, 0)
+
             val result = u.copyOf()
             repeat(iterations - 1) {
-                val next = mac.doFinal(u)
-                u.fill(0)
-                u = next
+                mac.update(u)
+                mac.doFinal(next, 0)
                 for (index in result.indices) {
-                    result[index] = (result[index].toInt() xor u[index].toInt()).toByte()
+                    result[index] = (result[index].toInt() xor next[index].toInt()).toByte()
                 }
+                val previous = u
+                u = next
+                next = previous
             }
-            require(result.size == KEY_BYTES) { "Panjang keluaran HMAC-SHA256 tidak valid." }
             return result
         } finally {
             passwordBytes.fill(0)
             block.fill(0)
             u.fill(0)
+            next.fill(0)
         }
     }
 
