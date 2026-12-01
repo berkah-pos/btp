@@ -74,7 +74,10 @@ class SettingsViewModel(
     }
 
     fun exportBackup(uri: Uri, password: CharArray) {
-        if (mutableBackupBusy.value) return
+        if (mutableBackupBusy.value) {
+            password.fill('\u0000')
+            return
+        }
         viewModelScope.launch {
             mutableBackupBusy.value = true
             try {
@@ -92,7 +95,10 @@ class SettingsViewModel(
     }
 
     fun restoreBackup(uri: Uri, password: CharArray?) {
-        if (mutableBackupBusy.value) return
+        if (mutableBackupBusy.value) {
+            password?.fill('\u0000')
+            return
+        }
         viewModelScope.launch {
             mutableBackupBusy.value = true
             try {
