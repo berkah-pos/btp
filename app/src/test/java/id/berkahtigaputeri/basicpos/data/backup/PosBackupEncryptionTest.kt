@@ -80,6 +80,32 @@ class PosBackupEncryptionTest {
     }
 
     @Test
+    fun encryptionClearsCallerPasswordBuffer() {
+        val suppliedPassword = "Backup-Password-2026".toCharArray()
+
+        PosBackupEncryption.encrypt(
+            "backup".toByteArray(Charsets.UTF_8),
+            suppliedPassword
+        )
+
+        assertTrue(suppliedPassword.all { it == '\u0000' })
+    }
+
+    @Test
+    fun failedDecryptionAlsoClearsCallerPasswordBuffer() {
+        val encrypted = PosBackupEncryption.encrypt(
+            "backup".toByteArray(Charsets.UTF_8),
+            password.copyOf()
+        )
+        val wrongPassword = "Different-Password-2026".toCharArray()
+
+        assertThrows(IllegalArgumentException::class.java) {
+            PosBackupEncryption.decrypt(encrypted, wrongPassword)
+        }
+        assertTrue(wrongPassword.all { it == '\u0000' })
+    }
+
+    @Test
     fun legacyJsonIsRecognizedAsUnencryptedAndNotAsEnvelope() {
         val legacyJson = """{"format":"BERKAH_POS_BACKUP","schemaVersion":5}"""
             .toByteArray(Charsets.UTF_8)
