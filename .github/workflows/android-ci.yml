@@ -32,6 +32,11 @@ on:
         required: true
         type: boolean
         default: false
+      build_qa:
+        description: Build signed side-by-side QA APK (uses the persistent upload keystore)
+        required: true
+        type: boolean
+        default: false
       commit_dependency_baseline:
         description: Commit the reviewed SHA-256 dependency baseline on feat/basic-pos-mvp, then run a clean strict verification build
         required: true
