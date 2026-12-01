@@ -92,13 +92,14 @@ class PosBackupService(
         }
         var encryptedPayload: ByteArray? = null
         try {
-            encryptedPayload = PosBackupEncryption.encrypt(payload, password)
-            require(encryptedPayload.size <= MAX_ENCRYPTED_BACKUP_BYTES) {
+            val encrypted = PosBackupEncryption.encrypt(payload, password)
+            encryptedPayload = encrypted
+            require(encrypted.size <= MAX_ENCRYPTED_BACKUP_BYTES) {
                 "Ukuran file backup terenkripsi melebihi batas yang didukung."
             }
             val output = contentResolver.openOutputStream(uri, "wt")
                 ?: throw IllegalStateException("File tujuan tidak dapat dibuka.")
-            output.use { it.write(encryptedPayload) }
+            output.use { it.write(encrypted) }
         } finally {
             payload.fill(0)
             encryptedPayload?.fill(0)
