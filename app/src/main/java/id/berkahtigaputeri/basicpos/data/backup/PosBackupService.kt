@@ -90,17 +90,18 @@ class PosBackupService(
         require(payload.size <= MAX_BACKUP_BYTES) {
             "Ukuran backup melebihi batas 25 MB. Kurangi jumlah data sebelum mengekspor."
         }
-        val encryptedPayload = PosBackupEncryption.encrypt(payload, password)
-        require(encryptedPayload.size <= MAX_ENCRYPTED_BACKUP_BYTES) {
-            "Ukuran file backup terenkripsi melebihi batas yang didukung."
-        }
+        var encryptedPayload: ByteArray? = null
         try {
+            encryptedPayload = PosBackupEncryption.encrypt(payload, password)
+            require(encryptedPayload.size <= MAX_ENCRYPTED_BACKUP_BYTES) {
+                "Ukuran file backup terenkripsi melebihi batas yang didukung."
+            }
             val output = contentResolver.openOutputStream(uri, "wt")
                 ?: throw IllegalStateException("File tujuan tidak dapat dibuka.")
             output.use { it.write(encryptedPayload) }
         } finally {
             payload.fill(0)
-            encryptedPayload.fill(0)
+            encryptedPayload?.fill(0)
         }
                 }
             }
@@ -145,10 +146,10 @@ class PosBackupService(
             bytes.fill(0)
             throw error
         }
-        require(payload.size <= MAX_BACKUP_BYTES) {
-            "Isi file cadangan melebihi batas 25 MB."
-        }
         val root = try {
+            require(payload.size <= MAX_BACKUP_BYTES) {
+                "Isi file cadangan melebihi batas 25 MB."
+            }
             JSONObject(PosBackupPayloadDecoder.decodeUtf8(payload))
         } catch (error: Exception) {
             throw IllegalArgumentException("File bukan JSON cadangan BERKAH POS yang valid.", error)
