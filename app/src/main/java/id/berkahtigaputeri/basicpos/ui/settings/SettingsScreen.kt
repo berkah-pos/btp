@@ -351,7 +351,7 @@ fun SettingsScreen(
 
             Text("Backup dan pemulihan", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Cadangan mencakup profil toko, kategori, produk, stok, transaksi, rincian struk, dan ambang stok rendah. File JSON tidak dienkripsi oleh aplikasi; simpan di lokasi yang aman.",
+                "Cadangan dapat mencakup profil toko, kategori, produk/barcode dan nilai persediaan, transaksi/rincian item, pembelian, biaya operasional, penyesuaian stok/kerugian, retur/rincian retur, serta ambang stok rendah. File JSON tidak dienkripsi oleh aplikasi; simpan di lokasi aman dan batasi aksesnya.",
                 style = MaterialTheme.typography.bodyMedium
             )
             Button(
@@ -404,7 +404,7 @@ fun SettingsScreen(
                 ) {
                     Text(
                         """Kebijakan Privasi BERKAH POS
-Versi 1.0 — terakhir diperbarui 29 November 2026.
+Versi 1.3 — terakhir diperbarui 1 Desember 2026.
 
 Pengelola aplikasi
 Berkah Tiga Puteri adalah pemilik dan pengelola aplikasi BERKAH POS.
@@ -414,21 +414,22 @@ Website: https://berkahtigaputeri.co.id/.
 Kebijakan lengkap: https://berkahtigaputeri.co.id/kebijakan-privasi/.
 
 Data yang disimpan
-Aplikasi dapat menyimpan nama toko, nama pemilik toko, alamat dan nomor telepon toko, catatan struk, kategori, produk, SKU, harga, stok, transaksi, rincian item, serta preferensi ambang stok rendah. Data disimpan secara lokal melalui SQLite/Room dan Preferences DataStore.
+Aplikasi menyimpan data secara lokal: profil toko dan snapshot struk; kategori dan katalog produk termasuk SKU, barcode, harga, stok serta nilai persediaan; penjualan, pembayaran dan rincian item; pembelian persediaan dan nama pemasok bila diisi; biaya operasional; penyesuaian stok/kerugian; retur dan rincian retur; serta preferensi ambang stok rendah dan tema. Data disimpan melalui SQLite/Room dan Preferences DataStore.
+
+Analisis dan demonstrasi
+Dashboard, perhitungan HPP/laba-rugi, Sales Growth, prediksi omzet, sales velocity, cakupan stok, dan kandidat anomali diproses di perangkat dari data POS lokal. Mode Demonstrasi memakai database terpisah dan data sintetis; data usaha utama tidak dicampur.
+
+Pemindaian barcode
+Jika pengguna memulai pemindaian dan memberi izin kamera, frame kamera diproses langsung di perangkat menggunakan CameraX/ZXing. Aplikasi tidak menyimpan foto/video pemindaian atau mengirim frame kamera ke server. Input barcode manual tetap tersedia.
 
 Pengiriman data
-Fungsi POS inti tidak memerlukan akun, sinkronisasi, atau server. Pada source/build yang diperiksa, aplikasi tidak mendeklarasikan izin INTERNET dan tidak menyertakan SDK iklan, analitik, Firebase, atau pelaporan crash pihak ketiga. Data POS lokal tidak dikirimkan ke server Berkah Tiga Puteri.
+Fungsi POS lokal tidak memerlukan akun, sinkronisasi, server aplikasi, atau model AI eksternal. Source/build saat ini tidak mendeklarasikan izin INTERNET dan tidak menyertakan SDK iklan, analitik, Firebase, atau pelaporan crash pihak ketiga. Data POS dan hasil analisis lokal tidak dikirim ke server Berkah Tiga Puteri. Berbagi struk hanya dilakukan setelah pengguna memilih aplikasi penerima.
 
-Backup dan berbagi
-Backup JSON dibuat melalui pemilih file Android dan dapat memuat profil toko, kategori, produk, stok, transaksi, rincian struk, dan ambang stok rendah. File backup tidak dienkripsi oleh aplikasi; pengguna bertanggung jawab atas lokasi penyimpanan dan aksesnya. Berbagi struk hanya dilakukan setelah pengguna memilih aplikasi penerima.
-
-Retensi dan penghapusan
-Data lokal tetap tersimpan sampai pengguna mengubah atau menghapusnya, menghapus data aplikasi melalui pengaturan Android, atau menghapus aplikasi. File backup yang diekspor harus dihapus sendiri oleh pengguna bila tidak lagi diperlukan.
+Backup dan retensi
+Backup JSON dapat memuat seluruh kategori data usaha di atas, termasuk pembelian, biaya, penyesuaian, retur, dan rincian terkait. File backup tidak dienkripsi oleh aplikasi; simpan di lokasi aman dan batasi aksesnya. Data lokal tetap berada di perangkat sampai diubah/dihapus pengguna atau data aplikasi dihapus. Pengelola tidak dapat menghapus data lokal dari jarak jauh.
 
 Hak dan kontak
-Pertanyaan privasi atau permintaan terkait informasi yang dikirimkan secara sukarela kepada pengelola dapat disampaikan melalui admin@berkahtigaputeri.co.id. Pengelola tidak dapat mengakses atau menghapus data POS lokal dari jarak jauh.
-
-Jangan mengirim file backup atau data pelanggan melalui email kecuali benar-benar diperlukan dan Anda memahami isi file tersebut."""
+Pertanyaan privasi atau permintaan terkait informasi yang dikirim secara sukarela kepada pengelola dapat disampaikan melalui admin@berkahtigaputeri.co.id. Jangan mengirim file backup atau data pelanggan melalui email kecuali benar-benar diperlukan dan Anda memahami isi file tersebut."""
                     )
                 }
             },
@@ -543,7 +544,7 @@ Alamat korespondensi tidak dipublikasikan pada halaman kontak resmi. Gunakan ema
             title = { Text("Ganti data POS lokal?") },
             text = {
                 Text(
-                    "Data profil toko, produk, stok, kategori, transaksi, rincian struk, dan ambang stok rendah saat ini akan diganti oleh isi file backup. Operasi hanya diterapkan setelah file lolos validasi."
+                    "Seluruh data POS lokal saat ini, termasuk profil, katalog, stok, transaksi, pembelian, biaya, penyesuaian, retur, serta preferensi yang termasuk backup, akan diganti oleh isi file. Operasi hanya diterapkan setelah file lolos validasi."
                 )
             },
             confirmButton = {
