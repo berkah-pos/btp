@@ -190,6 +190,19 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Verify side-by-side QA package identity
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/qa/app-qa.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -Fq "package: name='id.co.berkahtigaputeri.btp.qa'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -Fq "application-label:'BERKAH POS PREVIEW'"
+          APKANALYZER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer -print -quit)"
+          test -x "$APKANALYZER"
+          test "$("$APKANALYZER" manifest debuggable "$APK")" = "true"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          echo "QA package identity, Preview label, debuggable flag, and APK signature verified."
+
       - name: Verify debug APK 16 KB page-size alignment
         run: |
           set -euo pipefail
