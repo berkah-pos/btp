@@ -128,9 +128,9 @@ jobs:
           done
           test "$ready" = true || { echo "::error::QRIS staging health endpoint did not become ready."; exit 1; }
 
-          node --input-type=module "$health_file" <<'NODE'
+          node --input-type=module - "$health_file" <<'NODE'
           import { readFileSync } from "node:fs";
-          const health = JSON.parse(readFileSync(process.argv[1], "utf8"));
+          const health = JSON.parse(readFileSync(process.argv[2], "utf8"));
           const checks = {
             service: health.service === "berkah-pos-qris-integration",
             stateDisabled: health.state === "DISABLED",

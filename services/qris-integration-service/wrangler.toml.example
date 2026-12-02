@@ -2,6 +2,7 @@ name = "berkah-pos-qris-integration"
 main = "src/index.mjs"
 compatibility_date = "2026-12-02"
 workers_dev = true
+preview_urls = false
 
 [[d1_databases]]
 binding = "DB"
