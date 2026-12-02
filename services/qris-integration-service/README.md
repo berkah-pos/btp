@@ -139,7 +139,7 @@ GitHub Environment harus berisi:
 - Secret: `CLOUDFLARE_API_TOKEN`.
 - Variables: `CLOUDFLARE_ACCOUNT_ID` dan `CLOUDFLARE_D1_DATABASE_ID`.
 
-Simulator BRIAPI berada hanya di `test/simulator/` dan dijalankan oleh Node test runner. Simulator memverifikasi RSA-SHA256 access-token signing dan HMAC-SHA512 request signing, mengembalikan QR string sintetis yang secara eksplisit bukan QRIS valid, serta menguji status dan kegagalan bank tanpa koneksi jaringan keluar. Simulator menggunakan SQLite in-memory melalui adapter D1 test-only; ia tidak menulis transaksi uji ke Cloudflare D1.
+Simulator BRIAPI berada hanya di `test/simulator/`; `npm test` menjalankan dua suite eksplisit (`test/service.test.mjs` dan `test/simulator/worker-integration.test.mjs`), sedangkan `npm run check` memeriksa sintaks source dan seluruh file test/helper. Simulator memverifikasi RSA-SHA256 access-token signing dan HMAC-SHA512 request signing, mengembalikan QR string sintetis yang secara eksplisit bukan QRIS valid, serta menguji status dan kegagalan bank tanpa koneksi jaringan keluar. Simulator menggunakan SQLite in-memory melalui adapter D1 test-only; ia tidak menulis transaksi uji ke Cloudflare D1.
 
 Jalankan deployment hanya dari branch `deploy/qris-staging`. Jangan merge PR bootstrap ke `main` sebagai rilis pembayaran. Pengujian BRI sandbox dan persetujuan onboarding tetap menjadi prasyarat sebelum APK dihubungkan.
 
