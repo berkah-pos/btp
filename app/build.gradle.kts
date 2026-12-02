@@ -53,6 +53,30 @@ if (hasAnySigningValue && !hasCompleteSigningValues) {
     throw GradleException("Release signing is partially configured. Supply all four ANDROID_UPLOAD_* environment variables.")
 }
 
+val qaKeystorePath = providers.environmentVariable("ANDROID_QA_KEYSTORE_PATH").orNull
+val qaStorePassword = providers.environmentVariable("ANDROID_QA_STORE_PASSWORD").orNull
+val qaKeyAlias = providers.environmentVariable("ANDROID_QA_KEY_ALIAS").orNull
+val qaKeyPassword = providers.environmentVariable("ANDROID_QA_KEY_PASSWORD").orNull
+val qaSigningValues = listOf(qaKeystorePath, qaStorePassword, qaKeyAlias, qaKeyPassword)
+val hasAnyQaSigningValue = qaSigningValues.any { !it.isNullOrBlank() }
+val hasCompleteQaSigningValues = qaSigningValues.all { !it.isNullOrBlank() }
+val requirePersistentQaSigning =
+    providers.gradleProperty("btpRequirePersistentQaSigning").orNull == "true"
+val configuredVersionCode = providers.gradleProperty("btpVersionCode")
+    .orNull
+    ?.toIntOrNull()
+    ?: 1
+
+if (hasAnyQaSigningValue && !hasCompleteQaSigningValues) {
+    throw GradleException("QA signing is partially configured. Supply all four ANDROID_QA_* environment variables.")
+}
+if (requirePersistentQaSigning && !hasCompleteQaSigningValues) {
+    throw GradleException("Persistent QA signing is required. Configure the android-qa Environment secrets before building the distributable QA APK.")
+}
+require(configuredVersionCode in 1..2_100_000_000) {
+    "btpVersionCode must be between 1 and 2,100,000,000."
+}
+
 android {
     namespace = "id.berkahtigaputeri.basicpos"
     compileSdk {
@@ -66,7 +90,7 @@ android {
         applicationId = applicationIdValue
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
+        versionCode = configuredVersionCode
         versionName = "0.1.0"
         testInstrumentationRunner = "id.berkahtigaputeri.basicpos.BerkahPosTestRunner"
         buildConfigField("String", "SAAS_URL", saasUrl.asBuildConfigLiteral())
@@ -96,6 +120,15 @@ android {
                 keyPassword = uploadKeyPassword
             }
         }
+        if (hasCompleteQaSigningValues) {
+            create("qa") {
+                storeType = "JKS"
+                storeFile = file(qaKeystorePath!!)
+                storePassword = qaStorePassword
+                keyAlias = qaKeyAlias
+                keyPassword = qaKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -114,8 +147,9 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
-        // QA uses its own application ID and the Android debug signing identity.
-        // This keeps device testing independent from production signing secrets.
+        // QA is a side-by-side install with its own persistent signing identity.
+        // Local developers may build with the normal debug signer, but CI distribution
+        // requires btpRequirePersistentQaSigning=true and the dedicated android-qa key.
         create("qa") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".qa"
@@ -124,10 +158,11 @@ android {
             isDebuggable = true
             isMinifyEnabled = false
             isShrinkResources = false
-            // QA builds are for local/device testing, not Play distribution.
-            // Use the standard debug signer so QA remains buildable without access
-            // to production upload-key secrets. The .qa application ID is isolated.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasCompleteQaSigningValues) {
+                signingConfigs.getByName("qa")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 
