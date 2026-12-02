@@ -287,7 +287,7 @@ jobs:
           retention-days: 14
 
   qa-apk:
-    name: QA Environment startup probe
+    name: QA Environment secrets binding probe
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     environment: android-qa
@@ -295,8 +295,28 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Confirm QA Environment job can start
-        run: echo "QA Environment job started without exposing secrets"
+      - name: Verify QA Environment secret and variable availability without revealing values
+        env:
+          ANDROID_QA_KEYSTORE_BASE64: ${{ secrets.ANDROID_QA_KEYSTORE_BASE64 }}
+          ANDROID_QA_STORE_PASSWORD: ${{ secrets.ANDROID_QA_STORE_PASSWORD }}
+          ANDROID_QA_KEY_ALIAS: ${{ secrets.ANDROID_QA_KEY_ALIAS }}
+          ANDROID_QA_KEY_PASSWORD: ${{ secrets.ANDROID_QA_KEY_PASSWORD }}
+          ANDROID_QA_CERT_SHA256: ${{ vars.ANDROID_QA_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          check_value() {
+            local name="$1"
+            if [ -n "${!name:-}" ]; then
+              echo "$name: configured"
+            else
+              echo "$name: MISSING"
+            fi
+          }
+          check_value ANDROID_QA_KEYSTORE_BASE64
+          check_value ANDROID_QA_STORE_PASSWORD
+          check_value ANDROID_QA_KEY_ALIAS
+          check_value ANDROID_QA_KEY_PASSWORD
+          check_value ANDROID_QA_CERT_SHA256
 
   commit-barcode-dependency-baseline:
     name: Commit generated barcode dependency and Room schema baselines
