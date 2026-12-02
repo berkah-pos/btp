@@ -7,6 +7,43 @@ import {
   parseIdrAmount
 } from "../src/index.mjs";
 import { briApiConfiguration, briBaseUrl } from "../src/bri-client.mjs";
+import { sha256Hex, rsaSha256Sign } from "../src/security.mjs";
+
+
+test("SHA-256 body hash matches BRI's published example", async () => {
+  assert.equal(
+    await sha256Hex('{"hello":"world"}'),
+    "a47a5f14b3e78b5e3d3f81b1a1468499be964660f818c10adcac792c42709749"
+  );
+});
+
+test("RSA-SHA256 signing helper produces a verifiable PKCS#1 v1.5 signature", async () => {
+  const pair = await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256"
+    },
+    true,
+    ["sign", "verify"]
+  );
+  const privateDer = await crypto.subtle.exportKey("pkcs8", pair.privateKey);
+  const privateBase64 = btoa(String.fromCharCode(...new Uint8Array(privateDer)));
+  const privatePem =
+    "-----BEGIN PRIVATE KEY-----\\n" +
+    privateBase64.match(/.{1,64}/g).join("\\n") +
+    "\\n-----END PRIVATE KEY-----";
+  const message = "test-client-id|2026-12-02T00:00:00.000Z";
+  const signature = await rsaSha256Sign(privatePem, message);
+  const valid = await crypto.subtle.verify(
+    "RSASSA-PKCS1-v1_5",
+    pair.publicKey,
+    Uint8Array.from(atob(signature), char => char.charCodeAt(0)),
+    new TextEncoder().encode(message)
+  );
+  assert.equal(valid, true);
+});
 
 test("IDR request amount only accepts positive safe integer rupiah", () => {
   assert.equal(parseIdrAmount(15000), 15000);

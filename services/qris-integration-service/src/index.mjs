@@ -215,18 +215,28 @@ async function createPayment(request, env) {
       briTerminalId: credential.bri_terminal_id
     }, externalId);
 
+    const validReferenceNo =
+      typeof bri.referenceNo === "string" && /^\d{12}$/.test(bri.referenceNo);
+    const validQrPayload =
+      typeof bri.qrContent === "string" &&
+      bri.qrContent.length >= 8 &&
+      bri.qrContent.length <= 512;
+    const matchingPartnerReference = bri.partnerReferenceNo === partnerReferenceNo;
+
     if (
       String(bri.responseCode) !== "2004700" ||
-      bri.partnerReferenceNo !== partnerReferenceNo ||
-      typeof bri.qrContent !== "string" ||
-      bri.qrContent.length < 8 ||
-      bri.qrContent.length > 512 ||
-      typeof bri.referenceNo !== "string" ||
-      !/^\d{12}$/.test(bri.referenceNo)
+      !matchingPartnerReference ||
+      !validQrPayload ||
+      !validReferenceNo
     ) {
+      // Preserve a bank reference only when it echoes this exact partner
+      // reference. This allows a later Inquiry without displaying an
+      // unvalidated QR payload to the cashier.
+      const safeBriReferenceNo =
+        matchingPartnerReference && validReferenceNo ? bri.referenceNo : null;
       await env.DB.prepare(
-        "UPDATE qris_payments SET status = 'PENDING', updated_at = ? WHERE id = ?"
-      ).bind(nowIso(), paymentId).run();
+        "UPDATE qris_payments SET bri_reference_no = ?, status = 'PENDING', updated_at = ? WHERE id = ?"
+      ).bind(safeBriReferenceNo, nowIso(), paymentId).run();
       await recordEvent(env, paymentId, "QR_CREATE_RESPONSE_UNRECOGNIZED", {
         responseCode: String(bri.responseCode ?? "")
       });
