@@ -287,48 +287,18 @@ jobs:
           retention-days: 14
 
   qa-apk:
-    name: QA job actions and env probe
+    name: QA checkout-only action probe
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     environment: android-qa
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@77d5b2ce225ea11469928ac317850245a74ae78
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
-        with:
-          cmdline-tools-version: 15859902
-          packages: "platform-tools build-tools;36.0.0"
-
-      - name: Set up Gradle 9.7.0
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
-        with:
-          gradle-version: "9.7.0"
-          cache-provider: basic
-
-      - name: Inspect QA signing variable presence only
-        env:
-          ANDROID_QA_KEYSTORE_BASE64: ${{ secrets.ANDROID_QA_KEYSTORE_BASE64 }}
-          ANDROID_QA_STORE_PASSWORD: ${{ secrets.ANDROID_QA_STORE_PASSWORD }}
-          ANDROID_QA_KEY_ALIAS: ${{ secrets.ANDROID_QA_KEY_ALIAS }}
-          ANDROID_QA_KEY_PASSWORD: ${{ secrets.ANDROID_QA_KEY_PASSWORD }}
-          ANDROID_QA_CERT_SHA256: ${{ vars.ANDROID_QA_CERT_SHA256 }}
-        run: |
-          set -euo pipefail
-          for name in ANDROID_QA_KEYSTORE_BASE64 ANDROID_QA_STORE_PASSWORD ANDROID_QA_KEY_ALIAS ANDROID_QA_KEY_PASSWORD ANDROID_QA_CERT_SHA256; do
-            if [ -n "${!name:-}" ]; then echo "$name: configured"; else echo "$name: missing"; fi
-          done
-
+      - name: Confirm checkout completed
+        run: echo "checkout action worked"
   commit-barcode-dependency-baseline:
     name: Commit generated barcode dependency and Room schema baselines
     if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/android-barcode-scanning' && github.event.pull_request.head.repo.full_name == github.repository }}
