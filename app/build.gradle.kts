@@ -1,3 +1,4 @@
+// CI policy verification checkpoint: no build behavior changed.
 import org.gradle.api.GradleException
 
 plugins {
