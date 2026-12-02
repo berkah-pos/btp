@@ -114,20 +114,24 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
-        // QA uses its own application ID and the Android debug signing identity.
-        // This keeps device testing independent from production signing secrets.
+        // QA is a distinct install (and app sandbox) that never replaces production or debug.
+        // When CI supplies the persistent signing values, use the stable upload identity so
+        // subsequent QA APKs can update the already-installed .qa app. Local builds without
+        // signing secrets remain convenient by falling back to the local debug certificate.
         create("qa") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".qa"
             versionNameSuffix = "-qa"
+            resValue("string", "app_name", "BERKAH POS PREVIEW")
             matchingFallbacks += listOf("debug")
             isDebuggable = true
             isMinifyEnabled = false
             isShrinkResources = false
-            // QA builds are for local/device testing, not Play distribution.
-            // Use the standard debug signer so QA remains buildable without access
-            // to production upload-key secrets. The .qa application ID is isolated.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasCompleteSigningValues) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 
