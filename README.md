@@ -93,6 +93,7 @@ BTP_SAAS_URL tetap kosong secara default. BTP_SUPPORT_EMAIL dapat mengganti emai
 
 ## Dokumentasi
 
+- [Persistent QA APK signing and safe in-place updates](docs/QA_APK_SIGNING_AND_DATA_PRESERVATION.md)
 - [Arsitektur](docs/ARSITEKTUR.md)
 - [Kebijakan Privasi — draf](docs/PRIVACY_POLICY.md)
 - [Syarat dan Ketentuan](docs/TERMS_OF_SERVICE.md)
