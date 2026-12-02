@@ -134,7 +134,7 @@ export class MockBriApi {
     const valid = token === this.accessToken &&
       partnerId.length === 36 &&
       channelId.length === 5 &&
-      /^\\d{36}$/.test(externalId) &&
+      /^\d{36}$/.test(externalId) &&
       Number.isFinite(Date.parse(timestamp)) &&
       safeEqual(signature, expected);
 
@@ -151,7 +151,7 @@ export class MockBriApi {
     const mode = this.nextGenerateMode;
     this.nextGenerateMode = "success";
     const amountValue = body.amount?.value;
-    const amountMatch = typeof amountValue === "string" && /^\\d+\\.\\d{2}$/.test(amountValue);
+    const amountMatch = typeof amountValue === "string" && /^\d+\.\d{2}$/.test(amountValue);
     if (!body.partnerReferenceNo || !body.merchantId || !body.terminalId ||
         body.amount?.currency !== "IDR" || !amountMatch) {
       return json({ responseCode: "4007301", responseMessage: "Invalid Generate QR payload" }, 400);
