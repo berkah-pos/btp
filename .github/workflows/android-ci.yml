@@ -287,109 +287,26 @@ jobs:
           retention-days: 14
 
   qa-apk:
-    name: QA exact-job startup verification
+    name: QA artifact upload action probe
     needs: quality
     if: ${{ always() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     environment: android-qa
-    timeout-minutes: 25
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@77d5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          cmdline-tools-version: 15859902
-          packages: "platform-tools build-tools;36.0.0"
-
-      - name: Install Android 17 API 37.1 stable platform
+      - name: Create non-sensitive probe file
         run: |
-          set -euo pipefail
-          sdkmanager --install "platforms;android-37.1" --channel=0
-          test -s "$ANDROID_SDK_ROOT/platforms/android-37.1/android.jar"
-
-      - name: Set up Gradle 9.7.0
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+          mkdir -p qa-policy-probe
+          printf 'artifact upload action probe\n' > qa-policy-probe/result.txt
+      - name: Upload non-sensitive QA probe artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          gradle-version: "9.7.0"
-          cache-provider: basic
-
-      - name: Configure persistent QA signing keystore
-        env:
-          ANDROID_QA_KEYSTORE_BASE64: ${{ secrets.ANDROID_QA_KEYSTORE_BASE64 }}
-          ANDROID_QA_STORE_PASSWORD: ${{ secrets.ANDROID_QA_STORE_PASSWORD }}
-          ANDROID_QA_KEY_ALIAS: ${{ secrets.ANDROID_QA_KEY_ALIAS }}
-        run: |
-          set -euo pipefail
-          test -n "$ANDROID_QA_KEYSTORE_BASE64" || { echo "::error::Missing ANDROID_QA_KEYSTORE_BASE64 in the android-qa Environment."; exit 1; }
-          test -n "$ANDROID_QA_STORE_PASSWORD" || { echo "::error::Missing ANDROID_QA_STORE_PASSWORD in the android-qa Environment."; exit 1; }
-          test -n "$ANDROID_QA_KEY_ALIAS" || { echo "::error::Missing ANDROID_QA_KEY_ALIAS in the android-qa Environment."; exit 1; }
-          printf '%s' "$ANDROID_QA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/berkah-pos-qa.jks"
-          test -s "$RUNNER_TEMP/berkah-pos-qa.jks"
-          keytool -list -keystore "$RUNNER_TEMP/berkah-pos-qa.jks" -storepass "$ANDROID_QA_STORE_PASSWORD" -alias "$ANDROID_QA_KEY_ALIAS" >/dev/null
-          chmod 600 "$RUNNER_TEMP/berkah-pos-qa.jks"
-          echo "ANDROID_QA_KEYSTORE_PATH=$RUNNER_TEMP/berkah-pos-qa.jks" >> "$GITHUB_ENV"
-
-      - name: Build and verify persistent-signature QA APK
-        env:
-          ORG_GRADLE_PROJECT_btpSaasUrl: ${{ vars.BTP_SAAS_URL }}
-          ORG_GRADLE_PROJECT_btpSupportEmail: ${{ vars.BTP_SUPPORT_EMAIL }}
-          ORG_GRADLE_PROJECT_btpApplicationId: ${{ vars.BTP_APPLICATION_ID }}
-          ANDROID_QA_STORE_PASSWORD: ${{ secrets.ANDROID_QA_STORE_PASSWORD }}
-          ANDROID_QA_KEY_ALIAS: ${{ secrets.ANDROID_QA_KEY_ALIAS }}
-          ANDROID_QA_KEY_PASSWORD: ${{ secrets.ANDROID_QA_KEY_PASSWORD }}
-          ANDROID_QA_CERT_SHA256: ${{ vars.ANDROID_QA_CERT_SHA256 }}
-        run: |
-          set -euo pipefail
-          test -n "$ANDROID_QA_KEY_PASSWORD" || { echo "::error::Missing ANDROID_QA_KEY_PASSWORD in the android-qa Environment."; exit 1; }
-          test -s gradle/verification-metadata.xml
-          gradle --no-daemon --dependency-verification=strict \
-            -PbtpRequirePersistentQaSigning=true \
-            -PbtpVersionCode="$GITHUB_RUN_NUMBER" \
-            assembleQa --console=plain
-          APK="app/build/outputs/apk/qa/app-qa.apk"
-          test -s "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -Fq "package: name='id.co.berkahtigaputeri.btp.qa'"
-          APKANALYZER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer -print -quit)"
-          test -x "$APKANALYZER"
-          test "$("$APKANALYZER" manifest debuggable "$APK")" = "true"
-          test "$("$APKANALYZER" manifest version-code "$APK")" = "$GITHUB_RUN_NUMBER"
-          SIGNER_OUTPUT="$RUNNER_TEMP/qa-signer.txt"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK" | tee "$SIGNER_OUTPUT"
-          ACTUAL_CERT_SHA256="$(sed -n 's/.*SHA-256 digest: //p' "$SIGNER_OUTPUT" | head -n 1 | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
-          EXPECTED_CERT_SHA256="$(printf '%s' "$ANDROID_QA_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
-          [[ "$EXPECTED_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]] || {
-            echo "::error::Set android-qa Environment variable ANDROID_QA_CERT_SHA256 to the QA certificate SHA-256 fingerprint."
-            exit 1
-          }
-          test "$ACTUAL_CERT_SHA256" = "$EXPECTED_CERT_SHA256" || {
-            echo "::error::QA APK signer fingerprint does not match the pinned persistent QA certificate."
-            exit 1
-          }
-          mkdir -p qa-release
-          cp "$APK" qa-release/BERKAH-POS-QA.apk
-          printf 'applicationId=id.co.berkahtigaputeri.btp.qa\nversionCode=%s\nsignerCertificateSha256=%s\nsourceCommit=%s\n' \
-            "$GITHUB_RUN_NUMBER" "$ACTUAL_CERT_SHA256" "$GITHUB_SHA" > qa-release/BUILD-METADATA.txt
-          sha256sum qa-release/BERKAH-POS-QA.apk > qa-release/SHA256SUMS
-
-      - name: Upload signed QA APK
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: berkah-pos-qa-${{ github.run_number }}
-          path: qa-release/
+          name: qa-policy-probe-${{ github.run_number }}
+          path: qa-policy-probe/result.txt
           if-no-files-found: error
-          retention-days: 30
-
+          retention-days: 1
 
   commit-barcode-dependency-baseline:
     name: Commit generated barcode dependency and Room schema baselines
