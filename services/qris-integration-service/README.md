@@ -16,7 +16,7 @@ Yang disiapkan:
 - Validasi nominal IDR sebagai integer rupiah.
 - Status PAID hanya setelah Inquiry sukses BRI, nomor referensi, terminal, service code, nominal dan currency cocok.
 - Callback selalu fail-closed sampai flow token partner dan signature diverifikasi sesuai kontrak BRI tertulis.
-- CI dengan action dipin ke commit SHA dan unit tests tanpa kredensial bank.
+- Unit tests tanpa kredensial bank, dijalankan oleh workflow CI Admission Check.
 
 Belum dilakukan:
 - Belum ada BRI credentials, partner ID, channel ID, MID/TID merchant, atau callback credentials.
@@ -87,7 +87,7 @@ Provisioning setelah BRI menerbitkan MID/TID dilakukan melalui proses internal: 
 
 ## Konfigurasi
 
-Salin wrangler.toml.example menjadi wrangler.toml setelah D1 dibuat, lalu isi database_id dengan UUID aktual. Jangan commit file wrangler.toml yang berisi detail internal atau rahasia.
+Salin wrangler.toml.example menjadi wrangler.toml setelah D1 dibuat, lalu isi database_id dengan UUID aktual. File wrangler.toml dan .dev.vars lokal sengaja diabaikan Git.
 
 Vars yang wajib dikonfirmasi:
 - BRI_ENVIRONMENT: sandbox atau production.
@@ -126,4 +126,3 @@ Urutan setelah kontrak BRI diterima: buat D1 dan jalankan migration; deploy Work
 - Partnership: partnership.briapi@brilian.bri.co.id
 
 Dokumentasi publik: token B2B menggunakan SHA256withRSA atas client_ID|X-TIMESTAMP; Generate QR menggunakan responseCode sukses contoh 2004700 dan referenceNo 12 digit; Inquiry menggunakan responseCode sukses contoh 2005100, serviceCode contoh 17, dan respons amount/currency/terminal/status. Callback notification memiliki endpoint token partner terpisah.
-

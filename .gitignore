@@ -17,6 +17,13 @@ keystore.properties
 .env
 .env.*
 
+# Cloudflare Worker local configuration and private keys
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+wrangler.toml
+*.pem
+
 # IDE
 .idea/
 *.iml

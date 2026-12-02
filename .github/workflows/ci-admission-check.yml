@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - ".github/workflows/**"
+      - "services/qris-integration-service/**"
 
 permissions:
   contents: read
@@ -18,3 +19,35 @@ jobs:
     steps:
       - name: Report workflow admission
         run: echo "GitHub Actions accepted the pull request workflow."
+
+  qris-service:
+    name: QRIS service syntax and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/qris-integration-service
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Verify runtime
+        run: |
+          set -euo pipefail
+          node --version
+          npm --version
+          node -e 'if (Number(process.versions.node.split(".")[0]) < 22) process.exit(1)'
+
+      - name: Syntax checks
+        run: npm run check
+
+      - name: Unit tests
+        run: npm test
