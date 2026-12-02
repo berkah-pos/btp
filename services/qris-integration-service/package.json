@@ -1,0 +1,12 @@
+{
+  "name": "@berkah-pos/qris-integration-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Backend khusus integrasi BERKAH POS dengan BRIAPI QRIS MPM Dynamic",
+  "scripts": {
+    "check": "node --check src/index.mjs && node --check src/bri-client.mjs && node --check src/security.mjs && node --check src/domain.mjs",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=22" }
+}

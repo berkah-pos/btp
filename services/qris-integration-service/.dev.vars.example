@@ -1,0 +1,19 @@
+# Copy to .dev.vars locally. Never commit actual values.
+# BRI_ENVIRONMENT = "sandbox"
+# BRI_PRODUCTION_ENABLED = "false"
+# BRI_CLIENT_KEY =
+# BRI_CLIENT_SECRET =
+# BRI_PRIVATE_KEY_PEM = -----BEGIN PRIVATE KEY-----...
+# BRI_PARTNER_ID =
+# BRI_CHANNEL_ID =
+# BRI_QRIS_SERVICE_CODE =
+# BRI_HMAC_SIGNATURE_ENCODING = hex-or-base64-confirmed-by-BRI
+# BRI_EXTERNAL_ID_HEADER_NAME = X-EXTERNAL-ID-or-X-EXTRENAL-ID-confirmed-by-BRI
+#
+# BRI_CALLBACK_SIGNING_ID =
+# BRI_CALLBACK_PUBLIC_KEY_PEM = -----BEGIN PUBLIC KEY-----...
+# BRI_CALLBACK_BEARER_TOKEN =
+#
+# Production remains disabled unless BRI_PRODUCTION_ENABLED is explicitly "true".
+# Use real sandbox/production credentials only after BRI onboarding.
+# Never place secrets in Android BuildConfig, APK, GitHub source, or logs.
