@@ -131,11 +131,15 @@ Workflow `.github/workflows/qris-staging-deploy.yml`:
 
 Health check mengembalikan HTTP 200 hanya jika D1 dapat diakses dan seluruh tabel aplikasi sudah ada. Health response tidak mengungkap nilai credential.
 
-BRI tetap dinonaktifkan (`BRI_ENVIRONMENT=disabled` dan `BRI_PRODUCTION_ENABLED=false`). Workflow ini tidak menguji pembuatan QR bank, tidak mengirim transaksi ke BRI, dan tidak mengaktifkan transaksi produksi. Callback tetap fail-closed.
+BRI tetap dinonaktifkan (`BRI_ENVIRONMENT=disabled` dan `BRI_PRODUCTION_ENABLED=false`). Workflow ini tidak menguji pembuatan QR bank, tidak mengirim transaksi ke BRI, dan tidak mengaktifkan transaksi produksi. Status Inquiry BRI `07` (Not found) tetap `PENDING` dan menghasilkan event `INQUIRY_TRANSACTION_NOT_FOUND` untuk rekonsiliasi; status ini tidak langsung dianggap lunas atau gagal.
+
+Callback tetap fail-closed.
 
 GitHub Environment harus berisi:
 - Secret: `CLOUDFLARE_API_TOKEN`.
 - Variables: `CLOUDFLARE_ACCOUNT_ID` dan `CLOUDFLARE_D1_DATABASE_ID`.
+
+Simulator BRIAPI berada hanya di `test/simulator/` dan dijalankan oleh Node test runner. Simulator memverifikasi RSA-SHA256 access-token signing dan HMAC-SHA512 request signing, mengembalikan QR string sintetis yang secara eksplisit bukan QRIS valid, serta menguji status dan kegagalan bank tanpa koneksi jaringan keluar. Simulator menggunakan SQLite in-memory melalui adapter D1 test-only; ia tidak menulis transaksi uji ke Cloudflare D1.
 
 Jalankan deployment hanya dari branch `deploy/qris-staging`. Jangan merge PR bootstrap ke `main` sebagai rilis pembayaran. Pengujian BRI sandbox dan persetujuan onboarding tetap menjadi prasyarat sebelum APK dihubungkan.
 

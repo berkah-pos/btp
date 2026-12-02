@@ -314,6 +314,20 @@ async function refreshFromBriIfDue(env, row) {
       ).bind(row.id).first();
     }
 
+    // BRI status 07 explicitly means "Not found". It is not a final
+    // payment failure: retain PENDING and emit a reconciliation event before
+    // amount validation, because a not-found response need not contain the
+    // original payment amount.
+    if (String(bri.latestTransactionStatus) === "07") {
+      await recordEvent(env, row.id, "INQUIRY_TRANSACTION_NOT_FOUND", {
+        briStatusCode: "07",
+        responseCode: String(bri.responseCode)
+      });
+      return env.DB.prepare(
+        "SELECT * FROM qris_payments WHERE id = ?"
+      ).bind(row.id).first();
+    }
+
     const paidAmount = parseBriIdrAmount(bri.amount?.value);
     if (bri.amount?.currency !== "IDR" || paidAmount !== row.amount_idr) {
       await recordEvent(env, row.id, "INQUIRY_AMOUNT_OR_CURRENCY_MISMATCH", {
