@@ -32,6 +32,11 @@ on:
         required: true
         type: boolean
         default: false
+      build_qa:
+        description: Build persistent-signature side-by-side QA APK (requires android-qa Environment secrets)
+        required: true
+        type: boolean
+        default: false
       commit_dependency_baseline:
         description: Commit the reviewed SHA-256 dependency baseline on feat/basic-pos-mvp, then run a clean strict verification build
         required: true
