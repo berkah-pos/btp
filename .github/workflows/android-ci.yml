@@ -290,6 +290,9 @@ jobs:
     needs: quality
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_qa == true }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
     steps:
       - name: Confirm conditional QA job definition is accepted
         run: echo "QA conditional job definition accepted"
