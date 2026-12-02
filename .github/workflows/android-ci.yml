@@ -116,8 +116,39 @@ jobs:
         run: |
           set -euo pipefail
           TASKS=(testDebugUnitTest compileDebugAndroidTestKotlin lintDebug assembleDebug assembleQa :app:bundleRelease)
-          # Bootstrap checksums for the reviewed CameraX/ZXing graph, then require a clean strict pass.
-          ./gradlew --no-daemon --write-verification-metadata sha256 "${TASKS[@]}" --console=plain
+          retry_delays=(15 30 60 90)
+          max_attempts=5
+          resolved=false
+
+          for attempt in $(seq 1 "$max_attempts"); do
+            LOG_FILE="$RUNNER_TEMP/strict-quality-${attempt}.log"
+            REFRESH_ARGS=()
+            if [ "$attempt" -gt 1 ]; then
+              REFRESH_ARGS=(--refresh-dependencies)
+            fi
+
+            if ./gradlew --no-daemon "${REFRESH_ARGS[@]}" --write-verification-metadata sha256 "${TASKS[@]}" --console=plain 2>&1 | tee "$LOG_FILE"; then
+              resolved=true
+              break
+            fi
+
+            if ! grep -Eiq "Could not resolve plugin artifact|Plugin \\[id: '(org\\.jetbrains\\.kotlin\\.plugin\\.compose|com\\.android\\.application)" "$LOG_FILE"; then
+              echo "Quality gate failed for a reason other than Gradle plugin marker resolution; not retrying."
+              exit 1
+            fi
+
+            if [ "$attempt" -lt "$max_attempts" ]; then
+              delay="${retry_delays[$((attempt - 1))]}"
+              echo "Gradle plugin marker resolution failed; retrying with bounded backoff in ${delay}s (attempt $((attempt + 1))/${max_attempts})."
+              sleep "$delay"
+            fi
+          done
+
+          if [ "$resolved" != "true" ]; then
+            echo "Gradle plugin marker resolution failed after ${max_attempts} attempts."
+            exit 1
+          fi
+
           ./gradlew --no-daemon --dependency-verification=strict "${TASKS[@]}" --console=plain
 
       - name: Bootstrap SHA-256 dependency hashes from refreshed resolution, then run first quality gates
