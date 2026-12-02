@@ -288,7 +288,8 @@ jobs:
 
   qa-apk:
     name: QA checkout-only action probe
-    if: ${{ github.event_name == 'pull_request' }}
+    needs: quality
+    if: ${{ always() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     environment: android-qa
     timeout-minutes: 5
