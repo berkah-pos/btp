@@ -329,12 +329,6 @@ jobs:
             if [ -n "${!name:-}" ]; then echo "$name: configured"; else echo "$name: missing"; fi
           done
 
-      - name: Validate artifact action reference without uploading
-        if: ${{ false }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: qa-policy-probe
-          path: README.md
   commit-barcode-dependency-baseline:
     name: Commit generated barcode dependency and Room schema baselines
     if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/android-barcode-scanning' && github.event.pull_request.head.repo.full_name == github.repository }}
