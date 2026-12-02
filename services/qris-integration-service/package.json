@@ -5,8 +5,10 @@
   "type": "module",
   "description": "Backend khusus integrasi BERKAH POS dengan BRIAPI QRIS MPM Dynamic",
   "scripts": {
-    "check": "node --check src/index.mjs && node --check src/bri-client.mjs && node --check src/security.mjs && node --check src/domain.mjs",
-    "test": "node --test"
+    "check": "node --check src/index.mjs && node --check src/bri-client.mjs && node --check src/security.mjs && node --check src/domain.mjs && node --check test/service.test.mjs && node --check test/simulator/mock-bri.mjs && node --check test/simulator/worker-integration.test.mjs",
+    "test": "node --test test/service.test.mjs test/simulator/worker-integration.test.mjs"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }
