@@ -327,6 +327,23 @@ jobs:
           for name in ANDROID_QA_KEYSTORE_BASE64 ANDROID_QA_STORE_PASSWORD ANDROID_QA_KEY_ALIAS ANDROID_QA_KEY_PASSWORD ANDROID_QA_CERT_SHA256; do
             if [ -n "${!name:-}" ]; then echo "$name: configured"; else echo "$name: missing"; fi
           done
+      - name: Parse-only probe — Configure persistent QA signing keystore
+        if: ${{ false }}
+        env:
+          ANDROID_QA_KEYSTORE_BASE64: ${{ secrets.ANDROID_QA_KEYSTORE_BASE64 }}
+          ANDROID_QA_STORE_PASSWORD: ${{ secrets.ANDROID_QA_STORE_PASSWORD }}
+          ANDROID_QA_KEY_ALIAS: ${{ secrets.ANDROID_QA_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_QA_KEYSTORE_BASE64" || { echo "::error::Missing ANDROID_QA_KEYSTORE_BASE64 in the android-qa Environment."; exit 1; }
+          test -n "$ANDROID_QA_STORE_PASSWORD" || { echo "::error::Missing ANDROID_QA_STORE_PASSWORD in the android-qa Environment."; exit 1; }
+          test -n "$ANDROID_QA_KEY_ALIAS" || { echo "::error::Missing ANDROID_QA_KEY_ALIAS in the android-qa Environment."; exit 1; }
+          printf '%s' "$ANDROID_QA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/berkah-pos-qa.jks"
+          test -s "$RUNNER_TEMP/berkah-pos-qa.jks"
+          keytool -list -keystore "$RUNNER_TEMP/berkah-pos-qa.jks" -storepass "$ANDROID_QA_STORE_PASSWORD" -alias "$ANDROID_QA_KEY_ALIAS" >/dev/null
+          chmod 600 "$RUNNER_TEMP/berkah-pos-qa.jks"
+          echo "ANDROID_QA_KEYSTORE_PATH=$RUNNER_TEMP/berkah-pos-qa.jks" >> "$GITHUB_ENV"
+
   commit-barcode-dependency-baseline:
     name: Commit generated barcode dependency and Room schema baselines
     if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/android-barcode-scanning' && github.event.pull_request.head.repo.full_name == github.repository }}
