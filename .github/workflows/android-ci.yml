@@ -37,6 +37,11 @@ on:
         required: true
         type: boolean
         default: false
+      build_qa:
+        description: Build persistent-signature side-by-side QA APK (requires android-qa Environment secrets)
+        required: true
+        type: boolean
+        default: false
       commit_dependency_baseline:
         description: Commit the reviewed SHA-256 dependency baseline on feat/basic-pos-mvp, then run a clean strict verification build
         required: true
@@ -388,6 +393,15 @@ jobs:
           path: qa-release/
           if-no-files-found: error
           retention-days: 30
+
+  qa-apk:
+    name: QA job startup probe
+    needs: quality
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_qa == true }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Confirm conditional QA job definition is accepted
+        run: echo "QA conditional job definition accepted"
 
   commit-barcode-dependency-baseline:
     name: Commit generated barcode dependency and Room schema baselines
