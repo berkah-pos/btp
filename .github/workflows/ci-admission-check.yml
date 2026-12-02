@@ -33,18 +33,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node.js 22
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "22"
-          package-manager-cache: false
-
-      - name: Verify runtime
+      - name: Verify preinstalled Node.js runtime
         run: |
           set -euo pipefail
           node --version
           npm --version
-          node -e 'if (Number(process.versions.node.split(".")[0]) < 22) process.exit(1)'
+          node -e 'if (Number(process.versions.node.split(".")[0]) < 20) process.exit(1)'
 
       - name: Syntax checks
         run: npm run check

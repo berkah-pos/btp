@@ -8,5 +8,5 @@
     "check": "node --check src/index.mjs && node --check src/bri-client.mjs && node --check src/security.mjs && node --check src/domain.mjs",
     "test": "node --test"
   },
-  "engines": { "node": ">=22" }
+  "engines": { "node": ">=20" }
 }
