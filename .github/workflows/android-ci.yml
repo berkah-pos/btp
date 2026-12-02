@@ -302,8 +302,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Confirm checkout and JDK actions completed
-        run: java -version
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: 15859902
+          packages: "platform-tools build-tools;36.0.0"
+      - name: Confirm checkout, JDK and Android SDK actions completed
+        run: |
+          java -version
+          adb version
   commit-barcode-dependency-baseline:
     name: Commit generated barcode dependency and Room schema baselines
     if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/android-barcode-scanning' && github.event.pull_request.head.repo.full_name == github.repository }}
