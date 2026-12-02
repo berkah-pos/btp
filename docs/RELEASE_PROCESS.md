@@ -35,6 +35,16 @@ Artifacts:
 
 All three strict UTF-8 backup-decoder tests passed in Android CI #125.
 
+## Side-by-side QA Preview APK
+
+The `qa` build variant has application ID `id.co.berkahtigaputeri.btp.qa` and launcher label **BERKAH POS PREVIEW**. It installs as a separate Android app and uses a separate app sandbox, so the production package (`id.co.berkahtigaputeri.btp`) and the legacy debug package (`id.co.berkahtigaputeri.btp.debug`) are not replaced or modified.
+
+For the distributable Preview APK, trigger **Android CI** on `main` with `build_qa=true`. The dedicated `qa-apk` job runs in the protected `android-release` environment, signs the `.qa` package with the persistent upload keystore, and verifies its SHA-256 certificate against the `ANDROID_UPLOAD_CERT_SHA256` environment variable before uploading the artifact. This makes later Preview builds update-compatible with an already-installed Preview app. Do not install the ordinary debug APK as an update to the Preview package; use the QA Preview artifact.
+
+The `qa` Gradle build type falls back to the local debug signing key only for developer/quality builds where upload signing values are not available. That fallback is not used for the downloadable Preview artifact produced by the guarded `qa-apk` job.
+
+The Preview app has its own database and preferences because Android isolates application data by application ID. Data is not copied from production or the ordinary debug installation. Preview remains debuggable and is not intended for Google Play distribution.
+
 ## 16 KB page-size checks
 
 The quality job runs `zipalign -c -P 16 -v 4` on the debug APK and checks `PT_LOAD` alignment for packaged `arm64-v8a` or `x86_64` shared libraries. The PR quality job also builds an unsigned release AAB candidate, runs Bundletool `validate`, requires `dump config` to report `PAGE_ALIGNMENT_16K`, and audits native ELF alignment. Debug APK ZIP alignment, AAB page-alignment configuration, and all four packaged 64-bit native library checks **passed** on Run #125. This does not verify a signed AAB, upload certificate, or Play-distributed APK.
