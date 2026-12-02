@@ -33,7 +33,7 @@ on:
         type: boolean
         default: false
       build_qa:
-        description: Build signed side-by-side QA APK (uses the persistent upload keystore)
+        description: Build persistent-signature side-by-side QA APK (requires android-qa Environment secrets)
         required: true
         type: boolean
         default: false
