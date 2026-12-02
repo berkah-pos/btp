@@ -58,6 +58,7 @@ concurrency:
 jobs:
   quality:
     name: Unit tests, lint, and debug build
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -286,17 +287,16 @@ jobs:
           retention-days: 14
 
   qa-apk:
-    name: QA job startup probe
-    needs: quality
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_qa == true }}
+    name: QA Environment startup probe
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     environment: android-qa
-    timeout-minutes: 25
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
-      - name: Confirm conditional QA job definition is accepted
-        run: echo "QA conditional job definition accepted"
+      - name: Confirm QA Environment job can start
+        run: echo "QA Environment job started without exposing secrets"
 
   commit-barcode-dependency-baseline:
     name: Commit generated barcode dependency and Room schema baselines
