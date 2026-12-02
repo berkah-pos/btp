@@ -307,10 +307,16 @@ jobs:
         with:
           cmdline-tools-version: 15859902
           packages: "platform-tools build-tools;36.0.0"
-      - name: Confirm checkout, JDK and Android SDK actions completed
+      - name: Set up Gradle 9.7.0
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          gradle-version: "9.7.0"
+          cache-provider: basic
+      - name: Confirm checkout, JDK, Android SDK and Gradle actions completed
         run: |
           java -version
           adb version
+          gradle --version
   commit-barcode-dependency-baseline:
     name: Commit generated barcode dependency and Room schema baselines
     if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/android-barcode-scanning' && github.event.pull_request.head.repo.full_name == github.repository }}
