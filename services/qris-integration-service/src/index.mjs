@@ -380,22 +380,56 @@ async function notifyBri(_request, _env) {
   );
 }
 
+
+const REQUIRED_D1_TABLES = [
+  "merchants",
+  "merchant_terminals",
+  "pos_api_credentials",
+  "qris_payments",
+  "qris_payment_events"
+];
+
+async function inspectDatabase(env) {
+  if (!env.DB || typeof env.DB.prepare !== "function") {
+    return { configured: false, available: false, schemaReady: false };
+  }
+
+  try {
+    const result = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (?, ?, ?, ?, ?)"
+    ).bind(...REQUIRED_D1_TABLES).all();
+    const existing = new Set((result?.results ?? []).map(row => row.name));
+    return {
+      configured: true,
+      available: true,
+      schemaReady: REQUIRED_D1_TABLES.every(name => existing.has(name))
+    };
+  } catch {
+    return { configured: true, available: false, schemaReady: false };
+  }
+}
+
 export async function handleRequest(request, env) {
   const path = new URL(request.url).pathname;
 
   if (request.method === "GET" && path === "/health") {
     const bri = briApiConfiguration(env);
+    const database = await inspectDatabase(env);
+    const ready = database.available && database.schemaReady;
+
     return respond({
       service: "berkah-pos-qris-integration",
       state: bri.ready ? "BRI_API_CONFIGURED" : "DISABLED",
-      databaseAvailable: Boolean(env.DB),
+      databaseConfigured: database.configured,
+      databaseAvailable: database.available,
+      databaseSchemaReady: database.schemaReady,
       briApiConfigured: bri.ready,
       briCallbackVerifierConfigured: false,
       productionTransactionsEnabled:
         bri.ready &&
         env.BRI_ENVIRONMENT === "production" &&
         env.BRI_PRODUCTION_ENABLED === "true"
-    });
+    }, ready ? 200 : 503);
   }
 
   if (request.method === "POST" && path === "/v1/payments") {

@@ -21,7 +21,8 @@ Yang disiapkan:
 Belum dilakukan:
 - Belum ada BRI credentials, partner ID, channel ID, MID/TID merchant, atau callback credentials.
 - Belum ada pemanggilan sandbox atau production BRI.
-- Belum ada D1 database, Worker, domain route, atau deployment Cloudflare.
+- Cloudflare D1 `berkah-pos-qris` dan Worker `berkah-pos-qris-integration` sudah dibuat dari dashboard; Worker masih berisi placeholder Hello World sampai workflow staging berhasil dijalankan.
+- Migration SQL dan source QRIS belum dipasang pada resource Cloudflare.
 - Belum ada perubahan APK Android, permission INTERNET, atau skema Room.
 - Belum ada transaksi pembayaran nyata atau sandbox.
 
@@ -113,11 +114,30 @@ Dari folder services/qris-integration-service jalankan:
 
 Unit tests tidak menghubungi BRI dan tidak memakai data transaksi nyata.
 
-## Deployment belum dilakukan
+## Cloudflare staging deployment
 
-Deployment membutuhkan akses akun Cloudflare perusahaan, pembuatan D1, Worker, secret store, DNS/route HTTPS, dan validasi callback BRI. Perubahan repository ini tidak membuat resource Cloudflare.
+Resource staging yang dibuat melalui dashboard:
+- Worker: `berkah-pos-qris-integration` pada subdomain `workers.dev`.
+- D1: `berkah-pos-qris` (region hint Asia Pacific).
+- GitHub Environment: `qris-staging`, dibatasi ke branch `deploy/qris-staging`.
 
-Urutan setelah kontrak BRI diterima: buat D1 dan jalankan migration; deploy Worker pada hostname API; set vars/secrets; uji sandbox untuk token, generate QR, inquiry, callback, duplicate notification, timeout, dan amount mismatch; lakukan audit keamanan/rekonsiliasi; dapatkan approval production BRI; baru hubungkan APK Android.
+Workflow `.github/workflows/qris-staging-deploy.yml`:
+1. Memvalidasi konfigurasi secret/variables tanpa mencetak nilainya.
+2. Menjalankan `npm run check` dan `npm test`.
+3. Membuat `wrangler.toml` sementara di runner dengan Account ID dan D1 ID dari GitHub Environment variables.
+4. Menerapkan migration D1 secara remote menggunakan Wrangler.
+5. Memperbarui Worker yang sudah ada menggunakan Wrangler.
+6. Memverifikasi endpoint `/health`, konektivitas D1, dan keberadaan kelima tabel aplikasi.
+
+Health check mengembalikan HTTP 200 hanya jika D1 dapat diakses dan seluruh tabel aplikasi sudah ada. Health response tidak mengungkap nilai credential.
+
+BRI tetap dinonaktifkan (`BRI_ENVIRONMENT=disabled` dan `BRI_PRODUCTION_ENABLED=false`). Workflow ini tidak menguji pembuatan QR bank, tidak mengirim transaksi ke BRI, dan tidak mengaktifkan transaksi produksi. Callback tetap fail-closed.
+
+GitHub Environment harus berisi:
+- Secret: `CLOUDFLARE_API_TOKEN`.
+- Variables: `CLOUDFLARE_ACCOUNT_ID` dan `CLOUDFLARE_D1_DATABASE_ID`.
+
+Jalankan deployment hanya dari branch `deploy/qris-staging`. Jangan merge PR bootstrap ke `main` sebagai rilis pembayaran. Pengujian BRI sandbox dan persetujuan onboarding tetap menjadi prasyarat sebelum APK dihubungkan.
 
 ## Referensi BRI
 

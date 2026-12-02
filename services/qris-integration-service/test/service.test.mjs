@@ -115,12 +115,70 @@ test("production API stays disabled without explicit production switch", () => {
   assert.equal(briApiConfiguration(env).ready, true);
 });
 
-test("health route reports disabled until BRI configuration is complete", async () => {
+const REQUIRED_HEALTH_TABLES = [
+  "merchants",
+  "merchant_terminals",
+  "pos_api_credentials",
+  "qris_payments",
+  "qris_payment_events"
+];
+
+function fakeD1(tableNames) {
+  return {
+    prepare(sql) {
+      assert.match(sql, /sqlite_master/);
+      return {
+        bind(...names) {
+          assert.deepEqual(names, REQUIRED_HEALTH_TABLES);
+          return {
+            async all() {
+              return { results: tableNames.map(name => ({ name })) };
+            }
+          };
+        }
+      };
+    }
+  };
+}
+
+test("health route fails readiness when D1 is not configured", async () => {
   const response = await handleRequest(new Request("https://qris.example/health"), {});
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 503);
   const body = await response.json();
   assert.equal(body.service, "berkah-pos-qris-integration");
   assert.equal(body.state, "DISABLED");
+  assert.equal(body.databaseConfigured, false);
+  assert.equal(body.databaseAvailable, false);
+  assert.equal(body.databaseSchemaReady, false);
+  assert.equal(body.briApiConfigured, false);
+  assert.equal(body.briCallbackVerifierConfigured, false);
+  assert.equal(body.productionTransactionsEnabled, false);
+});
+
+test("health route reports D1 reachable but not ready when migration tables are missing", async () => {
+  const response = await handleRequest(
+    new Request("https://qris.example/health"),
+    { DB: fakeD1(["merchants", "qris_payments"]) }
+  );
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.equal(body.databaseConfigured, true);
+  assert.equal(body.databaseAvailable, true);
+  assert.equal(body.databaseSchemaReady, false);
+  assert.equal(body.productionTransactionsEnabled, false);
+});
+
+test("health route is ready only when all D1 schema tables exist and BRI remains disabled", async () => {
+  const response = await handleRequest(
+    new Request("https://qris.example/health"),
+    { DB: fakeD1(REQUIRED_HEALTH_TABLES) }
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.state, "DISABLED");
+  assert.equal(body.databaseConfigured, true);
+  assert.equal(body.databaseAvailable, true);
+  assert.equal(body.databaseSchemaReady, true);
   assert.equal(body.briApiConfigured, false);
   assert.equal(body.briCallbackVerifierConfigured, false);
   assert.equal(body.productionTransactionsEnabled, false);
