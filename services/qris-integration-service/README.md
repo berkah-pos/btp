@@ -126,3 +126,6 @@ Urutan setelah kontrak BRI diterima: buat D1 dan jalankan migration; deploy Work
 - Partnership: partnership.briapi@brilian.bri.co.id
 
 Dokumentasi publik: token B2B menggunakan SHA256withRSA atas client_ID|X-TIMESTAMP; Generate QR menggunakan responseCode sukses contoh 2004700 dan referenceNo 12 digit; Inquiry menggunakan responseCode sukses contoh 2005100, serviceCode contoh 17, dan respons amount/currency/terminal/status. Callback notification memiliki endpoint token partner terpisah.
+
+
+**Catatan verifikasi dokumentasi:** contoh SHA-256 di halaman BRI untuk body `{"hello":"world"}` mencantumkan digest `a47a5f14...`, sedangkan SHA-256 standar untuk byte body tersebut adalah `93a23971...`. Implementasi menghitung digest aktual dari body JSON yang diminify. Minta BRI mengonfirmasi contoh string-to-sign/hash ini saat uji sandbox; jangan menyalin digest contoh yang tidak cocok.

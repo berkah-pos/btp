@@ -10,10 +10,10 @@ import { briApiConfiguration, briBaseUrl } from "../src/bri-client.mjs";
 import { sha256Hex, rsaSha256Sign } from "../src/security.mjs";
 
 
-test("SHA-256 body hash matches BRI's published example", async () => {
+test("SHA-256 body hash matches the standard digest for minified JSON", async () => {
   assert.equal(
     await sha256Hex('{"hello":"world"}'),
-    "a47a5f14b3e78b5e3d3f81b1a1468499be964660f818c10adcac792c42709749"
+    "93a23971a914e5eacbf0a8d25154cda309c3c1c72fbb9914d47c60f3cb681588"
   );
 });
 
