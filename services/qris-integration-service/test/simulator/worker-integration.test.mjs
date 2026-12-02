@@ -259,18 +259,16 @@ test("Cancelled and Failed Inquiry statuses map to terminal states", async t => 
   }
 });
 
-test("Refunded status is accepted only after PAID and follows the PAID to REFUNDED transition", async t => {
+test("BRI status 04 Refunded is handled when the first Inquiry observes an already-refunded transaction", async t => {
   await withFixture(t, async fixture => {
     const created = await fixture.createPayment();
     const paymentId = created.body.payment.paymentId;
     const row = fixture.row(paymentId);
-    fixture.simulator.setPaymentStatus(row.bri_reference_no, "00");
-    assert.equal((await fixture.getPayment(paymentId)).body.payment.status, "PAID");
-
     fixture.simulator.setPaymentStatus(row.bri_reference_no, "04");
-    fixture.resetInquiryLock(paymentId);
+
     const refunded = await fixture.getPayment(paymentId);
     assert.equal(refunded.body.payment.status, "REFUNDED");
+    assert.ok((await fixture.events(paymentId)).includes("PAYMENT_STATUS_CONFIRMED_BY_INQUIRY"));
   });
 });
 
