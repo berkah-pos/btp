@@ -33,7 +33,7 @@ on:
         type: boolean
         default: false
       build_qa:
-        description: Build signed side-by-side QA APK (uses the persistent upload keystore)
+        description: Build persistent-signature side-by-side QA APK (requires android-qa Environment secrets)
         required: true
         type: boolean
         default: false
@@ -286,10 +286,11 @@ jobs:
           retention-days: 14
 
   qa-apk:
-    name: Debug-signed QA APK for side-by-side device testing
+    name: Persistent-signature QA APK for side-by-side updates
     needs: quality
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_qa == true }}
     runs-on: ubuntu-24.04
+    environment: android-qa
     timeout-minutes: 25
     permissions:
       contents: read
@@ -298,7 +299,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up JDK 17
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        uses: actions/setup-java@77d5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
           distribution: temurin
           java-version: "17"
@@ -321,15 +322,39 @@ jobs:
           gradle-version: "9.7.0"
           cache-provider: basic
 
-      - name: Build QA APK with isolated debug signing identity
+      - name: Configure persistent QA signing keystore
+        env:
+          ANDROID_QA_KEYSTORE_BASE64: ${{ secrets.ANDROID_QA_KEYSTORE_BASE64 }}
+          ANDROID_QA_STORE_PASSWORD: ${{ secrets.ANDROID_QA_STORE_PASSWORD }}
+          ANDROID_QA_KEY_ALIAS: ${{ secrets.ANDROID_QA_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_QA_KEYSTORE_BASE64" || { echo "::error::Missing ANDROID_QA_KEYSTORE_BASE64 in the android-qa Environment."; exit 1; }
+          test -n "$ANDROID_QA_STORE_PASSWORD" || { echo "::error::Missing ANDROID_QA_STORE_PASSWORD in the android-qa Environment."; exit 1; }
+          test -n "$ANDROID_QA_KEY_ALIAS" || { echo "::error::Missing ANDROID_QA_KEY_ALIAS in the android-qa Environment."; exit 1; }
+          printf '%s' "$ANDROID_QA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/berkah-pos-qa.jks"
+          test -s "$RUNNER_TEMP/berkah-pos-qa.jks"
+          keytool -list -keystore "$RUNNER_TEMP/berkah-pos-qa.jks" -storepass "$ANDROID_QA_STORE_PASSWORD" -alias "$ANDROID_QA_KEY_ALIAS" >/dev/null
+          chmod 600 "$RUNNER_TEMP/berkah-pos-qa.jks"
+          echo "ANDROID_QA_KEYSTORE_PATH=$RUNNER_TEMP/berkah-pos-qa.jks" >> "$GITHUB_ENV"
+
+      - name: Build and verify persistent-signature QA APK
         env:
           ORG_GRADLE_PROJECT_btpSaasUrl: ${{ vars.BTP_SAAS_URL }}
           ORG_GRADLE_PROJECT_btpSupportEmail: ${{ vars.BTP_SUPPORT_EMAIL }}
           ORG_GRADLE_PROJECT_btpApplicationId: ${{ vars.BTP_APPLICATION_ID }}
+          ANDROID_QA_STORE_PASSWORD: ${{ secrets.ANDROID_QA_STORE_PASSWORD }}
+          ANDROID_QA_KEY_ALIAS: ${{ secrets.ANDROID_QA_KEY_ALIAS }}
+          ANDROID_QA_KEY_PASSWORD: ${{ secrets.ANDROID_QA_KEY_PASSWORD }}
+          ANDROID_QA_CERT_SHA256: ${{ vars.ANDROID_QA_CERT_SHA256 }}
         run: |
           set -euo pipefail
+          test -n "$ANDROID_QA_KEY_PASSWORD" || { echo "::error::Missing ANDROID_QA_KEY_PASSWORD in the android-qa Environment."; exit 1; }
           test -s gradle/verification-metadata.xml
-          gradle --no-daemon --dependency-verification=strict assembleQa --console=plain
+          gradle --no-daemon --dependency-verification=strict \
+            -PbtpRequirePersistentQaSigning=true \
+            -PbtpVersionCode="$GITHUB_RUN_NUMBER" \
+            assembleQa --console=plain
           APK="app/build/outputs/apk/qa/app-qa.apk"
           test -s "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$APK"
@@ -337,9 +362,23 @@ jobs:
           APKANALYZER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer -print -quit)"
           test -x "$APKANALYZER"
           test "$("$APKANALYZER" manifest debuggable "$APK")" = "true"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          test "$("$APKANALYZER" manifest version-code "$APK")" = "$GITHUB_RUN_NUMBER"
+          SIGNER_OUTPUT="$RUNNER_TEMP/qa-signer.txt"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK" | tee "$SIGNER_OUTPUT"
+          ACTUAL_CERT_SHA256="$(sed -n 's/.*SHA-256 digest: //p' "$SIGNER_OUTPUT" | head -n 1 | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_CERT_SHA256="$(printf '%s' "$ANDROID_QA_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+          [[ "$EXPECTED_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]] || {
+            echo "::error::Set android-qa Environment variable ANDROID_QA_CERT_SHA256 to the QA certificate SHA-256 fingerprint."
+            exit 1
+          }
+          test "$ACTUAL_CERT_SHA256" = "$EXPECTED_CERT_SHA256" || {
+            echo "::error::QA APK signer fingerprint does not match the pinned persistent QA certificate."
+            exit 1
+          }
           mkdir -p qa-release
           cp "$APK" qa-release/BERKAH-POS-QA.apk
+          printf 'applicationId=id.co.berkahtigaputeri.btp.qa\nversionCode=%s\nsignerCertificateSha256=%s\nsourceCommit=%s\n' \
+            "$GITHUB_RUN_NUMBER" "$ACTUAL_CERT_SHA256" "$GITHUB_SHA" > qa-release/BUILD-METADATA.txt
           sha256sum qa-release/BERKAH-POS-QA.apk > qa-release/SHA256SUMS
 
       - name: Upload signed QA APK
