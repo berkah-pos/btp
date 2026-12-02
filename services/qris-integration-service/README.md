@@ -9,17 +9,17 @@ Backend terpisah untuk menghubungkan BERKAH POS Android dengan BRIAPI QRIS Merch
 Yang disiapkan:
 - Cloudflare Worker sebagai runtime service.
 - Cloudflare D1 untuk mapping merchant, terminal, hash token POS, transaksi QRIS, dan audit event.
-- Kontrak API untuk aplikasi Android.
+- Kontrak API Android untuk membuat QR dan membaca status.
 - Adapter BRIAPI untuk Get Token, Generate QR, dan Inquiry.
 - Autentikasi token POS berbasis SHA-256 hash di D1.
 - Idempotency key untuk mencegah retry membuat QR baru untuk transaksi yang sama.
 - Validasi nominal IDR sebagai integer rupiah.
-- Status PAID hanya setelah kode sukses BRI terverifikasi dan nominal/currency cocok.
-- Callback BRI fail-closed sampai autentikasi callback dikonfirmasi BRI.
-- CI dan unit tests tanpa kredensial bank.
+- Status PAID hanya setelah Inquiry sukses BRI, nomor referensi, terminal, service code, nominal dan currency cocok.
+- Callback selalu fail-closed sampai flow token partner dan signature diverifikasi sesuai kontrak BRI tertulis.
+- CI dengan action dipin ke commit SHA dan unit tests tanpa kredensial bank.
 
 Belum dilakukan:
-- Belum ada BRI credentials, partner ID, channel ID, MID/TID merchant, atau callback key.
+- Belum ada BRI credentials, partner ID, channel ID, MID/TID merchant, atau callback credentials.
 - Belum ada pemanggilan sandbox atau production BRI.
 - Belum ada D1 database, Worker, domain route, atau deployment Cloudflare.
 - Belum ada perubahan APK Android, permission INTERNET, atau skema Room.
@@ -34,12 +34,13 @@ Belum dilakukan:
 5. Backend hanya menyimpan data pembayaran minimum. Produk, stok, pembelian, pembukuan, dashboard, dan predictive intelligence tetap lokal di Room.
 6. Tidak ada endpoint administrasi publik untuk menambahkan MID/TID. Provisioning dilakukan secara terkendali.
 7. Hasil provider yang ambigu tidak dianggap gagal atau lunas otomatis; transaksi tetap PENDING untuk rekonsiliasi.
+8. Production tetap disabled sampai BRI menyetujui integrasi dan perusahaan mengaktifkan production secara eksplisit.
 
 ## Runtime
 
 - Cloudflare Workers dan Cloudflare D1.
 - HTTPS.
-- JavaScript ESM tanpa dependency runtime untuk footprint kecil dan audit mudah.
+- JavaScript ESM tanpa dependency runtime.
 - Node.js 22 untuk pemeriksaan sintaks dan unit tests.
 - Folder ini terisolasi dari build Gradle/Android.
 
@@ -49,14 +50,11 @@ Semua endpoint memakai HTTPS dan JSON.
 
 ### GET /health
 
-Health check yang tidak mengungkap nilai secret atau detail kredensial.
+Health check yang tidak mengungkap nilai secret. BRI_API_CONFIGURED hanya menunjukkan bahwa konfigurasi dasar tersedia, bukan bahwa sandbox BRI telah diuji atau production telah disetujui.
 
 ### POST /v1/payments
 
-Headers:
-- Authorization: Bearer token terminal
-- Content-Type: application/json
-- Idempotency-Key: nilai unik untuk percobaan pembayaran POS
+Headers: Authorization Bearer token terminal; Content-Type application/json; Idempotency-Key unik untuk percobaan pembayaran POS.
 
 Body:
 
@@ -65,30 +63,23 @@ Body:
       "amountIdr": 125000
     }
 
-HTTP 201 berarti QR berhasil dibuat, bukan berarti pembayaran lunas. Status pembayaran tetap PENDING sampai ada konfirmasi dari BRI.
+HTTP 201 berarti QR berhasil dibuat, bukan berarti pembayaran lunas. Status pembayaran tetap PENDING sampai ada konfirmasi dari BRI melalui inquiry yang tervalidasi.
 
 Jika hasil request ke BRI ambigu karena timeout atau respons tidak dikenal, service mengembalikan HTTP 202 dengan reconciliationRequired=true dan tidak otomatis mengirim ulang Generate QR. Ini mencegah QR ganda.
 
 ### GET /v1/payments/{paymentId}
 
-Headers: Authorization: Bearer token terminal.
+Headers: Authorization Bearer token terminal.
 
-Untuk transaksi pending, backend melakukan Inquiry dengan jeda minimal lima detik. Status PAID hanya dipasang jika BRI mengembalikan status 00 dan nilai/currency cocok dengan transaksi.
+Untuk transaksi pending, backend melakukan Inquiry dengan jeda minimal lima detik dan lock compare-and-set untuk membatasi inquiry konkuren. Status PAID hanya dipasang jika responseCode, reference number, service code, terminal, amount dan currency cocok dengan transaksi.
 
 ### POST /webhooks/bri/qris-mpm
 
-Endpoint callback fail-closed sampai BRI mengonfirmasi secara tertulis public key callback, signing identifier, format signature/timestamp, mekanisme Bearer token, serta field referensi transaksi yang konsisten.
-
-Jangan mengaktifkan callback dengan menebak header atau format signature.
+Callback sengaja belum diaktifkan. Dokumentasi BRI memisahkan flow notifikasi dari API merchant untuk membuat QR dan melakukan inquiry. Dokumen notification mencantumkan path callback BRI ke partner /v1.0/qr-dynamic/qr-mpm-notify, endpoint token partner /v1.0/qr-dynamic/token, header Authorization Bearer dan X-SIGNATURE dengan RSA-SHA256 dari BRI, serta referensi transaksi callback yang menyebut originalReferenceNo dan originalPartnerReferenceNo. Keterangan panjang originalPartnerReferenceNo enam digit tidak konsisten dengan contoh payload. Detail arah pemanggilan token, expiry, public key BRI, format timestamp, field reference ID, dan response callback wajib dikonfirmasi dalam onboarding. Route saat ini selalu mengembalikan 503 dan tidak mengubah status transaksi.
 
 ## Struktur D1
 
-Migration terdapat di migrations/0001_initial.sql:
-- merchants
-- merchant_terminals
-- pos_api_credentials
-- qris_payments
-- qris_payment_events
+Migration terdapat di migrations/0001_initial.sql: merchants, merchant_terminals, pos_api_credentials, qris_payments, qris_payment_events.
 
 Token Android disimpan sebagai SHA-256 hash. Token asli hanya diberikan satu kali saat provisioning; jangan menyimpan token mentah di D1.
 
@@ -100,24 +91,18 @@ Salin wrangler.toml.example menjadi wrangler.toml setelah D1 dibuat, lalu isi da
 
 Vars yang wajib dikonfirmasi:
 - BRI_ENVIRONMENT: sandbox atau production.
-- BRI_HMAC_SIGNATURE_ENCODING: hex atau base64. Dokumentasi QRIS menjelaskan algoritma dan string-to-sign, tetapi tidak menyatakan encoding hasil signature.
-- BRI_EXTERNAL_ID_HEADER_NAME: X-EXTERNAL-ID atau ejaan X-EXTRENAL-ID yang tertulis pada dokumentasi Generate QR. Minta BRI mengonfirmasi ejaan yang diterima.
-- BRI_PRODUCTION_ENABLED: harus tetap false selama fase sandbox; true hanya setelah persetujuan produksi BRI dan keputusan go-live perusahaan.
+- BRI_HMAC_SIGNATURE_ENCODING: hex atau base64; dokumentasi publik menyatakan HMAC_SHA512 dan string-to-sign, tetapi tidak menyebut encoding hasil signature.
+- BRI_EXTERNAL_ID_HEADER_NAME: dokumentasi Generate QR/Inquiry menulis X-EXTRENAL-ID, sedangkan dokumentasi notification menulis X-EXTERNAL-ID. Minta BRI mengonfirmasi header untuk setiap API.
+- BRI_QRIS_SERVICE_CODE: dokumentasi memberi contoh 17; pastikan kode aktual dari BRI.
+- BRI_PRODUCTION_ENABLED: tetap false selama fase sandbox; true hanya setelah persetujuan produksi BRI dan keputusan go-live perusahaan.
 
-Secrets yang disediakan lewat Cloudflare secret store:
-- BRI_CLIENT_KEY
-- BRI_CLIENT_SECRET
-- BRI_PRIVATE_KEY_PEM
-- BRI_PARTNER_ID
-- BRI_CHANNEL_ID
-- BRI_QRIS_SERVICE_CODE
-- BRI_CALLBACK_SIGNING_ID
-- BRI_CALLBACK_PUBLIC_KEY_PEM
-- BRI_CALLBACK_BEARER_TOKEN
+Panjang field yang divalidasi oleh adapter berdasarkan dokumentasi publik: X-PARTNER-ID 36 karakter, CHANNEL-ID 5 karakter, serviceCode 2 digit. X-EXTRENAL-ID disebut 36 digit.
 
-Endpoint sandbox/production dipilih oleh adapter dari enum environment. Hostname tidak dapat dikirim oleh user, sehingga bukan input bebas yang dapat membuka jalur SSRF.
+Secrets yang disediakan lewat Cloudflare secret store: BRI_CLIENT_KEY, BRI_CLIENT_SECRET, BRI_PRIVATE_KEY_PEM.
 
-BRI_ENVIRONMENT default disabled. Tidak ada kredensial atau aktivasi production di repository.
+Endpoint sandbox/production dipilih oleh adapter dari enum environment; hostname bukan input bebas dari user sehingga tidak membuka jalur SSRF.
+
+BRI_ENVIRONMENT default disabled. Tidak ada kredensial atau aktivasi production dalam repository.
 
 ## Pemeriksaan lokal
 
@@ -140,8 +125,5 @@ Urutan setelah kontrak BRI diterima: buat D1 dan jalankan migration; deploy Work
 - QRIS MPM Dynamic Notification: https://developers.bri.co.id/id/docs/qris-merchant-presented-mode-mpm-dinamis-notification
 - Partnership: partnership.briapi@brilian.bri.co.id
 
-Dokumentasi publik menyatakan access token memakai SHA256withRSA atas string client_ID|X-TIMESTAMP; Generate QR memakai HMAC_SHA512 atas method, path, token, hash body, dan timestamp; Generate QR meminta partnerReferenceNo, amount, merchantId, terminalId dan mengembalikan qrContent serta referenceNo; Inquiry memakai originalReferenceNo, serviceCode, dan terminalId. Dokumentasi menyebut respons error di luar tabel status dianggap pending dan perlu pengecekan.
+Dokumentasi publik: token B2B menggunakan SHA256withRSA atas client_ID|X-TIMESTAMP; Generate QR menggunakan responseCode sukses contoh 2004700 dan referenceNo 12 digit; Inquiry menggunakan responseCode sukses contoh 2005100, serviceCode contoh 17, dan respons amount/currency/terminal/status. Callback notification memiliki endpoint token partner terpisah.
 
-Dua ketidakkonsistenan dokumentasi perlu konfirmasi tertulis: ejaan header External ID muncul sebagai X-EXTRENAL-ID di halaman Generate QR sedangkan X-EXTERNAL-ID di halaman notifikasi; spesifikasi originalPartnerReferenceNo juga menyebut panjang 6 tetapi contoh payload lebih panjang. Jangan mengubah format referensi atau header sebelum BRI mengonfirmasi kontrak untuk integrator.
-
-Detail callback dan header yang tidak tegas di dokumentasi publik sengaja diperlakukan sebagai blocker onboarding.

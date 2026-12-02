@@ -11,14 +11,15 @@ export function briApiConfiguration(env) {
     "BRI_CLIENT_KEY", "BRI_CLIENT_SECRET", "BRI_PRIVATE_KEY_PEM",
     "BRI_PARTNER_ID", "BRI_CHANNEL_ID", "BRI_QRIS_SERVICE_CODE"
   ]) if (!env[name]) missing.push(name);
+
   if (!["sandbox", "production"].includes(env.BRI_ENVIRONMENT)) missing.push("BRI_ENVIRONMENT");
   if (!["hex", "base64"].includes(env.BRI_HMAC_SIGNATURE_ENCODING)) missing.push("BRI_HMAC_SIGNATURE_ENCODING");
-  if (!["X-EXTERNAL-ID", "X-EXTRENAL-ID"].includes(env.BRI_EXTERNAL_ID_HEADER_NAME)) {
-    missing.push("BRI_EXTERNAL_ID_HEADER_NAME");
-  }
-  if (env.BRI_ENVIRONMENT === "production" && env.BRI_PRODUCTION_ENABLED !== "true") {
-    missing.push("BRI_PRODUCTION_ENABLED");
-  }
+  if (!["X-EXTRENAL-ID", "X-EXTERNAL-ID"].includes(env.BRI_EXTERNAL_ID_HEADER_NAME)) missing.push("BRI_EXTERNAL_ID_HEADER_NAME");
+  if (env.BRI_PARTNER_ID && env.BRI_PARTNER_ID.length !== 36) missing.push("BRI_PARTNER_ID_LENGTH_36");
+  if (env.BRI_CHANNEL_ID && env.BRI_CHANNEL_ID.length !== 5) missing.push("BRI_CHANNEL_ID_LENGTH_5");
+  if (env.BRI_QRIS_SERVICE_CODE && !/^\d{2}$/.test(env.BRI_QRIS_SERVICE_CODE)) missing.push("BRI_QRIS_SERVICE_CODE_TWO_DIGITS");
+  if (env.BRI_ENVIRONMENT === "production" && env.BRI_PRODUCTION_ENABLED !== "true") missing.push("BRI_PRODUCTION_ENABLED");
+
   return { ready: missing.length === 0, missing };
 }
 
@@ -36,9 +37,7 @@ async function hmacSha512(secret, payload, encoding) {
   const signature = new Uint8Array(await crypto.subtle.sign(
     "HMAC", key, new TextEncoder().encode(payload)
   ));
-  if (encoding === "hex") {
-    return Array.from(signature, byte => byte.toString(16).padStart(2, "0")).join("");
-  }
+  if (encoding === "hex") return Array.from(signature, byte => byte.toString(16).padStart(2, "0")).join("");
   if (encoding === "base64") return btoa(String.fromCharCode(...signature));
   throw new Error("Unsupported BRI HMAC signature encoding");
 }
@@ -70,12 +69,14 @@ async function getAccessToken(env) {
   if (!response.ok || typeof payload?.accessToken !== "string") {
     throw new Error("BRI token request was not successful");
   }
+
   const expiresIn = Number.parseInt(payload.expiresIn, 10);
+  const lifetime = Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : 300;
   tokenCache = {
     clientKey: env.BRI_CLIENT_KEY,
     environment: env.BRI_ENVIRONMENT,
     value: payload.accessToken,
-    expiresAt: Date.now() + (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : 300) * 1000
+    expiresAt: Date.now() + lifetime * 1000
   };
   return payload.accessToken;
 }
@@ -86,9 +87,7 @@ async function signedPost(env, path, body, externalId) {
   const bodyText = JSON.stringify(body);
   const bodyHash = await sha256Hex(bodyText);
   const stringToSign = "POST:" + path + ":" + token + ":" + bodyHash + ":" + timestamp;
-  const signature = await hmacSha512(
-    env.BRI_CLIENT_SECRET, stringToSign, env.BRI_HMAC_SIGNATURE_ENCODING
-  );
+  const signature = await hmacSha512(env.BRI_CLIENT_SECRET, stringToSign, env.BRI_HMAC_SIGNATURE_ENCODING);
   const headers = {
     "Authorization": "Bearer " + token,
     "Content-Type": "application/json",
@@ -115,8 +114,7 @@ async function signedPost(env, path, body, externalId) {
 }
 
 export async function generateDynamicQr(env, payment, externalId) {
-  const config = briApiConfiguration(env);
-  if (!config.ready) throw new Error("BRI API is not configured");
+  if (!briApiConfiguration(env).ready) throw new Error("BRI API is not configured");
   const body = {
     partnerReferenceNo: payment.partnerReferenceNo,
     amount: { value: payment.amountIdr.toFixed(2), currency: "IDR" },
@@ -127,8 +125,7 @@ export async function generateDynamicQr(env, payment, externalId) {
 }
 
 export async function inquireDynamicQr(env, payment, externalId) {
-  const config = briApiConfiguration(env);
-  if (!config.ready) throw new Error("BRI API is not configured");
+  if (!briApiConfiguration(env).ready) throw new Error("BRI API is not configured");
   if (!payment.bri_reference_no) throw new Error("BRI reference number is missing");
   const body = {
     originalReferenceNo: payment.bri_reference_no,

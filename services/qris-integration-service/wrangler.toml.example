@@ -3,7 +3,6 @@ main = "src/index.mjs"
 compatibility_date = "2026-12-02"
 workers_dev = true
 
-# Create the D1 database first, then replace with its real database UUID.
 [[d1_databases]]
 binding = "DB"
 database_name = "berkah-pos-qris"
@@ -11,10 +10,7 @@ database_id = "REPLACE_WITH_REAL_CLOUDFLARE_D1_DATABASE_ID"
 migrations_dir = "migrations"
 
 [vars]
-# Keep disabled until BRI onboarding and integration validation are complete.
 BRI_ENVIRONMENT = "disabled"
 BRI_PRODUCTION_ENABLED = "false"
-
-# Set only values confirmed in writing by BRI.
 BRI_HMAC_SIGNATURE_ENCODING = "REPLACE_AFTER_BRI_CONFIRMATION"
 BRI_EXTERNAL_ID_HEADER_NAME = "REPLACE_AFTER_BRI_CONFIRMATION"
