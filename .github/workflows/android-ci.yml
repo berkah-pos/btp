@@ -312,11 +312,21 @@ jobs:
         with:
           gradle-version: "9.7.0"
           cache-provider: basic
-      - name: Confirm checkout, JDK, Android SDK and Gradle actions completed
+      - name: Inspect QA signing bindings after all setup actions
+        env:
+          ANDROID_QA_KEYSTORE_BASE64: ${{ secrets.ANDROID_QA_KEYSTORE_BASE64 }}
+          ANDROID_QA_STORE_PASSWORD: ${{ secrets.ANDROID_QA_STORE_PASSWORD }}
+          ANDROID_QA_KEY_ALIAS: ${{ secrets.ANDROID_QA_KEY_ALIAS }}
+          ANDROID_QA_KEY_PASSWORD: ${{ secrets.ANDROID_QA_KEY_PASSWORD }}
+          ANDROID_QA_CERT_SHA256: ${{ vars.ANDROID_QA_CERT_SHA256 }}
         run: |
+          set -euo pipefail
           java -version
           adb version
           gradle --version
+          for name in ANDROID_QA_KEYSTORE_BASE64 ANDROID_QA_STORE_PASSWORD ANDROID_QA_KEY_ALIAS ANDROID_QA_KEY_PASSWORD ANDROID_QA_CERT_SHA256; do
+            if [ -n "${!name:-}" ]; then echo "$name: configured"; else echo "$name: missing"; fi
+          done
   commit-barcode-dependency-baseline:
     name: Commit generated barcode dependency and Room schema baselines
     if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/android-barcode-scanning' && github.event.pull_request.head.repo.full_name == github.repository }}
