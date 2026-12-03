@@ -12,10 +12,15 @@ data class Product(
     /** Write-only input for initial/baseline valuation; the persisted value is inventoryValueRupiah. */
     val inputAverageCostRupiah: Long? = null
 ) {
-    val averageCostRupiah: Long?
+    /** Nullable current unit HPP derived from exact carrying value; null remains unknown. */
+    val currentUnitCostRupiah: Long?
         get() = inventoryValueRupiah?.let {
             InventoryCostingCalculator.averageCost(it, stockQuantity)
         }
+
+    /** Backward-compatible alias used by the existing product form. */
+    val averageCostRupiah: Long?
+        get() = currentUnitCostRupiah
 }
 
 data class Category(val id: Long = 0, val name: String)
@@ -74,7 +79,8 @@ data class SaleItem(
     val unitCostRupiah: Long? = null,
     val lineDiscountRupiah: Long = 0,
     val lineTaxRupiah: Long = 0,
-    val returnedQuantity: Long = 0
+    val returnedQuantity: Long = 0,
+    val costingUnitBasisSnapshot: String? = null
 )
 
 data class CheckoutLine(val productId: Long, val quantity: Long)
