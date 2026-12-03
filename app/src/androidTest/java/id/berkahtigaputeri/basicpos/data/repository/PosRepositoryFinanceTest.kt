@@ -19,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -120,6 +121,33 @@ class PosRepositoryFinanceTest {
         assertEquals(4_400L, summary.netProfitRupiah)
         assertEquals(0L, summary.unknownCostQuantity)
         assertTrue(summary.isCostComplete)
+    }
+
+    @Test
+    fun optionalExpenseDescriptionAndAuditTimestampsArePersistedAndUpdatedOnVoid() = runBlocking {
+        repository.recordOperatingExpense(
+            OperatingExpense(
+                category = "BIAYA_MASA_DEPAN",
+                description = null,
+                amountRupiah = 1_500L,
+                incurredAtEpochMillis = 123_000L
+            )
+        )
+        val dao = database.posDao()
+        val created = dao.getAllOperatingExpensesForBackup().single()
+        assertEquals("BIAYA_MASA_DEPAN", created.category)
+        assertNull(created.description)
+        assertEquals(1_500L, created.amountRupiah)
+        assertEquals(123_000L, created.incurredAtEpochMillis)
+        assertNotNull(created.createdAtEpochMillis)
+        assertEquals(created.createdAtEpochMillis, created.updatedAtEpochMillis)
+        assertTrue(created.createdAtEpochMillis!! > 0L)
+
+        repository.voidOperatingExpense(created.id)
+        val voided = dao.getAllOperatingExpensesForBackup().single()
+        assertTrue(voided.isVoided)
+        assertNotNull(voided.updatedAtEpochMillis)
+        assertTrue(voided.updatedAtEpochMillis!! >= created.createdAtEpochMillis!!)
     }
 
     @Test
