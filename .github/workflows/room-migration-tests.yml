@@ -260,7 +260,7 @@ jobs:
           name: berkah-pos-phone-screenshots-${{ github.run_number }}
           path: play-store-screenshots/*.png
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 7
 
       - name: Upload Room migration test reports
         if: always()
@@ -271,10 +271,8 @@ jobs:
             app/build/reports/androidTests/connected/
             app/build/outputs/androidTest-results/connected/
             app/build/test-results/
-            app/build/outputs/apk/androidTest/debug/
-            app/build/outputs/apk/debug/
             ${{ runner.temp }}/berkah-pos-emulator-logcat.txt
             ${{ runner.temp }}/berkah-pos-emulator-startup.txt
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 1
 

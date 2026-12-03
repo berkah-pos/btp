@@ -185,7 +185,7 @@ jobs:
           name: berkah-pos-room-v1-ksp-${{ github.run_number }}
           path: room-v1-schema/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
 
       - name: Verify debug APK 16 KB page-size alignment
         run: |
@@ -231,6 +231,7 @@ jobs:
           cat app/build/outputs/bundle/release/SHA256SUMS
 
       - name: Upload unsigned release AAB candidate
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: berkah-pos-aab-candidate-${{ github.run_number }}
@@ -238,7 +239,7 @@ jobs:
             app/build/outputs/bundle/release/app-release.aab
             app/build/outputs/bundle/release/SHA256SUMS
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
 
       - name: Render Google Play listing graphics
         run: |
@@ -261,7 +262,7 @@ jobs:
           name: berkah-pos-play-store-assets-${{ github.run_number }}
           path: play-store-assets/
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 7
 
       - name: Upload debug APK and reports
         if: always()
@@ -269,7 +270,6 @@ jobs:
         with:
           name: berkah-pos-debug-${{ github.run_number }}
           path: |
-            app/build/outputs/apk/debug/*.apk
             app/build/reports/
             app/build/test-results/
             app/schemas/
@@ -280,7 +280,16 @@ jobs:
             gradle/wrapper/gradle-wrapper.jar
             gradle/wrapper/gradle-wrapper.properties
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 3
+
+      - name: Upload main debug APK for short-lived installation
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: berkah-pos-debug-apk-${{ github.run_number }}
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 3
 
   commit-barcode-dependency-baseline:
     name: Commit generated barcode dependency and Room schema baselines
@@ -584,7 +593,7 @@ jobs:
           name: berkah-pos-dependency-baseline-${{ github.run_number }}
           path: ${{ runner.temp }}/dependency-baseline-artifact/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
 
   dependency-baseline:
     name: Commit reviewed dependency verification baseline
@@ -829,9 +838,8 @@ jobs:
           path: |
             app/build/reports/
             app/build/test-results/
-            app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 3
 
   release:
     name: Signed release AAB
@@ -1068,4 +1076,4 @@ jobs:
           name: berkah-pos-release-${{ github.run_number }}
           path: android-release/
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 7

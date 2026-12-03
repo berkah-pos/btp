@@ -169,4 +169,4 @@ jobs:
           name: berkah-pos-qa-${{ github.run_number }}
           path: qa-release/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
