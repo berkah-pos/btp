@@ -2,6 +2,11 @@ package id.berkahtigaputeri.basicpos.data.local
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
+import kotlinx.coroutines.runBlocking
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -115,6 +120,33 @@ class BerkahPosDatabaseMigrationTest {
                 "lineCostRupiah" in tableColumns(migrated, "transaction_items")
             )
             assertTrue(
+                "Migration 5→6 adds the explicit cost-unit basis column.",
+                "costingUnitBasisSnapshot" in tableColumns(migrated, "transaction_items")
+            )
+            assertTrue(
+                "Legacy line cost and basis must both remain unknown.",
+                migrated.query(
+                    "SELECT lineCostRupiah, costingUnitBasisSnapshot FROM transaction_items WHERE id = 40"
+                ).use { cursor ->
+                    cursor.moveToFirst() && cursor.isNull(0) && cursor.isNull(1)
+                }
+            )
+            assertTrue(
+                "Migration 5→6 adds nullable expense audit timestamps.",
+                setOf("createdAtEpochMillis", "updatedAtEpochMillis")
+                    .all { it in tableColumns(migrated, "operating_expenses") }
+            )
+            val descriptionIsNullable = migrated.query("PRAGMA table_info(operating_expenses)").use { cursor ->
+                var nullable = false
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(cursor.getColumnIndexOrThrow("name")) == "description") {
+                        nullable = cursor.getInt(cursor.getColumnIndexOrThrow("notnull")) == 0
+                    }
+                }
+                nullable
+            }
+            assertTrue("Expense description must be nullable.", descriptionIsNullable)
+            assertTrue(
                 "New purchase ledger table must be present after migration.",
                 tableExists(migrated, "inventory_purchases")
             )
@@ -203,7 +235,7 @@ class BerkahPosDatabaseMigrationTest {
         )
 
         // Bring the authentic historical v1 fixture to the exact v3 layout, then stamp the
-        // exported v3 Room identity hash. Opening the v5 Room database must execute 3→4 and 4→5.
+        // exported v3 Room identity hash. Opening the v6 Room database executes 3→4→5→6.
         val versionThree = context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null)
         try {
             versionThree.execSQL("ALTER TABLE products ADD COLUMN barcode TEXT")
@@ -217,12 +249,16 @@ class BerkahPosDatabaseMigrationTest {
         }
 
         val room = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
-            .addMigrations(BerkahPosDatabase.MIGRATION_3_4, BerkahPosDatabase.MIGRATION_4_5)
+            .addMigrations(
+                BerkahPosDatabase.MIGRATION_3_4,
+                BerkahPosDatabase.MIGRATION_4_5,
+                BerkahPosDatabase.MIGRATION_5_6
+            )
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = room.openHelper.writableDatabase
-            assertEquals(5, migrated.version)
+            assertEquals(6, migrated.version)
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM sales_transactions"))
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM transaction_items"))
             assertEquals(25_000L, scalarLong(
@@ -236,9 +272,11 @@ class BerkahPosDatabaseMigrationTest {
                 }
             )
             assertTrue(
-                "Legacy HPP must remain unknown after v3→v5.",
-                migrated.query("SELECT lineCostRupiah FROM transaction_items WHERE id = 40").use {
-                    it.moveToFirst() && it.isNull(0)
+                "Legacy HPP and its unit basis must remain unknown after migration.",
+                migrated.query(
+                    "SELECT lineCostRupiah, costingUnitBasisSnapshot FROM transaction_items WHERE id = 40"
+                ).use { cursor ->
+                    cursor.moveToFirst() && cursor.isNull(0) && cursor.isNull(1)
                 }
             )
             assertEquals(
@@ -277,13 +315,153 @@ class BerkahPosDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migratesRealV5ShapeAndPreservesFinancialRowsWithoutInventingLegacyAuditDates() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val databaseName = "room-v5-profit-migration.db"
+        context.deleteDatabase(databaseName)
+
+        val seed = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
+            .allowMainThreadQueries()
+            .build()
+        val saleId: Long
+        val productId: Long
+        try {
+            val dao = seed.posDao()
+            productId = dao.insertProductAndGetId(
+                ProductEntity(
+                    name = "Produk V5",
+                    sku = "V5-001",
+                    priceRupiah = 1_000L,
+                    stockQuantity = 4L,
+                    updatedAtEpochMillis = 100L,
+                    inventoryValueRupiah = 4_000L
+                )
+            )
+            saleId = dao.insertTransaction(
+                SalesTransactionEntity(
+                    transactionNumber = "BTP-V5-0001",
+                    createdAtEpochMillis = 200L,
+                    subtotalRupiah = 1_000L,
+                    discountRupiah = 0L,
+                    taxRupiah = 0L,
+                    totalRupiah = 1_000L,
+                    paidRupiah = 1_000L,
+                    changeRupiah = 0L
+                )
+            )
+            dao.insertTransactionItems(
+                listOf(
+                    TransactionItemEntity(
+                        transactionId = saleId,
+                        productId = productId,
+                        productNameSnapshot = "Produk V5",
+                        unitPriceRupiah = 500L,
+                        quantity = 2L,
+                        lineTotalRupiah = 1_000L,
+                        lineCostRupiah = 600L,
+                        unitCostRupiah = 300L
+                    )
+                )
+            )
+            dao.insertOperatingExpense(
+                OperatingExpenseEntity(
+                    category = "SEWA",
+                    description = "Sewa toko lama",
+                    amountRupiah = 700L,
+                    incurredAtEpochMillis = 300L,
+                    isVoided = false,
+                    createdAtEpochMillis = 250L,
+                    updatedAtEpochMillis = 250L
+                )
+            )
+        } finally {
+            seed.close()
+        }
+
+        // Reconstruct the exact v5 shape by removing only the two v6 additions from a
+        // Room-generated v6 database. This avoids inventing a Room schema JSON or identity hash.
+        val legacy = SQLiteDatabase.openDatabase(
+            context.getDatabasePath(databaseName).absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READWRITE
+        )
+        try {
+            legacy.beginTransaction()
+            try {
+                legacy.execSQL("ALTER TABLE transaction_items DROP COLUMN costingUnitBasisSnapshot")
+                legacy.execSQL("""
+                    CREATE TABLE operating_expenses_v5 (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        category TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        amountRupiah INTEGER NOT NULL,
+                        incurredAtEpochMillis INTEGER NOT NULL,
+                        isVoided INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                legacy.execSQL("""
+                    INSERT INTO operating_expenses_v5 (
+                        id, category, description, amountRupiah, incurredAtEpochMillis, isVoided
+                    )
+                    SELECT id, category, description, amountRupiah, incurredAtEpochMillis, isVoided
+                    FROM operating_expenses
+                """.trimIndent())
+                legacy.execSQL("DROP TABLE operating_expenses")
+                legacy.execSQL("ALTER TABLE operating_expenses_v5 RENAME TO operating_expenses")
+                legacy.execSQL(
+                    "CREATE INDEX index_operating_expenses_incurredAtEpochMillis " +
+                        "ON operating_expenses(incurredAtEpochMillis)"
+                )
+                legacy.execSQL(
+                    "CREATE INDEX index_operating_expenses_category ON operating_expenses(category)"
+                )
+                legacy.execSQL("DROP TABLE room_master_table")
+                legacy.version = 5
+                legacy.setTransactionSuccessful()
+            } finally {
+                legacy.endTransaction()
+            }
+        } finally {
+            legacy.close()
+        }
+
+        val migratedRoom = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
+            .addMigrations(BerkahPosDatabase.MIGRATION_5_6)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val migrated = migratedRoom.openHelper.writableDatabase
+            assertEquals(6, migrated.version)
+            val dao = migratedRoom.posDao()
+            val retainedProduct = dao.getProductById(productId)
+            assertEquals(4_000L, retainedProduct?.inventoryValueRupiah)
+
+            val retainedLine = dao.getTransactionItems(saleId).single()
+            assertEquals(600L, retainedLine.lineCostRupiah)
+            assertEquals(null, retainedLine.costingUnitBasisSnapshot)
+
+            val retainedExpense = dao.getAllOperatingExpensesForBackup().single()
+            assertEquals("SEWA", retainedExpense.category)
+            assertEquals("Sewa toko lama", retainedExpense.description)
+            assertEquals(700L, retainedExpense.amountRupiah)
+            assertEquals(300L, retainedExpense.incurredAtEpochMillis)
+            assertEquals(null, retainedExpense.createdAtEpochMillis)
+            assertEquals(null, retainedExpense.updatedAtEpochMillis)
+        } finally {
+            migratedRoom.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
     private fun openMigratedDatabase(context: Context, databaseName: String): BerkahPosDatabase =
         Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
             .addMigrations(
                 BerkahPosDatabase.MIGRATION_1_2,
                 BerkahPosDatabase.MIGRATION_2_3,
                 BerkahPosDatabase.MIGRATION_3_4,
-                BerkahPosDatabase.MIGRATION_4_5
+                BerkahPosDatabase.MIGRATION_4_5,
+                BerkahPosDatabase.MIGRATION_5_6
             )
             .allowMainThreadQueries()
             .build()
