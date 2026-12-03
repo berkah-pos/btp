@@ -33,6 +33,29 @@ class ProfitCalculatorTest {
     }
 
     @Test
+    fun completeHppWithoutOperatingExpensesStillProducesProfit() {
+        val result = calculator.calculate(input(
+            lines = listOf(line(id = 1, total = 2_000, cost = 750))
+        ))
+
+        assertEquals(2_000L, result.netSalesRupiah)
+        assertEquals(750L, result.costOfGoodsSoldRupiah)
+        assertEquals(1_250L, result.grossProfitRupiah)
+        assertEquals(0L, result.operatingExpenseRupiah)
+        assertEquals(1_250L, result.estimatedOperatingProfitRupiah)
+    }
+
+    @Test
+    fun percentageRoundingUsesBigDecimalHalfUpToTwoDecimalPlaces() {
+        val result = calculator.calculate(input(
+            lines = listOf(line(id = 1, total = 3L, cost = 2L))
+        ))
+
+        assertEquals("33.33", result.grossMarginPercent?.toPlainString())
+        assertEquals("33.33", result.operatingMarginPercent?.toPlainString())
+    }
+
+    @Test
     fun unknownHppIsNotConvertedToZero() {
         val result = calculator.calculate(input(lines = listOf(line(id = 1, total = 10_000, cost = null))))
         assertEquals(ProfitCalculationStatus.PARTIAL, result.status)
