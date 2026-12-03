@@ -14,9 +14,9 @@
 
 Dokumen kanonis: [Standar Instalasi, Update, Signing, dan Preservasi Data APK QA](QA_APK_SIGNING_AND_DATA_PRESERVATION.md).
 
-- Build QA menggunakan workflow mandiri \`.github/workflows/qa-apk.yml\`, terpisah dari Android CI utama. Workflow selalu mengambil source aplikasi terbaru dari \`main\`.
-- QA Preview wajib memakai application ID \`id.co.berkahtigaputeri.btp.qa.preview\`, JKS persisten dari Environment \`android-qa\`, dan version code yang meningkat berdasarkan nomor run.
-- Artifact \`berkah-pos-qa-<run-number>\` hanya boleh diunggah setelah package ID, version, signature fingerprint, dan 16 KB alignment tervalidasi. Artifact memuat APK, metadata, checksum, dan panduan instalasi.
+- Build QA menggunakan workflow mandiri `.github/workflows/qa-apk.yml`, terpisah dari Android CI utama. Workflow selalu mengambil source aplikasi terbaru dari `main`.
+- QA Preview wajib memakai application ID `id.co.berkahtigaputeri.btp.qa.preview`, JKS persisten dari Environment `android-qa`, dan version code yang meningkat berdasarkan nomor run.
+- Artifact `berkah-pos-qa-<run-number>` hanya boleh diunggah setelah package ID, version, signature fingerprint, dan 16 KB alignment tervalidasi. Artifact memuat APK, metadata, checksum, dan panduan instalasi.
 - Instalasi pertama membuat sandbox QA terpisah. Update berikutnya harus dipasang di atas aplikasi QA Preview yang sama; jangan uninstall atau Clear Data untuk melakukan update.
 - APK QA tidak pernah menggantikan aplikasi produksi dan tidak menggunakan production upload key. Jangan memasukkan data transaksi nyata ke artifact.
 - Contoh validasi pertama yang selesai: [BERKAH POS QA APK Run #6](https://github.com/berkah-pos/btp/actions/runs/47068279632).
