@@ -189,6 +189,39 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Checkout exact Room v5 baseline source for KSP schema export
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 398d800f8b862a82b086ba935f22179a17977019
+          path: room-v5-source
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Generate authentic Room v5 schema using baseline KSP build
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --stacktrace -p room-v5-source :app:kspDebugKotlin --console=plain
+          SCHEMA="room-v5-source/app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/5.json"
+          test -s "$SCHEMA" || {
+            echo "Pinned Room v5 source did not generate the expected KSP schema."
+            exit 1
+          }
+          mkdir -p room-v5-schema
+          cp "$SCHEMA" room-v5-schema/5.json
+          sha256sum room-v5-schema/5.json > room-v5-schema/SHA256SUMS
+          echo "Generated from exact main baseline 398d800f8b862a82b086ba935f22179a17977019"
+
+      - name: Upload authentic Room v5 KSP schema
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: berkah-pos-room-v5-ksp-${{ github.run_number }}
+          path: room-v5-schema/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Verify debug APK 16 KB page-size alignment
         run: |
           set -euo pipefail
