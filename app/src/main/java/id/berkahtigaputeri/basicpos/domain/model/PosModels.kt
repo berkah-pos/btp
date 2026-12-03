@@ -28,6 +28,25 @@ data class StoreProfile(
     val receiptFooter: String? = null
 )
 
+enum class PaymentMethod(val storageValue: String, val label: String) {
+    CASH("CASH", "Tunai"),
+    QRIS_STATIC("QRIS_STATIC", "QRIS Statis");
+
+    companion object {
+        fun fromStorage(value: String): PaymentMethod =
+            entries.firstOrNull { it.storageValue == value } ?: CASH
+    }
+}
+
+data class StaticQrisConfiguration(
+    val enabled: Boolean = false,
+    val merchantName: String = "",
+    val qrImagePath: String? = null
+) {
+    val isConfigured: Boolean
+        get() = merchantName.isNotBlank() && !qrImagePath.isNullOrBlank()
+}
+
 data class SaleSummary(
     val id: Long,
     val transactionNumber: String,
@@ -37,7 +56,10 @@ data class SaleSummary(
     val taxRupiah: Long,
     val totalRupiah: Long,
     val paidRupiah: Long,
-    val changeRupiah: Long
+    val changeRupiah: Long,
+    val paymentMethod: PaymentMethod = PaymentMethod.CASH,
+    val paymentReference: String? = null,
+    val paymentConfirmedAtEpochMillis: Long? = null
 )
 
 data class SaleItem(
@@ -61,7 +83,9 @@ data class CheckoutRequest(
     val lines: List<CheckoutLine>,
     val discountRupiah: Long = 0,
     val taxRupiah: Long = 0,
-    val paidRupiah: Long
+    val paidRupiah: Long,
+    val paymentMethod: PaymentMethod = PaymentMethod.CASH,
+    val paymentReference: String? = null
 )
 
 data class SaleReceipt(
