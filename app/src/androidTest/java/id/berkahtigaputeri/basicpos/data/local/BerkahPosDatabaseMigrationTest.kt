@@ -192,9 +192,9 @@ class BerkahPosDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesRealVersionThreeDatabaseToFourAndPreservesExistingSales() {
+    fun migratesRealVersionThreeDatabaseToFiveAndPreservesExistingSales() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val databaseName = "room-real-v3-to-v4.db"
+        val databaseName = "room-real-v3-to-v5.db"
         createLegacyDatabase(
             context = context,
             databaseName = databaseName,
@@ -203,7 +203,7 @@ class BerkahPosDatabaseMigrationTest {
         )
 
         // Bring the authentic historical v1 fixture to the exact v3 layout, then stamp the
-        // exported v3 Room identity hash. Opening the v4 Room database must execute 3→4 only.
+        // exported v3 Room identity hash. Opening the v5 Room database must execute 3→4 and 4→5.
         val versionThree = context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null)
         try {
             versionThree.execSQL("ALTER TABLE products ADD COLUMN barcode TEXT")
@@ -217,12 +217,12 @@ class BerkahPosDatabaseMigrationTest {
         }
 
         val room = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
-            .addMigrations(BerkahPosDatabase.MIGRATION_3_4)
+            .addMigrations(BerkahPosDatabase.MIGRATION_3_4, BerkahPosDatabase.MIGRATION_4_5)
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = room.openHelper.writableDatabase
-            assertEquals(4, migrated.version)
+            assertEquals(5, migrated.version)
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM sales_transactions"))
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM transaction_items"))
             assertEquals(25_000L, scalarLong(
@@ -230,14 +230,33 @@ class BerkahPosDatabaseMigrationTest {
                 "SELECT lineTotalRupiah FROM transaction_items WHERE id = 40"
             ))
             assertTrue(
-                "Legacy stock value must remain unknown after v3→v4.",
+                "Legacy stock value must remain unknown after v3→v5.",
                 migrated.query("SELECT inventoryValueRupiah FROM products WHERE id = 20").use {
                     it.moveToFirst() && it.isNull(0)
                 }
             )
             assertTrue(
-                "Legacy HPP must remain unknown after v3→v4.",
+                "Legacy HPP must remain unknown after v3→v5.",
                 migrated.query("SELECT lineCostRupiah FROM transaction_items WHERE id = 40").use {
+                    it.moveToFirst() && it.isNull(0)
+                }
+            )
+            assertEquals(
+                "CASH",
+                migrated.query("SELECT paymentMethod FROM sales_transactions WHERE id = 30").use {
+                    assertTrue(it.moveToFirst())
+                    it.getString(0)
+                }
+            )
+            assertTrue(
+                "Historical transactions must not acquire a payment reference.",
+                migrated.query("SELECT paymentReference FROM sales_transactions WHERE id = 30").use {
+                    it.moveToFirst() && it.isNull(0)
+                }
+            )
+            assertTrue(
+                "Historical transactions must not acquire a QRIS confirmation timestamp.",
+                migrated.query("SELECT paymentConfirmedAtEpochMillis FROM sales_transactions WHERE id = 30").use {
                     it.moveToFirst() && it.isNull(0)
                 }
             )
@@ -263,7 +282,8 @@ class BerkahPosDatabaseMigrationTest {
             .addMigrations(
                 BerkahPosDatabase.MIGRATION_1_2,
                 BerkahPosDatabase.MIGRATION_2_3,
-                BerkahPosDatabase.MIGRATION_3_4
+                BerkahPosDatabase.MIGRATION_3_4,
+                BerkahPosDatabase.MIGRATION_4_5
             )
             .allowMainThreadQueries()
             .build()

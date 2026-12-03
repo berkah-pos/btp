@@ -251,6 +251,9 @@ class PosBackupService(
         .put("storeAddressSnapshot", storeAddressSnapshot ?: JSONObject.NULL)
         .put("storePhoneSnapshot", storePhoneSnapshot ?: JSONObject.NULL)
         .put("receiptFooterSnapshot", receiptFooterSnapshot ?: JSONObject.NULL)
+        .put("paymentMethod", paymentMethod)
+        .put("paymentReference", paymentReference ?: JSONObject.NULL)
+        .put("paymentConfirmedAtEpochMillis", paymentConfirmedAtEpochMillis ?: JSONObject.NULL)
 
     private fun TransactionItemEntity.toJson() = JSONObject()
         .put("id", id).put("transactionId", transactionId)
@@ -297,7 +300,10 @@ class PosBackupService(
         storeOwnerSnapshot = optionalString("storeOwnerSnapshot"),
         storeAddressSnapshot = optionalString("storeAddressSnapshot"),
         storePhoneSnapshot = optionalString("storePhoneSnapshot"),
-        receiptFooterSnapshot = optionalString("receiptFooterSnapshot")
+        receiptFooterSnapshot = optionalString("receiptFooterSnapshot"),
+        paymentMethod = optionalString("paymentMethod") ?: "CASH",
+        paymentReference = optionalString("paymentReference"),
+        paymentConfirmedAtEpochMillis = optionalLong("paymentConfirmedAtEpochMillis")
     )
 
     private fun JSONObject.toTransactionItem() = TransactionItemEntity(
@@ -450,9 +456,9 @@ class PosBackupService(
 
     companion object {
         private const val FORMAT_NAME = "BERKAH_POS_BACKUP"
-        private const val SCHEMA_VERSION = 5
-        // Versions 2-4 predate inventory, purchasing, expense, and sales-return ledgers.
-        private val SUPPORTED_SCHEMA_VERSIONS = setOf(2L, 3L, 4L, SCHEMA_VERSION.toLong())
+        private const val SCHEMA_VERSION = 6
+        // Versions 2-4 predate finance ledgers; version 5 transactions predate payment metadata.
+        private val SUPPORTED_SCHEMA_VERSIONS = setOf(2L, 3L, 4L, 5L, SCHEMA_VERSION.toLong())
         private const val MAX_BACKUP_BYTES = 25 * 1024 * 1024
         private const val MAX_CATEGORIES = 5_000
         private const val MAX_PRODUCTS = 50_000

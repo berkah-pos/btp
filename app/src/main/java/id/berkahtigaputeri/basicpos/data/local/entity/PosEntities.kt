@@ -1,5 +1,6 @@
 package id.berkahtigaputeri.basicpos.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -73,7 +74,10 @@ data class SalesTransactionEntity(
     val storeOwnerSnapshot: String? = null,
     val storeAddressSnapshot: String? = null,
     val storePhoneSnapshot: String? = null,
-    val receiptFooterSnapshot: String? = null
+    val receiptFooterSnapshot: String? = null,
+    @ColumnInfo(defaultValue = "'CASH'") val paymentMethod: String = "CASH",
+    val paymentReference: String? = null,
+    val paymentConfirmedAtEpochMillis: Long? = null
 )
 
 @Entity(

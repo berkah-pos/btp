@@ -131,6 +131,12 @@ fun TransactionsScreen(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(sale.transactionNumber, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "Metode pembayaran: ${sale.paymentMethod.label}" +
+                                        (sale.paymentReference?.let { " • Ref. $it" } ?: ""),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -287,6 +293,13 @@ private fun ReceiptDetails(receipt: SaleReceipt) {
         storeProfile?.phoneNumber?.takeIf(String::isNotBlank)?.let { Text(it) }
         Text(receipt.sale.transactionNumber, style = MaterialTheme.typography.labelLarge)
         Text(formatTransactionDate(receipt.sale.createdAtEpochMillis))
+        Text("Metode pembayaran: ${receipt.sale.paymentMethod.label}")
+        receipt.sale.paymentReference?.takeIf(String::isNotBlank)?.let {
+            Text("Referensi BRI: $it")
+        }
+        receipt.sale.paymentConfirmedAtEpochMillis?.let {
+            Text("Dikonfirmasi kasir: ${formatTransactionDate(it)}")
+        }
         Spacer(modifier = Modifier.height(4.dp))
         receipt.items.forEach { item ->
             val itemTag = item.sku ?: item.productId?.toString() ?: "unknown"
@@ -347,6 +360,11 @@ private fun buildReceiptText(receipt: SaleReceipt): String = buildString {
     storeProfile?.phoneNumber?.takeIf(String::isNotBlank)?.let { appendLine(it) }
     appendLine(receipt.sale.transactionNumber)
     appendLine(formatTransactionDate(receipt.sale.createdAtEpochMillis))
+    appendLine("Metode pembayaran: ${receipt.sale.paymentMethod.label}")
+    receipt.sale.paymentReference?.takeIf(String::isNotBlank)?.let { appendLine("Referensi BRI: $it") }
+    receipt.sale.paymentConfirmedAtEpochMillis?.let {
+        appendLine("Dikonfirmasi kasir: ${formatTransactionDate(it)}")
+    }
     appendLine("------------------------------")
     receipt.items.forEach { item ->
         appendLine(item.productName)

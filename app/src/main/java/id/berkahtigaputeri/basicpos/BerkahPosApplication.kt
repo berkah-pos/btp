@@ -35,7 +35,8 @@ open class BerkahPosApplication : Application() {
             .addMigrations(
                 BerkahPosDatabase.MIGRATION_1_2,
                 BerkahPosDatabase.MIGRATION_2_3,
-                BerkahPosDatabase.MIGRATION_3_4
+                BerkahPosDatabase.MIGRATION_3_4,
+                BerkahPosDatabase.MIGRATION_4_5
             )
             .build()
 
@@ -49,7 +50,8 @@ open class BerkahPosApplication : Application() {
             .addMigrations(
                 BerkahPosDatabase.MIGRATION_1_2,
                 BerkahPosDatabase.MIGRATION_2_3,
-                BerkahPosDatabase.MIGRATION_3_4
+                BerkahPosDatabase.MIGRATION_3_4,
+                BerkahPosDatabase.MIGRATION_4_5
             )
             .build()
 

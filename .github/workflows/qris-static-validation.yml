@@ -1,0 +1,107 @@
+name: QRIS Static Validation
+
+on:
+  push:
+    branches:
+      - feat/qris-static-offline-first
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - ".github/workflows/qris-static-validation.yml"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qris-static-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Unit tests, lint, debug build, and Room schema export
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: 15859902
+          packages: "platform-tools build-tools;36.0.0"
+
+      - name: Install Android 37.1 platform
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-37.1" --channel=0
+          test -s "$ANDROID_SDK_ROOT/platforms/android-37.1/android.jar"
+
+      - name: Set up Gradle 9.7.0
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: "9.7.0"
+          cache-provider: basic
+
+      - name: Bootstrap verified Gradle wrapper
+        run: |
+          set -euo pipefail
+          BOOTSTRAP_DIR="$RUNNER_TEMP/wrapper-bootstrap"
+          mkdir -p "$BOOTSTRAP_DIR"
+          : > "$BOOTSTRAP_DIR/settings.gradle"
+          : > "$BOOTSTRAP_DIR/build.gradle"
+          (
+            cd "$BOOTSTRAP_DIR"
+            gradle --no-daemon wrapper --gradle-version 9.7.0 --distribution-type bin \
+              --gradle-distribution-sha256-sum 84fbba45c7f4c64abc77460e1c00f541e9f960e3c7ed2538f1ede19eacd873ae
+          )
+          install -D "$BOOTSTRAP_DIR/gradlew" "$GITHUB_WORKSPACE/gradlew"
+          install -D "$BOOTSTRAP_DIR/gradle/wrapper/gradle-wrapper.jar" "$GITHUB_WORKSPACE/gradle/wrapper/gradle-wrapper.jar"
+          install -D "$BOOTSTRAP_DIR/gradle/wrapper/gradle-wrapper.properties" "$GITHUB_WORKSPACE/gradle/wrapper/gradle-wrapper.properties"
+          chmod +x gradlew
+          echo "7a9ce74cff467ca1bf60a4fcd9f05185acceda4d0f382434d393e17864262c5d  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --status
+
+      - name: Run strict unit tests, lint, and debug compilation
+        run: |
+          set -euo pipefail
+          test -s gradle/verification-metadata.xml
+          ./gradlew --no-daemon --dependency-verification=strict \
+            testDebugUnitTest lintDebug assembleDebug compileDebugAndroidTestKotlin kspDebugKotlin \
+            --console=plain
+
+      - name: Validate exported Room v5 schema
+        run: |
+          set -euo pipefail
+          SCHEMA="app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/5.json"
+          test -s "$SCHEMA"
+          python3 - "$SCHEMA" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as f:
+              schema = json.load(f)
+          assert schema["database"]["version"] == 5
+          table = next(t for t in schema["database"]["entities"] if t["tableName"] == "sales_transactions")
+          columns = {field["columnName"] for field in table["fields"]}
+          assert {"paymentMethod", "paymentReference", "paymentConfirmedAtEpochMillis"} <= columns
+          print("Room v5 schema contains all QRIS payment metadata columns.")
+          PY
+
+      - name: Upload validation reports and Room schema
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qris-static-validation-${{ github.run_number }}
+          path: |
+            app/schemas/
+            app/build/reports/
+            app/build/test-results/
+          if-no-files-found: warn
+          retention-days: 14

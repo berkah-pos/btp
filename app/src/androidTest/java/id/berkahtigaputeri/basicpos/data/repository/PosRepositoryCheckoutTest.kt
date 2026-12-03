@@ -10,6 +10,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.StoreProfileEntity
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutLine
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
 import id.berkahtigaputeri.basicpos.domain.model.Product
+import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -277,6 +278,58 @@ class PosRepositoryCheckoutTest {
         )
         assertEquals(0L, dao.getProductById(product.id)?.stockQuantity)
         assertEquals(1L, dao.observeTransactionCount().first())
+    }
+
+    @Test
+    fun qrisStaticCheckoutWithoutCashierConfirmationIsRejectedWithoutChangingStock() = runBlocking {
+        val dao = database.posDao()
+        val product = insertProduct("Kopi Belum Dibayar", "QRIS-UNPAID", 4_000, 3)
+
+        val outcome = runCatching {
+            repository.checkout(
+                CheckoutRequest(
+                    lines = listOf(CheckoutLine(productId = product.id, quantity = 1)),
+                    paidRupiah = 4_000,
+                    paymentMethod = PaymentMethod.QRIS_STATIC,
+                    paymentConfirmedByCashier = false
+                )
+            )
+        }
+
+        assertTrue("Unconfirmed QRIS must be rejected.", outcome.isFailure)
+        assertEquals(3L, dao.getProductById(product.id)?.stockQuantity)
+        assertEquals(0L, dao.observeTransactionCount().first())
+    }
+
+    @Test
+    fun qrisStaticCheckoutStoresManualConfirmationAndUsesExactPaidAmount() = runBlocking {
+        val dao = database.posDao()
+        val product = insertProduct("Teh QRIS", "QRIS-01", 2_500, 5)
+
+        val receipt = repository.checkout(
+            CheckoutRequest(
+                lines = listOf(CheckoutLine(productId = product.id, quantity = 2)),
+                paidRupiah = 5_000,
+                paymentMethod = PaymentMethod.QRIS_STATIC,
+                paymentReference = "  BRI-REF-123  ",
+                paymentConfirmedByCashier = true
+            )
+        )
+
+        assertEquals(PaymentMethod.QRIS_STATIC, receipt.sale.paymentMethod)
+        assertEquals("BRI-REF-123", receipt.sale.paymentReference)
+        assertNotNull(receipt.sale.paymentConfirmedAtEpochMillis)
+        assertEquals(receipt.sale.createdAtEpochMillis, receipt.sale.paymentConfirmedAtEpochMillis)
+        assertEquals(5_000L, receipt.sale.totalRupiah)
+        assertEquals(5_000L, receipt.sale.paidRupiah)
+        assertEquals(0L, receipt.sale.changeRupiah)
+        assertEquals(3L, dao.getProductById(product.id)?.stockQuantity)
+
+        val stored = dao.getTransactionById(receipt.sale.id)
+        assertNotNull(stored)
+        assertEquals("QRIS_STATIC", stored?.paymentMethod)
+        assertEquals("BRI-REF-123", stored?.paymentReference)
+        assertEquals(receipt.sale.paymentConfirmedAtEpochMillis, stored?.paymentConfirmedAtEpochMillis)
     }
 
     private suspend fun insertProduct(

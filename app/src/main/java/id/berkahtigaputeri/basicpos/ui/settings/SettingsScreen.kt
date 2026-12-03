@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -44,6 +45,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import id.berkahtigaputeri.basicpos.domain.model.StoreProfile
+import id.berkahtigaputeri.basicpos.ui.payment.LocalQrisImage
 
 private enum class LegalDocument { PRIVACY, TERMS }
 
@@ -63,10 +65,12 @@ fun SettingsScreen(
     val saving by viewModel.isSaving.collectAsState()
     val backupBusy by viewModel.isBackupBusy.collectAsState()
     val lowStockThreshold by viewModel.lowStockThreshold.collectAsState()
+    val staticQris by viewModel.staticQrisConfiguration.collectAsState()
     val uriHandler = LocalUriHandler.current
 
     var showRestoreConfirmation by remember { mutableStateOf(false) }
     var showDemoResetConfirmation by remember { mutableStateOf(false) }
+    var showQrisEnableConfirmation by remember { mutableStateOf(false) }
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -76,6 +80,12 @@ fun SettingsScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) viewModel.restoreBackup(uri)
+    }
+    var qrisMerchantName by remember { mutableStateOf("") }
+    val qrisImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.saveStaticQris(uri, qrisMerchantName)
     }
 
     var storeName by remember { mutableStateOf("") }
@@ -90,6 +100,10 @@ fun SettingsScreen(
 
     LaunchedEffect(lowStockThreshold) {
         lowStockThresholdText = lowStockThreshold.toString()
+    }
+
+    LaunchedEffect(staticQris.merchantName) {
+        qrisMerchantName = staticQris.merchantName
     }
 
     LaunchedEffect(profile) {
@@ -187,6 +201,97 @@ fun SettingsScreen(
                         ) {
                             Text("Mulai demonstrasi AI Insight")
                         }
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Pembayaran QRIS Statis", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (isDemoMode) {
+                            "Pembayaran QRIS nyata dinonaktifkan selama mode demonstrasi. Gunakan data sintetis hanya untuk menguji alur POS."
+                        } else {
+                            "Gunakan satu QRIS MPM Statis resmi dari BRI. Pelanggan memasukkan nominal transaksi pada aplikasi pembayaran mereka."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (isDemoMode) {
+                        Text(
+                            "Keluar dari mode demo untuk mengatur QRIS merchant.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = qrisMerchantName,
+                            onValueChange = { qrisMerchantName = it.take(100) },
+                            modifier = Modifier.fillMaxWidth().testTag("settings.qris.merchant"),
+                            singleLine = true,
+                            enabled = !saving && !backupBusy,
+                            label = { Text("Nama merchant sesuai registrasi BRI") }
+                        )
+                        OutlinedButton(
+                            onClick = { qrisImageLauncher.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
+                            modifier = Modifier.fillMaxWidth().testTag("settings.qris.upload"),
+                            enabled = !saving && !backupBusy && qrisMerchantName.isNotBlank()
+                        ) {
+                            Text(if (staticQris.isConfigured) "Ganti QRIS resmi merchant" else "Unggah QRIS resmi merchant")
+                        }
+                        staticQris.qrImagePath?.let { imagePath ->
+                            LocalQrisImage(
+                                imagePath = imagePath,
+                                contentDescription = "QRIS Statis merchant ${staticQris.merchantName}",
+                                modifier = Modifier.fillMaxWidth(),
+                                testTag = "settings.qris.preview"
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Aktifkan QRIS di Kasir", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    when {
+                                        !staticQris.isConfigured -> "Unggah gambar QRIS dan nama merchant terlebih dahulu."
+                                        staticQris.enabled -> "QRIS Statis tersedia sebagai metode pembayaran."
+                                        else -> "QRIS tersimpan tetapi belum tersedia di Kasir."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = staticQris.enabled && staticQris.isConfigured,
+                                onCheckedChange = { enabled ->
+                                    if (enabled) {
+                                        showQrisEnableConfirmation = true
+                                    } else {
+                                        viewModel.setStaticQrisEnabled(false)
+                                    }
+                                },
+                                enabled = !saving && !backupBusy && staticQris.isConfigured
+                            )
+                        }
+                        if (staticQris.isConfigured) {
+                            TextButton(
+                                onClick = viewModel::removeStaticQris,
+                                enabled = !saving && !backupBusy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Hapus QRIS dari perangkat")
+                            }
+                        }
+                        Text(
+                            "File disimpan hanya pada perangkat ini. BERKAH POS tidak menghubungi BRI dan tidak memverifikasi pembayaran otomatis. Setelah pelanggan membayar, periksa transaksi berhasil pada kanal resmi merchant BRI sebelum menekan konfirmasi di Kasir. Screenshot pelanggan bukan bukti dana diterima.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
                     }
                 }
             }
@@ -351,7 +456,7 @@ fun SettingsScreen(
 
             Text("Backup dan pemulihan", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Cadangan mencakup profil toko, kategori, produk, stok, transaksi, rincian struk, dan ambang stok rendah. File JSON tidak dienkripsi oleh aplikasi; simpan di lokasi yang aman.",
+                "Cadangan mencakup profil toko, kategori, produk, stok, transaksi, rincian struk, dan ambang stok rendah. QRIS Statis disimpan terpisah di perangkat ini dan perlu diunggah ulang pada perangkat baru. File JSON tidak dienkripsi oleh aplikasi; simpan di lokasi yang aman.",
                 style = MaterialTheme.typography.bodyMedium
             )
             Button(
@@ -508,6 +613,33 @@ Alamat korespondensi tidak dipublikasikan pada halaman kontak resmi. Gunakan ema
             }
         )
         null -> Unit
+    }
+
+    if (showQrisEnableConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showQrisEnableConfirmation = false },
+            title = { Text("Verifikasi QRIS merchant") },
+            text = {
+                Text(
+                    "Sebelum QRIS tersedia di Kasir, pastikan gambar yang diunggah adalah QRIS Statis resmi yang diterbitkan BRI untuk usaha ini, nama merchant pada QR cocok dengan nama yang terdaftar, dan dana masuk ke rekening merchant yang benar. BERKAH POS hanya menyimpan serta menampilkan gambar; aplikasi tidak membaca atau memverifikasi identitas QR maupun status pembayaran."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showQrisEnableConfirmation = false
+                        viewModel.setStaticQrisEnabled(true)
+                    }
+                ) {
+                    Text("Saya sudah memeriksa QRIS")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showQrisEnableConfirmation = false }) {
+                    Text("Periksa lagi")
+                }
+            }
+        )
     }
 
     if (showDemoResetConfirmation) {

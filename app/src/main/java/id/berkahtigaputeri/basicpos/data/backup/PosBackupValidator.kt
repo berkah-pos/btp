@@ -75,6 +75,18 @@ internal object PosBackupValidator {
                 ) &&
                 sale.paidRupiah >= sale.totalRupiah &&
                 sale.changeRupiah == sale.paidRupiah - sale.totalRupiah &&
+                sale.paymentMethod in setOf("CASH", "QRIS_STATIC") &&
+                (sale.paymentReference == null ||
+                    (sale.paymentReference.isNotBlank() && sale.paymentReference.length <= 100)) &&
+                when (sale.paymentMethod) {
+                    "CASH" -> sale.paymentReference == null &&
+                        sale.paymentConfirmedAtEpochMillis == null
+                    "QRIS_STATIC" -> sale.paidRupiah == sale.totalRupiah &&
+                        sale.changeRupiah == 0L &&
+                        sale.paymentConfirmedAtEpochMillis != null &&
+                        sale.paymentConfirmedAtEpochMillis >= sale.createdAtEpochMillis
+                    else -> false
+                } &&
                 (sale.storeNameSnapshot == null || sale.storeNameSnapshot.isNotBlank()) &&
                 (sale.storeNameSnapshot != null ||
                     listOf(

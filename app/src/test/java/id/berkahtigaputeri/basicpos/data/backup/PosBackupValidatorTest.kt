@@ -90,6 +90,42 @@ class PosBackupValidatorTest {
     }
 
     @Test
+    fun acceptsQrisStaticSaleWithManualMerchantConfirmation() {
+        val qrisTransaction = transaction.copy(
+            paidRupiah = transaction.totalRupiah,
+            changeRupiah = 0L,
+            paymentMethod = "QRIS_STATIC",
+            paymentReference = "BRI-REF-001",
+            paymentConfirmedAtEpochMillis = transaction.createdAtEpochMillis
+        )
+        PosBackupValidator.validate(
+            profile,
+            listOf(category),
+            listOf(product),
+            listOf(qrisTransaction),
+            listOf(item)
+        )
+    }
+
+    @Test
+    fun rejectsQrisStaticSaleWithoutManualConfirmationTimestamp() {
+        val unconfirmedTransaction = transaction.copy(
+            paidRupiah = transaction.totalRupiah,
+            changeRupiah = 0L,
+            paymentMethod = "QRIS_STATIC"
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            PosBackupValidator.validate(
+                profile,
+                listOf(category),
+                listOf(product),
+                listOf(unconfirmedTransaction),
+                listOf(item)
+            )
+        }
+    }
+
+    @Test
     fun rejectsProductWithUnknownCategory() {
         assertThrows(IllegalArgumentException::class.java) {
             PosBackupValidator.validate(
