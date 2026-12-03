@@ -10,6 +10,17 @@
 - Workflow dibatasi permission `contents: read`; secret hanya tersedia di job release melalui Environment.
 - Build tidak pernah memublikasikan otomatis ke Google Play.
 
+## Standard instalasi dan update APK QA Preview
+
+Dokumen kanonis: [Standar Instalasi, Update, Signing, dan Preservasi Data APK QA](QA_APK_SIGNING_AND_DATA_PRESERVATION.md).
+
+- Build QA menggunakan workflow mandiri `.github/workflows/qa-apk.yml`, terpisah dari Android CI utama. Workflow selalu mengambil source aplikasi terbaru dari `main`.
+- QA Preview wajib memakai application ID `id.co.berkahtigaputeri.btp.qa.preview`, JKS persisten dari Environment `android-qa`, dan version code yang meningkat berdasarkan nomor run.
+- Artifact `berkah-pos-qa-<run-number>` hanya boleh diunggah setelah package ID, version, signature fingerprint, dan 16 KB alignment tervalidasi. Artifact memuat APK, metadata, checksum, dan panduan instalasi.
+- Instalasi pertama membuat sandbox QA terpisah. Update berikutnya harus dipasang di atas aplikasi QA Preview yang sama; jangan uninstall atau Clear Data untuk melakukan update.
+- APK QA tidak pernah menggantikan aplikasi produksi dan tidak menggunakan production upload key. Jangan memasukkan data transaksi nyata ke artifact.
+- Contoh validasi pertama yang selesai: [BERKAH POS QA APK Run #6](https://github.com/berkah-pos/btp/actions/runs/47068279632).
+
 ## Latest audit checkpoint — 28 November 2026
 
 **Android CI [run #125](https://github.com/berkah-pos/btp/actions/runs/46083906927)** completed successfully on source head `1eda0369eedb3d88cff9ba7c3a077cebb24ce8c5`:
