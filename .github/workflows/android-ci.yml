@@ -4,12 +4,14 @@ on:
   push:
     branches:
       - main
+      - qa-build
     paths:
       - "app/**"
       - "gradle/**"
       - "scripts/**"
       - "docs/store-assets/**"
       - ".github/workflows/android-ci.yml"
+      - ".github/qa-build-trigger.txt"
       - "build.gradle.kts"
       - "settings.gradle.kts"
       - "gradle.properties"
@@ -288,7 +290,7 @@ jobs:
   qa-apk:
     name: Persistent-signature QA APK for side-by-side updates
     needs: quality
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_qa == true }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.build_qa == true && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/qa-build') }}
     runs-on: ubuntu-24.04
     environment: android-qa
     timeout-minutes: 25
