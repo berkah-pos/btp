@@ -193,8 +193,9 @@ ksp {
  * same versioned schema; otherwise parallel KSP workers can observe a zero-byte file.
  */
 tasks.configureEach {
-    if (name == "kspReleaseKotlin") {
-        mustRunAfter("kspDebugKotlin")
+    when (name) {
+        "kspReleaseKotlin" -> mustRunAfter("kspDebugKotlin")
+        "kspQaKotlin" -> mustRunAfter("kspDebugKotlin", "kspReleaseKotlin")
     }
 }
 

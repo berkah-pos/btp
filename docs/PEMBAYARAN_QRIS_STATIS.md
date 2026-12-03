@@ -40,3 +40,9 @@ Tidak ada transaksi QRIS atau pengurangan stok yang disimpan jika konfirmasi kas
 - Metadata transaksi baru: `paymentMethod`, `paymentReference`, dan `paymentConfirmedAtEpochMillis`.
 - Format backup dinaikkan ke versi 6. Backup lama tetap didukung; konfigurasi gambar QR merchant tetap device-local dan harus diunggah ulang pada perangkat tujuan.
 - Manifest Android tidak menambahkan permission `INTERNET`.
+
+## Validasi simulasi UI QRIS
+
+POS/Room instrumentation test pada API 36 menjalankan dua test repository QRIS: checkout ditolak tanpa konfirmasi kasir dan checkout diterima hanya dengan nominal persis serta konfirmasi manual. Test UI tambahan menggunakan gambar visual dummy non-scannable yang dibuat saat test, konfigurasi DataStore lokal, nominal tagihan, status tombol sebelum/sesudah konfirmasi, dan metadata struk.
+
+Gambar fixture tersebut **bukan QRIS payload, bukan QR merchant BRI, dan tidak dapat menerima pembayaran**. Test ini hanya mensimulasikan integrasi layar dan penyimpanan lokal. Uji merchant nyata tetap harus menggunakan QRIS MPM Statis resmi yang diterbitkan BRI untuk merchant BERKAH TIGA PUTERI, lalu memeriksa transaksi masuk pada kanal merchant BRI resmi sebelum kasir mengonfirmasi transaksi. Tidak ada test atau screenshot aplikasi yang dapat menggantikan konfirmasi settlement tersebut.
