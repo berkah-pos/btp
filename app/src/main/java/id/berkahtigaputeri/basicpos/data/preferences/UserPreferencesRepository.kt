@@ -52,7 +52,7 @@ class UserPreferencesRepository(
             StaticQrisConfiguration(
                 enabled = preferences[staticQrisEnabledKey] ?: false,
                 merchantName = preferences[staticQrisMerchantNameKey].orEmpty(),
-                qrImagePath = imageFile?.takeIf(File::isFile)?.absolutePath
+                qrImagePath = imageFile?.takeIf { it.isFile }?.absolutePath
             )
         }
 
