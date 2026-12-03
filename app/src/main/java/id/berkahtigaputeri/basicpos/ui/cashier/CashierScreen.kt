@@ -16,6 +16,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,6 +43,8 @@ import androidx.compose.ui.semantics.semantics
 import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.Product
+import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
+import id.berkahtigaputeri.basicpos.ui.payment.LocalQrisImage
 import id.berkahtigaputeri.basicpos.ui.barcode.BarcodeScannerDialog
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -55,6 +58,7 @@ fun CashierScreen(
     val message by viewModel.message.collectAsState()
     val receipt by viewModel.receipt.collectAsState()
     val isSubmitting by viewModel.isSubmitting.collectAsState()
+    val staticQris by viewModel.staticQrisConfiguration.collectAsState()
     val cartHasCurrentStock = cart.all { it.product.stockQuantity >= it.quantity }
     val keyboardController = LocalSoftwareKeyboardController.current
     var showBarcodeScanner by remember { mutableStateOf(false) }
@@ -62,6 +66,17 @@ fun CashierScreen(
     var discountText by remember { mutableStateOf("0") }
     var taxText by remember { mutableStateOf("0") }
     var paidText by remember { mutableStateOf("") }
+    var paymentReferenceText by remember { mutableStateOf("") }
+    var paymentMethod by remember { mutableStateOf(PaymentMethod.CASH) }
+    var qrisPaymentVerified by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(staticQris.enabled, staticQris.isConfigured) {
+        if (!staticQris.enabled || !staticQris.isConfigured) {
+            paymentMethod = PaymentMethod.CASH
+            paymentReferenceText = ""
+            qrisPaymentVerified = false
+        }
+    }
 
     val subtotal = remember(cart) {
         runCatching {
@@ -88,7 +103,10 @@ fun CashierScreen(
             }.getOrNull()
         }
     }
-    val paid = paidText.toLongOrNull()
+    androidx.compose.runtime.LaunchedEffect(total, cart) {
+        qrisPaymentVerified = false
+    }
+    val paid = if (paymentMethod == PaymentMethod.QRIS_STATIC) total else paidText.toLongOrNull()
     val change = if (total != null && paid != null && paid >= total) paid - total else null
 
     Scaffold(
@@ -219,21 +237,115 @@ fun CashierScreen(
                     enabled = !isSubmitting,
                     label = { Text("Pajak (Rupiah, opsional)") }
                 )
-                OutlinedTextField(
-                    value = paidText,
-                    onValueChange = { paidText = it.filter(Char::isDigit) },
-                    modifier = Modifier.fillMaxWidth().testTag("cashier.paid"),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onDone = { keyboardController?.hide() }
-                    ),
-                    enabled = !isSubmitting,
-                    label = { Text("Uang diterima") }
-                )
+                Text("Metode pembayaran", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (paymentMethod == PaymentMethod.CASH) {
+                        Button(
+                            onClick = {
+                                paymentMethod = PaymentMethod.CASH
+                                qrisPaymentVerified = false
+                            },
+                            modifier = Modifier.weight(1f),
+                            enabled = !isSubmitting
+                        ) { Text("Tunai") }
+                    } else {
+                        OutlinedButton(
+                            onClick = {
+                                paymentMethod = PaymentMethod.CASH
+                                qrisPaymentVerified = false
+                            },
+                            modifier = Modifier.weight(1f),
+                            enabled = !isSubmitting
+                        ) { Text("Tunai") }
+                    }
+                    if (staticQris.enabled && staticQris.isConfigured) {
+                        if (paymentMethod == PaymentMethod.QRIS_STATIC) {
+                            Button(
+                                onClick = {
+                                    paymentMethod = PaymentMethod.QRIS_STATIC
+                                    qrisPaymentVerified = false
+                                },
+                                modifier = Modifier.weight(1f),
+                                enabled = !isSubmitting
+                            ) { Text("QRIS Statis") }
+                        } else {
+                            OutlinedButton(
+                                onClick = {
+                                    paymentMethod = PaymentMethod.QRIS_STATIC
+                                    paidText = ""
+                                    qrisPaymentVerified = false
+                                },
+                                modifier = Modifier.weight(1f),
+                                enabled = !isSubmitting
+                            ) { Text("QRIS Statis") }
+                        }
+                    }
+                }
+
+                if (paymentMethod == PaymentMethod.CASH) {
+                    OutlinedTextField(
+                        value = paidText,
+                        onValueChange = { paidText = it.filter(Char::isDigit) },
+                        modifier = Modifier.fillMaxWidth().testTag("cashier.paid"),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { keyboardController?.hide() }
+                        ),
+                        enabled = !isSubmitting,
+                        label = { Text("Uang diterima") }
+                    )
+                } else {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("QRIS Statis • ${staticQris.merchantName}", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Minta pelanggan memindai QRIS ini dan memasukkan nominal persis seperti total tagihan.",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                "Nominal pembayaran: ${total?.let { Rupiah.from(it).formatIdr() } ?: "Periksa nominal transaksi"}",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            LocalQrisImage(
+                                imagePath = staticQris.qrImagePath,
+                                contentDescription = "QRIS Statis ${staticQris.merchantName}",
+                                modifier = Modifier.fillMaxWidth(),
+                                testTag = "cashier.qris.image"
+                            )
+                            OutlinedTextField(
+                                value = paymentReferenceText,
+                                onValueChange = { paymentReferenceText = it.take(100) },
+                                modifier = Modifier.fillMaxWidth().testTag("cashier.qris.reference"),
+                                singleLine = true,
+                                enabled = !isSubmitting,
+                                label = { Text("Nomor referensi BRI (opsional)") }
+                            )
+                            Text(
+                                "Penting: periksa pembayaran berhasil pada aplikasi atau kanal resmi merchant BRI. Jangan mengandalkan screenshot pelanggan. BERKAH POS tidak memverifikasi dana secara otomatis.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = qrisPaymentVerified,
+                                    onCheckedChange = { qrisPaymentVerified = it },
+                                    enabled = !isSubmitting && total != null
+                                )
+                                Text(
+                                    "Saya sudah memeriksa kanal merchant BRI dan memastikan dana dengan nominal ini diterima.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 PaymentSummaryRow("Subtotal", subtotal?.let { Rupiah.from(it).formatIdr() } ?: "Nilai terlalu besar")
                 PaymentSummaryRow("Diskon", discount?.let { Rupiah.from(it).formatIdr() } ?: "Nominal tidak valid")
@@ -244,7 +356,13 @@ fun CashierScreen(
                 Button(
                     onClick = {
                         if (total != null && paid != null) {
-                            viewModel.checkout(discount!!, tax!!, paid)
+                            viewModel.checkout(
+                                discount!!,
+                                tax!!,
+                                paid,
+                                paymentMethod,
+                                paymentReferenceText.takeIf { paymentMethod == PaymentMethod.QRIS_STATIC }
+                            )
                         }
                     },
                     modifier = Modifier.fillMaxWidth().testTag("cashier.checkout"),
@@ -256,7 +374,8 @@ fun CashierScreen(
                         tax != null &&
                         total != null &&
                         paid != null &&
-                        paid >= total
+                        paid >= total &&
+                        (paymentMethod == PaymentMethod.CASH || qrisPaymentVerified)
                 ) {
                     if (isSubmitting) {
                         CircularProgressIndicator(
@@ -265,7 +384,13 @@ fun CashierScreen(
                             }
                         )
                     } else {
-                        Text("Simpan transaksi")
+                        Text(
+                            if (paymentMethod == PaymentMethod.QRIS_STATIC) {
+                                "Konfirmasi QRIS & simpan transaksi"
+                            } else {
+                                "Simpan transaksi"
+                            }
+                        )
                     }
                 }
             }
