@@ -447,6 +447,10 @@ fun CashierScreen(
                         "Total: ${Rupiah.from(saved.sale.totalRupiah).formatIdr()}",
                         modifier = Modifier.testTag("cashier.receipt.total")
                     )
+                    Text("Metode pembayaran: ${saved.sale.paymentMethod.label}")
+                    saved.sale.paymentReference?.takeIf(String::isNotBlank)?.let {
+                        Text("Referensi BRI: $it")
+                    }
                     Text("Dibayar: ${Rupiah.from(saved.sale.paidRupiah).formatIdr()}")
                     Text("Kembalian: ${Rupiah.from(saved.sale.changeRupiah).formatIdr()}")
                     Text("${saved.items.size} jenis produk")
@@ -459,6 +463,9 @@ fun CashierScreen(
                     discountText = "0"
                     taxText = "0"
                     paidText = ""
+                    paymentReferenceText = ""
+                    paymentMethod = PaymentMethod.CASH
+                    qrisPaymentVerified = false
                 }, modifier = Modifier.testTag("cashier.receipt.done")) { Text("Selesai") }
             }
         )
