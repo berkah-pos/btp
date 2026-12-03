@@ -361,7 +361,8 @@ fun CashierScreen(
                                 tax!!,
                                 paid,
                                 paymentMethod,
-                                paymentReferenceText.takeIf { paymentMethod == PaymentMethod.QRIS_STATIC }
+                                paymentReferenceText.takeIf { paymentMethod == PaymentMethod.QRIS_STATIC },
+                                paymentConfirmedByCashier = paymentMethod == PaymentMethod.CASH || qrisPaymentVerified
                             )
                         }
                     },
