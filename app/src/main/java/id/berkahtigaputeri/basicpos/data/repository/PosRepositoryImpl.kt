@@ -43,6 +43,7 @@ import id.berkahtigaputeri.basicpos.domain.model.PredictiveCalendar
 import id.berkahtigaputeri.basicpos.domain.model.PredictiveCalendarDay
 import id.berkahtigaputeri.basicpos.domain.model.PredictiveIntelligenceEngine
 import id.berkahtigaputeri.basicpos.domain.model.PredictiveIntelligenceSummary
+import id.berkahtigaputeri.basicpos.domain.profit.model.PRODUCT_STOCK_UNIT_BASIS
 import id.berkahtigaputeri.basicpos.domain.model.ProductVelocityInput
 import id.berkahtigaputeri.basicpos.domain.model.StoreProfile
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
@@ -553,7 +554,8 @@ class PosRepositoryImpl(
                     lineCostRupiah = lineCost,
                     unitCostRupiah = lineCost?.let { InventoryCostingCalculator.averageCost(it, quantity) },
                     lineDiscountRupiah = discountByLine[index],
-                    lineTaxRupiah = taxByLine[index]
+                    lineTaxRupiah = taxByLine[index],
+                    costingUnitBasisSnapshot = lineCost?.let { PRODUCT_STOCK_UNIT_BASIS }
                 )
             }
             val transactionId = dao.insertTransaction(
@@ -757,7 +759,7 @@ class PosRepositoryImpl(
                 ProfitLossExpenseRow(
                     id = it.id,
                     category = it.category,
-                    description = it.description,
+                    description = it.description.orEmpty(),
                     amountRupiah = it.amountRupiah,
                     incurredAtEpochMillis = it.incurredAtEpochMillis,
                     isVoided = it.isVoided
@@ -767,21 +769,26 @@ class PosRepositoryImpl(
 
     override suspend fun recordOperatingExpense(expense: OperatingExpense) {
         require(expense.category.isNotBlank()) { "Kategori biaya wajib diisi." }
-        require(expense.description.isNotBlank()) { "Keterangan biaya wajib diisi." }
         require(expense.amountRupiah > 0L) { "Nominal biaya harus lebih dari nol." }
+        require(expense.description == null || expense.description.length <= 500) {
+            "Keterangan biaya maksimal 500 karakter."
+        }
+        val now = nowProvider()
         dao.insertOperatingExpense(
             OperatingExpenseEntity(
                 category = expense.category.trim(),
-                description = expense.description.trim(),
+                description = expense.description?.trim()?.takeIf(String::isNotEmpty),
                 amountRupiah = expense.amountRupiah,
-                incurredAtEpochMillis = expense.incurredAtEpochMillis.takeIf { it > 0L } ?: nowProvider(),
-                isVoided = false
+                incurredAtEpochMillis = expense.incurredAtEpochMillis.takeIf { it > 0L } ?: now,
+                isVoided = false,
+                createdAtEpochMillis = now,
+                updatedAtEpochMillis = now
             )
         )
     }
 
     override suspend fun voidOperatingExpense(expenseId: Long) {
-        require(dao.voidOperatingExpense(expenseId) == 1) {
+        require(dao.voidOperatingExpense(expenseId, nowProvider()) == 1) {
             "Biaya tidak ditemukan atau sudah dibatalkan."
         }
     }
@@ -1022,7 +1029,8 @@ class PosRepositoryImpl(
         lineCostRupiah = row.lineCostRupiah,
         unitCostRupiah = row.unitCostRupiah,
         lineDiscountRupiah = row.lineDiscountRupiah ?: 0L,
-        lineTaxRupiah = row.lineTaxRupiah ?: 0L
+        lineTaxRupiah = row.lineTaxRupiah ?: 0L,
+        costingUnitBasisSnapshot = row.costingUnitBasisSnapshot
     )
 
     private fun createTransactionNumber(epochMillis: Long): String {

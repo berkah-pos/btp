@@ -27,7 +27,7 @@ data class PurchaseRecord(
 data class OperatingExpense(
     val id: Long = 0,
     val category: String,
-    val description: String,
+    val description: String? = null,
     val amountRupiah: Long,
     val incurredAtEpochMillis: Long,
     val isVoided: Boolean = false
