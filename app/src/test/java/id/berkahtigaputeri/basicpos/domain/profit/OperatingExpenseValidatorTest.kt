@@ -24,6 +24,26 @@ class OperatingExpenseValidatorTest {
     }
 
     @Test
+    fun knownExpenseLabelsMapToStableStorageKeysAndUnknownValuesRemainCompatible() {
+        assertEquals(
+            OperatingExpenseCategories.UTILITIES,
+            OperatingExpenseValidator.normalizeCategory("Listrik & Air")
+        )
+        assertEquals(
+            "Listrik & Air",
+            OperatingExpenseValidator.toDisplayCategory(OperatingExpenseCategories.UTILITIES)
+        )
+        assertEquals(
+            "BIAYA_BARU",
+            OperatingExpenseValidator.normalizeCategory(" BIAYA_BARU ")
+        )
+        assertEquals(
+            "BIAYA_BARU",
+            OperatingExpenseValidator.toDisplayCategory("BIAYA_BARU")
+        )
+    }
+
+    @Test
     fun rejectsBlankCategoryAndNonPositiveAmount() {
         val result = OperatingExpenseValidator.validate(ProfitOperatingExpenseInput(" ", 0L, "Sewa"))
         assertFalse(result.isValid)

@@ -44,6 +44,7 @@ import id.berkahtigaputeri.basicpos.domain.model.PredictiveCalendarDay
 import id.berkahtigaputeri.basicpos.domain.model.PredictiveIntelligenceEngine
 import id.berkahtigaputeri.basicpos.domain.model.PredictiveIntelligenceSummary
 import id.berkahtigaputeri.basicpos.domain.profit.model.PRODUCT_STOCK_UNIT_BASIS
+import id.berkahtigaputeri.basicpos.domain.profit.calculator.OperatingExpenseValidator
 import id.berkahtigaputeri.basicpos.domain.model.ProductVelocityInput
 import id.berkahtigaputeri.basicpos.domain.model.StoreProfile
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
@@ -758,7 +759,7 @@ class PosRepositoryImpl(
             rows.map {
                 ProfitLossExpenseRow(
                     id = it.id,
-                    category = it.category,
+                    category = OperatingExpenseValidator.toDisplayCategory(it.category),
                     description = it.description.orEmpty(),
                     amountRupiah = it.amountRupiah,
                     incurredAtEpochMillis = it.incurredAtEpochMillis,
@@ -776,7 +777,7 @@ class PosRepositoryImpl(
         val now = nowProvider()
         dao.insertOperatingExpense(
             OperatingExpenseEntity(
-                category = expense.category.trim(),
+                category = OperatingExpenseValidator.normalizeCategory(expense.category),
                 description = expense.description?.trim()?.takeIf(String::isNotEmpty),
                 amountRupiah = expense.amountRupiah,
                 incurredAtEpochMillis = expense.incurredAtEpochMillis.takeIf { it > 0L } ?: now,

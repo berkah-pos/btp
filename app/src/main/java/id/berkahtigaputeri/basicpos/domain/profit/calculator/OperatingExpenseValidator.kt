@@ -2,6 +2,7 @@ package id.berkahtigaputeri.basicpos.domain.profit.calculator
 
 import id.berkahtigaputeri.basicpos.domain.profit.model.ExpenseValidationResult
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitOperatingExpenseInput
+import java.util.Locale
 
 /** Stable canonical category tokens; unknown non-empty future values remain lossless. */
 object OperatingExpenseCategories {
@@ -38,9 +39,35 @@ object OperatingExpenseValidator {
         require(result.isValid) { result.errors.joinToString(" ") }
     }
 
-    /** Preserve unknown category values; trim only surrounding whitespace. */
+    /**
+     * Store known categories as stable keys. Unknown non-empty values are retained verbatim
+     * (apart from surrounding whitespace) so newer categories remain forward compatible.
+     */
     fun normalizeCategory(storageValue: String): String {
         require(storageValue.isNotBlank())
-        return storageValue.trim()
+        val trimmed = storageValue.trim()
+        return when (trimmed.uppercase(Locale.ROOT)) {
+            "SEWA" -> OperatingExpenseCategories.RENT
+            "LISTRIK", "LISTRIK & AIR", "LISTRIK_AIR" ->
+                OperatingExpenseCategories.UTILITIES
+            "GAJI" -> OperatingExpenseCategories.SALARIES
+            "TRANSPORTASI" -> OperatingExpenseCategories.TRANSPORT
+            "PEMASARAN" -> OperatingExpenseCategories.MARKETING
+            "PEMELIHARAAN" -> OperatingExpenseCategories.MAINTENANCE
+            "LAINNYA" -> OperatingExpenseCategories.OTHER
+            else -> trimmed
+        }
+    }
+
+    /** Convert known storage keys to Indonesian labels; unknown future values pass through. */
+    fun toDisplayCategory(storageValue: String): String = when (storageValue) {
+        OperatingExpenseCategories.RENT -> "Sewa"
+        OperatingExpenseCategories.UTILITIES -> "Listrik & Air"
+        OperatingExpenseCategories.SALARIES -> "Gaji"
+        OperatingExpenseCategories.TRANSPORT -> "Transportasi"
+        OperatingExpenseCategories.MARKETING -> "Pemasaran"
+        OperatingExpenseCategories.MAINTENANCE -> "Pemeliharaan"
+        OperatingExpenseCategories.OTHER -> "Lainnya"
+        else -> storageValue
     }
 }

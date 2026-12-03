@@ -243,6 +243,34 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                     "CREATE INDEX IF NOT EXISTS index_operating_expenses_category " +
                         "ON operating_expenses(category)"
                 )
+                database.execSQL(
+                    "UPDATE operating_expenses SET category = 'SEWA' " +
+                        "WHERE LOWER(TRIM(category)) = 'sewa'"
+                )
+                database.execSQL(
+                    "UPDATE operating_expenses SET category = 'LISTRIK_AIR' " +
+                        "WHERE LOWER(TRIM(category)) IN ('listrik', 'listrik & air')"
+                )
+                database.execSQL(
+                    "UPDATE operating_expenses SET category = 'GAJI' " +
+                        "WHERE LOWER(TRIM(category)) = 'gaji'"
+                )
+                database.execSQL(
+                    "UPDATE operating_expenses SET category = 'TRANSPORTASI' " +
+                        "WHERE LOWER(TRIM(category)) = 'transportasi'"
+                )
+                database.execSQL(
+                    "UPDATE operating_expenses SET category = 'PEMASARAN' " +
+                        "WHERE LOWER(TRIM(category)) = 'pemasaran'"
+                )
+                database.execSQL(
+                    "UPDATE operating_expenses SET category = 'PEMELIHARAAN' " +
+                        "WHERE LOWER(TRIM(category)) = 'pemeliharaan'"
+                )
+                database.execSQL(
+                    "UPDATE operating_expenses SET category = 'LAINNYA' " +
+                        "WHERE LOWER(TRIM(category)) = 'lainnya'"
+                )
             }
         }
 
