@@ -120,7 +120,7 @@ sha256sum -c SHA256SUMS
 Contoh verifikasi checksum pada Windows PowerShell:
 
 ~~~powershell
-$expected = (Get-Content .\SHA256SUMS).Split(' ', [StringSplitOptions]::RemoveEmptyEntries)[0]
+$expected = (Get-Content .\SHA256SUMS).Split(' ', [System.StringSplitOptions]::RemoveEmptyEntries)[0]
 $actual = (Get-FileHash .\BERKAH-POS-QA.apk -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($actual -ne $expected) { throw "APK checksum mismatch" }
 "APK checksum verified"
