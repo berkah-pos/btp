@@ -16,6 +16,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
 import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
+import id.berkahtigaputeri.basicpos.domain.profit.calculator.OperatingExpenseValidator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -392,7 +393,9 @@ class PosBackupService(
     )
 
     private fun JSONObject.toOperatingExpense() = OperatingExpenseEntity(
-        id = long("id"), category = getString("category"), description = optionalString("description"),
+        id = long("id"),
+        category = OperatingExpenseValidator.normalizeCategory(getString("category")),
+        description = optionalString("description"),
         amountRupiah = long("amountRupiah"), incurredAtEpochMillis = long("incurredAtEpochMillis"),
         isVoided = optBoolean("isVoided", false),
         createdAtEpochMillis = optionalLong("createdAtEpochMillis"),
