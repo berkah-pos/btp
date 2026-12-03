@@ -194,7 +194,7 @@ class BerkahPosDatabaseMigrationTest {
     @Test
     fun migratesRealVersionThreeDatabaseToFiveAndPreservesExistingSales() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val databaseName = "room-real-v3-to-v4.db"
+        val databaseName = "room-real-v3-to-v5.db"
         createLegacyDatabase(
             context = context,
             databaseName = databaseName,
@@ -203,7 +203,7 @@ class BerkahPosDatabaseMigrationTest {
         )
 
         // Bring the authentic historical v1 fixture to the exact v3 layout, then stamp the
-        // exported v3 Room identity hash. Opening the v4 Room database must execute 3→4 only.
+        // exported v3 Room identity hash. Opening the v5 Room database must execute 3→4 and 4→5.
         val versionThree = context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null)
         try {
             versionThree.execSQL("ALTER TABLE products ADD COLUMN barcode TEXT")
@@ -230,13 +230,13 @@ class BerkahPosDatabaseMigrationTest {
                 "SELECT lineTotalRupiah FROM transaction_items WHERE id = 40"
             ))
             assertTrue(
-                "Legacy stock value must remain unknown after v3→v4.",
+                "Legacy stock value must remain unknown after v3→v5.",
                 migrated.query("SELECT inventoryValueRupiah FROM products WHERE id = 20").use {
                     it.moveToFirst() && it.isNull(0)
                 }
             )
             assertTrue(
-                "Legacy HPP must remain unknown after v3→v4.",
+                "Legacy HPP must remain unknown after v3→v5.",
                 migrated.query("SELECT lineCostRupiah FROM transaction_items WHERE id = 40").use {
                     it.moveToFirst() && it.isNull(0)
                 }
