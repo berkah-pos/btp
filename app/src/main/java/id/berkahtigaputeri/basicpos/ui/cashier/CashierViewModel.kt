@@ -8,6 +8,9 @@ import kotlinx.coroutines.CancellationException
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutLine
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
 import id.berkahtigaputeri.basicpos.domain.model.Product
+import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
+import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
+import id.berkahtigaputeri.basicpos.domain.model.StaticQrisConfiguration
 import id.berkahtigaputeri.basicpos.domain.model.SaleReceipt
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,8 +29,15 @@ data class CashierCartItem(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CashierViewModel(
-    private val repository: PosRepository
+    private val repository: PosRepository,
+    preferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
+    val staticQrisConfiguration: StateFlow<StaticQrisConfiguration> =
+        preferencesRepository.staticQrisConfiguration.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            StaticQrisConfiguration()
+        )
     private val query = MutableStateFlow("")
     private val inventory = repository.observeProducts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -146,9 +156,21 @@ class CashierViewModel(
     fun checkout(
         discountRupiah: Long,
         taxRupiah: Long,
-        paidRupiah: Long
+        paidRupiah: Long,
+        paymentMethod: PaymentMethod = PaymentMethod.CASH,
+        paymentReference: String? = null
     ) {
         if (mutableSubmitting.value) return
+        if (paymentMethod == PaymentMethod.QRIS_STATIC && !staticQrisConfiguration.value.let {
+                it.enabled && it.isConfigured
+            }) {
+            mutableMessage.value = "QRIS Statis belum diaktifkan pada Pengaturan."
+            return
+        }
+        if (paymentMethod == PaymentMethod.QRIS_STATIC && paymentReference.orEmpty().length > 100) {
+            mutableMessage.value = "Nomor referensi pembayaran maksimal 100 karakter."
+            return
+        }
         val currentCart = mutableCart.value
         if (currentCart.isEmpty()) {
             mutableMessage.value = "Keranjang masih kosong."
@@ -165,12 +187,18 @@ class CashierViewModel(
                         },
                         discountRupiah = discountRupiah,
                         taxRupiah = taxRupiah,
-                        paidRupiah = paidRupiah
+                        paidRupiah = paidRupiah,
+                        paymentMethod = paymentMethod,
+                        paymentReference = paymentReference
                     )
                 )
                 mutableCart.value = emptyList()
                 mutableReceipt.value = savedReceipt
-                mutableMessage.value = "Transaksi berhasil disimpan."
+                mutableMessage.value = if (paymentMethod == PaymentMethod.QRIS_STATIC) {
+                    "Pembayaran QRIS yang telah Anda verifikasi berhasil dicatat."
+                } else {
+                    "Transaksi berhasil disimpan."
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -182,12 +210,13 @@ class CashierViewModel(
     }
 
     class Factory(
-        private val repository: PosRepository
+        private val repository: PosRepository,
+        private val preferencesRepository: UserPreferencesRepository
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(CashierViewModel::class.java)) {
-                return CashierViewModel(repository) as T
+                return CashierViewModel(repository, preferencesRepository) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
