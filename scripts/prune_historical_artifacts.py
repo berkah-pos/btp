@@ -40,7 +40,7 @@ def request(path: str, method: str = "GET"):
                     return response.status, None
                 return response.status, json.loads(body.decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            if method == "DELETE" and exc.code == 404:
+            if exc.code == 404:
                 return 404, None
             if exc.code in (403, 429, 500, 502, 503, 504) and attempt < 6:
                 value = exc.headers.get("Retry-After")
@@ -204,15 +204,29 @@ def main():
             print(f"Deleted {index}/{len(pending)} artifacts.", flush=True)
         time.sleep(0.12)
 
-    remaining = list_all_artifacts()
-    remaining_ids = {item["id"] for item in remaining}
-    still_present = [aid for aid in targets_by_id if aid in remaining_ids]
-    missing_retained = [aid for aid in retained_by_id if aid not in remaining_ids]
+    # Verify exact IDs individually. A full pagination pass here could race with
+    # a concurrent Android CI run uploading new main-branch artifacts.
+    still_present = []
+    missing_retained = []
+    verify_ids = list(targets_by_id) + list(retained_by_id)
+    for index, aid in enumerate(verify_ids, start=1):
+        status, current = request(f"/repos/{REPO}/actions/artifacts/{aid}")
+        if aid in targets_by_id:
+            if status == 200 and current and current.get("expired") is not True:
+                still_present.append(aid)
+        else:
+            if status != 200 or not current or current.get("expired") is True:
+                missing_retained.append(aid)
+        if index % 50 == 0:
+            print(f"Verified {index}/{len(verify_ids)} artifact IDs.", flush=True)
+        time.sleep(0.08)
+
     if still_present:
         raise RuntimeError(f"Deletion verification failed; {len(still_present)} historical IDs remain.")
     if missing_retained:
         raise RuntimeError(f"Retention verification failed; {len(missing_retained)} protected IDs disappeared.")
 
+    already_absent += max(0, len(targets_by_id) - len(pending))
     write_summary(
         f"**Verified:** {len(deleted)} deleted; {len(already_absent)} already absent; "
         f"all {len(retained)} retained artifacts still exist."
