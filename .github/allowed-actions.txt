@@ -1,0 +1,6 @@
+# Only Actions currently used by this repository; every reference must use a full 40-character SHA.
+actions/checkout
+actions/setup-java
+android-actions/setup-android
+gradle/actions/setup-gradle
+actions/upload-artifact
