@@ -224,7 +224,7 @@ class BerkahPosDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesRealVersionThreeDatabaseToFiveAndPreservesExistingSales() {
+    fun migratesRealVersionThreeDatabaseToSixAndPreservesExistingSales() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val databaseName = "room-real-v3-to-v5.db"
         createLegacyDatabase(
