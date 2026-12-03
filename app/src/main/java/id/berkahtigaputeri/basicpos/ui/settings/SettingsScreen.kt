@@ -80,13 +80,13 @@ fun SettingsScreen(
     ) { uri ->
         if (uri != null) viewModel.restoreBackup(uri)
     }
+    var qrisMerchantName by remember { mutableStateOf("") }
     val qrisImageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) viewModel.saveStaticQris(uri, qrisMerchantName)
     }
 
-    var qrisMerchantName by remember { mutableStateOf("") }
     var storeName by remember { mutableStateOf("") }
     var ownerName by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
