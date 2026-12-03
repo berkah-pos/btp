@@ -158,13 +158,18 @@ class CashierViewModel(
         taxRupiah: Long,
         paidRupiah: Long,
         paymentMethod: PaymentMethod = PaymentMethod.CASH,
-        paymentReference: String? = null
+        paymentReference: String? = null,
+        paymentConfirmedByCashier: Boolean = false
     ) {
         if (mutableSubmitting.value) return
         if (paymentMethod == PaymentMethod.QRIS_STATIC && !staticQrisConfiguration.value.let {
                 it.enabled && it.isConfigured
             }) {
             mutableMessage.value = "QRIS Statis belum diaktifkan pada Pengaturan."
+            return
+        }
+        if (paymentMethod == PaymentMethod.QRIS_STATIC && !paymentConfirmedByCashier) {
+            mutableMessage.value = "Konfirmasi pembayaran QRIS setelah memeriksa dana pada kanal merchant BRI."
             return
         }
         if (paymentMethod == PaymentMethod.QRIS_STATIC && paymentReference.orEmpty().length > 100) {
@@ -189,7 +194,8 @@ class CashierViewModel(
                         taxRupiah = taxRupiah,
                         paidRupiah = paidRupiah,
                         paymentMethod = paymentMethod,
-                        paymentReference = paymentReference
+                        paymentReference = paymentReference,
+                        paymentConfirmedByCashier = paymentConfirmedByCashier
                     )
                 )
                 mutableCart.value = emptyList()
