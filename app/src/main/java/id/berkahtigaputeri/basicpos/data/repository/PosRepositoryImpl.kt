@@ -476,6 +476,11 @@ class PosRepositoryImpl(
         require(request.paymentReference == null || request.paymentReference.length <= 100) {
             "Nomor referensi pembayaran maksimal 100 karakter."
         }
+        require(
+            request.paymentMethod != PaymentMethod.QRIS_STATIC || request.paymentConfirmedByCashier
+        ) {
+            "Pembayaran QRIS belum dikonfirmasi oleh kasir."
+        }
         return database.withTransaction {
             val distinctLines = request.lines.groupBy { it.productId }.map { (productId, rows) ->
                 val quantity = rows.fold(0L) { total, line ->
