@@ -70,6 +70,7 @@ fun SettingsScreen(
 
     var showRestoreConfirmation by remember { mutableStateOf(false) }
     var showDemoResetConfirmation by remember { mutableStateOf(false) }
+    var showQrisEnableConfirmation by remember { mutableStateOf(false) }
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -267,7 +268,13 @@ fun SettingsScreen(
                             }
                             Switch(
                                 checked = staticQris.enabled && staticQris.isConfigured,
-                                onCheckedChange = viewModel::setStaticQrisEnabled,
+                                onCheckedChange = { enabled ->
+                                    if (enabled) {
+                                        showQrisEnableConfirmation = true
+                                    } else {
+                                        viewModel.setStaticQrisEnabled(false)
+                                    }
+                                },
                                 enabled = !saving && !backupBusy && staticQris.isConfigured
                             )
                         }
@@ -606,6 +613,33 @@ Alamat korespondensi tidak dipublikasikan pada halaman kontak resmi. Gunakan ema
             }
         )
         null -> Unit
+    }
+
+    if (showQrisEnableConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showQrisEnableConfirmation = false },
+            title = { Text("Verifikasi QRIS merchant") },
+            text = {
+                Text(
+                    "Sebelum QRIS tersedia di Kasir, pastikan gambar yang diunggah adalah QRIS Statis resmi yang diterbitkan BRI untuk usaha ini, nama merchant pada QR cocok dengan nama yang terdaftar, dan dana masuk ke rekening merchant yang benar. BERKAH POS hanya menyimpan serta menampilkan gambar; aplikasi tidak membaca atau memverifikasi identitas QR maupun status pembayaran."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showQrisEnableConfirmation = false
+                        viewModel.setStaticQrisEnabled(true)
+                    }
+                ) {
+                    Text("Saya sudah memeriksa QRIS")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showQrisEnableConfirmation = false }) {
+                    Text("Periksa lagi")
+                }
+            }
+        )
     }
 
     if (showDemoResetConfirmation) {
