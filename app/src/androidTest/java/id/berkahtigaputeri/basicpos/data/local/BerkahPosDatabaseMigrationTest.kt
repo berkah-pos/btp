@@ -226,7 +226,7 @@ class BerkahPosDatabaseMigrationTest {
     @Test
     fun migratesRealVersionThreeDatabaseToSixAndPreservesExistingSales() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val databaseName = "room-real-v3-to-v5.db"
+        val databaseName = "room-real-v3-to-v6.db"
         createLegacyDatabase(
             context = context,
             databaseName = databaseName,
@@ -266,7 +266,7 @@ class BerkahPosDatabaseMigrationTest {
                 "SELECT lineTotalRupiah FROM transaction_items WHERE id = 40"
             ))
             assertTrue(
-                "Legacy stock value must remain unknown after v3→v5.",
+                "Legacy stock value must remain unknown after v3→v6.",
                 migrated.query("SELECT inventoryValueRupiah FROM products WHERE id = 20").use {
                     it.moveToFirst() && it.isNull(0)
                 }
