@@ -1,0 +1,231 @@
+package id.berkahtigaputeri.basicpos.domain.profit
+
+import id.berkahtigaputeri.basicpos.domain.profit.calculator.ProfitCalculator
+import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverageStatus
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationInput
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationStatus
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitOperatingExpenseInput
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitSaleInput
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitSaleLineInput
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProfitCalculatorTest {
+    private val calculator = ProfitCalculator()
+
+    @Test
+    fun completeHistoricalHppProducesGrossAndOperatingProfit() {
+        val result = calculator.calculate(input(
+            lines = listOf(line(id = 1, total = 10_000, cost = 4_000)),
+            expenses = listOf(ProfitOperatingExpenseInput("SEWA", 1_000))
+        ))
+        assertEquals(ProfitCalculationStatus.COMPLETE, result.status)
+        assertEquals(10_000L, result.netSalesRupiah)
+        assertEquals(4_000L, result.costOfGoodsSoldRupiah)
+        assertEquals(6_000L, result.grossProfitRupiah)
+        assertEquals(1_000L, result.operatingExpenseRupiah)
+        assertEquals(5_000L, result.estimatedOperatingProfitRupiah)
+        assertEquals(HppCoverageStatus.COMPLETE, result.hppCoverage.status)
+        assertEquals("100.00", result.hppCoverage.coveragePercent?.toPlainString())
+    }
+
+    @Test
+    fun unknownHppIsNotConvertedToZero() {
+        val result = calculator.calculate(input(lines = listOf(line(id = 1, total = 10_000, cost = null))))
+        assertEquals(ProfitCalculationStatus.PARTIAL, result.status)
+        assertNull(result.costOfGoodsSoldRupiah)
+        assertNull(result.grossProfitRupiah)
+        assertNull(result.estimatedOperatingProfitRupiah)
+        assertEquals(10_000L, result.partialGrossProfitRupiah)
+        assertEquals(HppCoverageStatus.NONE, result.hppCoverage.status)
+        assertEquals(0, result.hppCoverage.coveragePercent?.compareTo(java.math.BigDecimal.ZERO) ?: 0)
+    }
+
+    @Test
+    fun explicitZeroHppIsKnownAndDifferentFromUnknown() {
+        val result = calculator.calculate(input(lines = listOf(line(id = 1, total = 5_000, cost = 0L))))
+        assertEquals(ProfitCalculationStatus.COMPLETE, result.status)
+        assertEquals(0L, result.costOfGoodsSoldRupiah)
+        assertEquals(5_000L, result.grossProfitRupiah)
+        assertEquals(HppCoverageStatus.COMPLETE, result.hppCoverage.status)
+    }
+
+    @Test
+    fun partialCoverageExposesOnlyQualifiedPartialGrossProfit() {
+        val result = calculator.calculate(input(lines = listOf(
+            line(id = 1, total = 6_000, cost = 2_000),
+            line(id = 2, total = 4_000, cost = null)
+        )))
+        assertEquals(ProfitCalculationStatus.PARTIAL, result.status)
+        assertEquals(2_000L, result.knownCogsRupiah)
+        assertEquals(8_000L, result.partialGrossProfitRupiah)
+        assertNull(result.grossProfitRupiah)
+        assertNull(result.grossMarginPercent)
+        assertNull(result.estimatedOperatingProfitRupiah)
+        assertEquals("60.00", result.hppCoverage.coveragePercent?.toPlainString())
+    }
+
+    @Test
+    fun noSalesIsExplicitAndDoesNotPresentProfit() {
+        val result = calculator.calculate(ProfitCalculationInput(emptyList(), emptyList()))
+        assertEquals(ProfitCalculationStatus.NO_SALES, result.status)
+        assertEquals(HppCoverageStatus.NOT_APPLICABLE, result.hppCoverage.status)
+        assertNull(result.grossProfitRupiah)
+        assertNull(result.estimatedOperatingProfitRupiah)
+        assertNull(result.grossMarginPercent)
+    }
+
+    @Test
+    fun expensesCanExceedGrossProfitWithoutClampingLoss() {
+        val result = calculator.calculate(input(
+            lines = listOf(line(id = 1, total = 1_000, cost = 700)),
+            expenses = listOf(ProfitOperatingExpenseInput("SEWA", 800))
+        ))
+        assertEquals(-500L, result.estimatedOperatingProfitRupiah)
+        assertEquals("-50.00", result.operatingMarginPercent?.toPlainString())
+    }
+
+    @Test
+    fun zeroNetSalesHasNoUndefinedMargin() {
+        val result = calculator.calculate(input(
+            lines = listOf(line(id = 1, total = 1_000, cost = 400, discount = 1_000))
+        ))
+        assertEquals(0L, result.netSalesRupiah)
+        assertEquals(0L, result.grossProfitRupiah)
+        assertNull(result.grossMarginPercent)
+        assertNull(result.operatingMarginPercent)
+        assertNull(result.hppCoverage.coveragePercent)
+    }
+
+    @Test
+    fun transactionLevelDiscountIsAllocatedDeterministically() {
+        val result = calculator.calculate(ProfitCalculationInput(
+            sales = listOf(ProfitSaleInput(
+                transactionId = 11,
+                subtotalRupiah = 10_000,
+                discountRupiah = 1_001,
+                lines = listOf(
+                    line(id = 9, total = 5_000, cost = 1_000),
+                    line(id = 2, total = 5_000, cost = 1_000)
+                )
+            )),
+            operatingExpenses = emptyList()
+        ))
+        assertEquals(8_999L, result.netSalesRupiah)
+        assertEquals(1_001L, result.resolvedLines.sumOf { 5_000L - it.netSalesRupiah })
+    }
+
+    @Test
+    fun providedLineDiscountsMustReconcileExactly() {
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            calculator.calculate(input(
+                lines = listOf(line(id = 1, total = 10_000, cost = 2_000, discount = 100)),
+                discount = 200
+            ))
+        }
+        assertTrue(failure.message.orEmpty().contains("tidak sama"))
+    }
+
+    @Test
+    fun mixedLegacyAndPersistedDiscountAllocationsAreRejected() {
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            calculator.calculate(input(lines = listOf(
+                line(id = 1, total = 5_000, cost = 1_000, discount = 100),
+                line(id = 2, total = 5_000, cost = 1_000, discount = null)
+            ), discount = 200))
+        }
+        assertTrue(failure.message.orEmpty().contains("bercampur"))
+    }
+
+    @Test
+    fun returnsReduceNetSalesAndOnlyRestockedReturnsReverseHpp() {
+        val result = calculator.calculate(input(lines = listOf(
+            line(id = 1, total = 10_000, cost = 4_000, returnedSales = 2_000, returnedCost = 1_000)
+        )))
+        assertEquals(8_000L, result.netSalesRupiah)
+        assertEquals(3_000L, result.costOfGoodsSoldRupiah)
+        assertEquals(5_000L, result.grossProfitRupiah)
+    }
+
+    @Test
+    fun rejectsNegativeAndOverReversedFinancialInputs() {
+        assertThrows(IllegalArgumentException::class.java) {
+            line(id = 1, total = -1, cost = 0)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            calculator.calculate(input(
+                lines = listOf(line(id = 1, total = 100, cost = 10, returnedSales = 101))
+            ))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            line(id = 1, total = 100, cost = 10, returnedCost = 11)
+        }
+    }
+
+    @Test
+    fun arithmeticOverflowFailsClosedAcrossMultipleSales() {
+        val input = ProfitCalculationInput(
+            sales = listOf(
+                ProfitSaleInput(1, Long.MAX_VALUE, 0, listOf(line(id = 1, total = Long.MAX_VALUE, cost = 0))),
+                ProfitSaleInput(2, 1, 0, listOf(line(id = 2, total = 1, cost = 0)))
+            ),
+            operatingExpenses = emptyList()
+        )
+        assertThrows(ArithmeticException::class.java) { calculator.calculate(input) }
+    }
+
+    @Test
+    fun coverageNeverExceedsOneHundredPercent() {
+        val result = calculator.calculate(input(lines = listOf(
+            line(id = 1, total = 1_000, cost = 0),
+            line(id = 2, total = 1_000, cost = null)
+        )))
+        assertTrue(result.hppCoverage.coveragePercent!! <= java.math.BigDecimal("100.00"))
+        assertTrue(result.hppCoverage.coveragePercent!! >= java.math.BigDecimal.ZERO)
+    }
+
+    @Test
+    fun expenseValidationAcceptsUnknownFutureCategoryAndOptionalDescription() {
+        val result = calculator.calculate(input(
+            lines = listOf(line(id = 1, total = 1_000, cost = 500)),
+            expenses = listOf(ProfitOperatingExpenseInput("BIAYA_MASA_DEPAN", 100, null))
+        ))
+        assertEquals(100L, result.operatingExpenseRupiah)
+    }
+
+    private fun input(
+        lines: List<ProfitSaleLineInput>,
+        discount: Long = 0,
+        expenses: List<ProfitOperatingExpenseInput> = emptyList()
+    ) = ProfitCalculationInput(
+        sales = listOf(ProfitSaleInput(
+            transactionId = 1,
+            subtotalRupiah = lines.fold(0L) { sum, line -> Math.addExact(sum, line.lineTotalRupiah) },
+            discountRupiah = discount,
+            lines = lines
+        )),
+        operatingExpenses = expenses
+    )
+
+    private fun line(
+        id: Long,
+        total: Long,
+        cost: Long?,
+        discount: Long? = null,
+        returnedSales: Long = 0,
+        returnedCost: Long = 0
+    ) = ProfitSaleLineInput(
+        transactionItemId = id,
+        productId = id,
+        productNameSnapshot = "Produk $id",
+        quantity = 1,
+        lineTotalRupiah = total,
+        lineDiscountRupiah = discount,
+        lineCostRupiah = cost,
+        returnedSalesRupiah = returnedSales,
+        returnedCostRupiah = returnedCost
+    )
+}
