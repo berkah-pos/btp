@@ -3,3 +3,5 @@ The qa-build branch is reserved for generating side-by-side QA preview APKs from
 The workflow requires the protected android-qa Environment and validates the persistent QA signing certificate before artifact upload.
 
 Retry QA build trigger after android-qa signing configuration was confirmed by repository owner on 2026-12-03.
+
+Build QA Preview package id after merge f007e784e217f00502ef0fd032a08fd1572fe61a.
