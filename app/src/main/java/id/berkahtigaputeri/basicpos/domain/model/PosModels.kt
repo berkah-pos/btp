@@ -85,7 +85,9 @@ data class CheckoutRequest(
     val taxRupiah: Long = 0,
     val paidRupiah: Long,
     val paymentMethod: PaymentMethod = PaymentMethod.CASH,
-    val paymentReference: String? = null
+    val paymentReference: String? = null,
+    /** True only after the cashier manually verifies funds in the official merchant channel. */
+    val paymentConfirmedByCashier: Boolean = false
 )
 
 data class SaleReceipt(
