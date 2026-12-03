@@ -290,7 +290,8 @@ class PosRepositoryCheckoutTest {
                 lines = listOf(CheckoutLine(productId = product.id, quantity = 2)),
                 paidRupiah = 5_000,
                 paymentMethod = PaymentMethod.QRIS_STATIC,
-                paymentReference = "  BRI-REF-123  "
+                paymentReference = "  BRI-REF-123  ",
+                paymentConfirmedByCashier = true
             )
         )
 
