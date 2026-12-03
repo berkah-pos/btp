@@ -31,7 +31,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
         SalesReturnEntity::class,
         SalesReturnItemEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class BerkahPosDatabase : RoomDatabase() {
@@ -182,6 +182,24 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                 """.trimIndent())
                 database.execSQL("CREATE INDEX IF NOT EXISTS index_sales_return_items_returnId ON sales_return_items(returnId)")
                 database.execSQL("CREATE INDEX IF NOT EXISTS index_sales_return_items_sourceTransactionItemId ON sales_return_items(sourceTransactionItemId)")
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                // Existing transactions remain historical cash sales. New QRIS records carry
+                // an explicit method, optional bank reference, and manual merchant-confirmation time.
+                database.ensureColumn(
+                    "sales_transactions",
+                    "paymentMethod",
+                    "TEXT NOT NULL DEFAULT 'CASH'"
+                )
+                database.ensureColumn("sales_transactions", "paymentReference", "TEXT")
+                database.ensureColumn(
+                    "sales_transactions",
+                    "paymentConfirmedAtEpochMillis",
+                    "INTEGER"
+                )
             }
         }
 
