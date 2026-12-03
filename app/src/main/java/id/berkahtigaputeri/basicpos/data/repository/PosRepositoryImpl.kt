@@ -29,6 +29,7 @@ import id.berkahtigaputeri.basicpos.domain.model.CheckoutCalculator
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutLineAmount
 import id.berkahtigaputeri.basicpos.domain.model.DashboardSummary
 import id.berkahtigaputeri.basicpos.domain.model.Product
+import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
 import id.berkahtigaputeri.basicpos.domain.model.SaleItem
 import id.berkahtigaputeri.basicpos.domain.model.SaleReceipt
 import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
@@ -472,6 +473,9 @@ class PosRepositoryImpl(
         require(request.discountRupiah >= 0) { "Diskon tidak boleh negatif." }
         require(request.taxRupiah >= 0) { "Pajak tidak boleh negatif." }
         require(request.paidRupiah >= 0) { "Pembayaran tidak boleh negatif." }
+        require(request.paymentReference == null || request.paymentReference.length <= 100) {
+            "Nomor referensi pembayaran maksimal 100 karakter."
+        }
         return database.withTransaction {
             val distinctLines = request.lines.groupBy { it.productId }.map { (productId, rows) ->
                 val quantity = rows.fold(0L) { total, line ->
@@ -495,6 +499,16 @@ class PosRepositoryImpl(
                 taxRupiah = request.taxRupiah,
                 paidRupiah = request.paidRupiah
             )
+            require(
+                request.paymentMethod != PaymentMethod.QRIS_STATIC ||
+                    (totals.totalRupiah > 0L && request.paidRupiah == totals.totalRupiah)
+            ) {
+                "Pembayaran QRIS harus sesuai dengan total tagihan dan lebih dari nol."
+            }
+            val paymentReference = request.paymentReference
+                ?.trim()
+                ?.takeIf(String::isNotEmpty)
+                ?.takeIf { request.paymentMethod == PaymentMethod.QRIS_STATIC }
             val discountByLine = InventoryCostingCalculator.allocateProportionally(
                 request.discountRupiah, totals.lineTotalsRupiah
             )
@@ -551,7 +565,12 @@ class PosRepositoryImpl(
                     storeOwnerSnapshot = receiptProfile?.ownerName,
                     storeAddressSnapshot = receiptProfile?.address,
                     storePhoneSnapshot = receiptProfile?.phoneNumber,
-                    receiptFooterSnapshot = receiptProfile?.receiptFooter
+                    receiptFooterSnapshot = receiptProfile?.receiptFooter,
+                    paymentMethod = request.paymentMethod.storageValue,
+                    paymentReference = paymentReference,
+                    paymentConfirmedAtEpochMillis = if (
+                        request.paymentMethod == PaymentMethod.QRIS_STATIC
+                    ) now else null
                 )
             )
             dao.insertTransactionItems(itemRows.map { it.copy(transactionId = transactionId) })
@@ -566,7 +585,12 @@ class PosRepositoryImpl(
                     taxRupiah = request.taxRupiah,
                     totalRupiah = totals.totalRupiah,
                     paidRupiah = request.paidRupiah,
-                    changeRupiah = totals.changeRupiah
+                    changeRupiah = totals.changeRupiah,
+                    paymentMethod = request.paymentMethod,
+                    paymentReference = paymentReference,
+                    paymentConfirmedAtEpochMillis = if (
+                        request.paymentMethod == PaymentMethod.QRIS_STATIC
+                    ) now else null
                 ),
                 subtotalRupiah = totals.subtotalRupiah,
                 discountRupiah = request.discountRupiah,
@@ -976,7 +1000,10 @@ class PosRepositoryImpl(
         taxRupiah = row.taxRupiah,
         totalRupiah = row.totalRupiah,
         paidRupiah = row.paidRupiah,
-        changeRupiah = row.changeRupiah
+        changeRupiah = row.changeRupiah,
+        paymentMethod = PaymentMethod.fromStorage(row.paymentMethod),
+        paymentReference = row.paymentReference,
+        paymentConfirmedAtEpochMillis = row.paymentConfirmedAtEpochMillis
     )
 
     private fun toDomain(row: TransactionItemEntity) = SaleItem(
