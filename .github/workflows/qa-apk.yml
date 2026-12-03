@@ -108,7 +108,7 @@ jobs:
           APK="app/build/outputs/apk/qa/app-qa.apk"
           test -s "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -Fq "package: name='id.co.berkahtigaputeri.btp.qa'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -Fq "package: name='id.co.berkahtigaputeri.btp.qa.preview'"
 
           APKANALYZER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer -print -quit)"
           test -x "$APKANALYZER"
@@ -130,13 +130,13 @@ jobs:
 
           mkdir -p qa-release
           cp "$APK" qa-release/BERKAH-POS-QA.apk
-          printf 'applicationId=id.co.berkahtigaputeri.btp.qa\nversionCode=%s\nsignerCertificateSha256=%s\nsourceCommit=%s\n' \
+          printf 'applicationId=id.co.berkahtigaputeri.btp.qa.preview\nversionCode=%s\nsignerCertificateSha256=%s\nsourceCommit=%s\n' \
             "$GITHUB_RUN_NUMBER" "$ACTUAL_CERT_SHA256" "$(git rev-parse HEAD)" > qa-release/BUILD-METADATA.txt
           sha256sum qa-release/BERKAH-POS-QA.apk > qa-release/SHA256SUMS
           cat > qa-release/INSTALL-GUIDE.txt <<'EOF'
           BERKAH POS QA PREVIEW
 
-          This is a separate QA app: id.co.berkahtigaputeri.btp.qa
+          This is a separate QA app: id.co.berkahtigaputeri.btp.qa.preview
           It does not replace the production app id.co.berkahtigaputeri.btp.
           Its first install creates a separate, empty local database; production transactions are not copied.
           Install later QA APKs over this same QA Preview app to update its code while retaining QA Preview's own app data.
