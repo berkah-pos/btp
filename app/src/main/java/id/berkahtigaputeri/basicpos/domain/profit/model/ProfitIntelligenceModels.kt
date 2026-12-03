@@ -32,6 +32,7 @@ data class ProfitSaleLineInput(
         require(returnedSalesRupiah >= 0L)
         require(returnedCostRupiah >= 0L)
         require(lineCostRupiah != null || returnedCostRupiah == 0L)
+        require(costingUnitBasisSnapshot == null || lineCostRupiah != null)
         require(costingUnitBasisSnapshot == null ||
             costingUnitBasisSnapshot == PRODUCT_STOCK_UNIT_BASIS)
     }

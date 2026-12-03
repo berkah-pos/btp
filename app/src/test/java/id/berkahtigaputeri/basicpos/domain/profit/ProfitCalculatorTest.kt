@@ -45,6 +45,15 @@ class ProfitCalculatorTest {
     }
 
     @Test
+    fun rejectsUnitBasisWhenHistoricalHppIsUnknown() {
+        assertThrows(IllegalArgumentException::class.java) {
+            line(id = 1, total = 100, cost = null).copy(
+                costingUnitBasisSnapshot = "PRODUCT_STOCK_UNIT"
+            )
+        }
+    }
+
+    @Test
     fun explicitZeroHppIsKnownAndDifferentFromUnknown() {
         val result = calculator.calculate(input(lines = listOf(line(id = 1, total = 5_000, cost = 0L))))
         assertEquals(ProfitCalculationStatus.COMPLETE, result.status)
