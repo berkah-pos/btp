@@ -3,7 +3,6 @@ package id.berkahtigaputeri.basicpos
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -152,10 +151,11 @@ class PosCashierHappyPathTest {
                 "QRIS Statis SIMULASI MERCHANT UJI"
             ).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithContentDescription(
+        composeRule.onAllNodesWithContentDescription(
             "QRIS Statis SIMULASI MERCHANT UJI"
-        ).assertExists()
-        composeRule.onNodeWithText("Nominal pembayaran: Rp 12.500", substring = true).assertExists()
+        ).assertCountEquals(1)
+        composeRule.onNodeWithText("Nominal pembayaran: Rp 12.500", substring = true)
+            .assertTextContains("Rp 12.500", substring = true)
         composeRule.onNodeWithTag("cashier.qris.reference")
             .performScrollTo()
             .performTextInput(paymentReference)
@@ -175,7 +175,8 @@ class PosCashierHappyPathTest {
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithTag("cashier.receipt.title").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Metode pembayaran: QRIS Statis", substring = true).assertExists()
+        composeRule.onNodeWithText("Metode pembayaran: QRIS Statis", substring = true)
+            .assertTextContains("QRIS Statis", substring = true)
 
         val dao = testApplication.instrumentationDatabase.posDao()
         val sale = dao.getAllTransactionsForBackup().single()
