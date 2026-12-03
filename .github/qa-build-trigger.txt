@@ -1,0 +1,3 @@
+BERKAH POS QA build trigger marker.
+This file is changed only on the protected qa-build branch to request a persistent-signed QA APK.
+The build uses the android-qa GitHub Environment and does not modify production app data.
