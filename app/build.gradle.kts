@@ -152,8 +152,10 @@ android {
         // requires btpRequirePersistentQaSigning=true and the dedicated android-qa key.
         create("qa") {
             initWith(getByName("debug"))
-            applicationIdSuffix = ".qa"
-            versionNameSuffix = "-qa"
+            // Use a fresh application ID so this persistent-signed preview can coexist
+            // with any earlier QA package already installed on a tester device.
+            applicationIdSuffix = ".qa.preview"
+            versionNameSuffix = "-qa-preview"
             matchingFallbacks += listOf("debug")
             isDebuggable = true
             isMinifyEnabled = false
