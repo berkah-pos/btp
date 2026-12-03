@@ -100,7 +100,8 @@ class ProfitCalculatorTest {
     @Test
     fun zeroNetSalesHasNoUndefinedMargin() {
         val result = calculator.calculate(input(
-            lines = listOf(line(id = 1, total = 1_000, cost = 400, discount = 1_000))
+            lines = listOf(line(id = 1, total = 1_000, cost = 400, discount = 1_000)),
+            discount = 1_000
         ))
         assertEquals(0L, result.netSalesRupiah)
         assertEquals(0L, result.grossProfitRupiah)
