@@ -128,7 +128,7 @@ class PosRepositoryFinanceTest {
     fun optionalExpenseDescriptionAndAuditTimestampsArePersistedAndUpdatedOnVoid() = runBlocking {
         repository.recordOperatingExpense(
             OperatingExpense(
-                category = "BIAYA_MASA_DEPAN",
+                category = "Listrik & Air",
                 description = null,
                 amountRupiah = 1_500L,
                 incurredAtEpochMillis = 123_000L
@@ -136,40 +136,18 @@ class PosRepositoryFinanceTest {
         )
         val dao = database.posDao()
         val created = dao.getAllOperatingExpensesForBackup().single()
-        assertEquals("BIAYA_MASA_DEPAN", created.category)
+        assertEquals("LISTRIK_AIR", created.category)
         assertNull(created.description)
         assertEquals(1_500L, created.amountRupiah)
         assertEquals(123_000L, created.incurredAtEpochMillis)
         assertNotNull(created.createdAtEpochMillis)
         assertEquals(created.createdAtEpochMillis, created.updatedAtEpochMillis)
         assertTrue(created.createdAtEpochMillis!! > 0L)
-
-        repository.voidOperatingExpense(created.id)
-        val voided = dao.getAllOperatingExpensesForBackup().single()
-        assertTrue(voided.isVoided)
-        assertNotNull(voided.updatedAtEpochMillis)
-        assertTrue(voided.updatedAtEpochMillis!! >= created.createdAtEpochMillis!!)
-    }
-
-    @Test
-    fun optionalExpenseDescriptionAndAuditTimestampsArePersistedAndUpdatedOnVoid() = runBlocking {
-        repository.recordOperatingExpense(
-            OperatingExpense(
-                category = "BIAYA_MASA_DEPAN",
-                description = null,
-                amountRupiah = 1_500L,
-                incurredAtEpochMillis = 123_000L
-            )
-        )
-        val dao = database.posDao()
-        val created = dao.getAllOperatingExpensesForBackup().single()
-        assertEquals("BIAYA_MASA_DEPAN", created.category)
-        assertNull(created.description)
-        assertEquals(1_500L, created.amountRupiah)
-        assertEquals(123_000L, created.incurredAtEpochMillis)
-        assertNotNull(created.createdAtEpochMillis)
-        assertEquals(created.createdAtEpochMillis, created.updatedAtEpochMillis)
-        assertTrue(created.createdAtEpochMillis!! > 0L)
+        val displayedRows = repository.observeOperatingExpenses(
+            ProfitLossPeriod(0L, Long.MAX_VALUE, "Semua data")
+        ).first()
+        assertEquals("Listrik & Air", displayedRows.single().category)
+        assertEquals("", displayedRows.single().description)
 
         repository.voidOperatingExpense(created.id)
         val voided = dao.getAllOperatingExpensesForBackup().single()

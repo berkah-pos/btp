@@ -366,8 +366,8 @@ class BerkahPosDatabaseMigrationTest {
             )
             dao.insertOperatingExpense(
                 OperatingExpenseEntity(
-                    category = "SEWA",
-                    description = "Sewa toko lama",
+                    category = "Listrik & Air",
+                    description = "Tagihan utilitas lama",
                     amountRupiah = 700L,
                     incurredAtEpochMillis = 300L,
                     isVoided = false,
@@ -442,8 +442,8 @@ class BerkahPosDatabaseMigrationTest {
             assertEquals(null, retainedLine.costingUnitBasisSnapshot)
 
             val retainedExpense = dao.getAllOperatingExpensesForBackup().single()
-            assertEquals("SEWA", retainedExpense.category)
-            assertEquals("Sewa toko lama", retainedExpense.description)
+            assertEquals("LISTRIK_AIR", retainedExpense.category)
+            assertEquals("Tagihan utilitas lama", retainedExpense.description)
             assertEquals(700L, retainedExpense.amountRupiah)
             assertEquals(300L, retainedExpense.incurredAtEpochMillis)
             assertEquals(null, retainedExpense.createdAtEpochMillis)
