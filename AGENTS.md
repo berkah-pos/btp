@@ -192,3 +192,18 @@ This rule does not prohibit normal browser use by the owner outside agent-execut
 ## 12. Historical artifact cleanup policy
 
 When the owner authorizes historical artifact cleanup, inventory all pages of the repository's Actions artifacts and classify each artifact by workflow, run, creation time, branch/commit, name, size, expiration, and consumer. Delete only historical, redundant, expired, audit-only, duplicate, or obsolete artifacts. Preserve the latest useful QA APK, release candidate/AAB, and current successful test evidence needed for active validation or release. Do not delete artifacts from active/in-progress runs or artifacts with an identified current consumer. Never delete workflow runs, source code, releases, or functional test/deployment configuration as part of artifact cleanup. Verify the remaining inventory and report deleted count and reclaimed bytes. Routine future uploads must follow the retention policy in this document.
+
+
+## 13. GitHub Actions least-privilege policy — mandatory
+
+The following platform settings are the required baseline for each repository, in addition to the source-controlled checks:
+
+- Repository default workflow token permissions: read-only (default_workflow_permissions = read); disable the ability for Actions to approve pull requests.
+- Actions policy: selected Actions only; require every Action to be pinned to a full-length 40-character commit SHA.
+- Selected Actions: allow only the exact repositories listed in .github/allowed-actions.txt. Do not enable blanket GitHub-owned or Marketplace-verified publisher switches.
+- Fork workflow approval policy: first_time_contributors (all first-time contributors to the repository, not only newly created GitHub accounts).
+- Fork pull requests must use pull_request, remain read-only, and receive no repository/environment secrets or write-capable token. Never use pull_request_target to run untrusted source.
+- Every workflow must have an explicitly read-only top-level permissions block. Any write scope must be declared at job level and match the small documented allowlist in .github/scripts/check-actions-security.py.
+- Checkout steps must set persist-credentials: false, except the two Android baseline-commit jobs that perform authenticated pushes to the same repository; those steps must explicitly set it to true.
+
+The exact currently approved Actions are maintained in .github/allowed-actions.txt. The stdlib-only .github/scripts/check-actions-security.py is executed by CI to reject unapproved publishers, mutable tags/branches, broad workflow permissions, unapproved job-level writes, unsafe fork-PR gates, and unintended checkout credential persistence. A CI check is a source-control guard; it does not prove that the repository-level GitHub settings above have been enabled. Always verify those settings in GitHub itself.
