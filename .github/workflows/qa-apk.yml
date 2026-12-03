@@ -132,16 +132,36 @@ jobs:
           cp "$APK" qa-release/BERKAH-POS-QA.apk
           printf 'applicationId=id.co.berkahtigaputeri.btp.qa.preview\nversionCode=%s\nsignerCertificateSha256=%s\nsourceCommit=%s\n' \
             "$GITHUB_RUN_NUMBER" "$ACTUAL_CERT_SHA256" "$(git rev-parse HEAD)" > qa-release/BUILD-METADATA.txt
-          sha256sum qa-release/BERKAH-POS-QA.apk > qa-release/SHA256SUMS
+          (cd qa-release && sha256sum BERKAH-POS-QA.apk > SHA256SUMS)
+          (cd qa-release && sha256sum --check SHA256SUMS)
           cat > qa-release/INSTALL-GUIDE.txt <<'EOF'
-          BERKAH POS QA PREVIEW
+          BERKAH POS QA PREVIEW — INSTALLATION AND UPDATE GUIDE
 
-          This is a separate QA app: id.co.berkahtigaputeri.btp.qa.preview
-          It does not replace the production app id.co.berkahtigaputeri.btp.
-          Its first install creates a separate, empty local database; production transactions are not copied.
-          Install later QA APKs over this same QA Preview app to update its code while retaining QA Preview's own app data.
-          Do not uninstall the production app or use Clear data on either app during QA.
+          Package ID: id.co.berkahtigaputeri.btp.qa.preview
+          Production package ID: id.co.berkahtigaputeri.btp (separate app; never replace it with this QA APK)
+
+          FIRST INSTALL
+          1. Download the berkah-pos-qa-<run-number> GitHub Actions artifact ZIP from a successful BERKAH POS QA APK workflow run.
+          2. Extract the ZIP and keep BERKAH-POS-QA.apk, BUILD-METADATA.txt, SHA256SUMS, and this guide together.
+          3. Check BUILD-METADATA.txt. Confirm the package ID is exactly id.co.berkahtigaputeri.btp.qa.preview.
+          4. Verify the APK checksum before installation: run sha256sum -c SHA256SUMS on Linux/macOS, or compare the SHA256SUMS value with Get-FileHash .\BERKAH-POS-QA.apk -Algorithm SHA256 in Windows PowerShell.
+          5. Copy BERKAH-POS-QA.apk to the Android device, open it from the file manager, and select Install.
+          6. If Android asks for permission to install from that source, allow only the file manager/source used for this installation. After installation, disable that permission again.
+          7. Open BERKAH POS QA Preview. The first install has its own empty local data; production transactions are not copied.
+
+          UPDATING AN EXISTING QA INSTALLATION
+          1. Download and extract the newest successful QA artifact.
+          2. Verify its package ID, checksum, and BUILD-METADATA.txt.
+          3. Open the new BERKAH-POS-QA.apk and select Update/Install over the existing QA Preview app.
+          4. Do not uninstall QA Preview or use Clear data. A matching package ID and persistent signer with a higher version code allow an in-place update that retains the QA app's own data.
+
+          DATA-PROTECTION RULES
+          - This app is not the production app and must never replace id.co.berkahtigaputeri.btp.
+          - Never uninstall the production app or clear its data as part of QA.
+          - Do not uninstall QA Preview to work around a signature/version error. Stop and report the error for diagnosis.
+          - Use synthetic/test data only. Do not place real merchant or customer backups in QA artifacts.
           EOF
+
 
       - name: Upload verified persistent-signed QA APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
