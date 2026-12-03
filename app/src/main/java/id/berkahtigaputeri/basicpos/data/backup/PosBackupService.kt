@@ -266,6 +266,7 @@ class PosBackupService(
         .put("unitCostRupiah", unitCostRupiah ?: JSONObject.NULL)
         .put("lineDiscountRupiah", lineDiscountRupiah ?: JSONObject.NULL)
         .put("lineTaxRupiah", lineTaxRupiah ?: JSONObject.NULL)
+        .put("costingUnitBasisSnapshot", costingUnitBasisSnapshot ?: JSONObject.NULL)
 
     private fun JSONObject.toProfile() = StoreProfileEntity(
         id = long("id").also { require(it == 1L) }.toInt(),
@@ -314,7 +315,8 @@ class PosBackupService(
         lineCostRupiah = optionalLong("lineCostRupiah"),
         unitCostRupiah = optionalLong("unitCostRupiah"),
         lineDiscountRupiah = optionalLong("lineDiscountRupiah"),
-        lineTaxRupiah = optionalLong("lineTaxRupiah")
+        lineTaxRupiah = optionalLong("lineTaxRupiah"),
+        costingUnitBasisSnapshot = optionalString("costingUnitBasisSnapshot")
     )
 
     private fun InventoryPurchaseEntity.toJson() = JSONObject()
@@ -338,9 +340,12 @@ class PosBackupService(
         .put("inventoryValueAfterRupiah", inventoryValueAfterRupiah)
 
     private fun OperatingExpenseEntity.toJson() = JSONObject()
-        .put("id", id).put("category", category).put("description", description)
+        .put("id", id).put("category", category)
+        .put("description", description ?: JSONObject.NULL)
         .put("amountRupiah", amountRupiah).put("incurredAtEpochMillis", incurredAtEpochMillis)
         .put("isVoided", isVoided)
+        .put("createdAtEpochMillis", createdAtEpochMillis ?: JSONObject.NULL)
+        .put("updatedAtEpochMillis", updatedAtEpochMillis ?: JSONObject.NULL)
 
     private fun InventoryAdjustmentEntity.toJson() = JSONObject()
         .put("id", id).put("productId", productId ?: JSONObject.NULL)
@@ -387,9 +392,11 @@ class PosBackupService(
     )
 
     private fun JSONObject.toOperatingExpense() = OperatingExpenseEntity(
-        id = long("id"), category = getString("category"), description = getString("description"),
+        id = long("id"), category = getString("category"), description = optionalString("description"),
         amountRupiah = long("amountRupiah"), incurredAtEpochMillis = long("incurredAtEpochMillis"),
-        isVoided = optBoolean("isVoided", false)
+        isVoided = optBoolean("isVoided", false),
+        createdAtEpochMillis = optionalLong("createdAtEpochMillis"),
+        updatedAtEpochMillis = optionalLong("updatedAtEpochMillis")
     )
 
     private fun JSONObject.toInventoryAdjustment() = InventoryAdjustmentEntity(
@@ -456,9 +463,10 @@ class PosBackupService(
 
     companion object {
         private const val FORMAT_NAME = "BERKAH_POS_BACKUP"
-        private const val SCHEMA_VERSION = 6
-        // Versions 2-4 predate finance ledgers; version 5 transactions predate payment metadata.
-        private val SUPPORTED_SCHEMA_VERSIONS = setOf(2L, 3L, 4L, 5L, SCHEMA_VERSION.toLong())
+        private const val SCHEMA_VERSION = 7
+        // Versions 2-4 predate finance ledgers; v5 predates payment metadata and v6 predates
+        // Profit Intelligence costing-basis and expense audit fields.
+        private val SUPPORTED_SCHEMA_VERSIONS = setOf(2L, 3L, 4L, 5L, 6L, SCHEMA_VERSION.toLong())
         private const val MAX_BACKUP_BYTES = 25 * 1024 * 1024
         private const val MAX_CATEGORIES = 5_000
         private const val MAX_PRODUCTS = 50_000
