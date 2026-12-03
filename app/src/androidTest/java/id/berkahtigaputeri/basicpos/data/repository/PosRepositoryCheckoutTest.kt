@@ -12,6 +12,9 @@ import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
 import id.berkahtigaputeri.basicpos.domain.model.Product
 import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
+import id.berkahtigaputeri.basicpos.domain.model.PurchaseLineInput
+import id.berkahtigaputeri.basicpos.domain.model.PurchaseRequest
+import id.berkahtigaputeri.basicpos.domain.profit.model.PRODUCT_STOCK_UNIT_BASIS
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -44,6 +47,85 @@ class PosRepositoryCheckoutTest {
         database.close()
     }
 
+
+    @Test
+    fun checkoutPersistsExactHppBasisAndKeepsHistoricalSnapshotAfterLaterPurchase() = runBlocking {
+        repository.saveProduct(
+            Product(
+                name = "Kopi HPP",
+                sku = "HPP-001",
+                priceRupiah = 5_000L,
+                stockQuantity = 10L,
+                inputAverageCostRupiah = 1_200L
+            )
+        )
+        val product = repository.observeProducts().first().single()
+        assertEquals(1_200L, product.currentUnitCostRupiah)
+        assertEquals(product.currentUnitCostRupiah, product.averageCostRupiah)
+
+        val receipt = repository.checkout(
+            CheckoutRequest(
+                lines = listOf(CheckoutLine(product.id, 2L)),
+                paidRupiah = 10_000L
+            )
+        )
+        val soldLine = receipt.items.single()
+        assertEquals(2_400L, soldLine.lineCostRupiah)
+        assertEquals(PRODUCT_STOCK_UNIT_BASIS, soldLine.costingUnitBasisSnapshot)
+        assertEquals(10_000L, receipt.sale.subtotalRupiah)
+        assertEquals(10_000L, receipt.sale.totalRupiah)
+
+        repository.recordPurchase(
+            PurchaseRequest(
+                lines = listOf(PurchaseLineInput(product.id, 2L, 2_000L))
+            )
+        )
+        val updatedProduct = repository.observeProducts().first().single()
+        assertEquals(1_360L, updatedProduct.currentUnitCostRupiah)
+
+        val historicalLine = repository.getTransactionReceipt(receipt.sale.id)!!.items.single()
+        assertEquals(2_400L, historicalLine.lineCostRupiah)
+        assertEquals(PRODUCT_STOCK_UNIT_BASIS, historicalLine.costingUnitBasisSnapshot)
+    }
+
+    @Test
+    fun unknownHppKeepsBothHistoricalCostAndBasisNull() = runBlocking {
+        val product = insertProduct("Produk HPP tidak diketahui", "HPP-UNKNOWN", 5_000L, 2L)
+        val receipt = repository.checkout(
+            CheckoutRequest(
+                lines = listOf(CheckoutLine(product.id, 1L)),
+                paidRupiah = 5_000L
+            )
+        )
+        assertEquals(null, receipt.items.single().lineCostRupiah)
+        assertEquals(null, receipt.items.single().costingUnitBasisSnapshot)
+        val stored = database.posDao().getTransactionItems(receipt.sale.id).single()
+        assertEquals(null, stored.lineCostRupiah)
+        assertEquals(null, stored.costingUnitBasisSnapshot)
+    }
+
+    @Test
+    fun explicitZeroHppIsKnownZeroWithStockUnitBasis() = runBlocking {
+        repository.saveProduct(
+            Product(
+                name = "Produk HPP nol",
+                sku = "HPP-ZERO",
+                priceRupiah = 1_000L,
+                stockQuantity = 2L,
+                inputAverageCostRupiah = 0L
+            )
+        )
+        val product = repository.observeProducts().first().single()
+        assertEquals(0L, product.currentUnitCostRupiah)
+        val receipt = repository.checkout(
+            CheckoutRequest(
+                lines = listOf(CheckoutLine(product.id, 1L)),
+                paidRupiah = 1_000L
+            )
+        )
+        assertEquals(0L, receipt.items.single().lineCostRupiah)
+        assertEquals(PRODUCT_STOCK_UNIT_BASIS, receipt.items.single().costingUnitBasisSnapshot)
+    }
 
     @Test
     fun productBarcodeLookupIsExactAndDuplicateBarcodesAreRejected() = runBlocking {
