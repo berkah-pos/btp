@@ -155,7 +155,7 @@ class PosCashierHappyPathTest {
         composeRule.onNodeWithContentDescription(
             "QRIS Statis SIMULASI MERCHANT UJI"
         ).assertExists()
-        composeRule.onNodeWithText("Nominal pembayaran: Rp12.500", substring = true).assertExists()
+        composeRule.onNodeWithText("Nominal pembayaran: Rp 12.500", substring = true).assertExists()
         composeRule.onNodeWithTag("cashier.qris.reference")
             .performScrollTo()
             .performTextInput(paymentReference)
