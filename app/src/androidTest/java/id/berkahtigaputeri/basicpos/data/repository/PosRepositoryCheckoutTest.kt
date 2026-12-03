@@ -281,6 +281,27 @@ class PosRepositoryCheckoutTest {
     }
 
     @Test
+    fun qrisStaticCheckoutWithoutCashierConfirmationIsRejectedWithoutChangingStock() = runBlocking {
+        val dao = database.posDao()
+        val product = insertProduct("Kopi Belum Dibayar", "QRIS-UNPAID", 4_000, 3)
+
+        val outcome = runCatching {
+            repository.checkout(
+                CheckoutRequest(
+                    lines = listOf(CheckoutLine(productId = product.id, quantity = 1)),
+                    paidRupiah = 4_000,
+                    paymentMethod = PaymentMethod.QRIS_STATIC,
+                    paymentConfirmedByCashier = false
+                )
+            )
+        }
+
+        assertTrue("Unconfirmed QRIS must be rejected.", outcome.isFailure)
+        assertEquals(3L, dao.getProductById(product.id)?.stockQuantity)
+        assertEquals(0L, dao.observeTransactionCount().first())
+    }
+
+    @Test
     fun qrisStaticCheckoutStoresManualConfirmationAndUsesExactPaidAmount() = runBlocking {
         val dao = database.posDao()
         val product = insertProduct("Teh QRIS", "QRIS-01", 2_500, 5)
