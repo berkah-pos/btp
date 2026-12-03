@@ -6,7 +6,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,7 +28,7 @@ fun LocalQrisImage(
 ) {
     val bitmapState = produceState<Bitmap?>(initialValue = null, imagePath) {
         value = withContext(Dispatchers.IO) {
-            imagePath?.let(BitmapFactory::decodeFile)
+            imagePath?.let { BitmapFactory.decodeFile(it) }
         }
     }
     val bitmap = bitmapState.value
@@ -53,7 +52,7 @@ fun LocalQrisImage(
             else -> Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = contentDescription,
-                modifier = Modifier.heightIn(max = 300.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
                 contentScale = ContentScale.Fit
             )
         }
