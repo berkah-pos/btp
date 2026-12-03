@@ -196,7 +196,7 @@ private fun PosNavigationContent(
             }
             composable(PosRoute.CASHIER) {
                 val cashierViewModel: CashierViewModel = viewModel(
-                    factory = CashierViewModel.Factory(runtime.posRepository)
+                    factory = CashierViewModel.Factory(runtime.posRepository, runtime.preferencesRepository)
                 )
                 CashierScreen(viewModel = cashierViewModel)
             }
