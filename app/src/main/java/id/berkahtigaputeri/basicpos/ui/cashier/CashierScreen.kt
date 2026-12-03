@@ -336,6 +336,7 @@ fun CashierScreen(
                                 Checkbox(
                                     checked = qrisPaymentVerified,
                                     onCheckedChange = { qrisPaymentVerified = it },
+                                    modifier = Modifier.testTag("cashier.qris.confirmation"),
                                     enabled = !isSubmitting && total != null
                                 )
                                 Text(
