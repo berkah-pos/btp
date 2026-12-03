@@ -28,6 +28,9 @@ class SettingsViewModel(
     val lowStockThreshold: StateFlow<Long> = preferencesRepository.lowStockThreshold
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserPreferencesRepository.DEFAULT_LOW_STOCK_THRESHOLD)
 
+    val staticQrisConfiguration = preferencesRepository.staticQrisConfiguration
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), id.berkahtigaputeri.basicpos.domain.model.StaticQrisConfiguration())
+
     private val mutableMessage = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = mutableMessage.asStateFlow()
 
@@ -69,6 +72,65 @@ class SettingsViewModel(
                 throw cancelled
             } catch (error: Exception) {
                 mutableMessage.value = error.message ?: "Ambang stok tidak dapat disimpan."
+            }
+        }
+    }
+
+    fun saveStaticQris(uri: Uri, merchantName: String) {
+        if (mutableSaving.value || mutableBackupBusy.value) return
+        viewModelScope.launch {
+            mutableSaving.value = true
+            try {
+                backupService.runExclusiveSettingsOperation {
+                    preferencesRepository.saveStaticQris(merchantName, uri)
+                }
+                mutableMessage.value =
+                    "QRIS Statis disimpan secara lokal dan dinonaktifkan sementara. Periksa nama merchant sebelum mengaktifkannya."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableMessage.value = error.message ?: "Gambar QRIS tidak dapat disimpan."
+            } finally {
+                mutableSaving.value = false
+            }
+        }
+    }
+
+    fun setStaticQrisEnabled(enabled: Boolean) {
+        if (mutableSaving.value || mutableBackupBusy.value) return
+        viewModelScope.launch {
+            try {
+                backupService.runExclusiveSettingsOperation {
+                    preferencesRepository.setStaticQrisEnabled(enabled)
+                }
+                mutableMessage.value = if (enabled) {
+                    "QRIS Statis diaktifkan. Pastikan nama merchant pada QR cocok dengan data BRI."
+                } else {
+                    "Pembayaran QRIS Statis dinonaktifkan."
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableMessage.value = error.message ?: "Pengaturan QRIS tidak dapat diubah."
+            }
+        }
+    }
+
+    fun removeStaticQris() {
+        if (mutableSaving.value || mutableBackupBusy.value) return
+        viewModelScope.launch {
+            mutableSaving.value = true
+            try {
+                backupService.runExclusiveSettingsOperation {
+                    preferencesRepository.removeStaticQris()
+                }
+                mutableMessage.value = "QRIS Statis dihapus dari perangkat."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableMessage.value = error.message ?: "QRIS Statis tidak dapat dihapus."
+            } finally {
+                mutableSaving.value = false
             }
         }
     }
