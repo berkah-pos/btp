@@ -104,7 +104,8 @@ class ProfitCalculatorTest {
             discount = 1_000
         ))
         assertEquals(0L, result.netSalesRupiah)
-        assertEquals(0L, result.grossProfitRupiah)
+        // The 100% discount removes revenue, not the original cost of goods sold.
+        assertEquals(-400L, result.grossProfitRupiah)
         assertNull(result.grossMarginPercent)
         assertNull(result.operatingMarginPercent)
         assertNull(result.hppCoverage.coveragePercent)
