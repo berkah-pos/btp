@@ -27,7 +27,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -56,7 +55,6 @@ class ProfitIntelligenceRepositoryTest {
     fun daoQueriesUseHalfOpenWindowsAndExcludeVoidedExpenses() = runBlocking {
         val dao = database.posDao()
         val timestamps = listOf(999L, 1_000L, 1_999L, 2_000L)
-        val itemIds = mutableListOf<Long>()
         val saleIds = mutableListOf<Long>()
 
         timestamps.forEachIndexed { index, timestamp ->
@@ -84,7 +82,6 @@ class ProfitIntelligenceRepositoryTest {
                 )
             )
             saleIds += saleId
-            itemIds += itemId
 
             val returnId = dao.insertSalesReturn(
                 SalesReturnEntity(
@@ -313,7 +310,7 @@ class ProfitIntelligenceRepositoryTest {
         assertNull(snapshot.summary.costOfGoodsSoldRupiah)
         assertNull(snapshot.summary.grossProfitRupiah)
         assertEquals(HppCoverageStatus.NONE, snapshot.summary.hppCoverage.status)
-        assertEquals(1L, snapshot.products.single().netSalesRupiah.let { 1L })
+        assertEquals(5_000L, snapshot.products.single().netSalesRupiah)
         assertNull(snapshot.products.single().grossProfitRupiah)
     }
 
