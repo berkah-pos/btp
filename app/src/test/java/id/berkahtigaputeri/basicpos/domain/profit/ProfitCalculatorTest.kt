@@ -141,6 +141,9 @@ class ProfitCalculatorTest {
 
     @Test
     fun noSalesRetainsStatusAndCalculatesRecordedDeductionsWithoutMargins() {
+        // Finance source: PosRepositoryImpl.toDomain(ProfitLossProjection) computes
+        // grossProfit = netSales - netHpp and netProfit = grossProfit - expenses - inventoryLoss.
+        // With no sales, netSales and netHpp are zero; NO_SALES and null margins remain explicit here.
         val lossFacts = InventoryLossFacts(
             inventoryLossRupiah = 200L,
             knownInventoryLossRecordCount = 1L,
@@ -405,6 +408,18 @@ class ProfitCalculatorTest {
         assertEquals(6_000L, result.grossProfitRupiah)
         assertEquals(1_000L, result.operatingExpenseRupiah)
         assertEquals(facts, result.inventoryLossFacts)
+        val operatingProfitBeforeInventoryLoss = Math.subtractExact(
+            checkNotNull(result.grossProfitRupiah),
+            result.operatingExpenseRupiah
+        )
+        assertEquals(5_000L, operatingProfitBeforeInventoryLoss)
+        assertEquals(
+            1_250L,
+            Math.subtractExact(
+                operatingProfitBeforeInventoryLoss,
+                checkNotNull(result.estimatedOperatingProfitRupiah)
+            )
+        )
         assertEquals(3_750L, result.estimatedOperatingProfitRupiah)
         assertEquals("37.50", result.operatingMarginPercent?.toPlainString())
     }
