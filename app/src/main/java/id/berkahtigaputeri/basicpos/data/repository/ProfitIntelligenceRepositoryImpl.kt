@@ -2,6 +2,8 @@ package id.berkahtigaputeri.basicpos.data.repository
 
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.local.dao.ProfitExpenseProjection
+import id.berkahtigaputeri.basicpos.data.local.dao.ProfitInventoryLossEventProjection
+import id.berkahtigaputeri.basicpos.data.local.dao.ProfitLossProjection
 import id.berkahtigaputeri.basicpos.data.local.dao.ProfitReturnProjection
 import id.berkahtigaputeri.basicpos.data.local.dao.ProfitSaleLineProjection
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodCalculator
@@ -12,6 +14,7 @@ import id.berkahtigaputeri.basicpos.domain.profit.calculator.ProfitCalculator
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationInput
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitExpenseCategorySummary
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitExpenseSummary
+import id.berkahtigaputeri.basicpos.domain.profit.model.InventoryLossFacts
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitIntelligenceSnapshot
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitOperatingExpenseInput
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitPeriod
@@ -50,7 +53,8 @@ class ProfitIntelligenceRepositoryImpl(
             "transaction_items",
             "sales_returns",
             "sales_return_items",
-            "operating_expenses"
+            "operating_expenses",
+            "inventory_adjustments"
         ).map { Unit }
 
     override fun observeProfitIntelligence(period: ProfitPeriod): Flow<ProfitIntelligenceSnapshot> =
@@ -66,13 +70,23 @@ class ProfitIntelligenceRepositoryImpl(
             dao.observeProfitExpensesBetween(
                 period.startInclusiveEpochMillis,
                 period.endExclusiveEpochMillis
+            ),
+            dao.observeProfitLossBetween(
+                period.startInclusiveEpochMillis,
+                period.endExclusiveEpochMillis
+            ),
+            dao.observeProfitInventoryLossEventsBetween(
+                period.startInclusiveEpochMillis,
+                period.endExclusiveEpochMillis
             )
-        ) { saleRows, returnRows, expenseRows ->
+        ) { saleRows, returnRows, expenseRows, lossProjection, lossEventRows ->
             buildSnapshot(
                 period = period,
                 saleRows = saleRows,
                 returnRows = returnRows,
                 expenseRows = expenseRows,
+                lossProjection = lossProjection,
+                lossEventRows = lossEventRows,
                 timeZone = timeZoneProvider()
             )
         }.flowOn(Dispatchers.Default)
@@ -82,15 +96,19 @@ class ProfitIntelligenceRepositoryImpl(
         saleRows: List<ProfitSaleLineProjection>,
         returnRows: List<ProfitReturnProjection>,
         expenseRows: List<ProfitExpenseProjection>,
+        lossProjection: ProfitLossProjection,
+        lossEventRows: List<ProfitInventoryLossEventProjection>,
         timeZone: TimeZone
     ): ProfitIntelligenceSnapshot {
         val sales = saleRows.toDomainSales()
         val returns = returnRows.map { it.toDomain() }
         val expenses = expenseRows.map { it.toDomain() }
+        val inventoryLossFacts = lossProjection.toInventoryLossFacts()
         val calculationInput = ProfitCalculationInput(
             sales = sales,
             operatingExpenses = expenses,
-            returns = returns
+            returns = returns,
+            inventoryLossFacts = inventoryLossFacts
         )
         val summary = profitCalculator.calculate(calculationInput)
         val products = productProfitabilityCalculator.calculate(
@@ -103,6 +121,7 @@ class ProfitIntelligenceRepositoryImpl(
             saleRows = saleRows,
             returnRows = returnRows,
             expenseRows = expenseRows,
+            lossEventRows = lossEventRows,
             timeZone = timeZone
         )
 
@@ -175,6 +194,31 @@ class ProfitIntelligenceRepositoryImpl(
             }
             .sortedBy { it.transactionId }
 
+    private fun ProfitLossProjection.toInventoryLossFacts() = InventoryLossFacts(
+        inventoryLossRupiah = inventoryLossRupiah,
+        knownInventoryLossRecordCount = knownInventoryLossRecordCount,
+        unknownInventoryLossQuantity = unknownInventoryLossQuantity
+    )
+
+    /**
+     * Maps only persisted LOSS events. A NULL financial amount remains unknown and contributes
+     * quantity only; an explicit zero remains a known record.
+     */
+    private fun List<ProfitInventoryLossEventProjection>.toInventoryLossFacts() =
+        InventoryLossFacts(
+            inventoryLossRupiah = fold(0L) { total, row ->
+                row.financialLossRupiah?.let { Math.addExact(total, it) } ?: total
+            },
+            knownInventoryLossRecordCount = count { it.financialLossRupiah != null }.toLong(),
+            unknownInventoryLossQuantity = fold(0L) { total, row ->
+                if (row.financialLossRupiah == null) {
+                    Math.addExact(total, row.quantity)
+                } else {
+                    total
+                }
+            }
+        )
+
     private fun ProfitReturnProjection.toDomain() = ProfitReturnInput(
         returnItemId = returnItemId,
         sourceTransactionId = sourceTransactionId,
@@ -221,6 +265,7 @@ class ProfitIntelligenceRepositoryImpl(
         saleRows: List<ProfitSaleLineProjection>,
         returnRows: List<ProfitReturnProjection>,
         expenseRows: List<ProfitExpenseProjection>,
+        lossEventRows: List<ProfitInventoryLossEventProjection>,
         timeZone: TimeZone
     ): List<ProfitTrendPoint> {
         val salesByDate = saleRows.groupBy {
@@ -233,6 +278,11 @@ class ProfitIntelligenceRepositoryImpl(
         }
         val expensesByDate = expenseRows.groupBy {
             SalesPeriodCalculator.localDateKey(it.incurredAtEpochMillis, timeZone)
+        }
+        // LOSS is attributed to when the adjustment was recorded, using the same injected
+        // merchant timezone as the other trend event sources.
+        val inventoryLossesByDate = lossEventRows.groupBy {
+            SalesPeriodCalculator.localDateKey(it.createdAtEpochMillis, timeZone)
         }
 
         val points = mutableListOf<ProfitTrendPoint>()
@@ -262,11 +312,18 @@ class ProfitIntelligenceRepositoryImpl(
                     it.incurredAtEpochMillis >= bucketStart &&
                         it.incurredAtEpochMillis < bucketEnd
                 }.map { it.toDomain() }
+                val dailyInventoryLossFacts = inventoryLossesByDate[dateKey].orEmpty()
+                    .filter {
+                        it.createdAtEpochMillis >= bucketStart &&
+                            it.createdAtEpochMillis < bucketEnd
+                    }
+                    .toInventoryLossFacts()
                 val dailySummary = profitCalculator.calculate(
                     ProfitCalculationInput(
                         sales = dailySales.toDomainSales(),
                         operatingExpenses = dailyExpenses,
-                        returns = dailyReturns
+                        returns = dailyReturns,
+                        inventoryLossFacts = dailyInventoryLossFacts
                     )
                 )
                 points += ProfitTrendPoint(

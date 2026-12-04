@@ -101,6 +101,14 @@ data class ProfitExpenseProjection(
     val incurredAtEpochMillis: Long
 )
 
+/** Persisted LOSS event facts inside one selected Profit Intelligence period. */
+data class ProfitInventoryLossEventProjection(
+    val id: Long,
+    val createdAtEpochMillis: Long,
+    val quantity: Long,
+    val financialLossRupiah: Long?
+)
+
 @Dao
 interface PosDao {
     @Query("SELECT COUNT(*) FROM products")
@@ -561,6 +569,26 @@ interface PosDao {
         startInclusive: Long,
         endExclusive: Long
     ): Flow<ProfitLossProjection>
+
+    /**
+     * Timestamp-bearing LOSS facts for local-day trend attribution. The selected period is
+     * bounded in SQL; grouping is intentionally left to the repository so it can use the
+     * same injected merchant TimeZone as sales, returns, and expenses.
+     */
+    @Query(
+        """
+        SELECT id, createdAtEpochMillis, quantity, financialLossRupiah
+        FROM inventory_adjustments
+        WHERE createdAtEpochMillis >= :startInclusive
+          AND createdAtEpochMillis < :endExclusive
+          AND adjustmentType = 'LOSS'
+        ORDER BY createdAtEpochMillis ASC, id ASC
+        """
+    )
+    fun observeProfitInventoryLossEventsBetween(
+        startInclusive: Long,
+        endExclusive: Long
+    ): Flow<List<ProfitInventoryLossEventProjection>>
 
     // Backup/restore must preserve the full stock, cost, expense, and return ledger.
     @Query("SELECT * FROM inventory_purchases ORDER BY id ASC")

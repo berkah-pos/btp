@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
@@ -15,6 +16,8 @@ import id.berkahtigaputeri.basicpos.domain.model.CheckoutLine
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
 import id.berkahtigaputeri.basicpos.domain.model.OperatingExpense
 import id.berkahtigaputeri.basicpos.domain.model.Product
+import id.berkahtigaputeri.basicpos.domain.profit.model.InventoryLossFacts
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitIntelligenceSnapshot
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitPeriod
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodCalculator
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
@@ -25,8 +28,14 @@ import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverageStatus
 import id.berkahtigaputeri.basicpos.domain.profit.usecase.ProfitIntelligenceUseCases
 import java.util.Calendar
 import java.util.TimeZone
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -272,16 +281,21 @@ class ProfitIntelligenceRepositoryTest {
 
         val returnPeriod = ProfitPeriod(currentDayStart, nextDayStart)
         val returnSnapshot = useCases.observe(returnPeriod).first()
-        // The repository integration for period inventory-loss facts is a later phase.
-        // Without those supplied facts, HPP and gross profit remain valid but the operating
-        // result is intentionally withheld rather than treating missing loss data as zero.
-        assertEquals(ProfitCalculationStatus.PARTIAL, returnSnapshot.summary.status)
+        // No persisted LOSS rows is a known-complete zero, not missing inventory-loss data.
+        assertEquals(ProfitCalculationStatus.RETURNS_ONLY, returnSnapshot.summary.status)
         assertEquals(-1_750L, returnSnapshot.summary.netSalesRupiah)
         assertEquals(-1_000L, returnSnapshot.summary.costOfGoodsSoldRupiah)
         assertEquals(-750L, returnSnapshot.summary.grossProfitRupiah)
         assertEquals(6_000L, returnSnapshot.summary.operatingExpenseRupiah)
-        assertNull(returnSnapshot.summary.estimatedOperatingProfitRupiah)
-        assertNull(returnSnapshot.summary.inventoryLossFacts)
+        assertEquals(-6_750L, returnSnapshot.summary.estimatedOperatingProfitRupiah)
+        assertEquals(
+            InventoryLossFacts(
+                inventoryLossRupiah = 0L,
+                knownInventoryLossRecordCount = 0L,
+                unknownInventoryLossQuantity = 0L
+            ),
+            returnSnapshot.summary.inventoryLossFacts
+        )
         assertEquals(1_750L, returnSnapshot.summary.salesReturnRupiah)
         assertEquals(1_000L, returnSnapshot.summary.returnCostReversalRupiah)
         assertEquals(HppCoverageStatus.NOT_APPLICABLE, returnSnapshot.summary.hppCoverage.status)
@@ -296,6 +310,7 @@ class ProfitIntelligenceRepositoryTest {
         assertEquals(1, returnSnapshot.trend.size)
         assertEquals(-1_750L, returnSnapshot.trend.single().netSalesRupiah)
         assertEquals(6_000L, returnSnapshot.trend.single().operatingExpenseRupiah)
+        assertEquals(-6_750L, returnSnapshot.trend.single().estimatedOperatingProfitRupiah)
 
         assertEquals(
             returnSnapshot.summary,
@@ -457,6 +472,187 @@ class ProfitIntelligenceRepositoryTest {
             "PROFIT_INTELLIGENCE_PERF sales=500 expenses=500 products=25 elapsedMs=$elapsedMillis"
         )
     }
+
+    @Test
+    fun periodSummaryAndDailyTrendUseLossEventDatesAndExcludeNonLossAdjustments() = runBlocking {
+        val firstDayStart = localTime(2026, Calendar.DECEMBER, 4, 0, 0)
+        val secondDayStart = Calendar.getInstance(timeZone).apply {
+            timeInMillis = firstDayStart
+            add(Calendar.DAY_OF_MONTH, 1)
+        }.timeInMillis
+        val thirdDayStart = Calendar.getInstance(timeZone).apply {
+            timeInMillis = secondDayStart
+            add(Calendar.DAY_OF_MONTH, 1)
+        }.timeInMillis
+        val dao = database.posDao()
+
+        dao.insertInventoryAdjustment(
+            inventoryAdjustment(
+                adjustmentType = "LOSS",
+                timestamp = firstDayStart + 60 * 60 * 1_000L,
+                quantity = 2L,
+                financialLossRupiah = 1_000L
+            )
+        )
+        // A loss exactly at the next local-day boundary belongs to that day.
+        dao.insertInventoryAdjustment(
+            inventoryAdjustment(
+                adjustmentType = "LOSS",
+                timestamp = secondDayStart,
+                quantity = 1L,
+                financialLossRupiah = 2_000L
+            )
+        )
+        dao.insertInventoryAdjustment(
+            inventoryAdjustment(
+                adjustmentType = "LOSS",
+                timestamp = secondDayStart + 60 * 60 * 1_000L,
+                quantity = 3L,
+                financialLossRupiah = null
+            )
+        )
+        // Even a populated amount on a non-LOSS adjustment must not become inventory loss.
+        dao.insertInventoryAdjustment(
+            inventoryAdjustment(
+                adjustmentType = "COST_REVALUATION",
+                timestamp = firstDayStart + 2 * 60 * 60 * 1_000L,
+                quantity = 9L,
+                financialLossRupiah = 90_000L
+            )
+        )
+        // The selected period is end-exclusive.
+        dao.insertInventoryAdjustment(
+            inventoryAdjustment(
+                adjustmentType = "LOSS",
+                timestamp = thirdDayStart,
+                quantity = 5L,
+                financialLossRupiah = 45_000L
+            )
+        )
+
+        val snapshot = ProfitIntelligenceRepositoryImpl(
+            database = database,
+            timeZoneProvider = { timeZone }
+        ).observeProfitIntelligence(
+            ProfitPeriod(firstDayStart, thirdDayStart)
+        ).first()
+
+        assertEquals(
+            InventoryLossFacts(
+                inventoryLossRupiah = 3_000L,
+                knownInventoryLossRecordCount = 2L,
+                unknownInventoryLossQuantity = 3L
+            ),
+            snapshot.summary.inventoryLossFacts
+        )
+        assertEquals(0L, snapshot.summary.netSalesRupiah)
+        assertEquals(2, snapshot.trend.size)
+        assertEquals(
+            SalesPeriodCalculator.localDateKey(firstDayStart, timeZone),
+            snapshot.trend[0].localDate
+        )
+        assertEquals(
+            SalesPeriodCalculator.localDateKey(secondDayStart, timeZone),
+            snapshot.trend[1].localDate
+        )
+        // No-sales daily operating result applies that day's known loss only.
+        assertEquals(-1_000L, snapshot.trend[0].estimatedOperatingProfitRupiah)
+        // The second day has a known subtotal plus an unknown loss quantity, so its
+        // definitive operating result remains unavailable.
+        assertNull(snapshot.trend[1].estimatedOperatingProfitRupiah)
+        assertNull(snapshot.summary.estimatedOperatingProfitRupiah)
+    }
+
+    @Test
+    fun lossInsertAndPersistedEditRefreshSummaryTrendAndRoomInvalidationFlow() = runBlocking {
+        val dayStart = localTime(2026, Calendar.DECEMBER, 4, 0, 0)
+        val dayEnd = Calendar.getInstance(timeZone).apply {
+            timeInMillis = dayStart
+            add(Calendar.DAY_OF_MONTH, 1)
+        }.timeInMillis
+        val period = ProfitPeriod(dayStart, dayEnd)
+        val repository = ProfitIntelligenceRepositoryImpl(
+            database = database,
+            timeZoneProvider = { timeZone }
+        )
+        val snapshots = Channel<ProfitIntelligenceSnapshot>(Channel.UNLIMITED)
+        val invalidations = Channel<Unit>(Channel.UNLIMITED)
+        val snapshotJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            repository.observeProfitIntelligence(period).collect { snapshots.send(it) }
+        }
+        val invalidationJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            repository.observeProfitIntelligenceDataChanges().collect { invalidations.send(it) }
+        }
+
+        suspend fun awaitSnapshotForLossAmount(expectedAmount: Long): ProfitIntelligenceSnapshot =
+            withTimeout(5_000L) {
+                while (true) {
+                    val candidate = snapshots.receive()
+                    if (
+                        candidate.summary.inventoryLossFacts?.inventoryLossRupiah == expectedAmount &&
+                        candidate.trend.singleOrNull()?.estimatedOperatingProfitRupiah == -expectedAmount
+                    ) {
+                        return@withTimeout candidate
+                    }
+                }
+                error("Unreachable")
+            }
+
+        try {
+            val initial = withTimeout(5_000L) { snapshots.receive() }
+            assertEquals(0L, initial.summary.inventoryLossFacts?.inventoryLossRupiah)
+            assertEquals(0L, initial.trend.single().estimatedOperatingProfitRupiah)
+            // Room createFlow emits its initial state as soon as collection starts.
+            withTimeout(5_000L) { invalidations.receive() }
+
+            val adjustmentId = database.posDao().insertInventoryAdjustment(
+                inventoryAdjustment(
+                    adjustmentType = "LOSS",
+                    timestamp = dayStart + 60 * 60 * 1_000L,
+                    quantity = 2L,
+                    financialLossRupiah = 1_250L
+                )
+            )
+            val afterInsert = awaitSnapshotForLossAmount(1_250L)
+            assertEquals(-1_250L, afterInsert.trend.single().estimatedOperatingProfitRupiah)
+            withTimeout(5_000L) { invalidations.receive() }
+
+            // There is intentionally no public inventory-adjustment edit API in this phase.
+            // Update the persisted row through SQLite to prove Room's table invalidation
+            // observes an existing LOSS record changing, without changing stock-loss writes.
+            database.withTransaction {
+                database.openHelper.writableDatabase.execSQL(
+                    "UPDATE inventory_adjustments SET financialLossRupiah = ? WHERE id = ?",
+                    arrayOf(2_750L, adjustmentId)
+                )
+            }
+            val afterUpdate = awaitSnapshotForLossAmount(2_750L)
+            assertEquals(2_750L, afterUpdate.summary.inventoryLossFacts?.inventoryLossRupiah)
+            assertEquals(-2_750L, afterUpdate.trend.single().estimatedOperatingProfitRupiah)
+            withTimeout(5_000L) { invalidations.receive() }
+        } finally {
+            snapshotJob.cancelAndJoin()
+            invalidationJob.cancelAndJoin()
+            snapshots.close()
+            invalidations.close()
+        }
+    }
+
+    private fun inventoryAdjustment(
+        adjustmentType: String,
+        timestamp: Long,
+        quantity: Long,
+        financialLossRupiah: Long?
+    ) = InventoryAdjustmentEntity(
+        productId = null,
+        productNameSnapshot = "Produk uji",
+        adjustmentType = adjustmentType,
+        quantity = quantity,
+        inventoryValueChangeRupiah = null,
+        financialLossRupiah = financialLossRupiah,
+        note = null,
+        createdAtEpochMillis = timestamp
+    )
 
     private fun transaction(
         number: String,
