@@ -1,7 +1,6 @@
 package id.berkahtigaputeri.basicpos.domain.profit.model
 
 import java.math.BigDecimal
-import kotlinx.coroutines.flow.Flow
 
 /** The current POS supports whole stock units only; no conversion/fractional model exists. */
 const val PRODUCT_STOCK_UNIT_BASIS = "PRODUCT_STOCK_UNIT"
@@ -160,6 +159,3 @@ data class ExpenseValidationResult(val errors: List<String>) {
     val isValid: Boolean get() = errors.isEmpty()
 }
 
-interface ProfitIntelligenceRepository {
-    fun observeCalculationInput(period: ProfitPeriod): Flow<ProfitCalculationInput>
-}
