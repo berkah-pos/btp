@@ -8,7 +8,7 @@ import id.berkahtigaputeri.basicpos.domain.profit.model.ResolvedProfitLine
 import java.math.BigDecimal
 import java.math.RoundingMode
 
-/** Pure Kotlin calculation from eligible completed sales and their immutable HPP snapshots. */
+/** Pure Kotlin calculation from eligible completed sales, immutable HPP snapshots and period returns. */
 class ProfitCalculator(
     private val coverageCalculator: HppCoverageCalculator = HppCoverageCalculator()
 ) {
@@ -49,19 +49,68 @@ class ProfitCalculator(
             }
         }
 
-        val netSales = resolvedLines.fold(0L) { sum, line ->
+        val returnSales = input.returns.fold(0L) { sum, row ->
+            Math.addExact(sum, row.salesReversalRupiah)
+        }
+        val returnCostReversal = input.returns.fold(0L) { sum, row ->
+            if (row.restocked && row.costReversalRupiah != null) {
+                Math.addExact(sum, row.costReversalRupiah)
+            } else {
+                sum
+            }
+        }
+        val unknownReturnCostQuantity = input.returns.fold(0L) { sum, row ->
+            if (row.restocked && row.costReversalRupiah == null) {
+                Math.addExact(sum, row.quantity)
+            } else {
+                sum
+            }
+        }
+        val unknownReturnSourceHppQuantity = input.returns.fold(0L) { sum, row ->
+            if (!row.sourceHppKnown) Math.addExact(sum, row.quantity) else sum
+        }
+
+        val saleNetSales = resolvedLines.fold(0L) { sum, line ->
             Math.addExact(sum, line.netSalesRupiah)
         }
-        val knownCogs = resolvedLines.fold(0L) { sum, line ->
+        val netSales = Math.subtractExact(saleNetSales, returnSales)
+        val grossKnownCogs = resolvedLines.fold(0L) { sum, line ->
             line.knownCogsRupiah?.let { Math.addExact(sum, it) } ?: sum
         }
+        // A restocked return reverses the original line-cost snapshot; a non-restocked return
+        // reverses revenue only. Return events are attributed to their recorded period.
+        val knownCogs = Math.subtractExact(grossKnownCogs, returnCostReversal)
         val expenseTotal = input.operatingExpenses.fold(0L) { sum, expense ->
             Math.addExact(sum, expense.amountRupiah)
         }
-        val coverage: HppCoverage = coverageCalculator.calculate(resolvedLines)
+
+        // HPP coverage is measured against sales lines in the selected period. For returns whose
+        // source sale is also in that period, subtract the return from that line's coverage base.
+        // Returns from earlier periods affect P&L, but do not import those earlier sales into this
+        // period's coverage denominator.
+        val returnedSalesByItem = input.returns.groupBy { it.sourceTransactionItemId }
+        val coverageLines = resolvedLines.map { line ->
+            val returnedInPeriod = returnedSalesByItem[line.transactionItemId].orEmpty()
+                .fold(0L) { sum, row -> Math.addExact(sum, row.salesReversalRupiah) }
+            val adjustedNetSales = Math.subtractExact(line.netSalesRupiah, returnedInPeriod)
+            require(adjustedNetSales >= 0L) {
+                "Pembalikan penjualan item melebihi penjualan bersih item pada periode yang sama."
+            }
+            line.copy(netSalesRupiah = adjustedNetSales)
+        }
+        val coverage: HppCoverage = coverageCalculator.calculate(coverageLines)
         val hasSales = resolvedLines.isNotEmpty()
-        val complete = hasSales && coverage.unknownLineCount == 0
-        val partialGrossProfit = if (hasSales) Math.subtractExact(netSales, knownCogs) else null
+        val hasReturns = input.returns.isNotEmpty()
+        val hasFinancialActivity = hasSales || hasReturns
+        val complete = hasFinancialActivity &&
+            coverage.unknownLineCount == 0 &&
+            unknownReturnCostQuantity == 0L &&
+            unknownReturnSourceHppQuantity == 0L
+        val partialGrossProfit = if (hasFinancialActivity) {
+            Math.subtractExact(netSales, knownCogs)
+        } else {
+            null
+        }
         val grossProfit = partialGrossProfit.takeIf { complete }
         val grossMargin = grossProfit?.let { percentage(it, netSales) }
         val operatingProfit = grossProfit?.let { Math.subtractExact(it, expenseTotal) }
@@ -69,7 +118,8 @@ class ProfitCalculator(
 
         return ProfitSummary(
             status = when {
-                !hasSales -> ProfitCalculationStatus.NO_SALES
+                !hasFinancialActivity -> ProfitCalculationStatus.NO_SALES
+                !hasSales && hasReturns && complete -> ProfitCalculationStatus.RETURNS_ONLY
                 complete -> ProfitCalculationStatus.COMPLETE
                 else -> ProfitCalculationStatus.PARTIAL
             },
@@ -83,7 +133,11 @@ class ProfitCalculator(
             estimatedOperatingProfitRupiah = operatingProfit,
             operatingMarginPercent = operatingMargin,
             hppCoverage = coverage,
-            resolvedLines = resolvedLines
+            resolvedLines = resolvedLines,
+            salesReturnRupiah = returnSales,
+            returnCostReversalRupiah = returnCostReversal,
+            unknownReturnCostQuantity = unknownReturnCostQuantity,
+            unknownReturnSourceHppQuantity = unknownReturnSourceHppQuantity
         )
     }
 

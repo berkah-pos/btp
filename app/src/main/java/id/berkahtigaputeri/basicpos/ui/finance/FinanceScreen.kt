@@ -32,9 +32,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +66,23 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
     val expenses by viewModel.expenses.collectAsState()
     val message by viewModel.message.collectAsState()
     val expenseMutationInProgress by viewModel.expenseMutationInProgress.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(message) {
+        val currentMessage = message
+        if (currentMessage == null) {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            return@LaunchedEffect
+        }
+
+        snackbarHostState.showSnackbar(
+            message = currentMessage,
+            actionLabel = "Tutup",
+            withDismissAction = true,
+            duration = SnackbarDuration.Indefinite
+        )
+        viewModel.dismissMessage()
+    }
 
     var customMode by remember { mutableStateOf(false) }
     var startDate by remember { mutableStateOf("") }
@@ -71,6 +92,7 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
     var showExpenseEditor by remember { mutableStateOf(false) }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = { BerkahPosTopAppBar(pageTitle = "Laporan laba-rugi") }
     ) { innerPadding ->
         LazyColumn(
@@ -132,17 +154,6 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
                 item { Text("Menghitung laporan keuangan…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             } else {
                 item { ProfitLossStatement(summary!!) }
-            }
-
-            if (message != null) {
-                item {
-                    Card(Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(message!!, Modifier.weight(1f))
-                            TextButton(onClick = viewModel::dismissMessage) { Text("Tutup") }
-                        }
-                    }
-                }
             }
 
             item {

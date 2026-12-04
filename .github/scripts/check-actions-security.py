@@ -13,7 +13,7 @@ SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 
 EXPECTED_JOB_WRITES = {
     ".github/workflows/android-ci.yml": {
-        "commit-barcode-dependency-baseline": {"contents": "write"},
+        "commit-barcode-dependency-baseline": {"actions": "write", "contents": "write"},
         "dependency-baseline": {"contents": "write"},
     },
     ".github/workflows/cleanup-historical-artifacts.yml": {

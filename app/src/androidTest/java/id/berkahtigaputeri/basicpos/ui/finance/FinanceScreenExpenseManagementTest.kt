@@ -48,6 +48,16 @@ class FinanceScreenExpenseManagementTest {
         database.close()
     }
 
+    private fun assertMessageVisible(expectedMessage: String) {
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            viewModel.message.value == expectedMessage
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(expectedMessage).assertIsDisplayed()
+        viewModel.dismissMessage()
+        composeRule.waitForIdle()
+    }
+
     @Test
     fun expenseCanBeCreatedEditedAndSoftDeletedFromTheComposeFlow() {
         composeRule.onNodeWithTag("finance.screen.list")
@@ -61,7 +71,7 @@ class FinanceScreenExpenseManagementTest {
         composeRule.onNodeWithTag("finance.expense.amount").performTextInput("50000")
         composeRule.onNodeWithTag("finance.expense.description").performTextInput("Sewa awal")
         composeRule.onNodeWithTag("finance.expense.save").performClick()
-        composeRule.onNodeWithText("Biaya operasional berhasil dicatat.").assertIsDisplayed()
+        assertMessageVisible("Biaya operasional berhasil dicatat.")
 
         composeRule.waitUntil(timeoutMillis = 10_000) {
             viewModel.expenses.value.any { it.id == 1L }
@@ -74,7 +84,7 @@ class FinanceScreenExpenseManagementTest {
         composeRule.onNodeWithTag("finance.expense.amount").performTextReplacement("60000")
         composeRule.onNodeWithTag("finance.expense.description").performTextReplacement("Biaya gaji")
         composeRule.onNodeWithTag("finance.expense.save").performClick()
-        composeRule.onNodeWithText("Biaya operasional berhasil diperbarui.").assertIsDisplayed()
+        assertMessageVisible("Biaya operasional berhasil diperbarui.")
 
         composeRule.waitUntil(timeoutMillis = 10_000) {
             viewModel.expenses.value.any { it.id == 1L && it.amountRupiah == 60_000L }
@@ -86,6 +96,7 @@ class FinanceScreenExpenseManagementTest {
         composeRule.waitUntil(timeoutMillis = 10_000) {
             viewModel.expenses.value.any { it.id == 1L && it.isVoided }
         }
+        assertMessageVisible("Biaya dihapus dari perhitungan; jejak audit tetap disimpan.")
         composeRule.onNodeWithTag("finance.screen.list")
             .performScrollToNode(hasTestTag("finance.expense.row.1"))
         composeRule.onNodeWithText("DIHAPUS • jejak audit tetap disimpan").assertIsDisplayed()
