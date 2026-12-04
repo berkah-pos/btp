@@ -9,6 +9,7 @@ on:
       - ".github/allowed-actions.txt"
       - ".github/scripts/check-actions-security.py"
       - "AGENTS.md"
+  workflow_dispatch:
 
 permissions:
   contents: read

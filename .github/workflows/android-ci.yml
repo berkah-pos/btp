@@ -670,16 +670,31 @@ jobs:
             echo "Refusing unexpected paths in Room schema commit: $STAGED_PATHS"
             exit 1
           fi
+          SCHEMA_CHANGED=false
           if ! git diff --cached --quiet; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -m "build: add authentic Room v5 and v6 schema baselines"
             git push origin "HEAD:$TARGET_BRANCH"
+            SCHEMA_CHANGED=true
           else
             echo "Authentic Room v5 and v6 schemas are already committed."
           fi
 
-          echo "The schema commit pushes to the PR branch and automatically triggers fresh Android CI and Room instrumentation checks."
+          # GITHUB_TOKEN pushes do not reliably start pull_request workflows.
+          # Explicit workflow_dispatch runs are permitted by the scoped actions:write
+          # permission of this trusted same-repository baseline job.
+          if [[ "$SCHEMA_CHANGED" == "true" ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/android-ci.yml/dispatches" \
+              -f "ref=$TARGET_BRANCH" \
+              -f "inputs[build_release]=false" \
+              -f "inputs[commit_dependency_baseline]=false"
+            gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/room-migration-tests.yml/dispatches" \
+              -f "ref=$TARGET_BRANCH"
+            gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/ci-admission-check.yml/dispatches" \
+              -f "ref=$TARGET_BRANCH"
+            echo "Dispatched Android CI, Room instrumentation, and CI Admission against the committed schema head."
+          fi
 
   prepare-dependency-baseline:
     name: Prepare dedicated reviewed dependency-baseline artifact
