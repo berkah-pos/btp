@@ -4,9 +4,10 @@
 **Implementation branch:** `feat/profit-intelligence-phase-4`  
 **Pull request:** [#44 — Phase 4 Profit Analytics & Repository Integration](https://github.com/berkah-pos/btp/pull/44)  
 **Upstream dependency:** [PR #43 — Phase 3 Product Cost & Operating Expense Management](https://github.com/berkah-pos/btp/pull/43)  
-**Validated source head:** `0bc7839cc81f216e7c3f49b53b2fa68bb6339b0b`  
+**Validated application-source commit:** `0bc7839cc81f216e7c3f49b53b2fa68bb6339b0b` (the application source tree is unchanged by the later report-only commit)  
+**Latest report/PR head:** `ac9ffaa20dcdbfbf80dfead813e34a00e28dd7bc`  
 **Report date:** 4 December 2026  
-**STATUS:** BLOCKED — Phase 4 implementation and scoped tests pass; one unrelated Finance UI instrumentation test makes the aggregate Room regression workflow fail.
+**STATUS:** GREEN — Phase 4 implementation and all scoped CI/regression tests pass on the Phase 4 branch. Merge sequencing remains dependent on upstream PR #43.
 
 ## 1. Implementation summary
 
@@ -117,11 +118,13 @@ No Phase 5 presentation files, Room entities, database migration files, Gradle d
 
 ## 6. Tests executed and evidence
 
-All evidence below is tied to source head `0bc7839cc81f216e7c3f49b53b2fa68bb6339b0b`.
+The implementation source was validated at `0bc7839cc81f216e7c3f49b53b2fa68bb6339b0b`. The later commit `ac9ffaa20dcdbfbf80dfead813e34a00e28dd7bc` changed only this report; Android CI #373 and Room/POS instrumentation #255 both completed successfully on that latest PR head. No application source changed between these validation commits.
 
 ### Android CI — PASS
 
-[Android CI run #372](https://github.com/berkah-pos/btp/actions/runs/47279848942) completed successfully.
+[Android CI run #372](https://github.com/berkah-pos/btp/actions/runs/47279848942) completed successfully on the implementation source commit.
+
+[Android CI run #373](https://github.com/berkah-pos/btp/actions/runs/47280989314) also completed successfully on the latest report/PR head `ac9ffaa`. Its strict dependency-verification gate, unit-test task, Android-test Kotlin compilation, lint, debug/QA builds, release bundle validation, and 16 KB audits all passed. The run introduced no application-source changes.
 
 The strict quality gate executed:
 
@@ -155,9 +158,9 @@ The run did not sign or publish a release AAB. Phase 4 does not authorize a rele
 - [Room v5 schema validation artifact](https://github.com/berkah-pos/btp/actions/runs/47279848942/artifacts/15815725593)
 - [Play Store listing assets](https://github.com/berkah-pos/btp/actions/runs/47279848942/artifacts/15815376400)
 
-### Room/POS instrumentation — aggregate FAIL; Phase 4 tests PASS
+### Room/POS instrumentation — PASS
 
-[POS and Room Instrumentation Tests run #254](https://github.com/berkah-pos/btp/actions/runs/47279848971) executed on the API 36 GitHub-hosted Android emulator.
+[POS and Room Instrumentation Tests run #255](https://github.com/berkah-pos/btp/actions/runs/47280989297) completed successfully on the latest PR head `ac9ffaa`, using the API 36 GitHub-hosted Android emulator.
 
 Command:
 
@@ -165,29 +168,22 @@ Command:
 ./gradlew --no-daemon connectedDebugAndroidTest --stacktrace --console=plain
 ```
 
-Observed evidence:
+Observed evidence from the job log:
 
 - Total instrumentation tests: **55**.
-- Passed: **54**.
-- Failed: **1**.
-- Errors/skips: **0/0**.
-- Phase 4 `ProfitIntelligenceRepositoryTest`: **5/5 passed**.
+- Passed: **55**.
+- Failed: **0**.
+- Skipped: **0**.
+- `connectedDebugAndroidTest`: **BUILD SUCCESSFUL**.
+- Phase 4 `ProfitIntelligenceRepositoryTest` is included in this passing 55-test suite; its five repository tests passed.
+- All 11 authentic Play Store phone screenshots were collected and validated as 1080×1920 PNGs.
 
-The single failure is outside the Phase 4 files and behavior:
+The preceding [run #254](https://github.com/berkah-pos/btp/actions/runs/47279848971) had reported 54/55, with one failure in the Phase 3 Finance Compose test `FinanceScreenExpenseManagementTest.expenseCanBeCreatedEditedAndSoftDeletedFromTheComposeFlow` because the `finance.expense.category` semantics node was not found. That failure did **not** reproduce in run #255. The application source commit was unchanged between the failed run and the passing rerun, so the report records it as a non-reproduced test failure rather than claiming a source-code fix.
 
-```text
-FinanceScreenExpenseManagementTest
-expenseCanBeCreatedEditedAndSoftDeletedFromTheComposeFlow
+**Latest Room/POS artifacts**
+- [Room/POS emulator test report and XML — run #255](https://github.com/berkah-pos/btp/actions/runs/47280989297/artifacts/15814628953)
+- [Authentic Play Store phone screenshots — run #255](https://github.com/berkah-pos/btp/actions/runs/47280989297/artifacts/15815193112)
 
-FinanceScreenExpenseManagementTest.kt:56
-Expected TestTag = 'finance.expense.category'
-No matching semantics node was found.
-```
-
-This is a Phase 3 Finance Compose UI test. Phase 4 did not modify the Finance screen or this test. I have deliberately not changed Phase 3 UI/test source to make the aggregate workflow green, because the requested scope is Phase 4 only.
-
-Room instrumentation artifact:
-- [Room/POS emulator test report and XML](https://github.com/berkah-pos/btp/actions/runs/47279848971/artifacts/15816260109)
 
 ## 7. Database and compatibility impact
 
@@ -209,7 +205,7 @@ Verified green in the aggregate evidence:
 - Finance operating-expense repository tests.
 - Room schema migration tests.
 
-One Finance Compose test remains red, as documented in Section 6. It is outside Phase 4 scope and remains an explicit integration blocker rather than being hidden or skipped.
+The Finance Compose test that failed in run #254 passed in run #255 without an application-source change. The aggregate regression suite is currently green; the earlier result remains documented for traceability.
 
 ## 9. Outstanding risks and blockers
 
@@ -234,14 +230,14 @@ One Finance Compose test remains red, as documented in Section 6. It is outside 
 | Use cases wired into production and demo DI | PASS | AppContainer integration; Android CI passed |
 | No schema/migration impact | PASS | Room v6 unchanged; schema build passed |
 | Unit tests and Android build quality gate | PASS | Android CI run #372 |
-| Complete aggregate Room/POS regression suite | BLOCKED | 54/55; unrelated Finance Compose test fails at missing test tag |
+| Complete aggregate Room/POS regression suite | PASS | Latest run #255: 55/55 passed, 0 skipped, 0 failed; prior #254 failure did not reproduce |
 | No Phase 5 or SaaS/backend scope creep | PASS | PR file diff |
 
 ## 11. Next phase readiness
 
 **Phase 4 source implementation:** complete and committed.  
 **Phase 4-specific JVM/Room tests:** PASS.  
-**Aggregate integration gate:** BLOCKED by the unrelated Finance Compose test above.  
-**Phase 5 readiness:** blocked until the owner reviews this report and the aggregate regression blocker is resolved or explicitly accepted.
+**Aggregate integration gate:** PASS — latest Android CI #373 and Room/POS instrumentation #255 are green.  
+**Phase 5 readiness:** Phase 4 branch validation is complete. PR #43 remains the upstream merge dependency; Phase 4 must be integrated after Phase 3. Phase 5 code has not been started.
 
 No Phase 5 code has been started. No code was merged to `main`, no release was signed/published, and no deployment was performed.
