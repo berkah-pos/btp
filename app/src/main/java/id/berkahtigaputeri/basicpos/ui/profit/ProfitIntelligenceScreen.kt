@@ -43,7 +43,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
-import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverage
 import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverageStatus
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitability
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitabilityStatus
@@ -357,32 +356,39 @@ private fun HppCompletenessCard(summary: ProfitSummary) {
     val background: Color
     val tag: String
 
-    when (coverage.status) {
-        HppCoverageStatus.COMPLETE -> {
-            title = "HPP lengkap"
-            explanation = "Snapshot HPP historis tersedia untuk seluruh rincian penjualan pada periode ini."
-            background = MaterialTheme.colorScheme.primaryContainer
-            tag = "profit.hpp.complete"
+    if (summary.status == ProfitCalculationStatus.PARTIAL) {
+        title = "HPP sebagian"
+        explanation = when (coverage.status) {
+            HppCoverageStatus.NOT_APPLICABLE ->
+                "Retur pada periode ini berasal dari transaksi yang snapshot HPP historisnya belum diketahui. HPP retur yang tidak diketahui tidak diasumsikan nol."
+            HppCoverageStatus.COMPLETE ->
+                "Snapshot HPP baris penjualan tersedia, tetapi sebagian nilai HPP pada retur historis belum diketahui. Laba final tetap ditahan."
+            HppCoverageStatus.PARTIAL, HppCoverageStatus.NONE ->
+                "Sebagian penjualan atau retur belum memiliki snapshot HPP historis. Nilai HPP yang tidak diketahui tidak dianggap nol."
         }
-        HppCoverageStatus.PARTIAL -> {
-            title = "HPP sebagian"
-            explanation = "Sebagian transaksi lama belum memiliki snapshot HPP. Angka laba yang belum final ditampilkan sebagai sementara."
-            background = MaterialTheme.colorScheme.tertiaryContainer
-            tag = "profit.hpp.warning"
-        }
-        HppCoverageStatus.NONE -> {
-            title = "HPP belum tersedia"
-            explanation = "HPP historis tidak tercatat untuk penjualan pada periode ini. Lengkapi HPP produk untuk transaksi berikutnya; catatan lama tidak akan diisi dari HPP saat ini."
-            background = MaterialTheme.colorScheme.errorContainer
-            tag = "profit.hpp.missing"
-        }
-        HppCoverageStatus.NOT_APPLICABLE -> {
-            if (summary.status == ProfitCalculationStatus.PARTIAL) {
+        background = MaterialTheme.colorScheme.tertiaryContainer
+        tag = "profit.hpp.warning"
+    } else {
+        when (coverage.status) {
+            HppCoverageStatus.COMPLETE -> {
+                title = "HPP lengkap"
+                explanation = "Snapshot HPP historis tersedia untuk seluruh rincian penjualan pada periode ini."
+                background = MaterialTheme.colorScheme.primaryContainer
+                tag = "profit.hpp.complete"
+            }
+            HppCoverageStatus.PARTIAL -> {
                 title = "HPP sebagian"
-                explanation = "Ada retur pada periode ini yang berasal dari transaksi tanpa snapshot HPP historis. HPP retur yang tidak diketahui tidak diasumsikan nol."
+                explanation = "Sebagian transaksi lama belum memiliki snapshot HPP. Angka laba yang belum final ditampilkan sebagai sementara."
                 background = MaterialTheme.colorScheme.tertiaryContainer
                 tag = "profit.hpp.warning"
-            } else {
+            }
+            HppCoverageStatus.NONE -> {
+                title = "HPP belum tersedia"
+                explanation = "HPP historis tidak tercatat untuk penjualan pada periode ini. Lengkapi HPP produk untuk transaksi berikutnya; catatan lama tidak akan diisi dari HPP saat ini."
+                background = MaterialTheme.colorScheme.errorContainer
+                tag = "profit.hpp.missing"
+            }
+            HppCoverageStatus.NOT_APPLICABLE -> {
                 title = "HPP belum perlu dihitung"
                 explanation = "Belum ada penjualan yang memerlukan perhitungan HPP pada periode ini."
                 background = MaterialTheme.colorScheme.surfaceVariant
@@ -414,7 +420,7 @@ private fun HppCompletenessCard(summary: ProfitSummary) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (coverage.status == HppCoverageStatus.PARTIAL || coverage.status == HppCoverageStatus.NONE) {
+            if (summary.status == ProfitCalculationStatus.PARTIAL || coverage.status == HppCoverageStatus.NONE) {
                 Text(
                     "Mengisi HPP produk sekarang tidak mengubah snapshot biaya pada transaksi historis.",
                     style = MaterialTheme.typography.bodySmall,
