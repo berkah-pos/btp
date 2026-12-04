@@ -351,6 +351,8 @@ class ProfitCalculatorTest {
         ).copy(inventoryLossFacts = facts))
 
         assertEquals(facts, result.inventoryLossFacts)
+        assertEquals(HppCoverageStatus.COMPLETE, result.hppCoverage.status)
+        assertTrue(!facts.isComplete)
         assertEquals(6_000L, result.grossProfitRupiah)
         // Prompt 01 only extends the data contract; inventory-loss deductions are added later.
         assertEquals(5_000L, result.estimatedOperatingProfitRupiah)
@@ -365,8 +367,8 @@ class ProfitCalculatorTest {
 
         val result = calculator.calculate(input)
 
-        assertEquals(null, input.inventoryLossFacts)
-        assertEquals(null, result.inventoryLossFacts)
+        assertNull(input.inventoryLossFacts)
+        assertNull(result.inventoryLossFacts)
     }
 
 }
