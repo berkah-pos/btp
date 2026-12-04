@@ -9,6 +9,11 @@ import java.util.TimeZone
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitSummary
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitTrendPoint
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitability
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitabilityInsights
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitGrowthComparison
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitIntelligenceComparisonSnapshot
+import id.berkahtigaputeri.basicpos.domain.profit.calculator.ProductProfitabilityInsightsCalculator
+import id.berkahtigaputeri.basicpos.domain.profit.calculator.ProfitGrowthComparisonCalculator
 import id.berkahtigaputeri.basicpos.domain.repository.ProfitIntelligenceRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -74,6 +79,20 @@ class GetComparableProfitIntelligence(
     }
 }
 
+class CalculateProfitGrowthComparison(
+    private val calculator: ProfitGrowthComparisonCalculator = ProfitGrowthComparisonCalculator()
+) {
+    operator fun invoke(snapshot: ProfitIntelligenceComparisonSnapshot): ProfitGrowthComparison =
+        calculator.calculate(snapshot)
+}
+
+class CalculateProductProfitabilityInsights(
+    private val calculator: ProductProfitabilityInsightsCalculator = ProductProfitabilityInsightsCalculator()
+) {
+    operator fun invoke(products: List<ProductProfitability>): ProductProfitabilityInsights =
+        calculator.calculate(products)
+}
+
 /** Explicit manual-DI bundle; no reflection or external DI framework is used. */
 class ProfitIntelligenceUseCases(repository: ProfitIntelligenceRepository) {
     val observe = ObserveProfitIntelligence(repository)
@@ -83,4 +102,6 @@ class ProfitIntelligenceUseCases(repository: ProfitIntelligenceRepository) {
     val getExpenseSummary = GetExpenseSummary(repository)
     val getProfitTrend = GetProfitTrend(repository)
     val getComparableProfitIntelligence = GetComparableProfitIntelligence(repository)
+    val calculateProfitGrowthComparison = CalculateProfitGrowthComparison()
+    val calculateProductProfitabilityInsights = CalculateProductProfitabilityInsights()
 }
