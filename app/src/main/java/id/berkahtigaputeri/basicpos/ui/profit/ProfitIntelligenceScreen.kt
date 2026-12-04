@@ -425,6 +425,7 @@ private fun ProfitTrendSection(points: List<ProfitTrendPoint>) {
         } else {
             val salesColor = MaterialTheme.colorScheme.primary
             val profitColor = MaterialTheme.colorScheme.tertiary
+            val baselineColor = MaterialTheme.colorScheme.outlineVariant
             val description = trendAccessibilityDescription(points)
             Canvas(
                 modifier = Modifier
@@ -437,7 +438,7 @@ private fun ProfitTrendSection(points: List<ProfitTrendPoint>) {
                     points = points,
                     salesColor = salesColor,
                     profitColor = profitColor,
-                    baselineColor = MaterialTheme.colorScheme.outlineVariant
+                    baselineColor = baselineColor
                 )
             }
             Row(

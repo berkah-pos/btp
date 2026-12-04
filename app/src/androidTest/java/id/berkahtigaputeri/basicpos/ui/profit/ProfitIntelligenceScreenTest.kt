@@ -1,5 +1,7 @@
 package id.berkahtigaputeri.basicpos.ui.profit
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
@@ -10,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverage
 import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverageStatus
@@ -76,7 +79,7 @@ class ProfitIntelligenceScreenTest {
     }
 
     @Test
-    fun errorAndLoadingStatesAreVisible() {
+    fun errorStateIsVisible() {
         composeRule.setContent {
             MaterialTheme {
                 ProfitIntelligenceScreen(
@@ -89,7 +92,10 @@ class ProfitIntelligenceScreenTest {
         }
         composeRule.onNodeWithTag("profit.error").assertIsDisplayed()
         composeRule.onNodeWithText("Penyimpanan lokal tidak tersedia.").assertIsDisplayed()
+    }
 
+    @Test
+    fun loadingStateIsVisible() {
         composeRule.setContent {
             MaterialTheme {
                 ProfitIntelligenceScreen(
@@ -125,6 +131,25 @@ class ProfitIntelligenceScreenTest {
             .performScrollToNode(hasTestTag("profit.expenses.manage"))
         composeRule.onNodeWithTag("profit.expenses.manage").performClick()
         composeRule.runOnIdle { assertTrue(openedFinance) }
+    }
+
+    @Test
+    fun screenRemainsComposedInANarrowPhoneViewport() {
+        composeRule.setContent {
+            MaterialTheme {
+                Box(modifier = androidx.compose.ui.Modifier.width(320.dp)) {
+                    ProfitIntelligenceScreen(
+                        state = ProfitIntelligenceUiState.Available(partialSnapshot()),
+                        selectedPeriod = SalesPeriodType.MONTHLY,
+                        onPeriodSelected = {},
+                        onOpenFinance = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("profit.data-source").assertIsDisplayed()
+        composeRule.onNodeWithTag("profit.period.selector").assertIsDisplayed()
     }
 
     private fun partialSnapshot(): ProfitIntelligenceSnapshot {
