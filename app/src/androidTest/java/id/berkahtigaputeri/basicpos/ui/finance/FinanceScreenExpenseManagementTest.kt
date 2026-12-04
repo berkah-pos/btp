@@ -6,7 +6,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -64,7 +63,12 @@ class FinanceScreenExpenseManagementTest {
         composeRule.onNodeWithTag("finance.expense.save").performClick()
         composeRule.onNodeWithText("Biaya operasional berhasil dicatat.").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("finance.expense.edit.1").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            viewModel.expenses.value.any { it.id == 1L }
+        }
+        composeRule.onNodeWithTag("finance.screen.list")
+            .performScrollToNode(hasTestTag("finance.expense.edit.1"))
+        composeRule.onNodeWithTag("finance.expense.edit.1").performClick()
         composeRule.onNodeWithTag("finance.expense.category").performClick()
         composeRule.onNodeWithTag("finance.expense.category.GAJI").performClick()
         composeRule.onNodeWithTag("finance.expense.amount").performTextReplacement("60000")
@@ -72,8 +76,18 @@ class FinanceScreenExpenseManagementTest {
         composeRule.onNodeWithTag("finance.expense.save").performClick()
         composeRule.onNodeWithText("Biaya operasional berhasil diperbarui.").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("finance.expense.delete.1").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            viewModel.expenses.value.any { it.id == 1L && it.amountRupiah == 60_000L }
+        }
+        composeRule.onNodeWithTag("finance.screen.list")
+            .performScrollToNode(hasTestTag("finance.expense.delete.1"))
+        composeRule.onNodeWithTag("finance.expense.delete.1").performClick()
         composeRule.onNodeWithTag("finance.expense.confirmDelete").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            viewModel.expenses.value.any { it.id == 1L && it.isVoided }
+        }
+        composeRule.onNodeWithTag("finance.screen.list")
+            .performScrollToNode(hasTestTag("finance.expense.row.1"))
         composeRule.onNodeWithText("DIHAPUS • jejak audit tetap disimpan").assertIsDisplayed()
     }
 
