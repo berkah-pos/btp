@@ -179,7 +179,7 @@ data class InventoryAdjustmentEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val productId: Long?,
     val productNameSnapshot: String,
-    /** OPENING, COST_BASELINE or LOSS. */
+    /** OPENING, COST_BASELINE, COST_REVALUATION or LOSS. */
     val adjustmentType: String,
     val quantity: Long,
     val inventoryValueChangeRupiah: Long?,

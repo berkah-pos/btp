@@ -45,6 +45,7 @@ import id.berkahtigaputeri.basicpos.domain.model.PredictiveIntelligenceEngine
 import id.berkahtigaputeri.basicpos.domain.model.PredictiveIntelligenceSummary
 import id.berkahtigaputeri.basicpos.domain.profit.model.PRODUCT_STOCK_UNIT_BASIS
 import id.berkahtigaputeri.basicpos.domain.profit.calculator.OperatingExpenseValidator
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitOperatingExpenseInput
 import id.berkahtigaputeri.basicpos.domain.model.ProductVelocityInput
 import id.berkahtigaputeri.basicpos.domain.model.StoreProfile
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
@@ -316,7 +317,7 @@ class PosRepositoryImpl(
         require(product.priceRupiah >= 0) { "Harga jual tidak boleh negatif." }
         require(product.stockQuantity >= 0) { "Stok tidak boleh negatif." }
         require(product.inputAverageCostRupiah == null || product.inputAverageCostRupiah >= 0) {
-            "Harga modal tidak boleh negatif."
+            "Harga Pokok (HPP) tidak boleh negatif."
         }
         val timestamp = nowProvider()
         database.withTransaction {
@@ -327,33 +328,63 @@ class PosRepositoryImpl(
             val inventoryValue = if (existing == null) {
                 when {
                     product.stockQuantity == 0L -> 0L
-                    product.inputAverageCostRupiah != null ->
-                        Math.multiplyExact(product.stockQuantity, product.inputAverageCostRupiah)
-                    else -> throw IllegalArgumentException("Modal awal wajib diisi untuk produk dengan stok awal.")
+                    product.inputAverageCostRupiah == null -> null
+                    else -> Math.multiplyExact(product.stockQuantity, product.inputAverageCostRupiah)
                 }
             } else {
                 require(product.stockQuantity == existing.stockQuantity) {
                     "Stok tidak dapat diubah melalui form produk. Gunakan menu Pembelian & persediaan."
                 }
-                when {
-                    existing.inventoryValueRupiah != null -> existing.inventoryValueRupiah
-                    existing.stockQuantity > 0L && product.inputAverageCostRupiah != null -> {
-                        val baseline = Math.multiplyExact(existing.stockQuantity, product.inputAverageCostRupiah)
+                val displayedExistingUnitCost = existing.inventoryValueRupiah?.let {
+                    InventoryCostingCalculator.averageCost(it, existing.stockQuantity)
+                }
+                if (
+                    !product.currentUnitCostInputChanged ||
+                    product.inputAverageCostRupiah == displayedExistingUnitCost
+                ) {
+                    existing.inventoryValueRupiah
+                } else {
+                    require(existing.stockQuantity > 0L || product.inputAverageCostRupiah == null) {
+                        "HPP hanya dapat ditetapkan jika stok tersedia."
+                    }
+                    val nextValue = if (existing.stockQuantity == 0L) {
+                        existing.inventoryValueRupiah
+                    } else {
+                        product.inputAverageCostRupiah?.let {
+                            Math.multiplyExact(existing.stockQuantity, it)
+                        }
+                    }
+                    if (nextValue != existing.inventoryValueRupiah) {
+                        val wasUnknown = existing.inventoryValueRupiah == null && nextValue != null
+                        val recordedValueChange = when {
+                            wasUnknown -> nextValue
+                            existing.inventoryValueRupiah != null && nextValue != null ->
+                                Math.subtractExact(
+                                    maxOf(nextValue, existing.inventoryValueRupiah),
+                                    minOf(nextValue, existing.inventoryValueRupiah)
+                                )
+                            else -> null
+                        }
                         dao.insertInventoryAdjustment(
                             InventoryAdjustmentEntity(
                                 productId = existing.id,
                                 productNameSnapshot = existing.name,
-                                adjustmentType = "COST_BASELINE",
+                                adjustmentType = if (wasUnknown) "COST_BASELINE" else "COST_REVALUATION",
                                 quantity = existing.stockQuantity,
-                                inventoryValueChangeRupiah = baseline,
+                                inventoryValueChangeRupiah = recordedValueChange,
                                 financialLossRupiah = null,
-                                note = "Penetapan nilai modal untuk saldo stok lama; tidak mengubah HPP transaksi historis",
+                                note = if (wasUnknown) {
+                                    "Penetapan HPP untuk saldo stok yang sebelumnya belum diketahui; tidak mengubah HPP transaksi historis"
+                                } else if (nextValue == null) {
+                                    "HPP sisa persediaan dikosongkan karena nilainya tidak diketahui; transaksi historis tetap"
+                                } else {
+                                    "Revaluasi HPP sisa persediaan dari total Rp${existing.inventoryValueRupiah} menjadi Rp$nextValue; selisih disimpan sebagai nilai absolut dan bukan biaya operasional"
+                                },
                                 createdAtEpochMillis = timestamp
                             )
                         )
-                        baseline
                     }
-                    else -> null
+                    nextValue
                 }
             }
             val entity = ProductEntity(
@@ -769,21 +800,44 @@ class PosRepositoryImpl(
         }
 
     override suspend fun recordOperatingExpense(expense: OperatingExpense) {
-        require(expense.category.isNotBlank()) { "Kategori biaya wajib diisi." }
-        require(expense.amountRupiah > 0L) { "Nominal biaya harus lebih dari nol." }
-        require(expense.description == null || expense.description.length <= 500) {
-            "Keterangan biaya maksimal 500 karakter."
-        }
+        require(expense.id == 0L) { "Biaya baru tidak boleh menggunakan ID catatan lain." }
+        validateOperatingExpense(expense)
         val now = nowProvider()
         dao.insertOperatingExpense(
             OperatingExpenseEntity(
                 category = OperatingExpenseValidator.normalizeCategory(expense.category),
                 description = expense.description?.trim()?.takeIf(String::isNotEmpty),
                 amountRupiah = expense.amountRupiah,
-                incurredAtEpochMillis = expense.incurredAtEpochMillis.takeIf { it > 0L } ?: now,
+                incurredAtEpochMillis = expense.incurredAtEpochMillis,
                 isVoided = false,
                 createdAtEpochMillis = now,
                 updatedAtEpochMillis = now
+            )
+        )
+    }
+
+    override suspend fun updateOperatingExpense(expense: OperatingExpense) {
+        require(expense.id > 0L) { "ID biaya tidak valid untuk perubahan." }
+        validateOperatingExpense(expense)
+        require(
+            dao.updateOperatingExpense(
+                expenseId = expense.id,
+                category = OperatingExpenseValidator.normalizeCategory(expense.category),
+                description = expense.description?.trim()?.takeIf(String::isNotEmpty),
+                amountRupiah = expense.amountRupiah,
+                incurredAtEpochMillis = expense.incurredAtEpochMillis,
+                updatedAtEpochMillis = nowProvider()
+            ) == 1
+        ) { "Biaya tidak ditemukan atau sudah dihapus." }
+    }
+
+    private fun validateOperatingExpense(expense: OperatingExpense) {
+        require(expense.incurredAtEpochMillis > 0L) { "Tanggal biaya tidak valid." }
+        OperatingExpenseValidator.requireValid(
+            ProfitOperatingExpenseInput(
+                category = expense.category,
+                amountRupiah = expense.amountRupiah,
+                description = expense.description
             )
         )
     }

@@ -332,6 +332,24 @@ interface PosDao {
 
     @Query("""
         UPDATE operating_expenses
+        SET category = :category,
+            description = :description,
+            amountRupiah = :amountRupiah,
+            incurredAtEpochMillis = :incurredAtEpochMillis,
+            updatedAtEpochMillis = :updatedAtEpochMillis
+        WHERE id = :expenseId AND isVoided = 0
+    """)
+    suspend fun updateOperatingExpense(
+        expenseId: Long,
+        category: String,
+        description: String?,
+        amountRupiah: Long,
+        incurredAtEpochMillis: Long,
+        updatedAtEpochMillis: Long
+    ): Int
+
+    @Query("""
+        UPDATE operating_expenses
         SET isVoided = 1, updatedAtEpochMillis = :updatedAtEpochMillis
         WHERE id = :expenseId AND isVoided = 0
     """)

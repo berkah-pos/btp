@@ -1,4 +1,17 @@
 package id.berkahtigaputeri.basicpos.ui.finance
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberDatePickerState
+import id.berkahtigaputeri.basicpos.domain.model.OperatingExpense
+import id.berkahtigaputeri.basicpos.domain.model.ProfitLossExpenseRow
+import id.berkahtigaputeri.basicpos.domain.profit.calculator.OperatingExpenseCategories
+import id.berkahtigaputeri.basicpos.domain.profit.calculator.OperatingExpenseValidator
+import java.util.Calendar
+import java.util.TimeZone
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,26 +54,27 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FinanceScreen(viewModel: FinanceViewModel) {
     val period by viewModel.period.collectAsState()
     val summary by viewModel.summary.collectAsState()
     val expenses by viewModel.expenses.collectAsState()
     val message by viewModel.message.collectAsState()
+    val expenseMutationInProgress by viewModel.expenseMutationInProgress.collectAsState()
 
     var customMode by remember { mutableStateOf(false) }
     var startDate by remember { mutableStateOf("") }
     var endDate by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("Operasional") }
-    var description by remember { mutableStateOf("") }
-    var amount by remember { mutableStateOf("") }
-    var voidingExpenseId by remember { mutableStateOf<Long?>(null) }
+    var editingExpense by remember { mutableStateOf<ProfitLossExpenseRow?>(null) }
+    var deletingExpense by remember { mutableStateOf<ProfitLossExpenseRow?>(null) }
+    var showExpenseEditor by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = { BerkahPosTopAppBar(pageTitle = "Laporan laba-rugi") }
     ) { innerPadding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
+            modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp).testTag("finance.screen.list"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
@@ -133,55 +147,40 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
 
             item {
                 Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Catat biaya operasional", style = MaterialTheme.typography.titleLarge)
-                        OutlinedTextField(
-                            value = category,
-                            onValueChange = { category = it },
-                            modifier = Modifier.fillMaxWidth().testTag("finance.expense.category"),
-                            singleLine = true,
-                            label = { Text("Kategori biaya") },
-                            supportingText = { Text("Contoh: sewa, gaji, listrik, internet, transportasi.") }
-                        )
-                        OutlinedTextField(
-                            value = description,
-                            onValueChange = { description = it },
-                            modifier = Modifier.fillMaxWidth().testTag("finance.expense.description"),
-                            singleLine = true,
-                            label = { Text("Keterangan") }
-                        )
-                        OutlinedTextField(
-                            value = amount,
-                            onValueChange = { amount = it.filter(Char::isDigit) },
-                            modifier = Modifier.fillMaxWidth().testTag("finance.expense.amount"),
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            label = { Text("Nominal (Rupiah)") }
+                    Column(
+                        Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("Biaya Operasional", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "Pembelian stok dicatat sebagai persediaan dan masuk HPP saat barang terjual, bukan sebagai biaya operasional. Pengambilan pribadi, pengeluaran pribadi, angsuran pokok pinjaman, dan pembelian aset berada di luar ringkasan biaya operasional ini.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Button(
                             onClick = {
-                                val parsed = amount.toLongOrNull()
-                                if (parsed != null && parsed > 0) {
-                                    viewModel.addExpense(category, description, parsed)
-                                    description = ""
-                                    amount = ""
-                                }
+                                editingExpense = null
+                                showExpenseEditor = true
                             },
-                            modifier = Modifier.fillMaxWidth().testTag("finance.expense.save"),
-                            enabled = category.isNotBlank() && description.isNotBlank() &&
-                                amount.toLongOrNull()?.let { it > 0 } == true
-                        ) { Text("Simpan biaya") }
+                            enabled = !expenseMutationInProgress,
+                            modifier = Modifier.fillMaxWidth().testTag("finance.expense.add")
+                        ) { Text("Tambah Biaya") }
                     }
                 }
             }
 
             item { Text("Biaya pada periode aktif", style = MaterialTheme.typography.titleLarge) }
             if (expenses.isEmpty()) {
-                item { Text("Belum ada biaya operasional pada periode ini.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item {
+                    Text(
+                        "Belum ada biaya operasional pada periode ini.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             } else {
                 items(expenses, key = { it.id }) { expense ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Card(Modifier.fillMaxWidth().testTag("finance.expense.row.${expense.id}")) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(expense.category, style = MaterialTheme.typography.titleSmall)
                                 Text(
@@ -190,18 +189,33 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
                                     color = if (expense.isVoided) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                                 )
                             }
-                            Text(expense.description)
+                            Text(expense.description.ifBlank { "Tanpa keterangan" })
                             Text(
-                                SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.forLanguageTag("id-ID"))
-                                    .format(Date(expense.incurredAtEpochMillis)),
+                                formatExpenseDate(expense.incurredAtEpochMillis),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             if (expense.isVoided) {
-                                Text("DIBATALKAN", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    "DIHAPUS • jejak audit tetap disimpan",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
                             } else {
-                                TextButton(onClick = { voidingExpenseId = expense.id }) {
-                                    Text("Batalkan biaya")
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(
+                                        onClick = {
+                                            editingExpense = expense
+                                            showExpenseEditor = true
+                                        },
+                                        enabled = !expenseMutationInProgress,
+                                        modifier = Modifier.testTag("finance.expense.edit.${expense.id}")
+                                    ) { Text("Ubah") }
+                                    TextButton(
+                                        onClick = { deletingExpense = expense },
+                                        enabled = !expenseMutationInProgress,
+                                        modifier = Modifier.testTag("finance.expense.delete.${expense.id}")
+                                    ) { Text("Hapus") }
                                 }
                             }
                         }
@@ -211,25 +225,264 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
         }
     }
 
-    if (voidingExpenseId != null) {
+    if (showExpenseEditor) {
+        ExpenseEditorDialog(
+            expense = editingExpense,
+            saving = expenseMutationInProgress,
+            onDismiss = {
+                showExpenseEditor = false
+                editingExpense = null
+            },
+            onSave = { expense, onSuccess, onError ->
+                viewModel.saveExpense(expense, onSuccess, onError)
+            }
+        )
+    }
+
+    deletingExpense?.let { expense ->
         AlertDialog(
-            onDismissRequest = { voidingExpenseId = null },
-            title = { Text("Batalkan catatan biaya?") },
+            onDismissRequest = {
+                if (!expenseMutationInProgress) deletingExpense = null
+            },
+            title = { Text("Hapus biaya?") },
             text = {
-                Text("Catatan tetap disimpan untuk audit, tetapi tidak lagi dihitung ke laba-rugi.")
+                Text(
+                    "Catatan ${expense.category} sebesar ${Rupiah.from(expense.amountRupiah).formatIdr()} akan dikeluarkan dari perhitungan laba-rugi. Catatan tetap disimpan sebagai jejak audit."
+                )
             },
             confirmButton = {
-                Button(onClick = {
-                    viewModel.voidExpense(voidingExpenseId!!)
-                    voidingExpenseId = null
-                }) { Text("Batalkan biaya") }
+                Button(
+                    enabled = !expenseMutationInProgress,
+                    onClick = {
+                        viewModel.voidExpense(expense.id)
+                        deletingExpense = null
+                    },
+                    modifier = Modifier.testTag("finance.expense.confirmDelete")
+                ) { Text("Hapus") }
             },
             dismissButton = {
-                TextButton(onClick = { voidingExpenseId = null }) { Text("Kembali") }
+                TextButton(
+                    enabled = !expenseMutationInProgress,
+                    onClick = { deletingExpense = null }
+                ) { Text("Batal") }
             }
         )
     }
 }
+
+private data class ExpenseCategoryOption(val storageKey: String, val label: String)
+
+private val expenseCategoryOptions = listOf(
+    ExpenseCategoryOption(OperatingExpenseCategories.RENT, "Sewa"),
+    ExpenseCategoryOption(OperatingExpenseCategories.UTILITIES, "Listrik & Air"),
+    ExpenseCategoryOption(OperatingExpenseCategories.SALARIES, "Gaji"),
+    ExpenseCategoryOption(OperatingExpenseCategories.TRANSPORT, "Transportasi"),
+    ExpenseCategoryOption(OperatingExpenseCategories.MARKETING, "Pemasaran"),
+    ExpenseCategoryOption(OperatingExpenseCategories.MAINTENANCE, "Pemeliharaan"),
+    ExpenseCategoryOption(OperatingExpenseCategories.OTHER, "Lainnya")
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ExpenseEditorDialog(
+    expense: ProfitLossExpenseRow?,
+    saving: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (
+        OperatingExpense,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) -> Unit
+) {
+    val storedCategory = expense?.category?.let(OperatingExpenseValidator::normalizeCategory)
+    val categoryOptions = remember(storedCategory) {
+        if (storedCategory != null && expenseCategoryOptions.none { it.storageKey == storedCategory }) {
+            expenseCategoryOptions + ExpenseCategoryOption(storedCategory, expense.category)
+        } else {
+            expenseCategoryOptions
+        }
+    }
+    var category by remember(expense?.id) { mutableStateOf(storedCategory.orEmpty()) }
+    var categoryMenuExpanded by remember { mutableStateOf(false) }
+    var description by remember(expense?.id) { mutableStateOf(expense?.description.orEmpty()) }
+    var amount by remember(expense?.id) { mutableStateOf(expense?.amountRupiah?.toString().orEmpty()) }
+    var selectedDate by remember(expense?.id) {
+        mutableStateOf(
+            expense?.incurredAtEpochMillis?.let(::localDayStart)
+                ?: localDayStart(System.currentTimeMillis())
+        )
+    }
+    var datePickerVisible by remember { mutableStateOf(false) }
+    var validationMessage by remember { mutableStateOf<String?>(null) }
+    val datePickerState = rememberDatePickerState(
+        initialSelectedDateMillis = localDateToUtcPickerMillis(selectedDate)
+    )
+    val categoryLabel = categoryOptions.firstOrNull { it.storageKey == category }?.label
+        ?: category.takeIf(String::isNotBlank)
+        ?: "Pilih kategori biaya"
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text(if (expense == null) "Tambah Biaya" else "Ubah Biaya") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box {
+                    OutlinedButton(
+                        onClick = { categoryMenuExpanded = true },
+                        enabled = !saving,
+                        modifier = Modifier.fillMaxWidth().testTag("finance.expense.category")
+                    ) { Text("Kategori Biaya: $categoryLabel") }
+                    DropdownMenu(
+                        expanded = categoryMenuExpanded,
+                        onDismissRequest = { categoryMenuExpanded = false }
+                    ) {
+                        categoryOptions.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                onClick = {
+                                    category = option.storageKey
+                                    categoryMenuExpanded = false
+                                    validationMessage = null
+                                },
+                                modifier = Modifier.testTag("finance.expense.category.${option.storageKey}")
+                            )
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = { datePickerVisible = true },
+                    enabled = !saving,
+                    modifier = Modifier.fillMaxWidth().testTag("finance.expense.date")
+                ) { Text("Tanggal: ${formatExpenseDate(selectedDate)}") }
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it.filter(Char::isDigit) },
+                    modifier = Modifier.fillMaxWidth().testTag("finance.expense.amount"),
+                    enabled = !saving,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    label = { Text("Jumlah (Rupiah)") }
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it.take(500) },
+                    modifier = Modifier.fillMaxWidth().testTag("finance.expense.description"),
+                    enabled = !saving,
+                    label = { Text("Keterangan (opsional)") },
+                    supportingText = { Text("${description.length}/500 karakter") }
+                )
+                if (validationMessage != null) {
+                    Text(
+                        validationMessage!!,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("finance.expense.validation")
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val parsedAmount = amount.toLongOrNull()
+                    validationMessage = when {
+                        category.isBlank() -> "Kategori biaya wajib dipilih."
+                        amount.isBlank() -> "Jumlah biaya wajib diisi."
+                        parsedAmount == null -> "Jumlah biaya tidak valid."
+                        parsedAmount <= 0L -> "Jumlah biaya harus lebih dari nol."
+                        selectedDate <= 0L -> "Tanggal biaya tidak valid."
+                        else -> null
+                    }
+                    if (validationMessage == null) {
+                        onSave(
+                            OperatingExpense(
+                                id = expense?.id ?: 0L,
+                                category = category,
+                                description = description.trim().takeIf(String::isNotEmpty),
+                                amountRupiah = parsedAmount!!,
+                                incurredAtEpochMillis = selectedDate
+                            ),
+                            { onDismiss() },
+                            { error -> validationMessage = error }
+                        )
+                    }
+                },
+                enabled = !saving,
+                modifier = Modifier.testTag("finance.expense.save")
+            ) { Text(if (saving) "Menyimpan…" else "Simpan") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !saving) { Text("Batal") }
+        }
+    )
+
+    if (datePickerVisible) {
+        DatePickerDialog(
+            onDismissRequest = { datePickerVisible = false },
+            confirmButton = {
+                TextButton(
+                    enabled = datePickerState.selectedDateMillis != null,
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let {
+                            selectedDate = utcPickerMillisToLocalDate(it)
+                        }
+                        datePickerVisible = false
+                    }
+                ) { Text("Pilih") }
+            },
+            dismissButton = {
+                TextButton(onClick = { datePickerVisible = false }) { Text("Batal") }
+            }
+        ) {
+            DatePicker(
+                state = datePickerState,
+                modifier = Modifier.testTag("finance.expense.datePicker")
+            )
+        }
+    }
+}
+
+private fun localDayStart(epochMillis: Long): Long =
+    Calendar.getInstance().apply {
+        timeInMillis = epochMillis
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+private fun localDateToUtcPickerMillis(localEpochMillis: Long): Long {
+    val local = Calendar.getInstance().apply { timeInMillis = localEpochMillis }
+    return Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+        clear()
+        set(
+            local.get(Calendar.YEAR),
+            local.get(Calendar.MONTH),
+            local.get(Calendar.DAY_OF_MONTH),
+            0,
+            0,
+            0
+        )
+    }.timeInMillis
+}
+
+private fun utcPickerMillisToLocalDate(utcEpochMillis: Long): Long {
+    val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = utcEpochMillis }
+    return Calendar.getInstance().apply {
+        clear()
+        set(
+            utc.get(Calendar.YEAR),
+            utc.get(Calendar.MONTH),
+            utc.get(Calendar.DAY_OF_MONTH),
+            0,
+            0,
+            0
+        )
+    }.timeInMillis
+}
+
+private fun formatExpenseDate(epochMillis: Long): String =
+    SimpleDateFormat("dd MMM yyyy", Locale.forLanguageTag("id-ID")).format(Date(epochMillis))
 
 @Composable
 private fun PeriodButton(label: String, selected: Boolean, onClick: () -> Unit) {
@@ -299,7 +552,7 @@ private fun FinanceRow(
             fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Normal
         )
         Text(
-            Rupiah.from(value).formatIdr(),
+            formatSignedRupiah(value),
             style = if (emphasized) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
             fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Normal,
             color = when {
@@ -309,4 +562,15 @@ private fun FinanceRow(
             }
         )
     }
+}
+
+
+/**
+ * Profit-and-loss rows are signed presentation values; the Rupiah value object
+ * intentionally accepts only non-negative monetary amounts.
+ */
+private fun formatSignedRupiah(value: Long): String {
+    val sign = if (value < 0L) "−" else ""
+    val magnitude = if (value < 0L) Math.negateExact(value) else value
+    return sign + Rupiah.from(magnitude).formatIdr()
 }

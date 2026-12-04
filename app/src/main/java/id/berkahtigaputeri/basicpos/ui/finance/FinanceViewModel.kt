@@ -45,6 +45,9 @@ class FinanceViewModel(
     private val mutableMessage = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = mutableMessage.asStateFlow()
 
+    private val mutableExpenseMutationInProgress = MutableStateFlow(false)
+    val expenseMutationInProgress: StateFlow<Boolean> = mutableExpenseMutationInProgress.asStateFlow()
+
     fun selectPeriod(type: SalesPeriodType) {
         mutablePeriod.value = presetPeriod(type)
         mutableMessage.value = null
@@ -109,35 +112,48 @@ class FinanceViewModel(
         }.timeInMillis
     }
 
-    fun addExpense(category: String, description: String, amountRupiah: Long) {
+    fun saveExpense(
+        expense: OperatingExpense,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        if (mutableExpenseMutationInProgress.value) return
+        mutableExpenseMutationInProgress.value = true
         viewModelScope.launch {
             try {
-                repository.recordOperatingExpense(
-                    OperatingExpense(
-                        category = category,
-                        description = description,
-                        amountRupiah = amountRupiah,
-                        incurredAtEpochMillis = nowProvider()
-                    )
-                )
-                mutableMessage.value = "Biaya operasional berhasil dicatat."
+                if (expense.id == 0L) {
+                    repository.recordOperatingExpense(expense)
+                    mutableMessage.value = "Biaya operasional berhasil dicatat."
+                } else {
+                    repository.updateOperatingExpense(expense)
+                    mutableMessage.value = "Biaya operasional berhasil diperbarui."
+                }
+                onSuccess()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                mutableMessage.value = error.message ?: "Biaya tidak dapat dicatat."
+                val detail = error.message ?: "Biaya tidak dapat disimpan."
+                mutableMessage.value = detail
+                onError(detail)
+            } finally {
+                mutableExpenseMutationInProgress.value = false
             }
         }
     }
 
     fun voidExpense(expenseId: Long) {
+        if (mutableExpenseMutationInProgress.value) return
+        mutableExpenseMutationInProgress.value = true
         viewModelScope.launch {
             try {
                 repository.voidOperatingExpense(expenseId)
-                mutableMessage.value = "Biaya dibatalkan dan jejak audit tetap disimpan."
+                mutableMessage.value = "Biaya dihapus dari perhitungan; jejak audit tetap disimpan."
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                mutableMessage.value = error.message ?: "Biaya tidak dapat dibatalkan."
+                mutableMessage.value = error.message ?: "Biaya tidak dapat dihapus."
+            } finally {
+                mutableExpenseMutationInProgress.value = false
             }
         }
     }
