@@ -2,12 +2,16 @@ package id.berkahtigaputeri.basicpos.domain.profit.usecase
 
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitExpenseSummary
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitIntelligenceSnapshot
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitIntelligenceComparisonSnapshot
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitPeriod
+import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
+import java.util.TimeZone
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitSummary
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitTrendPoint
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitability
 import id.berkahtigaputeri.basicpos.domain.repository.ProfitIntelligenceRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 class ObserveProfitIntelligence(
@@ -45,6 +49,25 @@ class GetProfitTrend(
         repository.observeProfitIntelligence(period).map { it.trend }
 }
 
+class GetComparableProfitIntelligence(
+    private val repository: ProfitIntelligenceRepository,
+    private val buildPeriods: BuildComparableProfitPeriods = BuildComparableProfitPeriods()
+) {
+    operator fun invoke(
+        periodType: SalesPeriodType,
+        nowEpochMillis: Long,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Flow<ProfitIntelligenceComparisonSnapshot> {
+        val periods = buildPeriods(periodType, nowEpochMillis, timeZone)
+        return combine(
+            repository.observeProfitIntelligence(periods.current),
+            repository.observeProfitIntelligence(periods.previous)
+        ) { current, previous ->
+            ProfitIntelligenceComparisonSnapshot(current = current, previous = previous)
+        }
+    }
+}
+
 /** Explicit manual-DI bundle; no reflection or external DI framework is used. */
 class ProfitIntelligenceUseCases(repository: ProfitIntelligenceRepository) {
     val observe = ObserveProfitIntelligence(repository)
@@ -52,4 +75,5 @@ class ProfitIntelligenceUseCases(repository: ProfitIntelligenceRepository) {
     val getProductProfitability = GetProductProfitability(repository)
     val getExpenseSummary = GetExpenseSummary(repository)
     val getProfitTrend = GetProfitTrend(repository)
+    val getComparableProfitIntelligence = GetComparableProfitIntelligence(repository)
 }
