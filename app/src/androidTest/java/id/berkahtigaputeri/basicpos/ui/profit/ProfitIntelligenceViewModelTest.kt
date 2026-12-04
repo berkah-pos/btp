@@ -346,8 +346,8 @@ class ProfitIntelligenceViewModelTest {
                 it.snapshot.expenses.totalRupiah == 2_500L &&
                     it.inventoryLossFacts?.inventoryLossRupiah == 1_250L
             }
-            // Empty is the existing explicit no-sales presentation path, not an empty-data
-            // shortcut: its immutable snapshot still carries both recorded deductions.
+            // The ViewModel keeps recorded no-sales deductions in a data-bearing Available
+            // state while preserving isNoSales on that immutable state.
             assertTrue(state is ProfitIntelligenceUiState.Available)
             assertTrue(state.isNoSales)
             assertTrue(state.hasRecordedDeductions)
