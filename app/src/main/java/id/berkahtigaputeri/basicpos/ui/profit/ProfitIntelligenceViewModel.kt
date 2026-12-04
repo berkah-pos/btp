@@ -7,6 +7,7 @@ import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodCalculator
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationStatus
 import id.berkahtigaputeri.basicpos.domain.profit.model.InventoryLossFacts
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitMetricIncompleteReason
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitIntelligenceSnapshot
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitGrowthComparison
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitabilityInsights
@@ -51,6 +52,14 @@ interface ProfitIntelligenceSnapshotState {
     val isInventoryLossComplete: Boolean
         get() = inventoryLossFacts?.isComplete == true
 
+    /** The loss-specific reason is kept independent from HPP completeness. */
+    val inventoryLossIncompleteReason: ProfitMetricIncompleteReason?
+        get() = if (isInventoryLossComplete) {
+            null
+        } else {
+            ProfitMetricIncompleteReason.INVENTORY_LOSS_DATA_INCOMPLETE
+        }
+
     /** Null means loss facts were not supplied; zero means no unknown loss quantity. */
     val unknownInventoryLossQuantity: Long?
         get() = inventoryLossFacts?.unknownInventoryLossQuantity
@@ -60,16 +69,7 @@ interface ProfitIntelligenceSnapshotState {
 
     /** Recorded expenses and every persisted LOSS row (including explicit zero) count as activity. */
     val hasRecordedDeductions: Boolean
-        get() {
-            val lossFacts = inventoryLossFacts
-            return snapshot.summary.operatingExpenseRupiah > 0L ||
-                snapshot.expenses.expenseCount > 0 ||
-                lossFacts?.let {
-                    it.inventoryLossRupiah > 0L ||
-                        it.knownInventoryLossRecordCount > 0L ||
-                        it.unknownInventoryLossQuantity > 0L
-                } == true
-        }
+        get() = snapshot.hasRecordedDeductions()
 }
 
 sealed interface ProfitIntelligenceUiState {
@@ -90,6 +90,21 @@ sealed interface ProfitIntelligenceUiState {
     data class Error(
         val message: String
     ) : ProfitIntelligenceUiState
+}
+
+/**
+ * Identifies whether the persisted period has recorded deductions without recomputing any
+ * financial value. Explicit zero LOSS rows still count as activity through their record count.
+ */
+private fun ProfitIntelligenceSnapshot.hasRecordedDeductions(): Boolean {
+    val lossFacts = summary.inventoryLossFacts
+    return summary.operatingExpenseRupiah > 0L ||
+        expenses.expenseCount > 0 ||
+        lossFacts?.let {
+            it.inventoryLossRupiah > 0L ||
+                it.knownInventoryLossRecordCount > 0L ||
+                it.unknownInventoryLossQuantity > 0L
+        } == true
 }
 
 /**
@@ -133,9 +148,14 @@ class ProfitIntelligenceViewModel(
         ) { snapshot, comparableSnapshot ->
             val profitGrowth = useCases.calculateProfitGrowthComparison(comparableSnapshot)
             val productInsights = useCases.calculateProductProfitabilityInsights(snapshot.products)
-            if (snapshot.summary.status == ProfitCalculationStatus.NO_SALES) {
+            if (
+                snapshot.summary.status == ProfitCalculationStatus.NO_SALES &&
+                !snapshot.hasRecordedDeductions()
+            ) {
                 ProfitIntelligenceUiState.Empty(snapshot, profitGrowth, productInsights)
             } else {
+                // A no-sales period can still contain real operating deductions. Keep that
+                // period data-bearing and expose isNoSales through the immutable state contract.
                 ProfitIntelligenceUiState.Available(snapshot, profitGrowth, productInsights)
             }
         }
