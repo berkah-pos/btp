@@ -204,7 +204,11 @@ data class ProfitSummary(
     val grossProfitRupiah: Long?,
     val grossMarginPercent: BigDecimal?,
     val operatingExpenseRupiah: Long,
-    /** Management estimate; null unless financial activity and HPP are complete. */
+    /**
+     * Management estimate; null unless historical HPP/return HPP and inventory-loss amounts
+     * are complete. In a no-sales period it may reflect zero gross profit less recorded
+     * operating expenses and known inventory losses; margins remain undefined.
+     */
     val estimatedOperatingProfitRupiah: Long?,
     val operatingMarginPercent: BigDecimal?,
     val hppCoverage: HppCoverage,

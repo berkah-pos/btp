@@ -136,13 +136,52 @@ class ProfitCalculatorTest {
     }
 
     @Test
-    fun noSalesIsExplicitAndDoesNotPresentProfit() {
-        val result = calculator.calculate(ProfitCalculationInput(emptyList(), emptyList()))
+    fun noSalesRetainsStatusAndCalculatesRecordedDeductionsWithoutMargins() {
+        val lossFacts = InventoryLossFacts(
+            inventoryLossRupiah = 200L,
+            knownInventoryLossRecordCount = 1L,
+            unknownInventoryLossQuantity = 0L
+        )
+        val result = calculator.calculate(
+            ProfitCalculationInput(
+                sales = emptyList(),
+                operatingExpenses = listOf(ProfitOperatingExpenseInput("SEWA", 500L)),
+                inventoryLossFacts = lossFacts
+            )
+        )
+
         assertEquals(ProfitCalculationStatus.NO_SALES, result.status)
         assertEquals(HppCoverageStatus.NOT_APPLICABLE, result.hppCoverage.status)
+        assertEquals(0L, result.netSalesRupiah)
+        assertNull(result.grossProfitRupiah)
+        assertNull(result.grossMarginPercent)
+        assertEquals(500L, result.operatingExpenseRupiah)
+        assertEquals(lossFacts, result.inventoryLossFacts)
+        assertEquals(-700L, result.estimatedOperatingProfitRupiah)
+        assertNull(result.operatingMarginPercent)
+    }
+
+    @Test
+    fun noSalesWithIncompleteInventoryLossRetainsKnownDeductionsButWithholdsResult() {
+        val facts = InventoryLossFacts(
+            inventoryLossRupiah = 1_250L,
+            knownInventoryLossRecordCount = 1L,
+            unknownInventoryLossQuantity = 2L
+        )
+        val result = calculator.calculate(
+            ProfitCalculationInput(
+                sales = emptyList(),
+                operatingExpenses = listOf(ProfitOperatingExpenseInput("SEWA", 500L)),
+                inventoryLossFacts = facts
+            )
+        )
+
+        assertEquals(ProfitCalculationStatus.NO_SALES, result.status)
+        assertEquals(500L, result.operatingExpenseRupiah)
+        assertEquals(facts, result.inventoryLossFacts)
         assertNull(result.grossProfitRupiah)
         assertNull(result.estimatedOperatingProfitRupiah)
-        assertNull(result.grossMarginPercent)
+        assertNull(result.operatingMarginPercent)
     }
 
     @Test
@@ -277,7 +316,12 @@ class ProfitCalculatorTest {
             discountRupiah = discount,
             lines = lines
         )),
-        operatingExpenses = expenses
+        operatingExpenses = expenses,
+        inventoryLossFacts = InventoryLossFacts(
+            inventoryLossRupiah = 0L,
+            knownInventoryLossRecordCount = 0L,
+            unknownInventoryLossQuantity = 0L
+        )
     )
 
     private fun line(
@@ -338,7 +382,27 @@ class ProfitCalculatorTest {
     }
 
     @Test
-    fun calculatorPassesThroughInventoryLossFactsWithoutChangingFinancialCalculations() {
+    fun completeKnownInventoryLossIsSeparateOperatingDeduction() {
+        val facts = InventoryLossFacts(
+            inventoryLossRupiah = 1_250L,
+            knownInventoryLossRecordCount = 2L,
+            unknownInventoryLossQuantity = 0L
+        )
+        val result = calculator.calculate(input(
+            lines = listOf(line(id = 1, total = 10_000L, cost = 4_000L)),
+            expenses = listOf(ProfitOperatingExpenseInput("SEWA", 1_000L))
+        ).copy(inventoryLossFacts = facts))
+
+        assertEquals(ProfitCalculationStatus.COMPLETE, result.status)
+        assertEquals(6_000L, result.grossProfitRupiah)
+        assertEquals(1_000L, result.operatingExpenseRupiah)
+        assertEquals(facts, result.inventoryLossFacts)
+        assertEquals(3_750L, result.estimatedOperatingProfitRupiah)
+        assertEquals("37.50", result.operatingMarginPercent?.toPlainString())
+    }
+
+    @Test
+    fun incompleteInventoryLossPreservesGrossProfitButWithholdsOperatingResult() {
         val facts = InventoryLossFacts(
             inventoryLossRupiah = 1_250L,
             knownInventoryLossRecordCount = 1L,
@@ -354,8 +418,11 @@ class ProfitCalculatorTest {
         assertEquals(HppCoverageStatus.COMPLETE, result.hppCoverage.status)
         assertTrue(!facts.isComplete)
         assertEquals(6_000L, result.grossProfitRupiah)
-        // Prompt 01 only extends the data contract; inventory-loss deductions are added later.
-        assertEquals(5_000L, result.estimatedOperatingProfitRupiah)
+        assertEquals("60.00", result.grossMarginPercent?.toPlainString())
+        assertEquals(1_000L, result.operatingExpenseRupiah)
+        assertEquals(1_250L, result.inventoryLossFacts?.inventoryLossRupiah)
+        assertNull(result.estimatedOperatingProfitRupiah)
+        assertNull(result.operatingMarginPercent)
     }
 
     @Test
@@ -369,6 +436,7 @@ class ProfitCalculatorTest {
 
         assertNull(input.inventoryLossFacts)
         assertNull(result.inventoryLossFacts)
+        assertNull(result.estimatedOperatingProfitRupiah)
     }
 
 }
