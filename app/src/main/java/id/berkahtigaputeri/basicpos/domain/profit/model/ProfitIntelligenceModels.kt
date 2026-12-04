@@ -69,7 +69,9 @@ data class ProfitReturnInput(
     val salesReversalRupiah: Long,
     /** Null is unknown only for a restocked return; non-restocked returns reverse no COGS. */
     val costReversalRupiah: Long?,
-    val restocked: Boolean
+    val restocked: Boolean,
+    /** False when the original immutable sale-line HPP was not recorded. */
+    val sourceHppKnown: Boolean = true
 ) {
     init {
         require(returnItemId > 0L)
@@ -181,7 +183,9 @@ data class ProfitSummary(
     val salesReturnRupiah: Long = 0L,
     val returnCostReversalRupiah: Long = 0L,
     /** Quantity from restocked return rows whose historical cost reversal is unknown. */
-    val unknownReturnCostQuantity: Long = 0L
+    val unknownReturnCostQuantity: Long = 0L,
+    /** Includes non-restocked returns whose source sale line had no historical HPP. */
+    val unknownReturnSourceHppQuantity: Long = 0L
 )
 
 enum class ProductProfitabilityStatus {
