@@ -3,12 +3,14 @@ package id.berkahtigaputeri.basicpos.domain.profit
 import id.berkahtigaputeri.basicpos.domain.profit.calculator.ProfitGrowthComparisonCalculator
 import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverage
 import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverageStatus
+import id.berkahtigaputeri.basicpos.domain.profit.model.InventoryLossFacts
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationStatus
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitExpenseCategorySummary
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitExpenseSummary
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitIntelligenceComparisonSnapshot
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitIntelligenceSnapshot
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitMetricComparisonStatus
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitMetricIncompleteReason
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitPeriod
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitSummary
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitTrendPoint
@@ -23,11 +25,21 @@ class ProfitGrowthComparisonCalculatorTest {
     private val previousPeriod = ProfitPeriod(1_799_913_600_000L, 1_800_000_000_000L)
 
     @Test
-    fun comparesOmzetGrossProfitAndOperatingProfitAsSeparateMetrics() {
+    fun comparesOmzetGrossProfitAndOperatingProfitAsSeparateMetricsWhenBothPeriodsAreComplete() {
         val result = calculator.calculate(
             comparison(
-                current = completeSummary(netSales = 12_000L, grossProfit = 4_500L, operatingProfit = 2_500L),
-                previous = completeSummary(netSales = 10_000L, grossProfit = 4_000L, operatingProfit = 2_000L)
+                current = completeSummary(
+                    netSales = 12_000L,
+                    grossProfit = 4_500L,
+                    operatingProfit = 2_500L,
+                    inventoryLossRupiah = 700L
+                ),
+                previous = completeSummary(
+                    netSales = 10_000L,
+                    grossProfit = 4_000L,
+                    operatingProfit = 2_000L,
+                    inventoryLossRupiah = 400L
+                )
             )
         )
         assertEquals(2_000L, result.omzet.differenceRupiah)
@@ -36,6 +48,256 @@ class ProfitGrowthComparisonCalculatorTest {
         assertEquals(BigDecimal("12.50"), result.grossProfit.growthPercent)
         assertEquals(500L, result.estimatedOperatingProfit.differenceRupiah)
         assertEquals(BigDecimal("25.00"), result.estimatedOperatingProfit.growthPercent)
+        assertNull(result.estimatedOperatingProfit.currentIncompleteReason)
+        assertNull(result.estimatedOperatingProfit.previousIncompleteReason)
+    }
+
+    @Test
+    fun currentInventoryLossIncompleteSuppressesOperatingProfitEvenIfSummaryContainsAnEstimate() {
+        val current = completeSummary(
+            netSales = 12_000L,
+            grossProfit = 4_500L,
+            operatingProfit = 2_500L
+        ).copy(
+            status = ProfitCalculationStatus.PARTIAL,
+            inventoryLossFacts = incompleteInventoryLossFacts(knownLossRupiah = 250L),
+            // Defensive fixture: the calculator must not trust an amount when its required
+            // inventory-loss facts say unknown loss quantity remains.
+            estimatedOperatingProfitRupiah = 2_500L
+        )
+        val previous = completeSummary(
+            netSales = 10_000L,
+            grossProfit = 4_000L,
+            operatingProfit = 2_000L
+        )
+
+        val result = calculator.calculate(comparison(current, previous))
+
+        assertEquals(ProfitMetricComparisonStatus.CURRENT_INCOMPLETE, result.estimatedOperatingProfit.status)
+        assertNull(result.estimatedOperatingProfit.currentAmountRupiah)
+        assertEquals(2_000L, result.estimatedOperatingProfit.previousAmountRupiah)
+        assertNull(result.estimatedOperatingProfit.differenceRupiah)
+        assertNull(result.estimatedOperatingProfit.growthPercent)
+        assertEquals(
+            ProfitMetricIncompleteReason.INVENTORY_LOSS_DATA_INCOMPLETE,
+            result.estimatedOperatingProfit.currentIncompleteReason
+        )
+        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.omzet.status)
+        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.grossProfit.status)
+        assertEquals(500L, result.grossProfit.differenceRupiah)
+    }
+
+    @Test
+    fun previousInventoryLossIncompleteSuppressesOperatingProfitComparison() {
+        val current = completeSummary(
+            netSales = 12_000L,
+            grossProfit = 4_500L,
+            operatingProfit = 2_500L
+        )
+        val previous = completeSummary(
+            netSales = 10_000L,
+            grossProfit = 4_000L,
+            operatingProfit = 2_000L
+        ).copy(
+            status = ProfitCalculationStatus.PARTIAL,
+            inventoryLossFacts = incompleteInventoryLossFacts(knownLossRupiah = 150L),
+            estimatedOperatingProfitRupiah = 2_000L
+        )
+
+        val result = calculator.calculate(comparison(current, previous))
+
+        assertEquals(ProfitMetricComparisonStatus.PREVIOUS_INCOMPLETE, result.estimatedOperatingProfit.status)
+        assertEquals(2_500L, result.estimatedOperatingProfit.currentAmountRupiah)
+        assertNull(result.estimatedOperatingProfit.previousAmountRupiah)
+        assertNull(result.estimatedOperatingProfit.differenceRupiah)
+        assertNull(result.estimatedOperatingProfit.growthPercent)
+        assertEquals(
+            ProfitMetricIncompleteReason.INVENTORY_LOSS_DATA_INCOMPLETE,
+            result.estimatedOperatingProfit.previousIncompleteReason
+        )
+        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.omzet.status)
+        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.grossProfit.status)
+    }
+
+    @Test
+    fun missingInventoryLossFactsAreNotTreatedAsKnownZero() {
+        val current = completeSummary(
+            netSales = 12_000L,
+            grossProfit = 4_500L,
+            operatingProfit = 2_500L
+        ).copy(
+            status = ProfitCalculationStatus.PARTIAL,
+            inventoryLossFacts = null,
+            estimatedOperatingProfitRupiah = 2_500L
+        )
+        val previous = completeSummary(
+            netSales = 10_000L,
+            grossProfit = 4_000L,
+            operatingProfit = 2_000L
+        )
+
+        val result = calculator.calculate(comparison(current, previous))
+
+        assertEquals(ProfitMetricComparisonStatus.CURRENT_INCOMPLETE, result.estimatedOperatingProfit.status)
+        assertEquals(
+            ProfitMetricIncompleteReason.INVENTORY_LOSS_DATA_INCOMPLETE,
+            result.estimatedOperatingProfit.currentIncompleteReason
+        )
+        assertNull(result.estimatedOperatingProfit.differenceRupiah)
+        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.grossProfit.status)
+        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.omzet.status)
+    }
+
+    @Test
+    fun explicitZeroLossInBothPeriodsIsCompleteAndComparable() {
+        val current = completeSummary(
+            netSales = 12_000L,
+            grossProfit = 4_500L,
+            operatingProfit = 2_500L,
+            inventoryLossRupiah = 0L,
+            knownInventoryLossRecordCount = 1L
+        )
+        val previous = completeSummary(
+            netSales = 10_000L,
+            grossProfit = 4_000L,
+            operatingProfit = 2_000L,
+            inventoryLossRupiah = 0L,
+            knownInventoryLossRecordCount = 1L
+        )
+
+        val result = calculator.calculate(comparison(current, previous))
+
+        assertEquals(true, current.inventoryLossFacts?.isComplete)
+        assertEquals(true, previous.inventoryLossFacts?.isComplete)
+        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.estimatedOperatingProfit.status)
+        assertEquals(500L, result.estimatedOperatingProfit.differenceRupiah)
+    }
+
+    @Test
+    fun noSalesPeriodWithCompleteDeductionsRetainsNotApplicableComparisonBehavior() {
+        val noSales = noSalesSummary(
+            operatingExpenses = 300L,
+            inventoryLossRupiah = 200L
+        )
+        val result = calculator.calculate(
+            comparison(
+                current = noSales,
+                previous = completeSummary(
+                    netSales = 10_000L,
+                    grossProfit = 4_000L,
+                    operatingProfit = 2_000L
+                )
+            )
+        )
+
+        assertEquals(-500L, noSales.estimatedOperatingProfitRupiah)
+        assertEquals(ProfitMetricComparisonStatus.CURRENT_NOT_APPLICABLE, result.estimatedOperatingProfit.status)
+        assertNull(result.estimatedOperatingProfit.currentAmountRupiah)
+        assertEquals(2_000L, result.estimatedOperatingProfit.previousAmountRupiah)
+        assertNull(result.estimatedOperatingProfit.differenceRupiah)
+        assertNull(result.estimatedOperatingProfit.growthPercent)
+    }
+
+    @Test
+    fun incompleteOperatingProfitIsStillWithheldWhenOtherPeriodIsNotApplicable() {
+        val current = completeSummary(
+            netSales = 12_000L,
+            grossProfit = 4_500L,
+            operatingProfit = 2_500L
+        ).copy(
+            status = ProfitCalculationStatus.PARTIAL,
+            inventoryLossFacts = incompleteInventoryLossFacts(knownLossRupiah = 250L),
+            estimatedOperatingProfitRupiah = 2_500L
+        )
+        val result = calculator.calculate(
+            comparison(
+                current = current,
+                previous = noSalesSummary()
+            )
+        )
+
+        assertEquals(ProfitMetricComparisonStatus.PREVIOUS_NOT_APPLICABLE, result.estimatedOperatingProfit.status)
+        assertNull(result.estimatedOperatingProfit.currentAmountRupiah)
+        assertEquals(
+            ProfitMetricIncompleteReason.INVENTORY_LOSS_DATA_INCOMPLETE,
+            result.estimatedOperatingProfit.currentIncompleteReason
+        )
+    }
+
+    @Test
+    fun hppIncompleteIsReportedSeparatelyWhenInventoryLossIsComplete() {
+        val result = calculator.calculate(
+            comparison(
+                current = partialSummary(),
+                previous = completeSummary(
+                    netSales = 10_000L,
+                    grossProfit = 4_000L,
+                    operatingProfit = 3_000L
+                )
+            )
+        )
+
+        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.omzet.status)
+        assertEquals(ProfitMetricComparisonStatus.CURRENT_INCOMPLETE, result.grossProfit.status)
+        assertEquals(
+            ProfitMetricIncompleteReason.HPP_DATA_INCOMPLETE,
+            result.grossProfit.currentIncompleteReason
+        )
+        assertEquals(ProfitMetricComparisonStatus.CURRENT_INCOMPLETE, result.estimatedOperatingProfit.status)
+        assertEquals(
+            ProfitMetricIncompleteReason.HPP_DATA_INCOMPLETE,
+            result.estimatedOperatingProfit.currentIncompleteReason
+        )
+        assertNull(result.grossProfit.differenceRupiah)
+        assertNull(result.estimatedOperatingProfit.growthPercent)
+    }
+
+    @Test
+    fun simultaneousHppAndInventoryLossIncompletenessRemainsDistinguishable() {
+        val current = partialSummary().copy(
+            inventoryLossFacts = incompleteInventoryLossFacts(knownLossRupiah = 100L)
+        )
+        val result = calculator.calculate(
+            comparison(
+                current = current,
+                previous = completeSummary(
+                    netSales = 10_000L,
+                    grossProfit = 4_000L,
+                    operatingProfit = 3_000L
+                )
+            )
+        )
+
+        assertEquals(
+            ProfitMetricIncompleteReason.HPP_AND_INVENTORY_LOSS_DATA_INCOMPLETE,
+            result.estimatedOperatingProfit.currentIncompleteReason
+        )
+        assertEquals(
+            ProfitMetricIncompleteReason.HPP_DATA_INCOMPLETE,
+            result.grossProfit.currentIncompleteReason
+        )
+    }
+
+    @Test
+    fun zeroOperatingProfitPreviousBaselineKeepsDifferenceWithoutPercentage() {
+        val result = calculator.calculate(
+            comparison(
+                current = completeSummary(
+                    netSales = 10_000L,
+                    grossProfit = 4_000L,
+                    operatingProfit = 500L
+                ),
+                previous = completeSummary(
+                    netSales = 10_000L,
+                    grossProfit = 4_000L,
+                    operatingProfit = 0L
+                )
+            )
+        )
+
+        assertEquals(ProfitMetricComparisonStatus.ZERO_BASELINE_WITH_ACTIVITY, result.estimatedOperatingProfit.status)
+        assertEquals(500L, result.estimatedOperatingProfit.differenceRupiah)
+        assertNull(result.estimatedOperatingProfit.growthPercent)
     }
 
     @Test
@@ -66,21 +328,6 @@ class ProfitGrowthComparisonCalculatorTest {
         assertEquals(ProfitMetricComparisonStatus.NON_POSITIVE_BASELINE, result.grossProfit.status)
         assertNull(result.grossProfit.growthPercent)
         assertEquals(400L, result.estimatedOperatingProfit.differenceRupiah)
-        assertNull(result.estimatedOperatingProfit.growthPercent)
-    }
-
-    @Test
-    fun incompleteHppOnEitherSideBlocksProfitGrowthButNotOmzetGrowth() {
-        val result = calculator.calculate(
-            comparison(
-                current = partialSummary(),
-                previous = completeSummary(netSales = 10_000L, grossProfit = 4_000L, operatingProfit = 3_000L)
-            )
-        )
-        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.omzet.status)
-        assertEquals(ProfitMetricComparisonStatus.CURRENT_INCOMPLETE, result.grossProfit.status)
-        assertEquals(ProfitMetricComparisonStatus.CURRENT_INCOMPLETE, result.estimatedOperatingProfit.status)
-        assertNull(result.grossProfit.differenceRupiah)
         assertNull(result.estimatedOperatingProfit.growthPercent)
     }
 
@@ -125,10 +372,12 @@ class ProfitGrowthComparisonCalculatorTest {
     private fun completeSummary(
         netSales: Long,
         grossProfit: Long,
-        operatingProfit: Long
+        operatingProfit: Long,
+        inventoryLossRupiah: Long = 0L,
+        knownInventoryLossRecordCount: Long = 0L
     ): ProfitSummary {
         val knownCogs = netSales - grossProfit
-        val expenses = grossProfit - operatingProfit
+        val expenses = grossProfit - operatingProfit - inventoryLossRupiah
         return ProfitSummary(
             status = ProfitCalculationStatus.COMPLETE,
             netSalesRupiah = netSales,
@@ -141,7 +390,11 @@ class ProfitGrowthComparisonCalculatorTest {
             estimatedOperatingProfitRupiah = operatingProfit,
             operatingMarginPercent = BigDecimal("20.00"),
             hppCoverage = completeCoverage(),
-            resolvedLines = emptyList()
+            resolvedLines = emptyList(),
+            inventoryLossFacts = completeInventoryLossFacts(
+                lossRupiah = inventoryLossRupiah,
+                knownRecordCount = knownInventoryLossRecordCount
+            )
         )
     }
 
@@ -164,10 +417,14 @@ class ProfitGrowthComparisonCalculatorTest {
             knownLineCount = 1,
             unknownLineCount = 1
         ),
-        resolvedLines = emptyList()
+        resolvedLines = emptyList(),
+        inventoryLossFacts = completeInventoryLossFacts()
     )
 
-    private fun noSalesSummary() = ProfitSummary(
+    private fun noSalesSummary(
+        operatingExpenses: Long = 0L,
+        inventoryLossRupiah: Long = 0L
+    ): ProfitSummary = ProfitSummary(
         status = ProfitCalculationStatus.NO_SALES,
         netSalesRupiah = 0L,
         knownCogsRupiah = 0L,
@@ -175,11 +432,27 @@ class ProfitGrowthComparisonCalculatorTest {
         partialGrossProfitRupiah = null,
         grossProfitRupiah = null,
         grossMarginPercent = null,
-        operatingExpenseRupiah = 0L,
-        estimatedOperatingProfitRupiah = null,
+        operatingExpenseRupiah = operatingExpenses,
+        estimatedOperatingProfitRupiah = -operatingExpenses - inventoryLossRupiah,
         operatingMarginPercent = null,
         hppCoverage = HppCoverageStatus.NOT_APPLICABLE.toCoverage(),
-        resolvedLines = emptyList()
+        resolvedLines = emptyList(),
+        inventoryLossFacts = completeInventoryLossFacts(lossRupiah = inventoryLossRupiah)
+    )
+
+    private fun completeInventoryLossFacts(
+        lossRupiah: Long = 0L,
+        knownRecordCount: Long = 0L
+    ) = InventoryLossFacts(
+        inventoryLossRupiah = lossRupiah,
+        knownInventoryLossRecordCount = knownRecordCount,
+        unknownInventoryLossQuantity = 0L
+    )
+
+    private fun incompleteInventoryLossFacts(knownLossRupiah: Long) = InventoryLossFacts(
+        inventoryLossRupiah = knownLossRupiah,
+        knownInventoryLossRecordCount = 1L,
+        unknownInventoryLossQuantity = 2L
     )
 
     private fun completeCoverage() = HppCoverage(
