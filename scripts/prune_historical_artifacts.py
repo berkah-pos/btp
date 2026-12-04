@@ -226,9 +226,9 @@ def main():
     if missing_retained:
         raise RuntimeError(f"Retention verification failed; {len(missing_retained)} protected IDs disappeared.")
 
-    already_absent += max(0, len(targets_by_id) - len(pending))
+    already_absent_count = len(already_absent) + max(0, len(targets_by_id) - len(pending))
     write_summary(
-        f"**Verified:** {len(deleted)} deleted; {len(already_absent)} already absent; "
+        f"**Verified:** {len(deleted)} deleted; {already_absent_count} already absent; "
         f"all {len(retained)} retained artifacts still exist."
     )
     return 0
