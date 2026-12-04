@@ -92,7 +92,6 @@ data class ProfitOperatingExpenseInput(
     val description: String? = null
 )
 
-
 /**
  * Period-bounded facts from persisted inventory-adjustment rows of type LOSS only.
  *
@@ -119,7 +118,6 @@ data class InventoryLossFacts(
     val isComplete: Boolean
         get() = unknownInventoryLossQuantity == 0L
 }
-
 
 data class ProfitCalculationInput(
     /** Only completed, eligible sales selected by the data layer belong here. */
