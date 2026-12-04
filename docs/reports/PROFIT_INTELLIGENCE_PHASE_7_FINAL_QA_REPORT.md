@@ -6,9 +6,9 @@
 **Implementation branch:** `qa/profit-intelligence-phase-7-final-gate`  
 **Pull request:** [#50 — Profit Intelligence Phase 7](https://github.com/berkah-pos/btp/pull/50)  
 **Report date:** 4 December 2026 (Asia/Jakarta)  
-**Report state:** **PENDING CI — NOT GREEN**
+**Report state:** **QUALITY GATES PASSED — PR OPEN / NOT MERGED**
 
-> This report records the Phase 7 changes and the evidence available at the time it was written. The final verdict must be updated after Android CI #416 and POS/Room Instrumentation #288 complete on the same PR head. An open PR and an in-progress workflow are not test passes.
+> Final test/build evidence is from the final validated PR head `37e30bba30eac9978948f2b6a0a1e2d7216b75ac`. Both required workflows passed. PR #50 remains open and has not been merged into `main`; passing its CI does not mean the changes are already in the production branch.
 
 ## 1. Scope and phase isolation
 
@@ -89,34 +89,113 @@ The Phase 7 changes did not alter those business rules.
 - The transaction schema does not have a draft/cancel/void sales-status column. The current POS commits checkout header and item rows atomically; a header without line rows is excluded by the Profit Intelligence DAO inner join. No unsupported status semantics were invented.
 - Profit Intelligence remains local-first and does not introduce a backend, remote AI, cloud synchronization, account system, telemetry or analytics.
 
-## 6. CI validation — pending
+## 6. Final CI validation — PASS
 
-The following PR checks were confirmed running on the same Phase 7 head commit `641646f5ee96a25946dd6dff8f1503e49414b8d9`:
+Both required GitHub Actions workflows completed successfully on the same final PR head commit `37e30bba30eac9978948f2b6a0a1e2d7216b75ac`:
 
-| Gate | Run | Required tasks | Observed state at report creation |
-|---|---|---|---|
-| Android CI | [#416](https://github.com/berkah-pos/btp/actions/runs/47347845727) | `testDebugUnitTest`, `compileDebugAndroidTestKotlin`, `lintDebug`, `assembleDebug`, `assembleQa`, `:app:bundleRelease`, strict dependency verification and 16 KB checks | `in_progress` |
-| POS and Room Instrumentation | [#288](https://github.com/berkah-pos/btp/actions/runs/47347845825) | `connectedDebugAndroidTest` on API 36 emulator, including existing POS/Room tests and the new Phase 7 navigation/volume tests | `in_progress` |
+| Gate | Run | Result |
+|---|---|---|
+| Android CI | [#419](https://github.com/berkah-pos/btp/actions/runs/47350580359) | **SUCCESS** |
+| POS and Room Instrumentation | [#291](https://github.com/berkah-pos/btp/actions/runs/47350580532) | **SUCCESS** |
 
-The instrumentation runner had completed Android SDK, JDK 17, Gradle 9.7.0, KVM and API 36 AVD creation; emulator boot was still in progress. Android CI had entered strict dependency verification. There were no final JUnit counts, lint results or final build conclusions available when this report was authored.
+### 6.1 JVM/unit test evidence
 
-**Do not treat a pending workflow as a pass.** Update this section with exact totals, failures/errors/skips, performance measurement, lint result, unsigned AAB/manifest validation and final job conclusions after both runs complete. If either required workflow fails, fix the issue and re-run the relevant gate or report the blocker precisely.
+The Android CI artifact `berkah-pos-debug-419` contains 20 JUnit XML suites:
+
+- **163 tests**
+- 0 failures
+- 0 errors
+- 0 skipped
+
+The strict Gradle dependency verification, debug/instrumented Kotlin compilation, debug lint task, debug APK assembly, QA APK assembly, and release AAB bundle task all completed successfully.
+
+### 6.2 Instrumentation evidence
+
+The POS/Room Instrumentation artifact `berkah-pos-room-migration-291` contains the connected API 36 emulator JUnit report:
+
+- **73 tests**
+- 0 failures
+- 0 errors
+- 0 skipped
+- JUnit elapsed time: 123.221 seconds
+
+The two new Phase 7 tests both passed:
+
+| Test | Result | Recorded time |
+|---|---|---:|
+| `ProfitIntelligenceNavigationTest.dashboardActionOpensProfitIntelligenceRoute` | PASS | 2.028 s |
+| `ProfitIntelligenceRepositoryTest.boundedRoomAnalyticsAggregateFiveHundredSalesAndFiveHundredExpensesWithinBudget` | PASS | 0.127 s |
+
+The bounded analytics case inserted 500 sales and their 500 line items, 500 operating expenses, and 25 products. Its measured repository aggregation time was **39 ms** on the GitHub-hosted API 36 emulator, below the 5,000 ms sanity threshold. This is a CI-runner result against an in-memory Room test database, not a benchmark guarantee for every physical device or a full memory/CPU/recomposition profile.
+
+### 6.3 Failure and correction history
+
+The first instrumentation execution on PR head `457c5b6834a3426bf7cace9e35b1aeb9b94b6e62`, run [#289](https://github.com/berkah-pos/btp/actions/runs/47348397503), failed one test: the new Dashboard navigation test timed out after 15 seconds while waiting for a child inside a `LazyColumn` to appear in the semantics tree.
+
+The cause was the test's query order, not a failed production navigation callback: it waited for the off-screen CTA before scrolling the lazy list. The test was corrected to call:
+
+```kotlin
+composeRule.onNodeWithTag("dashboard.list")
+    .performScrollToNode(hasTestTag("dashboard.open-profit-intelligence"))
+```
+
+It then asserted the CTA, tapped it, and verified the actual Profit Intelligence route and the exact local data-source statement. Rerun [#291](https://github.com/berkah-pos/btp/actions/runs/47350580532) completed all 73 instrumentation tests with zero failures, errors, or skips.
+
+### 6.4 Lint and build notes
+
+- `lintDebug` completed successfully with **0 errors**, **9 warnings**, and **1 hint**.
+- The nine warnings are the existing targetSdk 36 `OldTargetApi` notice, newer-version notices for Gradle/AGP, Compose BOM, CameraX and the Kotlin Compose plugin.
+- The single hint is an existing `AutoboxingStateCreation` suggestion in `FinanceScreen.kt`.
+- The new instrumentation test also emits a compile deprecation warning for the legacy `createAndroidComposeRule` API; it did not fail compilation or execution. It remains a maintenance item, not a test failure.
+- No dependency/toolchain upgrade was attempted in this phase; the validated project toolchain remains JDK 17, Gradle 9.7.0, AGP 9.3.1 and Kotlin 2.4.21.
+
+### 6.5 Release and 16 KB validation evidence
+
+The Android CI job successfully built and validated an unsigned release AAB on the runner:
+
+- Bundletool 1.18.3 integrity check and `bundletool validate`: successful.
+- Bundle configuration contains `PAGE_ALIGNMENT_16K`.
+- Native ELF LOAD alignment passed for the four native libraries in both `arm64-v8a` and `x86_64` (eight checks total).
+- AAB SHA-256 recorded in the CI log: `61c91a646140612f6f9534318ae8a8bdd3f79ccd73eb909e952ff514796d3535`.
+- Merged release manifest confirms application ID `id.co.berkahtigaputeri.btp`, minSdk 24, targetSdk 36, and no `android.permission.INTERNET`.
+- Strict dependency verification: successful.
+
+The AAB validation passed, but the workflow's **Upload unsigned release AAB candidate** step was skipped. The AAB is not included in the retained artifacts for this run. The separate signed-release job was also skipped. Therefore this is not a signed/distributable Play Console release and no Play Store upload is claimed.
+
+### 6.6 Retained GitHub artifacts
+
+- `berkah-pos-room-migration-291` — instrumentation JUnit XML, HTML report and emulator logcat. Artifact ID: `15848184157`.
+- `berkah-pos-debug-419` — JVM test XML/HTML, lint reports, merged release manifest, release runtime dependency inventory and Room schema snapshots. Artifact ID: `15849713439`.
+- `berkah-pos-phone-screenshots-291` — emulator screenshot capture output. Artifact ID: `15848219192`.
+- `berkah-pos-play-store-assets-419` — listing graphics output. Artifact ID: `15849783286`.
 
 ## 7. Remaining evidence gaps / limitations
 
-The following are not claimed as completed by this PR unless later CI or a separate recorded test proves them:
+The required CI/build and instrumentation gates passed. The following scope limits remain explicit:
 
-1. Airplane-mode runtime verification was not performed. The source/manifest review confirms no `INTERNET` permission on the inspected manifest and no network client dependency was introduced, but static inspection is not an airplane-mode end-to-end test.
-2. The 500-sales/500-expenses/25-products timing test is a CI sanity budget, not a full device CPU/memory/recomposition profile.
+1. Airplane-mode runtime verification was not performed. The merged release manifest has no `INTERNET` permission and the dependency verification/release runtime inventory passed; static evidence is not a separate airplane-mode end-to-end test.
+2. The 500-sales/500-expenses/25-products test is a bounded CI sanity check (39 ms on this API 36 hosted emulator), not a full physical-device CPU, memory, database growth or Compose recomposition profile.
 3. Fractional product quantities and unit conversion are unsupported by the current whole-unit stock model.
 4. The transaction schema has no sale cancellation/void status; the implementation only treats atomically committed sale rows as eligible completed checkouts.
-5. The current Profit Intelligence estimated operating profit is based on complete gross profit less recorded operating expenses. Do not interpret it as a statutory net profit or a complete tax calculation; only costs actually recorded in the supported ledgers are reflected.
+5. The current Profit Intelligence estimated operating profit is based on complete gross profit less recorded operating expenses. Do not interpret it as statutory net profit or a complete tax calculation; only costs actually recorded in supported ledgers are reflected.
 6. No separate physical-device matrix or Play Store pre-launch report was run as part of Phase 7.
+7. The new Compose instrumentation test compiles with a deprecation warning for the legacy `createAndroidComposeRule` API. This did not affect the successful run and may be modernized separately.
 
 ## 8. Phase 7 verdict
 
-**Current verdict: PENDING / NOT GREEN.**
+**Verdict: PASS — required CI quality gates and Phase 7 instrumentation tests passed.**
 
-The source/documentation changes are recorded on PR #50, but Phase 7 acceptance is not complete until both required PR workflows finish successfully on the final head, the new instrumented tests execute, and the results are written into this report. A merge, signed release, Play Store submission or deployment is outside this PR and has not been performed.
+Evidence is from the final PR head `37e30bba30eac9978948f2b6a0a1e2d7216b75ac`:
 
-**Final status must be changed only with evidence.** If the mandatory test/build gates pass but the offline runtime/performance-profile gaps above remain untested, the phase must retain an explicit blocked/limited-evidence qualification rather than claim unconditional GREEN.
+- Android CI #419: SUCCESS.
+- POS/Room Instrumentation #291: SUCCESS.
+- JVM tests: 163 passed, 0 failed, 0 errors, 0 skipped.
+- Instrumentation tests: 73 passed, 0 failed, 0 errors, 0 skipped.
+- Navigation end-to-end test: PASS.
+- Bounded analytics test: PASS, 39 ms on the hosted API 36 emulator.
+- Lint: 0 errors; 9 warnings and 1 hint retained and documented.
+- Unsigned AAB bundle validation and 16 KB checks: PASS.
+
+**GitHub integration status:** PR [#50](https://github.com/berkah-pos/btp/pull/50) is open and mergeable but **not merged**. The eight Phase 7 files are recorded on branch `qa/profit-intelligence-phase-7-final-gate`; `main` has not been changed by this Phase 7 work. No signed AAB, Play Store submission, production deployment or publication was performed.
+
+Accordingly, Phase 7's implementation and required CI acceptance are complete on the PR branch. Integration into `main` remains pending PR merge and is not represented as completed in this report.
