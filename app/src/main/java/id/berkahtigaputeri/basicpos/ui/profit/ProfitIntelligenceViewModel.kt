@@ -9,14 +9,21 @@ import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationStatus
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitIntelligenceSnapshot
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitPeriod
 import id.berkahtigaputeri.basicpos.domain.profit.usecase.ProfitIntelligenceUseCases
+import java.util.Calendar
 import java.util.TimeZone
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -45,41 +52,49 @@ sealed interface ProfitIntelligenceUiState {
 class ProfitIntelligenceViewModel(
     private val useCases: ProfitIntelligenceUseCases,
     private val nowProvider: () -> Long = System::currentTimeMillis,
-    private val timeZoneProvider: () -> TimeZone = TimeZone::getDefault
+    private val timeZoneProvider: () -> TimeZone = TimeZone::getDefault,
+    private val periodRefreshSignals: Flow<Long> =
+        localMidnightRefreshSignals(nowProvider, timeZoneProvider)
 ) : ViewModel() {
     private val mutableSelectedPeriod = MutableStateFlow(SalesPeriodType.MONTHLY)
     val selectedPeriod: StateFlow<SalesPeriodType> = mutableSelectedPeriod.asStateFlow()
 
-    val state: StateFlow<ProfitIntelligenceUiState> = mutableSelectedPeriod
-        .flatMapLatest { periodType ->
-            val window = SalesPeriodCalculator.buildWindows(
+    val state: StateFlow<ProfitIntelligenceUiState> = combine(
+        mutableSelectedPeriod,
+        useCases.observeDataChanges(),
+        periodRefreshSignals
+    ) { periodType, _, nowEpochMillis ->
+        periodType to nowEpochMillis
+    }.flatMapLatest { (periodType, nowEpochMillis) ->
+        // This is the selected current-period summary, not a current-vs-previous comparison.
+        // Always include the full current month/week/day through now; comparison cutoffs remain
+        // isolated in BuildComparableProfitPeriods.
+        val period = ProfitPeriod(
+            startInclusiveEpochMillis = SalesPeriodCalculator.startOfPeriod(
                 periodType = periodType,
-                nowEpochMillis = nowProvider(),
-                historyCount = 1,
+                epochMillis = nowEpochMillis,
                 timeZone = timeZoneProvider()
-            ).single()
-            val period = ProfitPeriod(
-                startInclusiveEpochMillis = window.periodStartEpochMillis,
-                endExclusiveEpochMillis = window.selectedEndExclusiveEpochMillis
-            )
+            ),
+            endExclusiveEpochMillis = Math.addExact(nowEpochMillis, 1L)
+        )
 
-            useCases.observe(period)
-                .map<ProfitIntelligenceSnapshot, ProfitIntelligenceUiState> { snapshot ->
-                    if (snapshot.summary.status == ProfitCalculationStatus.NO_SALES) {
-                        ProfitIntelligenceUiState.Empty(snapshot)
-                    } else {
-                        ProfitIntelligenceUiState.Available(snapshot)
-                    }
+        useCases.observe(period)
+            .map<ProfitIntelligenceSnapshot, ProfitIntelligenceUiState> { snapshot ->
+                if (snapshot.summary.status == ProfitCalculationStatus.NO_SALES) {
+                    ProfitIntelligenceUiState.Empty(snapshot)
+                } else {
+                    ProfitIntelligenceUiState.Available(snapshot)
                 }
-                .onStart { emit(ProfitIntelligenceUiState.Loading) }
-                .catch {
-                    emit(
-                        ProfitIntelligenceUiState.Error(
-                            "Profit Intelligence tidak dapat dimuat. Periksa penyimpanan lokal dan coba lagi."
-                        )
+            }
+            .catch {
+                emit(
+                    ProfitIntelligenceUiState.Error(
+                        "Profit Intelligence tidak dapat dimuat. Periksa penyimpanan lokal dan coba lagi."
                     )
-                }
-        }
+                )
+            }
+    }
+        .onStart { emit(ProfitIntelligenceUiState.Loading) }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -102,5 +117,29 @@ class ProfitIntelligenceViewModel(
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
+    }
+}
+
+/**
+ * Rebuilds the active period at each local midnight. Room table invalidations independently
+ * trigger immediate re-windowing when sales, returns, or operating expenses are written.
+ */
+private fun localMidnightRefreshSignals(
+    nowProvider: () -> Long,
+    timeZoneProvider: () -> TimeZone
+): Flow<Long> = flow {
+    emit(nowProvider())
+    while (currentCoroutineContext().isActive) {
+        val now = nowProvider()
+        val nextMidnight = Calendar.getInstance(timeZoneProvider()).apply {
+            timeInMillis = now
+            add(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        delay((nextMidnight - now).coerceAtLeast(1L))
+        emit(nowProvider())
     }
 }
