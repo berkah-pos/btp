@@ -1,0 +1,453 @@
+package id.berkahtigaputeri.basicpos.data.repository
+
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
+import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
+import id.berkahtigaputeri.basicpos.domain.model.CheckoutLine
+import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
+import id.berkahtigaputeri.basicpos.domain.model.OperatingExpense
+import id.berkahtigaputeri.basicpos.domain.model.Product
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitPeriod
+import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodCalculator
+import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
+import id.berkahtigaputeri.basicpos.domain.model.SalesReturnLineInput
+import id.berkahtigaputeri.basicpos.domain.model.SalesReturnRequest
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationStatus
+import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverageStatus
+import id.berkahtigaputeri.basicpos.domain.profit.usecase.ProfitIntelligenceUseCases
+import java.util.Calendar
+import java.util.TimeZone
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class ProfitIntelligenceRepositoryTest {
+    private lateinit var database: BerkahPosDatabase
+    private val timeZone = TimeZone.getTimeZone("Asia/Jakarta")
+
+    @Before
+    fun setUp() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        database = Room.inMemoryDatabaseBuilder(context, BerkahPosDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    @Test
+    fun daoQueriesUseHalfOpenWindowsAndExcludeVoidedExpenses() = runBlocking {
+        val dao = database.posDao()
+        val timestamps = listOf(999L, 1_000L, 1_999L, 2_000L)
+        val saleIds = mutableListOf<Long>()
+
+        timestamps.forEachIndexed { index, timestamp ->
+            val saleId = dao.insertTransaction(
+                transaction(
+                    number = "BOUNDARY-$index",
+                    timestamp = timestamp,
+                    subtotal = 1_000L
+                )
+            )
+            val itemId = index + 101L
+            dao.insertTransactionItems(
+                listOf(
+                    TransactionItemEntity(
+                        id = itemId,
+                        transactionId = saleId,
+                        productId = 1L,
+                        productNameSnapshot = "Produk Batas",
+                        unitPriceRupiah = 1_000L,
+                        quantity = 1L,
+                        lineTotalRupiah = 1_000L,
+                        lineDiscountRupiah = 0L,
+                        lineCostRupiah = 400L
+                    )
+                )
+            )
+            saleIds += saleId
+
+            val returnId = dao.insertSalesReturn(
+                SalesReturnEntity(
+                    returnNumber = "RET-BOUNDARY-$index",
+                    sourceTransactionId = saleId,
+                    createdAtEpochMillis = timestamp,
+                    salesReversalRupiah = 100L,
+                    taxReversalRupiah = 0L,
+                    refundCashRupiah = 100L,
+                    costReversalRupiah = 0L
+                )
+            )
+            dao.insertSalesReturnItems(
+                listOf(
+                    SalesReturnItemEntity(
+                        id = index + 201L,
+                        returnId = returnId,
+                        sourceTransactionItemId = itemId,
+                        productId = 1L,
+                        productNameSnapshot = "Produk Batas",
+                        quantity = 1L,
+                        salesReversalRupiah = 100L,
+                        taxReversalRupiah = 0L,
+                        lineCostReversalRupiah = 0L,
+                        restocked = false
+                    )
+                )
+            )
+            dao.insertOperatingExpense(
+                OperatingExpenseEntity(
+                    id = index + 301L,
+                    category = "SEWA",
+                    description = null,
+                    amountRupiah = 100L,
+                    incurredAtEpochMillis = timestamp,
+                    isVoided = index == 2
+                )
+            )
+        }
+
+        val sales = dao.observeProfitSaleLinesBetween(1_000L, 2_000L).first()
+        val returns = dao.observeProfitReturnsBetween(1_000L, 2_000L).first()
+        val expenses = dao.observeProfitExpensesBetween(1_000L, 2_000L).first()
+
+        assertEquals(listOf(saleIds[1], saleIds[2]), sales.map { it.transactionId }.distinct())
+        assertEquals(listOf(1_000L, 1_999L), sales.map { it.transactionCreatedAtEpochMillis }.distinct())
+        assertEquals(2, returns.size)
+        assertEquals(listOf(1_000L, 1_999L), returns.map { it.returnCreatedAtEpochMillis })
+        assertEquals(1, expenses.size)
+        assertEquals(302L, expenses.single().id)
+    }
+
+    @Test
+    fun headerWithoutCommittedItemsIsExcludedFromEligibleAnalyticsSales() = runBlocking {
+        val timestamp = localTime(2026, Calendar.DECEMBER, 4, 10, 0)
+        val dayStart = SalesPeriodCalculator.startOfPeriod(
+            SalesPeriodType.DAILY,
+            timestamp,
+            timeZone
+        )
+        val dayEnd = Calendar.getInstance(timeZone).apply {
+            timeInMillis = dayStart
+            add(Calendar.DAY_OF_MONTH, 1)
+        }.timeInMillis
+
+        // The current POS has no cancelled/voided transaction status column. A header without
+        // committed line items is not a completed checkout and is excluded by the DAO INNER JOIN.
+        database.posDao().insertTransaction(
+            transaction(
+                number = "INCOMPLETE-NO-LINES",
+                timestamp = timestamp,
+                subtotal = 5_000L
+            )
+        )
+
+        assertTrue(database.posDao().observeProfitSaleLinesBetween(dayStart, dayEnd).first().isEmpty())
+        val snapshot = ProfitIntelligenceRepositoryImpl(
+            database = database,
+            timeZoneProvider = { timeZone }
+        ).observeProfitIntelligence(ProfitPeriod(dayStart, dayEnd)).first()
+
+        assertEquals(ProfitCalculationStatus.NO_SALES, snapshot.summary.status)
+        assertEquals(0L, snapshot.summary.netSalesRupiah)
+        assertEquals(0, snapshot.trend.single().transactionCount)
+    }
+
+    @Test
+    fun repositoryUsesHistoricalHppAndAttributesReturnsToTheirEventDate() = runBlocking {
+        val currentTime = localTime(2026, Calendar.DECEMBER, 4, 12, 0)
+        val currentDayStart = SalesPeriodCalculator.startOfPeriod(
+            id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType.DAILY,
+            currentTime,
+            timeZone
+        )
+        val previousDayStart = Calendar.getInstance(timeZone).apply {
+            timeInMillis = currentDayStart
+            add(Calendar.DAY_OF_MONTH, -1)
+        }.timeInMillis
+        val nextDayStart = Calendar.getInstance(timeZone).apply {
+            timeInMillis = currentDayStart
+            add(Calendar.DAY_OF_MONTH, 1)
+        }.timeInMillis
+        var clock = previousDayStart + 12 * 60 * 60 * 1_000L
+        val posRepository = PosRepositoryImpl(
+            database = database,
+            nowProvider = { clock },
+            timeZoneProvider = { timeZone }
+        )
+
+        posRepository.saveProduct(
+            Product(
+                name = "Kopi",
+                sku = "PROFIT-001",
+                priceRupiah = 2_000L,
+                stockQuantity = 10L,
+                inputAverageCostRupiah = 1_000L
+            )
+        )
+        val product = posRepository.observeProducts().first().single()
+        val receipt = posRepository.checkout(
+            CheckoutRequest(
+                lines = listOf(CheckoutLine(product.id, 2L)),
+                discountRupiah = 500L,
+                paidRupiah = 3_500L
+            )
+        )
+        assertEquals(2_000L, receipt.items.single().lineCostRupiah)
+
+        // The merchant revalues remaining inventory after the sale. The historical sale-line
+        // COGS snapshot must remain the amount captured at checkout.
+        val currentProduct = posRepository.observeProducts().first().single()
+        posRepository.saveProduct(
+            currentProduct.copy(
+                inputAverageCostRupiah = 9_000L,
+                currentUnitCostInputChanged = true
+            )
+        )
+        val persistedSaleLine = database.posDao().getTransactionItems(receipt.sale.id).single()
+        assertEquals(2_000L, persistedSaleLine.lineCostRupiah)
+        assertEquals(500L, persistedSaleLine.lineDiscountRupiah)
+
+        clock = currentTime
+        posRepository.returnSaleItems(
+            SalesReturnRequest(
+                sourceTransactionId = receipt.sale.id,
+                lines = listOf(
+                    SalesReturnLineInput(
+                        sourceTransactionItemId = receipt.items.single().id,
+                        quantity = 1L,
+                        restock = true
+                    )
+                )
+            )
+        )
+        posRepository.recordOperatingExpense(
+            OperatingExpense(
+                category = "Sewa",
+                amountRupiah = 5_000L,
+                incurredAtEpochMillis = currentTime
+            )
+        )
+        posRepository.recordOperatingExpense(
+            OperatingExpense(
+                category = "Gaji",
+                amountRupiah = 1_000L,
+                incurredAtEpochMillis = currentTime
+            )
+        )
+
+        val analyticsRepository = ProfitIntelligenceRepositoryImpl(
+            database = database,
+            timeZoneProvider = { timeZone }
+        )
+        val useCases = ProfitIntelligenceUseCases(analyticsRepository)
+
+        val salePeriod = ProfitPeriod(previousDayStart, currentDayStart)
+        val historicalSnapshot = useCases.observe(salePeriod).first()
+        assertEquals(3_500L, historicalSnapshot.summary.netSalesRupiah)
+        assertEquals(2_000L, historicalSnapshot.summary.costOfGoodsSoldRupiah)
+        assertEquals(1_500L, historicalSnapshot.summary.grossProfitRupiah)
+        assertEquals("42.86", historicalSnapshot.summary.grossMarginPercent?.toPlainString())
+        assertEquals(HppCoverageStatus.COMPLETE, historicalSnapshot.summary.hppCoverage.status)
+        assertEquals("100.00", historicalSnapshot.summary.hppCoverage.coveragePercent?.toPlainString())
+        assertEquals(3_500L, historicalSnapshot.products.single().netSalesRupiah)
+        assertEquals(2_000L, historicalSnapshot.products.single().knownCogsRupiah)
+
+        val returnPeriod = ProfitPeriod(currentDayStart, nextDayStart)
+        val returnSnapshot = useCases.observe(returnPeriod).first()
+        assertEquals(ProfitCalculationStatus.RETURNS_ONLY, returnSnapshot.summary.status)
+        assertEquals(-1_750L, returnSnapshot.summary.netSalesRupiah)
+        assertEquals(-1_000L, returnSnapshot.summary.costOfGoodsSoldRupiah)
+        assertEquals(-750L, returnSnapshot.summary.grossProfitRupiah)
+        assertEquals(6_000L, returnSnapshot.summary.operatingExpenseRupiah)
+        assertEquals(-6_750L, returnSnapshot.summary.estimatedOperatingProfitRupiah)
+        assertEquals(1_750L, returnSnapshot.summary.salesReturnRupiah)
+        assertEquals(1_000L, returnSnapshot.summary.returnCostReversalRupiah)
+        assertEquals(HppCoverageStatus.NOT_APPLICABLE, returnSnapshot.summary.hppCoverage.status)
+
+        assertEquals(-1_750L, returnSnapshot.products.single().netSalesRupiah)
+        assertEquals(-1_000L, returnSnapshot.products.single().knownCogsRupiah)
+        assertEquals(-750L, returnSnapshot.products.single().grossProfitRupiah)
+        assertEquals(6_000L, returnSnapshot.expenses.totalRupiah)
+        assertEquals(listOf("Sewa", "Gaji"), returnSnapshot.expenses.categories.map { it.category })
+        assertEquals(listOf(5_000L, 1_000L), returnSnapshot.expenses.categories.map { it.amountRupiah })
+        assertEquals(2, returnSnapshot.expenses.expenseCount)
+        assertEquals(1, returnSnapshot.trend.size)
+        assertEquals(-1_750L, returnSnapshot.trend.single().netSalesRupiah)
+        assertEquals(6_000L, returnSnapshot.trend.single().operatingExpenseRupiah)
+
+        assertEquals(
+            returnSnapshot.summary,
+            useCases.getProfitSummary(returnPeriod).first()
+        )
+        assertEquals(
+            returnSnapshot.expenses,
+            useCases.getExpenseSummary(returnPeriod).first()
+        )
+        assertEquals(
+            returnSnapshot.products,
+            useCases.getProductProfitability(returnPeriod).first()
+        )
+        assertEquals(
+            returnSnapshot.trend,
+            useCases.getProfitTrend(returnPeriod).first()
+        )
+        val comparable = useCases.getComparableProfitIntelligence(
+            periodType = SalesPeriodType.DAILY,
+            nowEpochMillis = currentTime,
+            timeZone = timeZone
+        ).first()
+        assertEquals(returnPeriod.startInclusiveEpochMillis, comparable.current.period.startInclusiveEpochMillis)
+        assertEquals(previousDayStart, comparable.previous.period.startInclusiveEpochMillis)
+        assertEquals(
+            comparable.current.period.endExclusiveEpochMillis - comparable.current.period.startInclusiveEpochMillis,
+            comparable.previous.period.endExclusiveEpochMillis - comparable.previous.period.startInclusiveEpochMillis
+        )
+        assertTrue(returnSnapshot.summary.estimatedOperatingProfitRupiah!! < 0L)
+    }
+
+    @Test
+    fun currentProductHppNeverBackfillsAnUnknownHistoricalSaleLine() = runBlocking {
+        val timestamp = localTime(2026, Calendar.DECEMBER, 4, 10, 0)
+        val dayStart = SalesPeriodCalculator.startOfPeriod(
+            id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType.DAILY,
+            timestamp,
+            timeZone
+        )
+        val dayEnd = Calendar.getInstance(timeZone).apply {
+            timeInMillis = dayStart
+            add(Calendar.DAY_OF_MONTH, 1)
+        }.timeInMillis
+        val dao = database.posDao()
+        val productId = dao.insertProductAndGetId(
+            ProductEntity(
+                name = "Stok Lama Tanpa HPP",
+                sku = "UNKNOWN-HPP",
+                priceRupiah = 5_000L,
+                stockQuantity = 2L,
+                updatedAtEpochMillis = timestamp,
+                inventoryValueRupiah = null
+            )
+        )
+        val posRepository = PosRepositoryImpl(
+            database = database,
+            nowProvider = { timestamp },
+            timeZoneProvider = { timeZone }
+        )
+        val receipt = posRepository.checkout(
+            CheckoutRequest(
+                lines = listOf(CheckoutLine(productId, 1L)),
+                paidRupiah = 5_000L
+            )
+        )
+        assertNull(receipt.items.single().lineCostRupiah)
+
+        // Establish HPP for remaining stock after the checkout, without altering the old sale line.
+        assertEquals(
+            1,
+            dao.updateProductInventory(
+                productId = productId,
+                stockQuantity = 1L,
+                inventoryValueRupiah = 9_000L
+            )
+        )
+        val snapshot = ProfitIntelligenceRepositoryImpl(
+            database = database,
+            timeZoneProvider = { timeZone }
+        ).observeProfitIntelligence(ProfitPeriod(dayStart, dayEnd)).first()
+
+        assertEquals(ProfitCalculationStatus.PARTIAL, snapshot.summary.status)
+        assertEquals(1L, snapshot.summary.hppCoverage.unknownLineCount.toLong())
+        assertNull(snapshot.summary.costOfGoodsSoldRupiah)
+        assertNull(snapshot.summary.grossProfitRupiah)
+        assertEquals(HppCoverageStatus.NONE, snapshot.summary.hppCoverage.status)
+        assertEquals(5_000L, snapshot.products.single().netSalesRupiah)
+        assertNull(snapshot.products.single().grossProfitRupiah)
+    }
+
+    @Test
+    fun boundedProjectionHandlesFiveHundredPersistedSalesWithoutNPlusOneReads() = runBlocking {
+        val dayStart = localTime(2026, Calendar.DECEMBER, 4, 0, 0)
+        val dayEnd = Calendar.getInstance(timeZone).apply {
+            timeInMillis = dayStart
+            add(Calendar.DAY_OF_MONTH, 1)
+        }.timeInMillis
+        val sales = (1L..500L).map { id ->
+            transaction(
+                number = "LOAD-$id",
+                timestamp = dayStart + 60_000L,
+                subtotal = 1_000L
+            ).copy(id = id)
+        }
+        val items = (1L..500L).map { id ->
+            TransactionItemEntity(
+                id = id,
+                transactionId = id,
+                productId = 1L,
+                productNameSnapshot = "Produk Volume",
+                unitPriceRupiah = 1_000L,
+                quantity = 1L,
+                lineTotalRupiah = 1_000L,
+                lineDiscountRupiah = 0L,
+                lineCostRupiah = 500L
+            )
+        }
+        val dao = database.posDao()
+        dao.insertTransactionsForBackup(sales)
+        dao.insertTransactionItemsForBackup(items)
+
+        val rows = dao.observeProfitSaleLinesBetween(dayStart, dayEnd).first()
+        assertEquals(500, rows.size)
+
+        val result = ProfitIntelligenceRepositoryImpl(
+            database = database,
+            timeZoneProvider = { timeZone }
+        ).observeProfitIntelligence(ProfitPeriod(dayStart, dayEnd)).first()
+        assertEquals(500_000L, result.summary.netSalesRupiah)
+        assertEquals(250_000L, result.summary.knownCogsRupiah)
+        assertEquals(500, result.trend.single().transactionCount)
+    }
+
+    private fun transaction(
+        number: String,
+        timestamp: Long,
+        subtotal: Long
+    ) = SalesTransactionEntity(
+        transactionNumber = number,
+        createdAtEpochMillis = timestamp,
+        subtotalRupiah = subtotal,
+        discountRupiah = 0L,
+        taxRupiah = 0L,
+        totalRupiah = subtotal,
+        paidRupiah = subtotal,
+        changeRupiah = 0L
+    )
+
+    private fun localTime(
+        year: Int,
+        month: Int,
+        day: Int,
+        hour: Int,
+        minute: Int
+    ): Long = Calendar.getInstance(timeZone).apply {
+        clear()
+        set(year, month, day, hour, minute, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+}

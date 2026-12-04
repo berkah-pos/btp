@@ -38,7 +38,8 @@ fun DashboardScreen(
     viewModel: DashboardViewModel,
     onAddFirstProduct: () -> Unit,
     onOpenCashier: () -> Unit,
-    onOpenFinance: () -> Unit
+    onOpenFinance: () -> Unit,
+    onOpenProfitIntelligence: () -> Unit
 ) {
     val summary by viewModel.summary.collectAsStateWithLifecycle()
     val growthState by viewModel.salesGrowth.collectAsStateWithLifecycle()
@@ -142,15 +143,21 @@ fun DashboardScreen(
             item {
                 SectionCard(title = "Keuangan usaha") {
                     Text(
-                        "Pantau penjualan bersih, HPP, laba kotor, biaya operasional, dan laba bersih.",
+                        "Pantau penjualan bersih, HPP, laba kotor, biaya operasional, dan laba usaha.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Button(
+                        onClick = onOpenProfitIntelligence,
+                        modifier = Modifier.fillMaxWidth().testTag("dashboard.open-profit-intelligence")
+                    ) {
+                        Text("Buka Profit Intelligence")
+                    }
+                    Button(
                         onClick = onOpenFinance,
                         modifier = Modifier.fillMaxWidth().testTag("dashboard.open-finance")
                     ) {
-                        Text("Buka laporan laba-rugi")
+                        Text("Kelola keuangan dan biaya")
                     }
                 }
             }
