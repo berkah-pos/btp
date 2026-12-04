@@ -6,6 +6,7 @@ import androidx.room.withTransaction
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
+import id.berkahtigaputeri.basicpos.data.repository.ProfitIntelligenceRepositoryImpl
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodCalculator
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverage
