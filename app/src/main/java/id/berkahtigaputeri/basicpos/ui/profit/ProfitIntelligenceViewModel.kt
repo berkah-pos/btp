@@ -157,16 +157,21 @@ class ProfitIntelligenceViewModel(
         ) { snapshot, comparableSnapshot ->
             val profitGrowth = useCases.calculateProfitGrowthComparison(comparableSnapshot)
             val productInsights = useCases.calculateProductProfitabilityInsights(snapshot.products)
-            if (
-                snapshot.summary.status == ProfitCalculationStatus.NO_SALES &&
-                snapshot.hasNoRecordedDeductions()
-            ) {
-                ProfitIntelligenceUiState.Empty(snapshot, profitGrowth, productInsights)
-            } else {
-                // A no-sales period can still contain real operating deductions. Keep that
-                // period data-bearing and expose isNoSales through the immutable state contract.
-                ProfitIntelligenceUiState.Available(snapshot, profitGrowth, productInsights)
-            }
+            // Widen the branch result to the sealed UI-state contract. Without this explicit
+            // declaration Kotlin infers the intersection shared only by Available and Empty,
+            // preventing catch/onStart from emitting Error and Loading.
+            val uiState: ProfitIntelligenceUiState =
+                if (
+                    snapshot.summary.status == ProfitCalculationStatus.NO_SALES &&
+                    snapshot.hasNoRecordedDeductions()
+                ) {
+                    ProfitIntelligenceUiState.Empty(snapshot, profitGrowth, productInsights)
+                } else {
+                    // A no-sales period can still contain real operating deductions. Keep that
+                    // period data-bearing and expose isNoSales through the immutable state contract.
+                    ProfitIntelligenceUiState.Available(snapshot, profitGrowth, productInsights)
+                }
+            uiState
         }
             .catch {
                 emit(
