@@ -118,6 +118,16 @@ data class ProfitPeriod(
 }
 
 /** Line facts after discount allocation and selected-period return attribution are resolved. */
+data class ProfitPeriodComparison(
+    val current: ProfitPeriod,
+    val previous: ProfitPeriod
+)
+
+data class ProfitIntelligenceComparisonSnapshot(
+    val current: ProfitIntelligenceSnapshot,
+    val previous: ProfitIntelligenceSnapshot
+)
+
 data class ResolvedProfitLine(
     val transactionId: Long,
     val transactionItemId: Long,
