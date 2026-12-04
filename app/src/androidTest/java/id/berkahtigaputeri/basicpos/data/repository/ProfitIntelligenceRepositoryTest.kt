@@ -28,6 +28,8 @@ import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverageStatus
 import id.berkahtigaputeri.basicpos.domain.profit.usecase.ProfitIntelligenceUseCases
 import java.util.Calendar
 import java.util.TimeZone
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executor
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.cancelAndJoin
@@ -48,12 +50,17 @@ import org.junit.runner.RunWith
 class ProfitIntelligenceRepositoryTest {
     private lateinit var database: BerkahPosDatabase
     private val timeZone = TimeZone.getTimeZone("Asia/Jakarta")
+    private val observedQueries = CopyOnWriteArrayList<String>()
 
     @Before
     fun setUp() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         database = Room.inMemoryDatabaseBuilder(context, BerkahPosDatabase::class.java)
             .allowMainThreadQueries()
+            .setQueryCallback(
+                { sql, _ -> observedQueries += sql },
+                Executor { command -> command.run() }
+            )
             .build()
     }
 
@@ -637,6 +644,305 @@ class ProfitIntelligenceRepositoryTest {
             invalidations.close()
         }
     }
+
+
+    @Test
+    fun selectedPeriodWithoutLossRowsMapsToCompleteZeroLossAtRepositoryBoundary() = runBlocking {
+        val periodStart = localTime(2026, Calendar.DECEMBER, 4, 0, 0)
+        val periodEnd = Calendar.getInstance(timeZone).apply {
+            timeInMillis = periodStart
+            add(Calendar.DAY_OF_MONTH, 1)
+        }.timeInMillis
+
+        val snapshot = ProfitIntelligenceRepositoryImpl(
+            database = database,
+            timeZoneProvider = { timeZone }
+        ).observeProfitIntelligence(ProfitPeriod(periodStart, periodEnd)).first()
+
+        assertEquals(
+            InventoryLossFacts(0L, 0L, 0L),
+            snapshot.summary.inventoryLossFacts
+        )
+        assertTrue(snapshot.summary.inventoryLossFacts!!.isComplete)
+        assertEquals(0L, snapshot.summary.estimatedOperatingProfitRupiah)
+    }
+
+    @Test
+    fun repositoryMapsKnownLossRowsToExactSummedRupiahAmount() = runBlocking {
+        val dao = database.posDao()
+        dao.insertInventoryAdjustment(
+            inventoryAdjustment("LOSS", 1_100L, 2L, 12_750L)
+        )
+        dao.insertInventoryAdjustment(
+            inventoryAdjustment("LOSS", 1_900L, 1L, 8_250L)
+        )
+
+        val snapshot = ProfitIntelligenceRepositoryImpl(
+            database = database,
+            timeZoneProvider = { timeZone }
+        ).observeProfitIntelligence(ProfitPeriod(1_000L, 2_000L)).first()
+
+        assertEquals(
+            InventoryLossFacts(21_000L, 2L, 0L),
+            snapshot.summary.inventoryLossFacts
+        )
+        assertEquals(-21_000L, snapshot.summary.estimatedOperatingProfitRupiah)
+    }
+
+    @Test
+    fun explicitZeroLossRemainsCompleteKnownZeroInRepositorySnapshot() = runBlocking {
+        database.posDao().insertInventoryAdjustment(
+            inventoryAdjustment("LOSS", 1_500L, 4L, 0L)
+        )
+
+        val snapshot = ProfitIntelligenceRepositoryImpl(
+            database = database,
+            timeZoneProvider = { timeZone }
+        ).observeProfitIntelligence(ProfitPeriod(1_000L, 2_000L)).first()
+        val facts = snapshot.summary.inventoryLossFacts!!
+
+        assertEquals(InventoryLossFacts(0L, 1L, 0L), facts)
+        assertTrue(facts.isComplete)
+        assertEquals(0L, snapshot.summary.estimatedOperatingProfitRupiah)
+    }
+
+    @Test
+    fun nullFinancialLossMapsToUnknownQuantityWithoutInventingKnownAmount() = runBlocking {
+        database.posDao().insertInventoryAdjustment(
+            inventoryAdjustment("LOSS", 1_500L, 7L, null)
+                .copy(inventoryValueChangeRupiah = -99_000L)
+        )
+
+        val snapshot = ProfitIntelligenceRepositoryImpl(
+            database = database,
+            timeZoneProvider = { timeZone }
+        ).observeProfitIntelligence(ProfitPeriod(1_000L, 2_000L)).first()
+        val facts = snapshot.summary.inventoryLossFacts!!
+
+        assertEquals(0L, facts.inventoryLossRupiah)
+        assertEquals(0L, facts.knownInventoryLossRecordCount)
+        assertEquals(7L, facts.unknownInventoryLossQuantity)
+        assertTrue(!facts.isComplete)
+        assertNull(snapshot.summary.estimatedOperatingProfitRupiah)
+    }
+
+    @Test
+    fun repositoryIncludesLossAtStartAndExcludesLossAtEndOfHalfOpenPeriod() = runBlocking {
+        val periodStart = localTime(2026, Calendar.DECEMBER, 4, 0, 0)
+        val periodEnd = Calendar.getInstance(timeZone).apply {
+            timeInMillis = periodStart
+            add(Calendar.DAY_OF_MONTH, 1)
+        }.timeInMillis
+        val dao = database.posDao()
+
+        dao.insertInventoryAdjustment(
+            inventoryAdjustment("LOSS", periodStart - 1L, 3L, 3_000L)
+        )
+        dao.insertInventoryAdjustment(
+            inventoryAdjustment("LOSS", periodStart, 2L, 1_250L)
+        )
+        dao.insertInventoryAdjustment(
+            inventoryAdjustment("LOSS", periodEnd, 5L, 9_000L)
+        )
+
+        val snapshot = ProfitIntelligenceRepositoryImpl(
+            database = database,
+            timeZoneProvider = { timeZone }
+        ).observeProfitIntelligence(ProfitPeriod(periodStart, periodEnd)).first()
+
+        assertEquals(
+            InventoryLossFacts(1_250L, 1L, 0L),
+            snapshot.summary.inventoryLossFacts
+        )
+        assertEquals(1, snapshot.trend.size)
+        assertEquals(
+            SalesPeriodCalculator.localDateKey(periodStart, timeZone),
+            snapshot.trend.single().localDate
+        )
+        assertEquals(-1_250L, snapshot.trend.single().estimatedOperatingProfitRupiah)
+    }
+
+    @Test
+    fun unrelatedNonLossAdjustmentLeavesExistingFinancialSnapshotUnchanged() = runBlocking {
+        val saleTimestamp = localTime(2026, Calendar.DECEMBER, 4, 10, 0)
+        val periodStart = SalesPeriodCalculator.startOfPeriod(
+            SalesPeriodType.DAILY,
+            saleTimestamp,
+            timeZone
+        )
+        val periodEnd = Calendar.getInstance(timeZone).apply {
+            timeInMillis = periodStart
+            add(Calendar.DAY_OF_MONTH, 1)
+        }.timeInMillis
+        val dao = database.posDao()
+
+        val saleId = dao.insertTransaction(
+            transaction("NONLOSS-REGRESSION", saleTimestamp, 10_000L).copy(
+                discountRupiah = 500L,
+                totalRupiah = 9_500L,
+                paidRupiah = 9_500L
+            )
+        )
+        val saleItemId = 8_001L
+        dao.insertTransactionItems(
+            listOf(
+                TransactionItemEntity(
+                    id = saleItemId,
+                    transactionId = saleId,
+                    productId = 8_001L,
+                    productNameSnapshot = "Produk Margin",
+                    unitPriceRupiah = 10_000L,
+                    quantity = 1L,
+                    lineTotalRupiah = 10_000L,
+                    lineDiscountRupiah = 500L,
+                    lineCostRupiah = 4_000L
+                )
+            )
+        )
+        val returnId = dao.insertSalesReturn(
+            SalesReturnEntity(
+                returnNumber = "RET-NONLOSS-REGRESSION",
+                sourceTransactionId = saleId,
+                createdAtEpochMillis = saleTimestamp + 60 * 60 * 1_000L,
+                salesReversalRupiah = 2_000L,
+                taxReversalRupiah = 0L,
+                refundCashRupiah = 2_000L,
+                costReversalRupiah = 800L
+            )
+        )
+        dao.insertSalesReturnItems(
+            listOf(
+                SalesReturnItemEntity(
+                    id = 8_002L,
+                    returnId = returnId,
+                    sourceTransactionItemId = saleItemId,
+                    productId = 8_001L,
+                    productNameSnapshot = "Produk Margin",
+                    quantity = 1L,
+                    salesReversalRupiah = 2_000L,
+                    taxReversalRupiah = 0L,
+                    lineCostReversalRupiah = 800L,
+                    restocked = true
+                )
+            )
+        )
+        dao.insertOperatingExpense(
+            OperatingExpenseEntity(
+                id = 8_003L,
+                category = "SEWA",
+                description = "Sewa periode uji",
+                amountRupiah = 1_500L,
+                incurredAtEpochMillis = saleTimestamp,
+                isVoided = false
+            )
+        )
+
+        val repository = ProfitIntelligenceRepositoryImpl(
+            database = database,
+            timeZoneProvider = { timeZone }
+        )
+        val period = ProfitPeriod(periodStart, periodEnd)
+        val before = repository.observeProfitIntelligence(period).first()
+
+        assertEquals(7_500L, before.summary.netSalesRupiah)
+        assertEquals(2_000L, before.summary.salesReturnRupiah)
+        assertEquals(1_500L, before.expenses.totalRupiah)
+        assertEquals(1, before.expenses.expenseCount)
+        assertEquals(1, before.products.size)
+        assertEquals(7_500L, before.products.single().netSalesRupiah)
+        assertEquals(3_200L, before.products.single().knownCogsRupiah)
+        assertEquals(2_800L, before.summary.estimatedOperatingProfitRupiah)
+
+        dao.insertInventoryAdjustment(
+            inventoryAdjustment(
+                "COST_REVALUATION",
+                saleTimestamp + 2 * 60 * 60 * 1_000L,
+                40L,
+                88_888L
+            ).copy(inventoryValueChangeRupiah = -88_888L)
+        )
+
+        val after = repository.observeProfitIntelligence(period).first()
+
+        assertEquals(before.summary, after.summary)
+        assertEquals(before.products, after.products)
+        assertEquals(before.expenses, after.expenses)
+        assertEquals(before.trend, after.trend)
+        assertEquals(before.period, after.period)
+        assertEquals(before, after)
+    }
+
+    @Test
+    fun manyInventoryAdjustmentsUseTwoBoundedLossQueriesWithoutNPlusOneOrHistoryScan() = runBlocking {
+        val periodStart = localTime(2026, Calendar.DECEMBER, 4, 0, 0)
+        val periodEnd = Calendar.getInstance(timeZone).apply {
+            timeInMillis = periodStart
+            add(Calendar.DAY_OF_MONTH, 1)
+        }.timeInMillis
+        val dao = database.posDao()
+
+        val selectedLosses = (1L..120L).map { index ->
+            inventoryAdjustment("LOSS", periodStart + index * 60_000L, 1L, 100L)
+        }
+        val historicalLosses = (1L..120L).map { index ->
+            inventoryAdjustment(
+                "LOSS",
+                periodStart - 2 * 24 * 60 * 60 * 1_000L + index * 60_000L,
+                2L,
+                200L
+            )
+        }
+        val nonLossRows = (1L..30L).map { index ->
+            inventoryAdjustment(
+                "COST_REVALUATION",
+                periodStart + index * 60_000L,
+                3L,
+                3_000L
+            )
+        }
+        dao.insertInventoryAdjustmentsForBackup(selectedLosses + historicalLosses + nonLossRows)
+
+        observedQueries.clear()
+        val snapshot = ProfitIntelligenceRepositoryImpl(
+            database = database,
+            timeZoneProvider = { timeZone }
+        ).observeProfitIntelligence(ProfitPeriod(periodStart, periodEnd)).first()
+
+        val adjustmentSelects = observedQueries.filter { sql ->
+            sql.trimStart().startsWith("SELECT", ignoreCase = true) &&
+                sql.contains("inventory_adjustments", ignoreCase = true)
+        }
+        assertEquals(
+            "Repository must issue one bounded summary query and one bounded event query, not one query per row.",
+            2,
+            adjustmentSelects.size
+        )
+        adjustmentSelects.forEach { sql ->
+            val normalized = sql.replace(Regex("\\s+"), " ").lowercase()
+            assertTrue(
+                "Inventory-adjustment query is missing the inclusive lower bound: " + sql,
+                normalized.contains("createdatepochmillis >= ?")
+            )
+            assertTrue(
+                "Inventory-adjustment query is missing the exclusive upper bound: " + sql,
+                normalized.contains("createdatepochmillis < ?")
+            )
+            assertTrue(
+                "Inventory-adjustment query is not restricted to LOSS rows: " + sql,
+                normalized.contains("adjustmenttype = 'loss'")
+            )
+            assertTrue(
+                "Repository must not load every adjustment column: " + sql,
+                !normalized.contains("select * from inventory_adjustments")
+            )
+        }
+        assertEquals(12_000L, snapshot.summary.inventoryLossFacts?.inventoryLossRupiah)
+        assertEquals(120L, snapshot.summary.inventoryLossFacts?.knownInventoryLossRecordCount)
+        assertEquals(0L, snapshot.summary.inventoryLossFacts?.unknownInventoryLossQuantity)
+        assertEquals(-12_000L, snapshot.summary.estimatedOperatingProfitRupiah)
+        assertEquals(1, snapshot.trend.size)
+    }
+
 
     private fun inventoryAdjustment(
         adjustmentType: String,
