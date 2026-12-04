@@ -9,6 +9,8 @@ import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.preferences.AppearancePreferencesRepository
 import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
+import id.berkahtigaputeri.basicpos.data.repository.ProfitIntelligenceRepositoryImpl
+import id.berkahtigaputeri.basicpos.domain.profit.usecase.ProfitIntelligenceUseCases
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
 
 open class BerkahPosApplication : Application() {
@@ -67,6 +69,9 @@ open class BerkahPosApplication : Application() {
         container = AppContainer(
             production = PosRuntime(
                 posRepository = PosRepositoryImpl(database),
+                profitIntelligence = ProfitIntelligenceUseCases(
+                    ProfitIntelligenceRepositoryImpl(database)
+                ),
                 preferencesRepository = productionPreferences,
                 backupService = PosBackupService(
                     database = database,
@@ -76,6 +81,9 @@ open class BerkahPosApplication : Application() {
             ),
             demo = PosRuntime(
                 posRepository = PosRepositoryImpl(demoDatabase),
+                profitIntelligence = ProfitIntelligenceUseCases(
+                    ProfitIntelligenceRepositoryImpl(demoDatabase)
+                ),
                 preferencesRepository = demoPreferences,
                 backupService = PosBackupService(
                     database = demoDatabase,
@@ -95,6 +103,7 @@ open class BerkahPosApplication : Application() {
 
 class PosRuntime(
     val posRepository: PosRepository,
+    val profitIntelligence: ProfitIntelligenceUseCases,
     val backupService: PosBackupService,
     val preferencesRepository: UserPreferencesRepository
 )
