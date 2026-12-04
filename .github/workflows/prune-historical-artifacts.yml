@@ -25,6 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: read
     steps:
       - name: Checkout pull request source
@@ -35,6 +36,7 @@ jobs:
         run: python3 -m py_compile scripts/prune_historical_artifacts.py
       - name: Validate the manifest against the public artifact inventory without deleting
         env:
+          GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: python3 scripts/prune_historical_artifacts.py
 
