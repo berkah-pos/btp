@@ -194,6 +194,7 @@ Phase 7 final regression, documentation and release evidence
 | Criterion | Status | Evidence |
 |---|---|---|
 | Current source baseline established | PASS | `main` at `398d800f8b862a82b086ba935f22179a17977019`; dedicated branch created from that exact SHA |
+| Local uncommitted working-tree state | NOT VERIFIED | No local repository clone/worktree was mounted in this execution environment; source and branch operations were performed against the GitHub repository. No local files were modified.
 | Actual product/checkout/transaction architecture mapped | PASS | Source paths in sections 3–5 |
 | Costing unit semantics resolved | PASS | Integer `Long` stock/sale quantity; no conversion model found |
 | HPP source/snapshot semantics resolved | PASS | Exact `inventoryValueRupiah` and `lineCostRupiah`; unit cost display only |
@@ -203,5 +204,5 @@ Phase 7 final regression, documentation and release evidence
 | Schema-export gap identified | PASS | Runtime v5 but committed schemas only 1–4; README stale |
 | No source/schema/config changed in Phase 0 | PASS | This commit adds only this report |
 
-**PHASE 0 STATUS: GREEN.**  
-Repository discovery is complete and is now recorded in GitHub. Phase 1 is authorized under the owner's instruction to complete Phases 0–2 in this task.
+**PHASE 0 STATUS: GREEN FOR REMOTE REPOSITORY DISCOVERY; LOCAL WORKTREE STATUS NOT VERIFIED.**  
+The source baseline, data flow and architecture discovery are complete and recorded in GitHub. A local unstaged worktree could not be inspected because no local clone was available in this execution environment. No local files were modified. Phase 1 is authorized under the owner's instruction to complete Phases 0–2 in this task.

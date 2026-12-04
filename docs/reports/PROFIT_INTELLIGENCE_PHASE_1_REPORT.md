@@ -12,6 +12,7 @@ Phase 1 adds a pure Kotlin domain package under `domain/profit`. It does not imp
 ### Domain components
 
 - Immutable sale, sale-line, expense, period, resolved-line, coverage, summary and product-profitability models.
+- Sale-line model carries both exact `lineCostRupiah` and the existing rounded historical `unitCostRupiah` snapshot. The unit amount is informational only; COGS is never reconstructed by multiplying it by quantity.
 - `DiscountAllocationPolicy`: exact proportional largest-remainder allocation using immutable transaction-item IDs for deterministic ties; persisted line discounts are authoritative and must reconcile to the transaction header.
 - `HppCoverageCalculator`: complete, partial, none and not-applicable states; explicit zero cost is known, null cost is unknown; coverage is calculated from eligible net sales.
 - `ProfitCalculator`: net sales after discounts and return reversals; exact historical line HPP only; partial known-cost output is qualified; definitive gross/operating profit and margin are withheld while any eligible line HPP is unknown.
@@ -33,7 +34,7 @@ No fractional quantity or unit conversion is claimed: the existing repository st
 - `ProductProfitabilityCalculatorTest`
 - `OperatingExpenseValidatorTest`
 
-Scenarios cover complete, unknown, explicit-zero and partial HPP; no sales; expenses beyond gross profit; zero denominators; transaction-level and line-level discounts; mixed/unreconciled discount allocations; deterministic remainder allocation; returns; invalid negative/over-reversed values; arithmetic overflow; forward-compatible expense categories; and stable product ranking.
+Scenarios cover complete, unknown, explicit-zero and partial HPP; no sales; expenses beyond gross profit; zero denominators; no-expense profit; BigDecimal HALF_UP margin rounding; exact line HPP taking precedence over rounded unit-cost snapshots; transaction-level and line-level discounts; mixed/unreconciled discount allocations; deterministic remainder allocation; returns; invalid negative/over-reversed values; arithmetic overflow; forward-compatible expense categories; and stable product ranking.
 
 ## Phase 1 status
 
