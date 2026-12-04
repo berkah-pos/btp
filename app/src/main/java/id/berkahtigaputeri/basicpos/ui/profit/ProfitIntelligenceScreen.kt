@@ -753,8 +753,8 @@ private fun ProductProfitabilityInsightsSection(
 
 private fun comparisonStatusMessage(status: ProfitMetricComparisonStatus): String = when (status) {
     ProfitMetricComparisonStatus.COMPARABLE -> "Perbandingan tersedia."
-    ProfitMetricComparisonStatus.ZERO_BASELINE_NO_ACTIVITY ->
-        "Kedua periode bernilai Rp0; persentase perubahan tidak dapat dihitung."
+    ProfitMetricComparisonStatus.ZERO_BASELINE_UNCHANGED ->
+        "Kedua nilai periode adalah Rp0; persentase perubahan tidak dapat dihitung."
     ProfitMetricComparisonStatus.ZERO_BASELINE_WITH_ACTIVITY ->
         "Persentase tidak dapat dihitung karena nilai periode pembanding Rp0."
     ProfitMetricComparisonStatus.NON_POSITIVE_BASELINE ->

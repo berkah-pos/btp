@@ -82,7 +82,7 @@ class ProfitGrowthComparisonCalculator {
         val status = when {
             previous > 0L -> ProfitMetricComparisonStatus.COMPARABLE
             previous == 0L && current == 0L ->
-                ProfitMetricComparisonStatus.ZERO_BASELINE_NO_ACTIVITY
+                ProfitMetricComparisonStatus.ZERO_BASELINE_UNCHANGED
             previous == 0L ->
                 ProfitMetricComparisonStatus.ZERO_BASELINE_WITH_ACTIVITY
             else -> ProfitMetricComparisonStatus.NON_POSITIVE_BASELINE

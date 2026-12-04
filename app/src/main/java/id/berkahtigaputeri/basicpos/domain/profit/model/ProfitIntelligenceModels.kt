@@ -209,7 +209,7 @@ data class ProductProfitability(
 
 enum class ProfitMetricComparisonStatus {
     COMPARABLE,
-    ZERO_BASELINE_NO_ACTIVITY,
+    ZERO_BASELINE_UNCHANGED,
     ZERO_BASELINE_WITH_ACTIVITY,
     NON_POSITIVE_BASELINE,
     CURRENT_INCOMPLETE,

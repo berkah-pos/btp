@@ -76,16 +76,15 @@ class ProfitIntelligenceViewModel(
         // This is the selected current-period summary, not a current-vs-previous comparison.
         // Always include the full current month/week/day through now; comparison cutoffs remain
         // isolated in BuildComparableProfitPeriods.
+        val timeZone = timeZoneProvider()
         val period = ProfitPeriod(
             startInclusiveEpochMillis = SalesPeriodCalculator.startOfPeriod(
                 periodType = periodType,
                 epochMillis = nowEpochMillis,
-                timeZone = timeZoneProvider()
+                timeZone = timeZone
             ),
             endExclusiveEpochMillis = Math.addExact(nowEpochMillis, 1L)
         )
-
-        val timeZone = timeZoneProvider()
         combine(
             useCases.observe(period),
             useCases.getComparableProfitIntelligence(periodType, nowEpochMillis, timeZone)
