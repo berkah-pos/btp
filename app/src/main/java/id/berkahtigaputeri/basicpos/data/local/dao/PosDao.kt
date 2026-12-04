@@ -330,8 +330,15 @@ interface PosDao {
     @Insert
     suspend fun insertOperatingExpense(expense: OperatingExpenseEntity): Long
 
-    @Query("UPDATE operating_expenses SET isVoided = 1 WHERE id = :expenseId AND isVoided = 0")
-    suspend fun voidOperatingExpense(expenseId: Long): Int
+    @Query("""
+        UPDATE operating_expenses
+        SET isVoided = 1, updatedAtEpochMillis = :updatedAtEpochMillis
+        WHERE id = :expenseId AND isVoided = 0
+    """)
+    suspend fun voidOperatingExpense(
+        expenseId: Long,
+        updatedAtEpochMillis: Long
+    ): Int
 
     // Opening balance, baseline valuation, and inventory shrinkage.
     @Insert

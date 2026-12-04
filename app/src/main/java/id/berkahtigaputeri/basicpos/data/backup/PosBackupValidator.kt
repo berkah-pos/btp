@@ -11,6 +11,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
+import id.berkahtigaputeri.basicpos.domain.profit.model.PRODUCT_STOCK_UNIT_BASIS
 
 /** Validates every record and relationship before Room or DataStore is mutated. */
 internal object PosBackupValidator {
@@ -114,6 +115,9 @@ internal object PosBackupValidator {
                 (item.lineDiscountRupiah == null ||
                     item.lineDiscountRupiah in 0L..item.lineTotalRupiah) &&
                 (item.lineTaxRupiah == null || item.lineTaxRupiah >= 0L) &&
+                (item.costingUnitBasisSnapshot == null ||
+                    (item.costingUnitBasisSnapshot == PRODUCT_STOCK_UNIT_BASIS &&
+                        item.lineCostRupiah != null)) &&
                 (item.skuSnapshot == null || item.skuSnapshot.isNotBlank())
         }) { "Rincian item transaksi tidak valid." }
 
@@ -169,8 +173,13 @@ internal object PosBackupValidator {
         }) { "Total header pembelian tidak sama dengan rincian item." }
 
         require(expenses.all {
-            it.category.isNotBlank() && it.description.isNotBlank() &&
-                it.amountRupiah > 0L && it.incurredAtEpochMillis > 0L
+            it.category.isNotBlank() &&
+                (it.description == null || it.description.length <= 500) &&
+                it.amountRupiah > 0L && it.incurredAtEpochMillis > 0L &&
+                (it.createdAtEpochMillis == null || it.createdAtEpochMillis >= 0L) &&
+                (it.updatedAtEpochMillis == null || it.updatedAtEpochMillis >= 0L) &&
+                (it.createdAtEpochMillis == null || it.updatedAtEpochMillis == null ||
+                    it.updatedAtEpochMillis >= it.createdAtEpochMillis)
         }) { "Catatan biaya operasional tidak valid." }
 
         require(adjustments.all { row ->

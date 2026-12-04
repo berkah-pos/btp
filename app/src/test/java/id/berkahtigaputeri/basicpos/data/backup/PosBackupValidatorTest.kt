@@ -11,6 +11,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
+import id.berkahtigaputeri.basicpos.domain.profit.model.PRODUCT_STOCK_UNIT_BASIS
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -58,6 +59,68 @@ class PosBackupValidatorTest {
         quantity = 2,
         lineTotalRupiah = 25_000
     )
+
+    @Test
+    fun acceptsOptionalExpenseDescriptionAndNewCostingBasisSnapshot() {
+        val expense = OperatingExpenseEntity(
+            id = 8,
+            category = "BIAYA_MASA_DEPAN",
+            description = null,
+            amountRupiah = 500L,
+            incurredAtEpochMillis = 400L,
+            createdAtEpochMillis = 300L,
+            updatedAtEpochMillis = 350L
+        )
+        val valuedLine = item.copy(
+            lineCostRupiah = 0L,
+            unitCostRupiah = 0L,
+            costingUnitBasisSnapshot = PRODUCT_STOCK_UNIT_BASIS
+        )
+        PosBackupValidator.validate(
+            profile = profile,
+            categories = listOf(category),
+            products = listOf(product),
+            transactions = listOf(transaction),
+            items = listOf(valuedLine),
+            expenses = listOf(expense)
+        )
+    }
+
+    @Test
+    fun rejectsCostingBasisWhenHistoricalCostIsUnknown() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PosBackupValidator.validate(
+                profile = profile,
+                categories = listOf(category),
+                products = listOf(product),
+                transactions = listOf(transaction),
+                items = listOf(item.copy(costingUnitBasisSnapshot = PRODUCT_STOCK_UNIT_BASIS))
+            )
+        }
+    }
+
+    @Test
+    fun rejectsExpenseAuditTimestampEarlierThanCreationTimestamp() {
+        val invalidExpense = OperatingExpenseEntity(
+            id = 2,
+            category = "SEWA",
+            description = null,
+            amountRupiah = 1_000L,
+            incurredAtEpochMillis = 400L,
+            createdAtEpochMillis = 500L,
+            updatedAtEpochMillis = 499L
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            PosBackupValidator.validate(
+                profile = profile,
+                categories = listOf(category),
+                products = listOf(product),
+                transactions = listOf(transaction),
+                items = listOf(item),
+                expenses = listOf(invalidExpense)
+            )
+        }
+    }
 
     @Test
     fun acceptsConsistentBackupWithStoreSnapshot() {

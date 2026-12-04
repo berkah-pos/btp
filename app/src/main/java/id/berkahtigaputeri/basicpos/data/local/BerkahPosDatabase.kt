@@ -31,7 +31,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
         SalesReturnEntity::class,
         SalesReturnItemEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class BerkahPosDatabase : RoomDatabase() {
@@ -199,6 +199,77 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                     "sales_transactions",
                     "paymentConfirmedAtEpochMillis",
                     "INTEGER"
+                )
+            }
+        }
+
+        /**
+         * Adds explicit historical HPP unit-basis metadata and extends expense audit fields.
+         * Legacy audit timestamps remain NULL because their real values cannot be reconstructed.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.ensureColumn("transaction_items", "costingUnitBasisSnapshot", "TEXT")
+
+                database.execSQL("""
+                    CREATE TABLE operating_expenses_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        category TEXT NOT NULL,
+                        description TEXT,
+                        amountRupiah INTEGER NOT NULL,
+                        incurredAtEpochMillis INTEGER NOT NULL,
+                        isVoided INTEGER NOT NULL,
+                        createdAtEpochMillis INTEGER,
+                        updatedAtEpochMillis INTEGER
+                    )
+                """.trimIndent())
+                database.execSQL("""
+                    INSERT INTO operating_expenses_new (
+                        id, category, description, amountRupiah,
+                        incurredAtEpochMillis, isVoided,
+                        createdAtEpochMillis, updatedAtEpochMillis
+                    )
+                    SELECT id, category, description, amountRupiah,
+                        incurredAtEpochMillis, isVoided, NULL, NULL
+                    FROM operating_expenses
+                """.trimIndent())
+                database.execSQL("DROP TABLE operating_expenses")
+                database.execSQL("ALTER TABLE operating_expenses_new RENAME TO operating_expenses")
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_operating_expenses_incurredAtEpochMillis " +
+                        "ON operating_expenses(incurredAtEpochMillis)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_operating_expenses_category " +
+                        "ON operating_expenses(category)"
+                )
+                database.execSQL(
+                    "UPDATE operating_expenses SET category = 'SEWA' " +
+                        "WHERE LOWER(TRIM(category)) = 'sewa'"
+                )
+                database.execSQL(
+                    "UPDATE operating_expenses SET category = 'LISTRIK_AIR' " +
+                        "WHERE LOWER(TRIM(category)) IN ('listrik', 'listrik & air')"
+                )
+                database.execSQL(
+                    "UPDATE operating_expenses SET category = 'GAJI' " +
+                        "WHERE LOWER(TRIM(category)) = 'gaji'"
+                )
+                database.execSQL(
+                    "UPDATE operating_expenses SET category = 'TRANSPORTASI' " +
+                        "WHERE LOWER(TRIM(category)) = 'transportasi'"
+                )
+                database.execSQL(
+                    "UPDATE operating_expenses SET category = 'PEMASARAN' " +
+                        "WHERE LOWER(TRIM(category)) = 'pemasaran'"
+                )
+                database.execSQL(
+                    "UPDATE operating_expenses SET category = 'PEMELIHARAAN' " +
+                        "WHERE LOWER(TRIM(category)) = 'pemeliharaan'"
+                )
+                database.execSQL(
+                    "UPDATE operating_expenses SET category = 'LAINNYA' " +
+                        "WHERE LOWER(TRIM(category)) = 'lainnya'"
                 )
             }
         }

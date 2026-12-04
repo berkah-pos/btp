@@ -107,7 +107,9 @@ data class TransactionItemEntity(
     /** Rounded informational unit cost only; never used as the accounting HPP basis. */
     val unitCostRupiah: Long? = null,
     val lineDiscountRupiah: Long? = null,
-    val lineTaxRupiah: Long? = null
+    val lineTaxRupiah: Long? = null,
+    /** Explicit stock-unit costing basis captured with the immutable historical line HPP. */
+    val costingUnitBasisSnapshot: String? = null
 )
 
 @Entity(
@@ -160,10 +162,13 @@ data class InventoryPurchaseItemEntity(
 data class OperatingExpenseEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val category: String,
-    val description: String,
+    val description: String?,
     val amountRupiah: Long,
     val incurredAtEpochMillis: Long,
-    val isVoided: Boolean = false
+    val isVoided: Boolean = false,
+    /** Null on pre-v6 records because their actual audit timestamps are unknown. */
+    val createdAtEpochMillis: Long? = null,
+    val updatedAtEpochMillis: Long? = null
 )
 
 @Entity(
