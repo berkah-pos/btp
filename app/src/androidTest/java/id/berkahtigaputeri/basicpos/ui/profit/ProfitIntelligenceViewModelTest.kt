@@ -1,6 +1,11 @@
 package id.berkahtigaputeri.basicpos.ui.profit
 
 import androidx.lifecycle.ViewModelStore
+import androidx.room.Room
+import androidx.room.withTransaction
+import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
+import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodCalculator
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverage
@@ -23,6 +28,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -57,16 +64,10 @@ class ProfitIntelligenceViewModelTest {
             val initialPeriods = withTimeout(5_000L) {
                 repository.observedPeriods.first { it.isNotEmpty() }
             }
-            val expectedMonthly = SalesPeriodCalculator.buildWindows(
-                periodType = SalesPeriodType.MONTHLY,
-                nowEpochMillis = now,
-                historyCount = 1,
-                timeZone = zone
-            ).single()
             assertEquals(
                 ProfitPeriod(
-                    expectedMonthly.periodStartEpochMillis,
-                    expectedMonthly.selectedEndExclusiveEpochMillis
+                    SalesPeriodCalculator.startOfPeriod(SalesPeriodType.MONTHLY, now, zone),
+                    Math.addExact(now, 1L)
                 ),
                 initialPeriods.last()
             )
@@ -83,9 +84,195 @@ class ProfitIntelligenceViewModelTest {
             }
             assertEquals(SalesPeriodType.DAILY, viewModel.selectedPeriod.value)
             assertEquals(
-                SalesPeriodCalculator.startOfPeriod(SalesPeriodType.DAILY, now, zone),
-                updatedPeriods.last().startInclusiveEpochMillis
+                ProfitPeriod(
+                    SalesPeriodCalculator.startOfPeriod(SalesPeriodType.DAILY, now, zone),
+                    Math.addExact(now, 1L)
+                ),
+                updatedPeriods.last()
             )
+        } finally {
+            collection.cancelAndJoin()
+            scope.cancel()
+            viewModelStore.clear()
+        }
+    }
+
+    @Test
+    fun databaseSaleAfterInitialCutoffRefreshesWithoutChangingSelectedPeriod() = runBlocking {
+        val zone = TimeZone.getTimeZone("Asia/Jakarta")
+        val initialNow = Calendar.getInstance(zone).apply {
+            clear()
+            set(2026, Calendar.DECEMBER, 4, 10, 0, 0)
+        }.timeInMillis
+        val clock = MutableStateFlow(initialNow)
+        val database = Room.inMemoryDatabaseBuilder(
+            InstrumentationRegistry.getInstrumentation().targetContext,
+            BerkahPosDatabase::class.java
+        ).allowMainThreadQueries().build()
+        val repository = ProfitIntelligenceRepositoryImpl(
+            database = database,
+            timeZoneProvider = { zone }
+        )
+        val viewModel = ProfitIntelligenceViewModel(
+            useCases = ProfitIntelligenceUseCases(repository),
+            nowProvider = { clock.value },
+            timeZoneProvider = { zone },
+            periodRefreshSignals = flowOf(initialNow)
+        )
+        val viewModelStore = ViewModelStore().apply { put("profit", viewModel) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val collection = scope.launch { viewModel.state.collect() }
+
+        try {
+            withTimeout(5_000L) {
+                viewModel.state.first { it is ProfitIntelligenceUiState.Empty }
+            }
+
+            val saleTimestamp = initialNow + 30_000L
+            // Advance the wall clock without emitting a clock refresh. The Room invalidation
+            // caused by the committed sale must itself rebuild the query cutoff.
+            clock.value = saleTimestamp
+            database.withTransaction {
+                val transactionId = database.posDao().insertTransaction(
+                    SalesTransactionEntity(
+                        transactionNumber = "PROFIT-LIVE-REFRESH",
+                        createdAtEpochMillis = saleTimestamp,
+                        subtotalRupiah = 2_500L,
+                        discountRupiah = 0L,
+                        taxRupiah = 0L,
+                        totalRupiah = 2_500L,
+                        paidRupiah = 2_500L,
+                        changeRupiah = 0L
+                    )
+                )
+                database.posDao().insertTransactionItems(
+                    listOf(
+                        TransactionItemEntity(
+                            transactionId = transactionId,
+                            productNameSnapshot = "Produk uji refresh",
+                            unitPriceRupiah = 2_500L,
+                            quantity = 1L,
+                            lineTotalRupiah = 2_500L,
+                            lineDiscountRupiah = 0L,
+                            lineCostRupiah = 1_000L
+                        )
+                    )
+                )
+            }
+
+            val refreshed = withTimeout(5_000L) {
+                viewModel.state.first {
+                    it is ProfitIntelligenceUiState.Available &&
+                        it.snapshot.summary.netSalesRupiah == 2_500L
+                }
+            } as ProfitIntelligenceUiState.Available
+
+            assertEquals(SalesPeriodType.MONTHLY, viewModel.selectedPeriod.value)
+            assertEquals(
+                Math.addExact(saleTimestamp, 1L),
+                refreshed.snapshot.period.endExclusiveEpochMillis
+            )
+            assertEquals(1_000L, refreshed.snapshot.summary.costOfGoodsSoldRupiah)
+        } finally {
+            collection.cancelAndJoin()
+            scope.cancel()
+            viewModelStore.clear()
+            database.close()
+        }
+    }
+
+    @Test
+    fun localMidnightRefreshMovesDailyPeriodToNewBusinessDate() = runBlocking {
+        val zone = TimeZone.getTimeZone("Asia/Jakarta")
+        val initialNow = Calendar.getInstance(zone).apply {
+            clear()
+            set(2026, Calendar.DECEMBER, 4, 23, 59, 59)
+        }.timeInMillis
+        val nextMidnight = Calendar.getInstance(zone).apply {
+            timeInMillis = initialNow
+            add(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val clock = MutableStateFlow(initialNow)
+        val repository = RecordingProfitIntelligenceRepository()
+        val viewModel = ProfitIntelligenceViewModel(
+            useCases = ProfitIntelligenceUseCases(repository),
+            nowProvider = { clock.value },
+            timeZoneProvider = { zone },
+            periodRefreshSignals = clock
+        )
+        viewModel.selectPeriod(SalesPeriodType.DAILY)
+        val viewModelStore = ViewModelStore().apply { put("profit", viewModel) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val collection = scope.launch { viewModel.state.collect() }
+
+        try {
+            withTimeout(5_000L) {
+                repository.observedPeriods.first { periods ->
+                    periods.any {
+                        it.startInclusiveEpochMillis ==
+                            SalesPeriodCalculator.startOfPeriod(
+                                SalesPeriodType.DAILY,
+                                initialNow,
+                                zone
+                            )
+                    }
+                }
+            }
+
+            clock.value = nextMidnight
+            val refreshedPeriods = withTimeout(5_000L) {
+                repository.observedPeriods.first { periods ->
+                    periods.any { it.startInclusiveEpochMillis == nextMidnight }
+                }
+            }
+            assertEquals(SalesPeriodType.DAILY, viewModel.selectedPeriod.value)
+            assertEquals(nextMidnight, refreshedPeriods.last().startInclusiveEpochMillis)
+            assertEquals(Math.addExact(nextMidnight, 1L), refreshedPeriods.last().endExclusiveEpochMillis)
+        } finally {
+            collection.cancelAndJoin()
+            scope.cancel()
+            viewModelStore.clear()
+        }
+    }
+
+    @Test
+    fun monthlySummaryUsesFullMonthToDateAfterShortPreviousMonth() = runBlocking {
+        val zone = TimeZone.getTimeZone("Asia/Jakarta")
+        val now = Calendar.getInstance(zone).apply {
+            clear()
+            set(2026, Calendar.MARCH, 31, 10, 0, 0)
+        }.timeInMillis
+        val repository = RecordingProfitIntelligenceRepository()
+        val viewModel = ProfitIntelligenceViewModel(
+            useCases = ProfitIntelligenceUseCases(repository),
+            nowProvider = { now },
+            timeZoneProvider = { zone },
+            periodRefreshSignals = flowOf(now)
+        )
+        val viewModelStore = ViewModelStore().apply { put("profit", viewModel) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val collection = scope.launch { viewModel.state.collect() }
+
+        try {
+            val periods = withTimeout(5_000L) {
+                repository.observedPeriods.first { it.isNotEmpty() }
+            }
+            val period = periods.last()
+            val marchStart = SalesPeriodCalculator.startOfPeriod(
+                SalesPeriodType.MONTHLY,
+                now,
+                zone
+            )
+            assertEquals(marchStart, period.startInclusiveEpochMillis)
+            assertEquals(Math.addExact(now, 1L), period.endExclusiveEpochMillis)
+            assertTrue(period.endExclusiveEpochMillis > Calendar.getInstance(zone).apply {
+                clear()
+                set(2026, Calendar.MARCH, 29, 0, 0, 0)
+            }.timeInMillis)
         } finally {
             collection.cancelAndJoin()
             scope.cancel()
@@ -117,6 +304,10 @@ private class RecordingProfitIntelligenceRepository(
     private val fail: Boolean = false
 ) : ProfitIntelligenceRepository {
     val observedPeriods = MutableStateFlow<List<ProfitPeriod>>(emptyList())
+    private val changes = MutableStateFlow(0)
+
+    override fun observeProfitIntelligenceDataChanges(): Flow<Unit> =
+        changes.map { Unit }
 
     override fun observeProfitIntelligence(period: ProfitPeriod): Flow<ProfitIntelligenceSnapshot> =
         flow {
