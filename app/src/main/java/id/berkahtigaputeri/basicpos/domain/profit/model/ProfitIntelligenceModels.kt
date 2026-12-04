@@ -59,6 +59,31 @@ data class ProfitSaleInput(
     }
 }
 
+data class ProfitReturnInput(
+    val returnItemId: Long,
+    val sourceTransactionId: Long,
+    val sourceTransactionItemId: Long,
+    val productId: Long?,
+    val productNameSnapshot: String,
+    val quantity: Long,
+    val salesReversalRupiah: Long,
+    /** Null is unknown only for a restocked return; non-restocked returns reverse no COGS. */
+    val costReversalRupiah: Long?,
+    val restocked: Boolean
+) {
+    init {
+        require(returnItemId > 0L)
+        require(sourceTransactionId > 0L)
+        require(sourceTransactionItemId > 0L)
+        require(productId == null || productId > 0L)
+        require(productNameSnapshot.isNotBlank())
+        require(quantity > 0L)
+        require(salesReversalRupiah >= 0L)
+        require(costReversalRupiah == null || costReversalRupiah >= 0L)
+        require(restocked || costReversalRupiah == null || costReversalRupiah == 0L)
+    }
+}
+
 data class ProfitOperatingExpenseInput(
     val category: String,
     val amountRupiah: Long,
@@ -68,11 +93,16 @@ data class ProfitOperatingExpenseInput(
 data class ProfitCalculationInput(
     /** Only completed, eligible sales selected by the data layer belong here. */
     val sales: List<ProfitSaleInput>,
-    val operatingExpenses: List<ProfitOperatingExpenseInput>
+    val operatingExpenses: List<ProfitOperatingExpenseInput>,
+    /** Returns are selected by the date the return was recorded, not the original sale date. */
+    val returns: List<ProfitReturnInput> = emptyList()
 ) {
     init {
         require(sales.map { it.transactionId }.toSet().size == sales.size) {
             "Snapshot transaksi duplikat tidak boleh dihitung lebih dari satu kali."
+        }
+        require(returns.map { it.returnItemId }.toSet().size == returns.size) {
+            "Snapshot item retur duplikat tidak boleh dihitung lebih dari satu kali."
         }
     }
 }
@@ -117,25 +147,31 @@ data class HppCoverage(
 enum class ProfitCalculationStatus {
     COMPLETE,
     PARTIAL,
-    NO_SALES
+    NO_SALES,
+    RETURNS_ONLY
 }
 
 data class ProfitSummary(
     val status: ProfitCalculationStatus,
     val netSalesRupiah: Long,
+    /** Net known COGS after selected-period restocked-return reversals. */
     val knownCogsRupiah: Long,
-    /** Null whenever any eligible sale line has unknown historical HPP. */
+    /** Null whenever any selected-period sale line or restocked return has unknown HPP. */
     val costOfGoodsSoldRupiah: Long?,
     val partialGrossProfitRupiah: Long?,
-    /** Definitive gross profit only when HPP is complete. */
+    /** Definitive gross profit only when all required historical HPP is known. */
     val grossProfitRupiah: Long?,
     val grossMarginPercent: BigDecimal?,
     val operatingExpenseRupiah: Long,
-    /** Management estimate; null unless sales exist and HPP is complete. */
+    /** Management estimate; null unless financial activity and HPP are complete. */
     val estimatedOperatingProfitRupiah: Long?,
     val operatingMarginPercent: BigDecimal?,
     val hppCoverage: HppCoverage,
-    val resolvedLines: List<ResolvedProfitLine>
+    val resolvedLines: List<ResolvedProfitLine>,
+    val salesReturnRupiah: Long = 0L,
+    val returnCostReversalRupiah: Long = 0L,
+    /** Quantity from restocked return rows whose historical cost reversal is unknown. */
+    val unknownReturnCostQuantity: Long = 0L
 )
 
 enum class ProductProfitabilityStatus {
@@ -152,10 +188,68 @@ data class ProductProfitability(
     val partialGrossProfitRupiah: Long,
     val grossProfitRupiah: Long?,
     val grossMarginPercent: BigDecimal?,
-    val status: ProductProfitabilityStatus
+    val status: ProductProfitabilityStatus,
+    val salesReturnRupiah: Long = 0L,
+    val returnCostReversalRupiah: Long = 0L
 )
 
 data class ExpenseValidationResult(val errors: List<String>) {
     val isValid: Boolean get() = errors.isEmpty()
 }
 
+data class ProfitExpenseCategorySummary(
+    val category: String,
+    val amountRupiah: Long,
+    val expenseCount: Int
+)
+
+data class ProfitExpenseSummary(
+    val totalRupiah: Long,
+    val expenseCount: Int,
+    val categories: List<ProfitExpenseCategorySummary>
+) {
+    init {
+        require(totalRupiah >= 0L)
+        require(expenseCount >= 0)
+        require(categories.fold(0L) { total, row -> Math.addExact(total, row.amountRupiah) } == totalRupiah)
+        require(categories.sumOf { it.expenseCount } == expenseCount)
+    }
+}
+
+data class ProfitTrendPoint(
+    val localDate: String,
+    val startInclusiveEpochMillis: Long,
+    val endExclusiveEpochMillis: Long,
+    val transactionCount: Int,
+    val netSalesRupiah: Long,
+    val knownCogsRupiah: Long,
+    val costOfGoodsSoldRupiah: Long?,
+    val partialGrossProfitRupiah: Long?,
+    val grossProfitRupiah: Long?,
+    val operatingExpenseRupiah: Long,
+    val estimatedOperatingProfitRupiah: Long?,
+    val hppCoverage: HppCoverage,
+    val status: ProfitCalculationStatus
+)
+
+data class ProfitIntelligenceSnapshot(
+    val period: ProfitPeriod,
+    val summary: ProfitSummary,
+    val products: List<ProductProfitability>,
+    val expenses: ProfitExpenseSummary,
+    val trend: List<ProfitTrendPoint>,
+    /** Historical lines without a stable product ID remain visible in reconciliation totals. */
+    val unattributedNetSalesRupiah: Long,
+    val unattributedKnownCogsRupiah: Long
+) {
+    init {
+        val productSales = products.fold(0L) { total, row -> Math.addExact(total, row.netSalesRupiah) }
+        val productCogs = products.fold(0L) { total, row -> Math.addExact(total, row.knownCogsRupiah) }
+        require(Math.addExact(productSales, unattributedNetSalesRupiah) == summary.netSalesRupiah)
+        require(Math.addExact(productCogs, unattributedKnownCogsRupiah) == summary.knownCogsRupiah)
+        require(trend.fold(0L) { total, row -> Math.addExact(total, row.netSalesRupiah) } == summary.netSalesRupiah)
+        require(trend.fold(0L) { total, row -> Math.addExact(total, row.knownCogsRupiah) } == summary.knownCogsRupiah)
+        require(trend.fold(0L) { total, row -> Math.addExact(total, row.operatingExpenseRupiah) } == summary.operatingExpenseRupiah)
+        require(expenses.totalRupiah == summary.operatingExpenseRupiah)
+    }
+}
