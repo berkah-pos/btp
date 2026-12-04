@@ -620,10 +620,12 @@ class ProfitIntelligenceRepositoryTest {
             // There is intentionally no public inventory-adjustment edit API in this phase.
             // Update the persisted row through SQLite to prove Room's table invalidation
             // observes an existing LOSS record changing, without changing stock-loss writes.
-            database.openHelper.writableDatabase.execSQL(
-                "UPDATE inventory_adjustments SET financialLossRupiah = ? WHERE id = ?",
-                arrayOf(2_750L, adjustmentId)
-            )
+            database.withTransaction {
+                database.openHelper.writableDatabase.execSQL(
+                    "UPDATE inventory_adjustments SET financialLossRupiah = ? WHERE id = ?",
+                    arrayOf(2_750L, adjustmentId)
+                )
+            }
             val afterUpdate = awaitSnapshotForLossAmount(2_750L)
             assertEquals(2_750L, afterUpdate.summary.inventoryLossFacts?.inventoryLossRupiah)
             assertEquals(-2_750L, afterUpdate.trend.single().estimatedOperatingProfitRupiah)
