@@ -392,6 +392,37 @@ class ProfitIntelligenceViewModelTest {
     }
 
     @Test
+    fun missingLossFactsDoNotCollapseNoSalesIntoEmptyState() = runBlocking {
+        val repository = RecordingProfitIntelligenceRepository(inventoryLossFacts = null)
+        val viewModel = ProfitIntelligenceViewModel(
+            useCases = ProfitIntelligenceUseCases(repository),
+            nowProvider = { 1_801_234_567_000L },
+            timeZoneProvider = { TimeZone.getTimeZone("Asia/Jakarta") },
+            periodRefreshSignals = flowOf(1_801_234_567_000L)
+        )
+        val viewModelStore = ViewModelStore().apply { put("profit", viewModel) }
+
+        try {
+            val state = withTimeout(5_000L) {
+                viewModel.state.first { it is ProfitIntelligenceSnapshotState }
+            } as ProfitIntelligenceSnapshotState
+
+            assertTrue(state is ProfitIntelligenceUiState.Available)
+            assertTrue(state.isNoSales)
+            assertFalse(state.hasRecordedDeductions)
+            assertFalse(state.isInventoryLossComplete)
+            assertEquals(
+                ProfitMetricIncompleteReason.INVENTORY_LOSS_DATA_INCOMPLETE,
+                state.inventoryLossIncompleteReason
+            )
+            assertNull(state.unknownInventoryLossQuantity)
+            assertNull(state.snapshot.summary.estimatedOperatingProfitRupiah)
+        } finally {
+            viewModelStore.clear()
+        }
+    }
+
+    @Test
     fun localMidnightRefreshMovesDailyPeriodToNewBusinessDate() = runBlocking {
         val zone = TimeZone.getTimeZone("Asia/Jakarta")
         val initialNow = Calendar.getInstance(zone).apply {
@@ -592,7 +623,8 @@ private class RoomBackedProfitIntelligenceFixture(
 }
 
 private class RecordingProfitIntelligenceRepository(
-    private val fail: Boolean = false
+    private val fail: Boolean = false,
+    private val inventoryLossFacts: InventoryLossFacts? = InventoryLossFacts(0L, 0L, 0L)
 ) : ProfitIntelligenceRepository {
     val observedPeriods = MutableStateFlow<List<ProfitPeriod>>(emptyList())
     private val changes = MutableStateFlow(0)
@@ -624,11 +656,12 @@ private class RecordingProfitIntelligenceRepository(
                         grossProfitRupiah = null,
                         grossMarginPercent = null,
                         operatingExpenseRupiah = 0L,
-                        estimatedOperatingProfitRupiah = 0L,
+                        estimatedOperatingProfitRupiah = inventoryLossFacts
+                            ?.takeIf { it.isComplete }?.let { 0L },
                         operatingMarginPercent = null,
                         hppCoverage = coverage,
                         resolvedLines = emptyList(),
-                        inventoryLossFacts = InventoryLossFacts(0L, 0L, 0L)
+                        inventoryLossFacts = inventoryLossFacts
                     ),
                     products = emptyList(),
                     expenses = ProfitExpenseSummary(
