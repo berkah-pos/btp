@@ -94,18 +94,20 @@ class ProfitGrowthComparisonCalculator {
         val previousNotApplicable = previous.status == ProfitCalculationStatus.NO_SALES
         if (currentNotApplicable || previousNotApplicable) {
             val status = notApplicableStatus(currentNotApplicable, previousNotApplicable)
+            val currentReason = current.operatingProfitIncompleteReason()
+            val previousReason = previous.operatingProfitIncompleteReason()
             return ProfitMetricComparison(
-                currentAmountRupiah = current.estimatedOperatingProfitRupiah
-                    .takeUnless { currentNotApplicable },
-                previousAmountRupiah = previous.estimatedOperatingProfitRupiah
-                    .takeUnless { previousNotApplicable },
+                currentAmountRupiah = current.estimatedOperatingProfitRupiah.takeIf {
+                    !currentNotApplicable && currentReason == null
+                },
+                previousAmountRupiah = previous.estimatedOperatingProfitRupiah.takeIf {
+                    !previousNotApplicable && previousReason == null
+                },
                 differenceRupiah = null,
                 growthPercent = null,
                 status = status,
-                currentIncompleteReason = current.operatingProfitIncompleteReason()
-                    .takeUnless { currentNotApplicable },
-                previousIncompleteReason = previous.operatingProfitIncompleteReason()
-                    .takeUnless { previousNotApplicable }
+                currentIncompleteReason = currentReason,
+                previousIncompleteReason = previousReason
             )
         }
 
@@ -160,7 +162,8 @@ class ProfitGrowthComparisonCalculator {
      * This intentionally does not inspect inventory-loss facts.
      */
     private fun ProfitSummary.isHppIncomplete(): Boolean =
-        hppCoverage.unknownLineCount > 0 ||
+        (status != ProfitCalculationStatus.NO_SALES && costOfGoodsSoldRupiah == null) ||
+            hppCoverage.unknownLineCount > 0 ||
             unknownReturnCostQuantity > 0L ||
             unknownReturnSourceHppQuantity > 0L
 
