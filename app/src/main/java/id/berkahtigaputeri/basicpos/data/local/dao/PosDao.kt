@@ -42,8 +42,8 @@ data class ProfitLossProjection(
     val grossHppRupiah: Long,
     val returnCostRupiah: Long,
     val operatingExpenseRupiah: Long,
-    /** Number of LOSS records with a known financial amount; explicit zero counts as known. */
     val inventoryLossRupiah: Long,
+    /** Number of LOSS records with a non-NULL financial amount; explicit zero counts as known. */
     val knownInventoryLossRecordCount: Long,
     val transactionCount: Long,
     val unknownCostQuantity: Long,
