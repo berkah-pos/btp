@@ -42,7 +42,9 @@ data class ProfitLossProjection(
     val grossHppRupiah: Long,
     val returnCostRupiah: Long,
     val operatingExpenseRupiah: Long,
+    /** Number of LOSS records with a known financial amount; explicit zero counts as known. */
     val inventoryLossRupiah: Long,
+    val knownInventoryLossRecordCount: Long,
     val transactionCount: Long,
     val unknownCostQuantity: Long,
     val unknownInventoryLossQuantity: Long
@@ -533,6 +535,9 @@ interface PosDao {
             COALESCE((SELECT SUM(financialLossRupiah) FROM inventory_adjustments
                 WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive
                   AND adjustmentType = 'LOSS'), 0) AS inventoryLossRupiah,
+            (SELECT COUNT(financialLossRupiah) FROM inventory_adjustments
+                WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive
+                  AND adjustmentType = 'LOSS') AS knownInventoryLossRecordCount,
             (SELECT COUNT(*) FROM sales_transactions
                 WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive) AS transactionCount,
             COALESCE((SELECT SUM(ti.quantity) FROM transaction_items ti
