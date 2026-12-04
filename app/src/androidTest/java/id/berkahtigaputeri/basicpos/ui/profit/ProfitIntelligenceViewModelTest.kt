@@ -211,6 +211,7 @@ class ProfitIntelligenceViewModelTest {
             val firstEmission = fixture.awaitSnapshotState {
                 it.inventoryLossFacts?.inventoryLossRupiah == 1_250L
             }
+            assertTrue(firstEmission is ProfitIntelligenceUiState.Available)
             assertTrue(firstEmission.isNoSales)
             assertTrue(firstEmission.isInventoryLossComplete)
             assertEquals(1L, firstEmission.inventoryLossFacts?.knownInventoryLossRecordCount)
@@ -271,6 +272,8 @@ class ProfitIntelligenceViewModelTest {
             val incompleteState = fixture.awaitSnapshotState {
                 it.unknownInventoryLossQuantity == 3L
             }
+            assertTrue(incompleteState is ProfitIntelligenceUiState.Available)
+            assertTrue(incompleteState.isNoSales)
             assertFalse(incompleteState.isInventoryLossComplete)
             assertEquals(
                 ProfitMetricIncompleteReason.INVENTORY_LOSS_DATA_INCOMPLETE,
@@ -304,6 +307,7 @@ class ProfitIntelligenceViewModelTest {
             val state = fixture.awaitSnapshotState {
                 it.inventoryLossFacts?.knownInventoryLossRecordCount == 1L
             }
+            assertTrue(state is ProfitIntelligenceUiState.Available)
             assertTrue(state.isNoSales)
             assertTrue(state.hasRecordedDeductions)
             assertTrue(state.isInventoryLossComplete)
