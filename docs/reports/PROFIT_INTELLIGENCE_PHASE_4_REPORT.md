@@ -209,9 +209,9 @@ The Finance Compose test that failed in run #254 passed in run #255 without an a
 
 ## 9. Outstanding risks and blockers
 
-1. **Aggregate Room/POS CI is not green.** The one failing Finance Compose test needs a separately authorized Phase 3 test/UI correction. Phase 4 source itself passed its five Room repository instrumentation tests.
+1. **No current CI blocker.** The earlier Finance Compose test failure in run #254 did not reproduce in the passing 55/55 rerun #255. No Phase 3 source/test edit was needed to obtain the passing run.
 2. **PR #43 remains open and unmerged.** Phase 4 is stacked on the Phase 3 branch. The Phase 4 PR base is set to `feat/profit-intelligence-phase-3` so the final PR diff represents Phase 4 only. Merge order remains Phase 3 first, then Phase 4.
-3. Phase 5 UI is intentionally not implemented. These use cases are ready for a subsequent presentation phase once Phase 4's integration gate is approved.
+3. Phase 5 UI is intentionally not implemented. These use cases are ready for a subsequent presentation phase after the Phase 3 → Phase 4 merge sequence is completed and reviewed.
 
 ## 10. Acceptance criteria
 
