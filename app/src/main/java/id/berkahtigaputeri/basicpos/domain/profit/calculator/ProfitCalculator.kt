@@ -105,18 +105,33 @@ class ProfitCalculator(
         val hasSales = resolvedLines.isNotEmpty()
         val hasReturns = input.returns.isNotEmpty()
         val hasFinancialActivity = hasSales || hasReturns
-        val complete = hasFinancialActivity &&
-            coverage.unknownLineCount == 0 &&
+        val hppComplete = coverage.unknownLineCount == 0 &&
             unknownReturnCostQuantity == 0L &&
             unknownReturnSourceHppQuantity == 0L
+        val inventoryLossFacts = input.inventoryLossFacts
+        val inventoryLossComplete = inventoryLossFacts?.isComplete == true
+        val complete = hasFinancialActivity && hppComplete && inventoryLossComplete
         val partialGrossProfit = if (hasFinancialActivity) {
             Math.subtractExact(netSales, knownCogs)
         } else {
             null
         }
-        val grossProfit = partialGrossProfit.takeIf { complete }
+        // Gross profit and its margin depend on historical HPP/return HPP only.
+        // Inventory-loss completeness is a separate gate for the operating result.
+        val grossProfit = partialGrossProfit.takeIf { hppComplete }
         val grossMargin = grossProfit?.let { percentage(it, netSales) }
-        val operatingProfit = grossProfit?.let { Math.subtractExact(it, expenseTotal) }
+        // Finance/P&L treats a no-sales period as zero gross profit. Keep the public
+        // gross-profit and margin fields absent for NO_SALES, but do not hide recorded
+        // operating expenses or known inventory losses from its qualified result.
+        val operatingProfit = if (hppComplete && inventoryLossComplete) {
+            val knownInventoryLoss = checkNotNull(inventoryLossFacts).inventoryLossRupiah
+            Math.subtractExact(
+                Math.subtractExact(grossProfit ?: 0L, expenseTotal),
+                knownInventoryLoss
+            )
+        } else {
+            null
+        }
         val operatingMargin = operatingProfit?.let { percentage(it, netSales) }
 
         return ProfitSummary(
@@ -128,7 +143,7 @@ class ProfitCalculator(
             },
             netSalesRupiah = netSales,
             knownCogsRupiah = knownCogs,
-            costOfGoodsSoldRupiah = knownCogs.takeIf { complete },
+            costOfGoodsSoldRupiah = knownCogs.takeIf { hasFinancialActivity && hppComplete },
             partialGrossProfitRupiah = partialGrossProfit,
             grossProfitRupiah = grossProfit,
             grossMarginPercent = grossMargin,
@@ -141,7 +156,8 @@ class ProfitCalculator(
             salesGrowthOmzetRupiah = salesGrowthOmzet,
             returnCostReversalRupiah = returnCostReversal,
             unknownReturnCostQuantity = unknownReturnCostQuantity,
-            unknownReturnSourceHppQuantity = unknownReturnSourceHppQuantity
+            unknownReturnSourceHppQuantity = unknownReturnSourceHppQuantity,
+            inventoryLossFacts = input.inventoryLossFacts
         )
     }
 

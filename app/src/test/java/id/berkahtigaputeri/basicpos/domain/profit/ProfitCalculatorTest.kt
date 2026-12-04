@@ -2,6 +2,7 @@ package id.berkahtigaputeri.basicpos.domain.profit
 
 import id.berkahtigaputeri.basicpos.domain.profit.calculator.ProfitCalculator
 import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverageStatus
+import id.berkahtigaputeri.basicpos.domain.profit.model.InventoryLossFacts
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationInput
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationStatus
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitOperatingExpenseInput
@@ -30,6 +31,10 @@ class ProfitCalculatorTest {
         assertEquals(5_000L, result.estimatedOperatingProfitRupiah)
         assertEquals(HppCoverageStatus.COMPLETE, result.hppCoverage.status)
         assertEquals("100.00", result.hppCoverage.coveragePercent?.toPlainString())
+        assertEquals(0L, result.inventoryLossFacts?.inventoryLossRupiah)
+        assertEquals(0L, result.inventoryLossFacts?.knownInventoryLossRecordCount)
+        assertEquals(0L, result.inventoryLossFacts?.unknownInventoryLossQuantity)
+        assertTrue(result.inventoryLossFacts?.isComplete == true)
     }
 
     @Test
@@ -135,13 +140,59 @@ class ProfitCalculatorTest {
     }
 
     @Test
-    fun noSalesIsExplicitAndDoesNotPresentProfit() {
-        val result = calculator.calculate(ProfitCalculationInput(emptyList(), emptyList()))
+    fun noSalesRetainsStatusAndCalculatesRecordedDeductionsWithoutMargins() {
+        // Finance source: PosRepositoryImpl.toDomain(ProfitLossProjection) computes
+        // grossProfit = netSales - netHpp and netProfit = grossProfit - expenses - inventoryLoss.
+        // With no sales, netSales and netHpp are zero; NO_SALES and null margins remain explicit here.
+        val lossFacts = InventoryLossFacts(
+            inventoryLossRupiah = 200L,
+            knownInventoryLossRecordCount = 1L,
+            unknownInventoryLossQuantity = 0L
+        )
+        val result = calculator.calculate(
+            ProfitCalculationInput(
+                sales = emptyList(),
+                operatingExpenses = listOf(ProfitOperatingExpenseInput("SEWA", 500L)),
+                inventoryLossFacts = lossFacts
+            )
+        )
+
         assertEquals(ProfitCalculationStatus.NO_SALES, result.status)
         assertEquals(HppCoverageStatus.NOT_APPLICABLE, result.hppCoverage.status)
+        assertEquals(0L, result.netSalesRupiah)
+        assertNull(result.grossProfitRupiah)
+        assertNull(result.grossMarginPercent)
+        assertEquals(500L, result.operatingExpenseRupiah)
+        assertEquals(lossFacts, result.inventoryLossFacts)
+        assertEquals(-700L, result.estimatedOperatingProfitRupiah)
+        assertNull(result.operatingMarginPercent)
+    }
+
+    @Test
+    fun noSalesWithIncompleteInventoryLossRetainsKnownDeductionsButWithholdsResult() {
+        val facts = InventoryLossFacts(
+            inventoryLossRupiah = 1_250L,
+            knownInventoryLossRecordCount = 1L,
+            unknownInventoryLossQuantity = 2L
+        )
+        val result = calculator.calculate(
+            ProfitCalculationInput(
+                sales = emptyList(),
+                operatingExpenses = listOf(ProfitOperatingExpenseInput("SEWA", 500L)),
+                inventoryLossFacts = facts
+            )
+        )
+
+        assertEquals(ProfitCalculationStatus.NO_SALES, result.status)
+        assertEquals(ProfitCalculationStatus.NO_SALES, result.status)
+        assertEquals(HppCoverageStatus.NOT_APPLICABLE, result.hppCoverage.status)
+        assertEquals(0L, result.netSalesRupiah)
+        assertEquals(500L, result.operatingExpenseRupiah)
+        assertEquals(facts, result.inventoryLossFacts)
+        assertEquals(2L, result.inventoryLossFacts?.unknownInventoryLossQuantity)
         assertNull(result.grossProfitRupiah)
         assertNull(result.estimatedOperatingProfitRupiah)
-        assertNull(result.grossMarginPercent)
+        assertNull(result.operatingMarginPercent)
     }
 
     @Test
@@ -276,7 +327,12 @@ class ProfitCalculatorTest {
             discountRupiah = discount,
             lines = lines
         )),
-        operatingExpenses = expenses
+        operatingExpenses = expenses,
+        inventoryLossFacts = InventoryLossFacts(
+            inventoryLossRupiah = 0L,
+            knownInventoryLossRecordCount = 0L,
+            unknownInventoryLossQuantity = 0L
+        )
     )
 
     private fun line(
@@ -300,4 +356,338 @@ class ProfitCalculatorTest {
         returnedSalesRupiah = returnedSales,
         returnedCostRupiah = returnedCost
     )
+
+    @Test
+    fun inventoryLossFactsPreserveNoRecordZeroUnknownAndMixedStates() {
+        val noLossRecords = InventoryLossFacts(
+            inventoryLossRupiah = 0L,
+            knownInventoryLossRecordCount = 0L,
+            unknownInventoryLossQuantity = 0L
+        )
+        val explicitZeroLossRecord = InventoryLossFacts(
+            inventoryLossRupiah = 0L,
+            knownInventoryLossRecordCount = 1L,
+            unknownInventoryLossQuantity = 0L
+        )
+        val unknownLossRecord = InventoryLossFacts(
+            inventoryLossRupiah = 0L,
+            knownInventoryLossRecordCount = 0L,
+            unknownInventoryLossQuantity = 3L
+        )
+        val mixedKnownAndUnknownLoss = InventoryLossFacts(
+            inventoryLossRupiah = 1_250L,
+            knownInventoryLossRecordCount = 2L,
+            unknownInventoryLossQuantity = 3L
+        )
+
+        assertTrue(noLossRecords.isComplete)
+        assertTrue(explicitZeroLossRecord.isComplete)
+        assertEquals(0L, noLossRecords.knownInventoryLossRecordCount)
+        assertEquals(1L, explicitZeroLossRecord.knownInventoryLossRecordCount)
+        assertEquals(3L, unknownLossRecord.unknownInventoryLossQuantity)
+        assertEquals(1_250L, mixedKnownAndUnknownLoss.inventoryLossRupiah)
+        assertEquals(2L, mixedKnownAndUnknownLoss.knownInventoryLossRecordCount)
+        assertEquals(3L, mixedKnownAndUnknownLoss.unknownInventoryLossQuantity)
+        assertTrue(!unknownLossRecord.isComplete)
+        assertTrue(!mixedKnownAndUnknownLoss.isComplete)
+    }
+
+    @Test
+    fun completeKnownInventoryLossIsSeparateOperatingDeduction() {
+        val facts = InventoryLossFacts(
+            inventoryLossRupiah = 1_250L,
+            knownInventoryLossRecordCount = 2L,
+            unknownInventoryLossQuantity = 0L
+        )
+        val result = calculator.calculate(input(
+            lines = listOf(line(id = 1, total = 10_000L, cost = 4_000L)),
+            expenses = listOf(ProfitOperatingExpenseInput("SEWA", 1_000L))
+        ).copy(inventoryLossFacts = facts))
+
+        assertEquals(ProfitCalculationStatus.COMPLETE, result.status)
+        assertEquals(6_000L, result.grossProfitRupiah)
+        assertEquals(1_000L, result.operatingExpenseRupiah)
+        assertEquals(facts, result.inventoryLossFacts)
+        val operatingProfitBeforeInventoryLoss = Math.subtractExact(
+            checkNotNull(result.grossProfitRupiah),
+            result.operatingExpenseRupiah
+        )
+        assertEquals(5_000L, operatingProfitBeforeInventoryLoss)
+        assertEquals(
+            1_250L,
+            Math.subtractExact(
+                operatingProfitBeforeInventoryLoss,
+                checkNotNull(result.estimatedOperatingProfitRupiah)
+            )
+        )
+        assertEquals(3_750L, result.estimatedOperatingProfitRupiah)
+        assertEquals("37.50", result.operatingMarginPercent?.toPlainString())
+    }
+
+    @Test
+    fun explicitZeroInventoryLossRecordDoesNotBlockOperatingProfit() {
+        val facts = InventoryLossFacts(
+            inventoryLossRupiah = 0L,
+            knownInventoryLossRecordCount = 1L,
+            unknownInventoryLossQuantity = 0L
+        )
+        val result = calculator.calculate(input(
+            lines = listOf(line(id = 1, total = 10_000L, cost = 4_000L)),
+            expenses = listOf(ProfitOperatingExpenseInput("SEWA", 1_000L))
+        ).copy(inventoryLossFacts = facts))
+
+        assertEquals(ProfitCalculationStatus.COMPLETE, result.status)
+        assertEquals(facts, result.inventoryLossFacts)
+        assertEquals(6_000L, result.grossProfitRupiah)
+        assertEquals(5_000L, result.estimatedOperatingProfitRupiah)
+    }
+
+    @Test
+    fun incompleteInventoryLossPreservesGrossProfitButWithholdsOperatingResult() {
+        val facts = InventoryLossFacts(
+            inventoryLossRupiah = 1_250L,
+            knownInventoryLossRecordCount = 1L,
+            unknownInventoryLossQuantity = 2L
+        )
+
+        val result = calculator.calculate(input(
+            lines = listOf(line(id = 1, total = 10_000L, cost = 4_000L)),
+            expenses = listOf(ProfitOperatingExpenseInput("SEWA", 1_000L))
+        ).copy(inventoryLossFacts = facts))
+
+        assertEquals(ProfitCalculationStatus.PARTIAL, result.status)
+        assertEquals(facts, result.inventoryLossFacts)
+        assertEquals(1L, result.inventoryLossFacts?.knownInventoryLossRecordCount)
+        assertEquals(1_250L, result.inventoryLossFacts?.inventoryLossRupiah)
+        assertEquals(2L, result.inventoryLossFacts?.unknownInventoryLossQuantity)
+        assertEquals(HppCoverageStatus.COMPLETE, result.hppCoverage.status)
+        assertTrue(!facts.isComplete)
+        assertEquals(6_000L, result.grossProfitRupiah)
+        assertEquals("60.00", result.grossMarginPercent?.toPlainString())
+        assertEquals(1_000L, result.operatingExpenseRupiah)
+        assertEquals(1_250L, result.inventoryLossFacts?.inventoryLossRupiah)
+        assertNull(result.estimatedOperatingProfitRupiah)
+        assertNull(result.operatingMarginPercent)
+    }
+
+    @Test
+    fun nullInventoryLossFactsRemainUnavailableInsteadOfDefaultingToKnownZero() {
+        val input = ProfitCalculationInput(
+            sales = emptyList(),
+            operatingExpenses = emptyList()
+        )
+
+        val result = calculator.calculate(input)
+
+        assertNull(input.inventoryLossFacts)
+        assertNull(result.inventoryLossFacts)
+        assertNull(result.estimatedOperatingProfitRupiah)
+    }
+
+
+    @Test
+    fun unknownInventoryLossQuantityPreservesCompleteGrossProfit() {
+        val facts = InventoryLossFacts(
+            inventoryLossRupiah = 0L,
+            knownInventoryLossRecordCount = 0L,
+            unknownInventoryLossQuantity = 3L
+        )
+        val result = calculator.calculate(input(
+            lines = listOf(line(id = 1, total = 10_000L, cost = 4_000L)),
+            expenses = listOf(ProfitOperatingExpenseInput("SEWA", 1_000L))
+        ).copy(inventoryLossFacts = facts))
+
+        assertEquals(ProfitCalculationStatus.PARTIAL, result.status)
+        assertEquals(HppCoverageStatus.COMPLETE, result.hppCoverage.status)
+        assertEquals(6_000L, result.grossProfitRupiah)
+        assertEquals("60.00", result.grossMarginPercent?.toPlainString())
+        assertEquals(facts, result.inventoryLossFacts)
+        assertEquals(0L, result.inventoryLossFacts?.inventoryLossRupiah)
+        assertEquals(3L, result.inventoryLossFacts?.unknownInventoryLossQuantity)
+        assertNull(result.estimatedOperatingProfitRupiah)
+        assertNull(result.operatingMarginPercent)
+    }
+
+    @Test
+    fun incompleteHppWithCompleteKnownInventoryLossKeepsHppResultUnavailable() {
+        val facts = InventoryLossFacts(
+            inventoryLossRupiah = 750L,
+            knownInventoryLossRecordCount = 1L,
+            unknownInventoryLossQuantity = 0L
+        )
+        val result = calculator.calculate(input(
+            lines = listOf(
+                line(id = 1, total = 6_000L, cost = 2_000L),
+                line(id = 2, total = 4_000L, cost = null)
+            ),
+            expenses = listOf(ProfitOperatingExpenseInput("SEWA", 1_000L))
+        ).copy(inventoryLossFacts = facts))
+
+        assertEquals(ProfitCalculationStatus.PARTIAL, result.status)
+        assertEquals(HppCoverageStatus.PARTIAL, result.hppCoverage.status)
+        assertEquals(1, result.hppCoverage.unknownLineCount)
+        assertEquals(2_000L, result.knownCogsRupiah)
+        assertNull(result.costOfGoodsSoldRupiah)
+        assertEquals(8_000L, result.partialGrossProfitRupiah)
+        assertNull(result.grossProfitRupiah)
+        assertNull(result.grossMarginPercent)
+        assertEquals(facts, result.inventoryLossFacts)
+        assertTrue(facts.isComplete)
+        assertNull(result.estimatedOperatingProfitRupiah)
+        assertNull(result.operatingMarginPercent)
+    }
+
+    @Test
+    fun incompleteHppAndUnknownInventoryLossExposeBothCompletenessReasons() {
+        val facts = InventoryLossFacts(
+            inventoryLossRupiah = 300L,
+            knownInventoryLossRecordCount = 1L,
+            unknownInventoryLossQuantity = 4L
+        )
+        val result = calculator.calculate(input(
+            lines = listOf(
+                line(id = 1, total = 6_000L, cost = 2_000L),
+                line(id = 2, total = 4_000L, cost = null)
+            )
+        ).copy(inventoryLossFacts = facts))
+
+        assertEquals(ProfitCalculationStatus.PARTIAL, result.status)
+        assertEquals(HppCoverageStatus.PARTIAL, result.hppCoverage.status)
+        assertEquals(1, result.hppCoverage.unknownLineCount)
+        assertEquals(300L, result.inventoryLossFacts?.inventoryLossRupiah)
+        assertEquals(4L, result.inventoryLossFacts?.unknownInventoryLossQuantity)
+        assertTrue(result.inventoryLossFacts?.isComplete == false)
+        assertNull(result.grossProfitRupiah)
+        assertNull(result.grossMarginPercent)
+        assertNull(result.estimatedOperatingProfitRupiah)
+        assertNull(result.operatingMarginPercent)
+    }
+
+    @Test
+    fun noSalesWithoutExpensesOrInventoryLossRemainsExplicitlyNotApplicable() {
+        val facts = InventoryLossFacts(
+            inventoryLossRupiah = 0L,
+            knownInventoryLossRecordCount = 0L,
+            unknownInventoryLossQuantity = 0L
+        )
+        val result = calculator.calculate(
+            ProfitCalculationInput(
+                sales = emptyList(),
+                operatingExpenses = emptyList(),
+                inventoryLossFacts = facts
+            )
+        )
+
+        assertEquals(ProfitCalculationStatus.NO_SALES, result.status)
+        assertEquals(HppCoverageStatus.NOT_APPLICABLE, result.hppCoverage.status)
+        assertEquals(0L, result.netSalesRupiah)
+        assertNull(result.costOfGoodsSoldRupiah)
+        assertNull(result.grossProfitRupiah)
+        assertNull(result.grossMarginPercent)
+        assertEquals(0L, result.operatingExpenseRupiah)
+        assertEquals(facts, result.inventoryLossFacts)
+        assertEquals(0L, result.estimatedOperatingProfitRupiah)
+        assertNull(result.operatingMarginPercent)
+    }
+
+    @Test
+    fun expensesAboveGrossProfitAndInventoryLossProduceExactNegativeOperatingResult() {
+        val facts = InventoryLossFacts(
+            inventoryLossRupiah = 50L,
+            knownInventoryLossRecordCount = 1L,
+            unknownInventoryLossQuantity = 0L
+        )
+        val result = calculator.calculate(input(
+            lines = listOf(line(id = 1, total = 1_000L, cost = 700L)),
+            expenses = listOf(ProfitOperatingExpenseInput("SEWA", 800L))
+        ).copy(inventoryLossFacts = facts))
+
+        assertEquals(ProfitCalculationStatus.COMPLETE, result.status)
+        assertEquals(300L, result.grossProfitRupiah)
+        assertEquals(800L, result.operatingExpenseRupiah)
+        assertEquals(50L, result.inventoryLossFacts?.inventoryLossRupiah)
+        assertEquals(-550L, result.estimatedOperatingProfitRupiah)
+        assertEquals("-55.00", result.operatingMarginPercent?.toPlainString())
+    }
+
+    @Test
+    fun largeLongAmountsKeepExactLossDeductionAndPercentage() {
+        val facts = InventoryLossFacts(
+            inventoryLossRupiah = 2_000_000_000_000_000_000L,
+            knownInventoryLossRecordCount = 1L,
+            unknownInventoryLossQuantity = 0L
+        )
+        val result = calculator.calculate(input(
+            lines = listOf(line(
+                id = 1,
+                total = 9_000_000_000_000_000_000L,
+                cost = 4_000_000_000_000_000_000L
+            )),
+            expenses = listOf(ProfitOperatingExpenseInput(
+                "SEWA",
+                1_000_000_000_000_000_000L
+            ))
+        ).copy(inventoryLossFacts = facts))
+
+        assertEquals(9_000_000_000_000_000_000L, result.netSalesRupiah)
+        assertEquals(4_000_000_000_000_000_000L, result.costOfGoodsSoldRupiah)
+        assertEquals(5_000_000_000_000_000_000L, result.grossProfitRupiah)
+        assertEquals(1_000_000_000_000_000_000L, result.operatingExpenseRupiah)
+        assertEquals(2_000_000_000_000_000_000L, result.inventoryLossFacts?.inventoryLossRupiah)
+        assertEquals(2_000_000_000_000_000_000L, result.estimatedOperatingProfitRupiah)
+        assertEquals("22.22", result.operatingMarginPercent?.toPlainString())
+    }
+
+    @Test
+    fun operatingProfitUnderflowFromExpensesAndInventoryLossFailsClosed() {
+        val facts = InventoryLossFacts(
+            inventoryLossRupiah = 2L,
+            knownInventoryLossRecordCount = 1L,
+            unknownInventoryLossQuantity = 0L
+        )
+        val input = input(
+            lines = listOf(line(id = 1, total = 1L, cost = 1L)),
+            expenses = listOf(ProfitOperatingExpenseInput("SEWA", Long.MAX_VALUE))
+        ).copy(inventoryLossFacts = facts)
+
+        assertThrows(ArithmeticException::class.java) {
+            calculator.calculate(input)
+        }
+    }
+
+    @Test
+    fun inventoryLossDoesNotChangeSalesHppGrossProfitOrGrossMargin() {
+        val baseInput = input(
+            lines = listOf(line(id = 1, total = 10_000L, cost = 4_000L)),
+            discount = 1_000L,
+            expenses = listOf(ProfitOperatingExpenseInput("SEWA", 1_000L))
+        )
+        val noLoss = calculator.calculate(baseInput.copy(
+            inventoryLossFacts = InventoryLossFacts(
+                inventoryLossRupiah = 0L,
+                knownInventoryLossRecordCount = 0L,
+                unknownInventoryLossQuantity = 0L
+            )
+        ))
+        val withLoss = calculator.calculate(baseInput.copy(
+            inventoryLossFacts = InventoryLossFacts(
+                inventoryLossRupiah = 250L,
+                knownInventoryLossRecordCount = 1L,
+                unknownInventoryLossQuantity = 0L
+            )
+        ))
+
+        assertEquals(noLoss.netSalesRupiah, withLoss.netSalesRupiah)
+        assertEquals(noLoss.salesGrowthOmzetRupiah, withLoss.salesGrowthOmzetRupiah)
+        assertEquals(noLoss.knownCogsRupiah, withLoss.knownCogsRupiah)
+        assertEquals(noLoss.costOfGoodsSoldRupiah, withLoss.costOfGoodsSoldRupiah)
+        assertEquals(noLoss.grossProfitRupiah, withLoss.grossProfitRupiah)
+        assertEquals(noLoss.grossMarginPercent, withLoss.grossMarginPercent)
+        assertEquals(9_000L, withLoss.netSalesRupiah)
+        assertEquals(4_000L, withLoss.costOfGoodsSoldRupiah)
+        assertEquals(5_000L, withLoss.grossProfitRupiah)
+        assertEquals("55.56", withLoss.grossMarginPercent?.toPlainString())
+        assertEquals(4_000L, noLoss.estimatedOperatingProfitRupiah)
+        assertEquals(3_750L, withLoss.estimatedOperatingProfitRupiah)
+    }
 }
