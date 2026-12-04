@@ -58,6 +58,44 @@ data class ProductSalesVelocityProjection(
     val distinctSalesDates: Long
 )
 
+/** Joined sale-header and immutable line facts, bounded by the sale's local epoch range. */
+data class ProfitSaleLineProjection(
+    val transactionId: Long,
+    val transactionCreatedAtEpochMillis: Long,
+    val transactionSubtotalRupiah: Long,
+    val transactionDiscountRupiah: Long,
+    val transactionItemId: Long,
+    val productId: Long?,
+    val productNameSnapshot: String,
+    val quantity: Long,
+    val lineTotalRupiah: Long,
+    val lineDiscountRupiah: Long?,
+    val lineCostRupiah: Long?,
+    val unitCostRupiah: Long?,
+    val costingUnitBasisSnapshot: String?
+)
+
+/** Return adjustments are attributed to the date the merchant recorded the return. */
+data class ProfitReturnProjection(
+    val returnItemId: Long,
+    val returnId: Long,
+    val sourceTransactionId: Long,
+    val sourceTransactionItemId: Long,
+    val productId: Long?,
+    val productNameSnapshot: String,
+    val quantity: Long,
+    val salesReversalRupiah: Long,
+    val costReversalRupiah: Long?,
+    val restocked: Boolean
+)
+
+/** Only non-voided expenses are eligible for Profit Intelligence. */
+data class ProfitExpenseProjection(
+    val id: Long,
+    val category: String,
+    val amountRupiah: Long
+)
+
 @Dao
 interface PosDao {
     @Query("SELECT COUNT(*) FROM products")
@@ -390,6 +428,82 @@ interface PosDao {
 
     @Insert
     suspend fun insertSalesReturnItems(items: List<SalesReturnItemEntity>)
+
+    /**
+     * All rows in sales_transactions are committed checkouts: the schema has no draft/void state.
+     * The sale timestamp, rather than any mutable product timestamp, selects period eligibility.
+     */
+    @Query(
+        """
+        SELECT
+            st.id AS transactionId,
+            st.createdAtEpochMillis AS transactionCreatedAtEpochMillis,
+            st.subtotalRupiah AS transactionSubtotalRupiah,
+            st.discountRupiah AS transactionDiscountRupiah,
+            ti.id AS transactionItemId,
+            ti.productId AS productId,
+            ti.productNameSnapshot AS productNameSnapshot,
+            ti.quantity AS quantity,
+            ti.lineTotalRupiah AS lineTotalRupiah,
+            ti.lineDiscountRupiah AS lineDiscountRupiah,
+            ti.lineCostRupiah AS lineCostRupiah,
+            ti.unitCostRupiah AS unitCostRupiah,
+            ti.costingUnitBasisSnapshot AS costingUnitBasisSnapshot
+        FROM sales_transactions AS st
+        INNER JOIN transaction_items AS ti ON ti.transactionId = st.id
+        WHERE st.createdAtEpochMillis >= :startInclusive
+          AND st.createdAtEpochMillis < :endExclusive
+        ORDER BY st.createdAtEpochMillis ASC, st.id ASC, ti.id ASC
+        """
+    )
+    fun observeProfitSaleLinesBetween(
+        startInclusive: Long,
+        endExclusive: Long
+    ): Flow<List<ProfitSaleLineProjection>>
+
+    /**
+     * Returns use their own recorded timestamp. Joining only the return rows avoids re-importing
+     * the original sale into a period when an older sale is returned today.
+     */
+    @Query(
+        """
+        SELECT
+            sri.id AS returnItemId,
+            sr.id AS returnId,
+            sr.sourceTransactionId AS sourceTransactionId,
+            sri.sourceTransactionItemId AS sourceTransactionItemId,
+            sri.productId AS productId,
+            sri.productNameSnapshot AS productNameSnapshot,
+            sri.quantity AS quantity,
+            sri.salesReversalRupiah AS salesReversalRupiah,
+            sri.lineCostReversalRupiah AS costReversalRupiah,
+            sri.restocked AS restocked
+        FROM sales_returns AS sr
+        INNER JOIN sales_return_items AS sri ON sri.returnId = sr.id
+        WHERE sr.createdAtEpochMillis >= :startInclusive
+          AND sr.createdAtEpochMillis < :endExclusive
+        ORDER BY sr.createdAtEpochMillis ASC, sr.id ASC, sri.id ASC
+        """
+    )
+    fun observeProfitReturnsBetween(
+        startInclusive: Long,
+        endExclusive: Long
+    ): Flow<List<ProfitReturnProjection>>
+
+    @Query(
+        """
+        SELECT id, category, amountRupiah
+        FROM operating_expenses
+        WHERE incurredAtEpochMillis >= :startInclusive
+          AND incurredAtEpochMillis < :endExclusive
+          AND isVoided = 0
+        ORDER BY incurredAtEpochMillis ASC, id ASC
+        """
+    )
+    fun observeProfitExpensesBetween(
+        startInclusive: Long,
+        endExclusive: Long
+    ): Flow<List<ProfitExpenseProjection>>
 
     // P&L is based on exact line-cost snapshots; unit average rounding is never multiplied back.
     @Query(
