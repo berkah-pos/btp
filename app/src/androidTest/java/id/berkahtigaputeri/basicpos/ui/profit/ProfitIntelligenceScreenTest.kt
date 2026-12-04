@@ -95,6 +95,41 @@ class ProfitIntelligenceScreenTest {
         composeRule.onNodeWithTag("profit.hpp.not-applicable").assertDoesNotExist()
     }
 
+
+    @Test
+    fun partialReturnHppOverridesCompleteSaleLineCoverage() {
+        val source = partialSnapshot()
+        val completeSaleCoverage = HppCoverage(
+            status = HppCoverageStatus.COMPLETE,
+            coveragePercent = BigDecimal("100.00"),
+            eligibleNetSalesRupiah = 10_000L,
+            knownHppNetSalesRupiah = 10_000L,
+            knownLineCount = 2,
+            unknownLineCount = 0
+        )
+        val snapshot = source.copy(
+            summary = source.summary.copy(hppCoverage = completeSaleCoverage),
+            trend = source.trend.map { it.copy(hppCoverage = completeSaleCoverage) }
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                ProfitIntelligenceScreen(
+                    state = ProfitIntelligenceUiState.Available(snapshot),
+                    selectedPeriod = SalesPeriodType.MONTHLY,
+                    onPeriodSelected = {},
+                    onOpenFinance = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("profit.screen")
+            .performScrollToNode(hasTestTag("profit.hpp.warning"))
+        composeRule.onNodeWithTag("profit.hpp.warning").assertIsDisplayed()
+        composeRule.onNodeWithText("HPP sebagian").assertIsDisplayed()
+        composeRule.onNodeWithTag("profit.hpp.complete").assertDoesNotExist()
+    }
+
     @Test
     fun noTransactionsHasAnExplicitEmptyStateWithoutSampleStatistics() {
         composeRule.setContent {
