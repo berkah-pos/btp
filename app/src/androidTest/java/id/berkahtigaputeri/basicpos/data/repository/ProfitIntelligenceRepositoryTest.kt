@@ -281,16 +281,21 @@ class ProfitIntelligenceRepositoryTest {
 
         val returnPeriod = ProfitPeriod(currentDayStart, nextDayStart)
         val returnSnapshot = useCases.observe(returnPeriod).first()
-        // The repository integration for period inventory-loss facts is a later phase.
-        // Without those supplied facts, HPP and gross profit remain valid but the operating
-        // result is intentionally withheld rather than treating missing loss data as zero.
-        assertEquals(ProfitCalculationStatus.PARTIAL, returnSnapshot.summary.status)
+        // No persisted LOSS rows is a known-complete zero, not missing inventory-loss data.
+        assertEquals(ProfitCalculationStatus.RETURNS_ONLY, returnSnapshot.summary.status)
         assertEquals(-1_750L, returnSnapshot.summary.netSalesRupiah)
         assertEquals(-1_000L, returnSnapshot.summary.costOfGoodsSoldRupiah)
         assertEquals(-750L, returnSnapshot.summary.grossProfitRupiah)
         assertEquals(6_000L, returnSnapshot.summary.operatingExpenseRupiah)
-        assertNull(returnSnapshot.summary.estimatedOperatingProfitRupiah)
-        assertNull(returnSnapshot.summary.inventoryLossFacts)
+        assertEquals(-6_750L, returnSnapshot.summary.estimatedOperatingProfitRupiah)
+        assertEquals(
+            InventoryLossFacts(
+                inventoryLossRupiah = 0L,
+                knownInventoryLossRecordCount = 0L,
+                unknownInventoryLossQuantity = 0L
+            ),
+            returnSnapshot.summary.inventoryLossFacts
+        )
         assertEquals(1_750L, returnSnapshot.summary.salesReturnRupiah)
         assertEquals(1_000L, returnSnapshot.summary.returnCostReversalRupiah)
         assertEquals(HppCoverageStatus.NOT_APPLICABLE, returnSnapshot.summary.hppCoverage.status)
@@ -305,6 +310,7 @@ class ProfitIntelligenceRepositoryTest {
         assertEquals(1, returnSnapshot.trend.size)
         assertEquals(-1_750L, returnSnapshot.trend.single().netSalesRupiah)
         assertEquals(6_000L, returnSnapshot.trend.single().operatingExpenseRupiah)
+        assertEquals(-6_750L, returnSnapshot.trend.single().estimatedOperatingProfitRupiah)
 
         assertEquals(
             returnSnapshot.summary,
