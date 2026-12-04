@@ -15,6 +15,7 @@ import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverage
 import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverageStatus
 import id.berkahtigaputeri.basicpos.domain.profit.model.InventoryLossFacts
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitMetricIncompleteReason
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationStatus
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitExpenseSummary
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitIntelligenceSnapshot
@@ -271,6 +272,10 @@ class ProfitIntelligenceViewModelTest {
                 it.unknownInventoryLossQuantity == 3L
             }
             assertFalse(incompleteState.isInventoryLossComplete)
+            assertEquals(
+                ProfitMetricIncompleteReason.INVENTORY_LOSS_DATA_INCOMPLETE,
+                incompleteState.inventoryLossIncompleteReason
+            )
             assertEquals(500L, incompleteState.inventoryLossFacts?.inventoryLossRupiah)
             assertEquals(3L, incompleteState.unknownInventoryLossQuantity)
             assertNull(incompleteState.snapshot.summary.estimatedOperatingProfitRupiah)
@@ -302,6 +307,7 @@ class ProfitIntelligenceViewModelTest {
             assertTrue(state.isNoSales)
             assertTrue(state.hasRecordedDeductions)
             assertTrue(state.isInventoryLossComplete)
+            assertNull(state.inventoryLossIncompleteReason)
             assertEquals(0L, state.inventoryLossFacts?.inventoryLossRupiah)
             assertEquals(1L, state.inventoryLossFacts?.knownInventoryLossRecordCount)
             assertEquals(0L, state.snapshot.summary.estimatedOperatingProfitRupiah)
@@ -338,7 +344,7 @@ class ProfitIntelligenceViewModelTest {
             }
             // Empty is the existing explicit no-sales presentation path, not an empty-data
             // shortcut: its immutable snapshot still carries both recorded deductions.
-            assertTrue(state is ProfitIntelligenceUiState.Empty)
+            assertTrue(state is ProfitIntelligenceUiState.Available)
             assertTrue(state.isNoSales)
             assertTrue(state.hasRecordedDeductions)
             assertEquals(ProfitCalculationStatus.NO_SALES, state.snapshot.summary.status)
@@ -367,9 +373,11 @@ class ProfitIntelligenceViewModelTest {
         try {
             val state = fixture.awaitState { it is ProfitIntelligenceUiState.Empty }
                 as ProfitIntelligenceSnapshotState
+            assertTrue(state is ProfitIntelligenceUiState.Empty)
             assertTrue(state.isNoSales)
             assertFalse(state.hasRecordedDeductions)
             assertTrue(state.isInventoryLossComplete)
+            assertNull(state.inventoryLossIncompleteReason)
             assertEquals(InventoryLossFacts(0L, 0L, 0L), state.inventoryLossFacts)
             assertEquals(0L, state.snapshot.summary.estimatedOperatingProfitRupiah)
             assertNull(state.snapshot.summary.grossMarginPercent)
