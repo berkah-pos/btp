@@ -5,6 +5,8 @@ import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
 import id.berkahtigaputeri.basicpos.data.repository.ProfitIntelligenceRepositoryImpl
@@ -12,6 +14,7 @@ import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodCalculator
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverage
 import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverageStatus
+import id.berkahtigaputeri.basicpos.domain.profit.model.InventoryLossFacts
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationStatus
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitExpenseSummary
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitIntelligenceSnapshot
@@ -37,6 +40,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,15 +78,21 @@ class ProfitIntelligenceViewModelTest {
                 repository.observedPeriods.first { expectedInitialPeriod in it }
             }
 
-            viewModel.selectPeriod(SalesPeriodType.DAILY)
-            val expectedUpdatedPeriod = ProfitPeriod(
-                SalesPeriodCalculator.startOfPeriod(SalesPeriodType.DAILY, now, zone),
-                Math.addExact(now, 1L)
-            )
-            withTimeout(5_000L) {
-                repository.observedPeriods.first { expectedUpdatedPeriod in it }
+            listOf(
+                SalesPeriodType.DAILY,
+                SalesPeriodType.WEEKLY,
+                SalesPeriodType.MONTHLY
+            ).forEach { periodType ->
+                viewModel.selectPeriod(periodType)
+                val expectedUpdatedPeriod = ProfitPeriod(
+                    SalesPeriodCalculator.startOfPeriod(periodType, now, zone),
+                    Math.addExact(now, 1L)
+                )
+                withTimeout(5_000L) {
+                    repository.observedPeriods.first { expectedUpdatedPeriod in it }
+                }
+                assertEquals(periodType, viewModel.selectedPeriod.value)
             }
-            assertEquals(SalesPeriodType.DAILY, viewModel.selectedPeriod.value)
         } finally {
             collection.cancelAndJoin()
             scope.cancel()
@@ -170,6 +181,201 @@ class ProfitIntelligenceViewModelTest {
             scope.cancel()
             viewModelStore.clear()
             database.close()
+        }
+    }
+
+    @Test
+    fun persistedLossAndSecondRepositoryEmissionRefreshActivePeriodAndKnownAmount() = runBlocking {
+        val zone = TimeZone.getTimeZone("Asia/Jakarta")
+        val initialNow = Calendar.getInstance(zone).apply {
+            clear()
+            set(2026, Calendar.DECEMBER, 4, 10, 0, 0)
+        }.timeInMillis
+        val fixture = RoomBackedProfitIntelligenceFixture(initialNow, zone)
+
+        try {
+            val initial = fixture.awaitState { it is ProfitIntelligenceUiState.Empty }
+                as ProfitIntelligenceSnapshotState
+            assertTrue(initial.isNoSales)
+            assertFalse(initial.hasRecordedDeductions)
+
+            val firstLossTimestamp = initialNow + 30_000L
+            fixture.advanceClock(firstLossTimestamp)
+            fixture.insertLoss(
+                timestamp = firstLossTimestamp,
+                financialLossRupiah = 1_250L,
+                quantity = 1L
+            )
+
+            val firstEmission = fixture.awaitSnapshotState {
+                it.inventoryLossFacts?.inventoryLossRupiah == 1_250L
+            }
+            assertTrue(firstEmission.isNoSales)
+            assertTrue(firstEmission.isInventoryLossComplete)
+            assertEquals(1L, firstEmission.inventoryLossFacts?.knownInventoryLossRecordCount)
+            assertEquals(
+                Math.addExact(firstLossTimestamp, 1L),
+                firstEmission.snapshot.period.endExclusiveEpochMillis
+            )
+
+            // A second persisted LOSS row must produce a new repository emission on the
+            // already-active screen, not require navigation or period reselection.
+            val secondLossTimestamp = firstLossTimestamp + 30_000L
+            fixture.advanceClock(secondLossTimestamp)
+            fixture.insertLoss(
+                timestamp = secondLossTimestamp,
+                financialLossRupiah = 750L,
+                quantity = 2L
+            )
+
+            val secondEmission = fixture.awaitSnapshotState {
+                it.inventoryLossFacts?.inventoryLossRupiah == 2_000L
+            }
+            assertEquals(2_000L, secondEmission.inventoryLossFacts?.inventoryLossRupiah)
+            assertEquals(2L, secondEmission.inventoryLossFacts?.knownInventoryLossRecordCount)
+            assertEquals(
+                Math.addExact(secondLossTimestamp, 1L),
+                secondEmission.snapshot.period.endExclusiveEpochMillis
+            )
+            assertTrue(secondEmission.hasRecordedDeductions)
+            assertEquals(SalesPeriodType.MONTHLY, fixture.viewModel.selectedPeriod.value)
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun unknownLossQuantityChangesCompletenessAndWithholdsEstimatedOperatingProfit() = runBlocking {
+        val zone = TimeZone.getTimeZone("Asia/Jakarta")
+        val initialNow = Calendar.getInstance(zone).apply {
+            clear()
+            set(2026, Calendar.DECEMBER, 4, 10, 0, 0)
+        }.timeInMillis
+        val fixture = RoomBackedProfitIntelligenceFixture(initialNow, zone)
+
+        try {
+            fixture.awaitState { it is ProfitIntelligenceUiState.Empty }
+            val knownTimestamp = initialNow + 10_000L
+            fixture.advanceClock(knownTimestamp)
+            fixture.insertLoss(knownTimestamp, financialLossRupiah = 500L, quantity = 1L)
+            val completeState = fixture.awaitSnapshotState {
+                it.inventoryLossFacts?.inventoryLossRupiah == 500L
+            }
+            assertTrue(completeState.isInventoryLossComplete)
+
+            val unknownTimestamp = knownTimestamp + 20_000L
+            fixture.advanceClock(unknownTimestamp)
+            fixture.insertLoss(unknownTimestamp, financialLossRupiah = null, quantity = 3L)
+
+            val incompleteState = fixture.awaitSnapshotState {
+                it.unknownInventoryLossQuantity == 3L
+            }
+            assertFalse(incompleteState.isInventoryLossComplete)
+            assertEquals(500L, incompleteState.inventoryLossFacts?.inventoryLossRupiah)
+            assertEquals(3L, incompleteState.unknownInventoryLossQuantity)
+            assertNull(incompleteState.snapshot.summary.estimatedOperatingProfitRupiah)
+            assertNull(incompleteState.snapshot.summary.operatingMarginPercent)
+            assertTrue(incompleteState.hasRecordedDeductions)
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun explicitZeroLossRemainsCompleteAndIsNotMistakenForNoLossRecord() = runBlocking {
+        val zone = TimeZone.getTimeZone("Asia/Jakarta")
+        val initialNow = Calendar.getInstance(zone).apply {
+            clear()
+            set(2026, Calendar.DECEMBER, 4, 10, 0, 0)
+        }.timeInMillis
+        val fixture = RoomBackedProfitIntelligenceFixture(initialNow, zone)
+
+        try {
+            fixture.awaitState { it is ProfitIntelligenceUiState.Empty }
+            val lossTimestamp = initialNow + 15_000L
+            fixture.advanceClock(lossTimestamp)
+            fixture.insertLoss(lossTimestamp, financialLossRupiah = 0L, quantity = 1L)
+
+            val state = fixture.awaitSnapshotState {
+                it.inventoryLossFacts?.knownInventoryLossRecordCount == 1L
+            }
+            assertTrue(state.isNoSales)
+            assertTrue(state.hasRecordedDeductions)
+            assertTrue(state.isInventoryLossComplete)
+            assertEquals(0L, state.inventoryLossFacts?.inventoryLossRupiah)
+            assertEquals(1L, state.inventoryLossFacts?.knownInventoryLossRecordCount)
+            assertEquals(0L, state.snapshot.summary.estimatedOperatingProfitRupiah)
+            assertNull(state.snapshot.summary.grossMarginPercent)
+            assertNull(state.snapshot.summary.operatingMarginPercent)
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun noSalesWithExpensesAndInventoryLossKeepsDeductionsAndQualifiedResultVisibleInState() = runBlocking {
+        val zone = TimeZone.getTimeZone("Asia/Jakarta")
+        val initialNow = Calendar.getInstance(zone).apply {
+            clear()
+            set(2026, Calendar.DECEMBER, 4, 10, 0, 0)
+        }.timeInMillis
+        val fixture = RoomBackedProfitIntelligenceFixture(initialNow, zone)
+
+        try {
+            fixture.awaitState { it is ProfitIntelligenceUiState.Empty }
+            val activityTimestamp = initialNow + 20_000L
+            fixture.advanceClock(activityTimestamp)
+            fixture.insertExpense(activityTimestamp, amountRupiah = 2_500L)
+            fixture.insertLoss(
+                activityTimestamp,
+                financialLossRupiah = 1_250L,
+                quantity = 1L
+            )
+
+            val state = fixture.awaitSnapshotState {
+                it.snapshot.expenses.totalRupiah == 2_500L &&
+                    it.inventoryLossFacts?.inventoryLossRupiah == 1_250L
+            }
+            // Empty is the existing explicit no-sales presentation path, not an empty-data
+            // shortcut: its immutable snapshot still carries both recorded deductions.
+            assertTrue(state is ProfitIntelligenceUiState.Empty)
+            assertTrue(state.isNoSales)
+            assertTrue(state.hasRecordedDeductions)
+            assertEquals(ProfitCalculationStatus.NO_SALES, state.snapshot.summary.status)
+            assertEquals(2_500L, state.snapshot.summary.operatingExpenseRupiah)
+            assertEquals(2_500L, state.snapshot.expenses.totalRupiah)
+            assertEquals(1_250L, state.inventoryLossFacts?.inventoryLossRupiah)
+            assertTrue(state.isInventoryLossComplete)
+            assertEquals(-3_750L, state.snapshot.summary.estimatedOperatingProfitRupiah)
+            assertNull(state.snapshot.summary.grossProfitRupiah)
+            assertNull(state.snapshot.summary.grossMarginPercent)
+            assertNull(state.snapshot.summary.operatingMarginPercent)
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun noSalesWithoutRecordedDeductionsRetainsTheExistingEmptyPresentation() = runBlocking {
+        val zone = TimeZone.getTimeZone("Asia/Jakarta")
+        val initialNow = Calendar.getInstance(zone).apply {
+            clear()
+            set(2026, Calendar.DECEMBER, 4, 10, 0, 0)
+        }.timeInMillis
+        val fixture = RoomBackedProfitIntelligenceFixture(initialNow, zone)
+
+        try {
+            val state = fixture.awaitState { it is ProfitIntelligenceUiState.Empty }
+                as ProfitIntelligenceSnapshotState
+            assertTrue(state.isNoSales)
+            assertFalse(state.hasRecordedDeductions)
+            assertTrue(state.isInventoryLossComplete)
+            assertEquals(InventoryLossFacts(0L, 0L, 0L), state.inventoryLossFacts)
+            assertEquals(0L, state.snapshot.summary.estimatedOperatingProfitRupiah)
+            assertNull(state.snapshot.summary.grossMarginPercent)
+            assertNull(state.snapshot.summary.operatingMarginPercent)
+        } finally {
+            fixture.close()
         }
     }
 
@@ -292,6 +498,87 @@ class ProfitIntelligenceViewModelTest {
     }
 }
 
+private class RoomBackedProfitIntelligenceFixture(
+    initialNow: Long,
+    private val timeZone: TimeZone
+) {
+    val clock = MutableStateFlow(initialNow)
+    val database = Room.inMemoryDatabaseBuilder(
+        InstrumentationRegistry.getInstrumentation().targetContext,
+        BerkahPosDatabase::class.java
+    ).allowMainThreadQueries().build()
+    val viewModel = ProfitIntelligenceViewModel(
+        useCases = ProfitIntelligenceUseCases(
+            ProfitIntelligenceRepositoryImpl(database) { timeZone }
+        ),
+        nowProvider = { clock.value },
+        timeZoneProvider = { timeZone },
+        // Repository invalidation is responsible for moving the end-exclusive cutoff in these tests.
+        periodRefreshSignals = flowOf(initialNow)
+    )
+    private val viewModelStore = ViewModelStore().apply { put("profit", viewModel) }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val collection = scope.launch { viewModel.state.collect() }
+
+    fun advanceClock(epochMillis: Long) {
+        clock.value = epochMillis
+    }
+
+    suspend fun insertLoss(
+        timestamp: Long,
+        financialLossRupiah: Long?,
+        quantity: Long
+    ) {
+        database.posDao().insertInventoryAdjustment(
+            InventoryAdjustmentEntity(
+                productId = null,
+                productNameSnapshot = "Produk uji kerugian",
+                adjustmentType = "LOSS",
+                quantity = quantity,
+                inventoryValueChangeRupiah = financialLossRupiah?.let { -it },
+                financialLossRupiah = financialLossRupiah,
+                note = "Pengujian Profit Intelligence",
+                createdAtEpochMillis = timestamp
+            )
+        )
+    }
+
+    suspend fun insertExpense(timestamp: Long, amountRupiah: Long) {
+        database.posDao().insertOperatingExpense(
+            OperatingExpenseEntity(
+                category = "SEWA",
+                description = "Biaya uji tanpa penjualan",
+                amountRupiah = amountRupiah,
+                incurredAtEpochMillis = timestamp,
+                isVoided = false,
+                createdAtEpochMillis = timestamp,
+                updatedAtEpochMillis = timestamp
+            )
+        )
+    }
+
+    suspend fun awaitState(
+        predicate: (ProfitIntelligenceUiState) -> Boolean
+    ): ProfitIntelligenceUiState = withTimeout(5_000L) {
+        viewModel.state.first(predicate)
+    }
+
+    suspend fun awaitSnapshotState(
+        predicate: (ProfitIntelligenceSnapshotState) -> Boolean
+    ): ProfitIntelligenceSnapshotState = withTimeout(5_000L) {
+        viewModel.state.first { state ->
+            state is ProfitIntelligenceSnapshotState && predicate(state)
+        } as ProfitIntelligenceSnapshotState
+    }
+
+    suspend fun close() {
+        collection.cancelAndJoin()
+        scope.cancel()
+        viewModelStore.clear()
+        database.close()
+    }
+}
+
 private class RecordingProfitIntelligenceRepository(
     private val fail: Boolean = false
 ) : ProfitIntelligenceRepository {
@@ -325,10 +612,11 @@ private class RecordingProfitIntelligenceRepository(
                         grossProfitRupiah = null,
                         grossMarginPercent = null,
                         operatingExpenseRupiah = 0L,
-                        estimatedOperatingProfitRupiah = null,
+                        estimatedOperatingProfitRupiah = 0L,
                         operatingMarginPercent = null,
                         hppCoverage = coverage,
-                        resolvedLines = emptyList()
+                        resolvedLines = emptyList(),
+                        inventoryLossFacts = InventoryLossFacts(0L, 0L, 0L)
                     ),
                     products = emptyList(),
                     expenses = ProfitExpenseSummary(
