@@ -257,13 +257,30 @@ enum class ProfitMetricComparisonStatus {
     BOTH_NOT_APPLICABLE
 }
 
+/**
+ * Identifies why a period's profit metric is unavailable.
+ *
+ * HPP and inventory-loss completeness are independent inputs: gross profit depends on HPP,
+ * while estimated operating profit depends on both.
+ */
+enum class ProfitMetricIncompleteReason {
+    HPP_DATA_INCOMPLETE,
+    INVENTORY_LOSS_DATA_INCOMPLETE,
+    HPP_AND_INVENTORY_LOSS_DATA_INCOMPLETE,
+    METRIC_UNAVAILABLE
+}
+
 /** A comparison value is null when the underlying period is incomplete or not applicable. */
 data class ProfitMetricComparison(
     val currentAmountRupiah: Long?,
     val previousAmountRupiah: Long?,
     val differenceRupiah: Long?,
     val growthPercent: BigDecimal?,
-    val status: ProfitMetricComparisonStatus
+    val status: ProfitMetricComparisonStatus,
+    /** Reason the current-period metric is unavailable; null when available/not applicable. */
+    val currentIncompleteReason: ProfitMetricIncompleteReason? = null,
+    /** Reason the previous-period metric is unavailable; null when available/not applicable. */
+    val previousIncompleteReason: ProfitMetricIncompleteReason? = null
 )
 
 data class ProfitGrowthComparison(
