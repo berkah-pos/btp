@@ -20,7 +20,7 @@ class ProfitGrowthComparisonCalculator {
         return ProfitGrowthComparison(
             currentPeriod = input.current.period,
             previousPeriod = input.previous.period,
-            netSales = compareKnown(current.netSalesRupiah, previous.netSalesRupiah),
+            omzet = compareKnown(current.salesGrowthOmzetRupiah, previous.salesGrowthOmzetRupiah),
             grossProfit = compareProfit(
                 current = current,
                 previous = previous,

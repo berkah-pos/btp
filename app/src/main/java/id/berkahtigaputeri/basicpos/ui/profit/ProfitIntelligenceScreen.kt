@@ -607,7 +607,7 @@ private fun ChartLegend(color: Color, label: String) {
 private fun ProfitGrowthComparisonSection(comparison: ProfitGrowthComparison) {
     SectionCard(title = "Perbandingan periode setara", tag = "profit.comparison") {
         Text(
-            "Omzet, laba kotor, dan estimasi laba operasional dibandingkan pada rentang waktu setara. Pertumbuhan omzet tidak otomatis berarti pertumbuhan laba.",
+            "Omzet mengikuti metrik Sales Growth (subtotal − diskon) sebelum retur. Laba kotor dan estimasi laba operasional mengikuti retur pada tanggal pencatatannya; pertumbuhan omzet tidak otomatis berarti pertumbuhan laba.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -622,9 +622,9 @@ private fun ProfitGrowthComparisonSection(comparison: ProfitGrowthComparison) {
             modifier = Modifier.testTag("profit.comparison.previous-period")
         )
         ProfitMetricComparisonContent(
-            label = "Omzet setelah diskon",
-            tag = "profit.comparison.metric.net-sales",
-            value = comparison.netSales
+            label = "Omzet setelah diskon (sebelum retur)",
+            tag = "profit.comparison.metric.omzet",
+            value = comparison.omzet
         )
         HorizontalDivider()
         ProfitMetricComparisonContent(

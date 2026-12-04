@@ -30,8 +30,8 @@ class ProfitGrowthComparisonCalculatorTest {
                 previous = completeSummary(netSales = 10_000L, grossProfit = 4_000L, operatingProfit = 2_000L)
             )
         )
-        assertEquals(2_000L, result.netSales.differenceRupiah)
-        assertEquals(BigDecimal("20.00"), result.netSales.growthPercent)
+        assertEquals(2_000L, result.omzet.differenceRupiah)
+        assertEquals(BigDecimal("20.00"), result.omzet.growthPercent)
         assertEquals(500L, result.grossProfit.differenceRupiah)
         assertEquals(BigDecimal("12.50"), result.grossProfit.growthPercent)
         assertEquals(500L, result.estimatedOperatingProfit.differenceRupiah)
@@ -46,9 +46,9 @@ class ProfitGrowthComparisonCalculatorTest {
                 previous = noSalesSummary()
             )
         )
-        assertEquals(2_500L, result.netSales.differenceRupiah)
-        assertEquals(ProfitMetricComparisonStatus.ZERO_BASELINE_WITH_ACTIVITY, result.netSales.status)
-        assertNull(result.netSales.growthPercent)
+        assertEquals(2_500L, result.omzet.differenceRupiah)
+        assertEquals(ProfitMetricComparisonStatus.ZERO_BASELINE_WITH_ACTIVITY, result.omzet.status)
+        assertNull(result.omzet.growthPercent)
         assertEquals(ProfitMetricComparisonStatus.PREVIOUS_NOT_APPLICABLE, result.grossProfit.status)
         assertEquals(ProfitMetricComparisonStatus.PREVIOUS_NOT_APPLICABLE, result.estimatedOperatingProfit.status)
         assertNull(result.grossProfit.growthPercent)
@@ -77,11 +77,27 @@ class ProfitGrowthComparisonCalculatorTest {
                 previous = completeSummary(netSales = 10_000L, grossProfit = 4_000L, operatingProfit = 3_000L)
             )
         )
-        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.netSales.status)
+        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.omzet.status)
         assertEquals(ProfitMetricComparisonStatus.CURRENT_INCOMPLETE, result.grossProfit.status)
         assertEquals(ProfitMetricComparisonStatus.CURRENT_INCOMPLETE, result.estimatedOperatingProfit.status)
         assertNull(result.grossProfit.differenceRupiah)
         assertNull(result.estimatedOperatingProfit.growthPercent)
+    }
+
+    @Test
+    fun omzetMatchesSalesGrowthBeforeReturnsWhileProfitRemainsAfterReturns() {
+        val current = completeSummary(netSales = 9_000L, grossProfit = 3_000L, operatingProfit = 2_000L)
+            .copy(salesReturnRupiah = 1_000L, salesGrowthOmzetRupiah = 10_000L)
+        val previous = completeSummary(netSales = 8_000L, grossProfit = 2_500L, operatingProfit = 1_500L)
+            .copy(salesReturnRupiah = 2_000L, salesGrowthOmzetRupiah = 10_000L)
+
+        val result = calculator.calculate(comparison(current, previous))
+        assertEquals(10_000L, result.omzet.currentAmountRupiah)
+        assertEquals(10_000L, result.omzet.previousAmountRupiah)
+        assertEquals(0L, result.omzet.differenceRupiah)
+        assertEquals(BigDecimal("0.00"), result.omzet.growthPercent)
+        assertEquals(500L, result.grossProfit.differenceRupiah)
+        assertEquals(BigDecimal("20.00"), result.grossProfit.growthPercent)
     }
 
     @Test
@@ -92,8 +108,8 @@ class ProfitGrowthComparisonCalculatorTest {
                 previous = completeSummary(netSales = 8_000L, grossProfit = 3_000L, operatingProfit = 2_000L)
             )
         )
-        assertEquals(0L, result.netSales.currentAmountRupiah)
-        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.netSales.status)
+        assertEquals(0L, result.omzet.currentAmountRupiah)
+        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.omzet.status)
         assertEquals(ProfitMetricComparisonStatus.CURRENT_NOT_APPLICABLE, result.grossProfit.status)
         assertEquals(ProfitMetricComparisonStatus.CURRENT_NOT_APPLICABLE, result.estimatedOperatingProfit.status)
     }

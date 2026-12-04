@@ -181,6 +181,8 @@ data class ProfitSummary(
     val hppCoverage: HppCoverage,
     val resolvedLines: List<ResolvedProfitLine>,
     val salesReturnRupiah: Long = 0L,
+    /** Canonical Sales Growth turnover: committed checkout subtotal less discount, before returns. */
+    val salesGrowthOmzetRupiah: Long = Math.addExact(netSalesRupiah, salesReturnRupiah),
     val returnCostReversalRupiah: Long = 0L,
     /** Quantity from restocked return rows whose historical cost reversal is unknown. */
     val unknownReturnCostQuantity: Long = 0L,
@@ -232,7 +234,7 @@ data class ProfitMetricComparison(
 data class ProfitGrowthComparison(
     val currentPeriod: ProfitPeriod,
     val previousPeriod: ProfitPeriod,
-    val netSales: ProfitMetricComparison,
+    val omzet: ProfitMetricComparison,
     val grossProfit: ProfitMetricComparison,
     val estimatedOperatingProfit: ProfitMetricComparison
 )

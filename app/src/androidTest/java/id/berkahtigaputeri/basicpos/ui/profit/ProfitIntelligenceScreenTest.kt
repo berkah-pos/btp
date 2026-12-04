@@ -284,7 +284,7 @@ class ProfitIntelligenceScreenTest {
         val comparison = ProfitGrowthComparison(
             currentPeriod = ProfitPeriod(1_801_209_600_000L, 1_801_296_000_000L),
             previousPeriod = ProfitPeriod(1_801_123_200_000L, 1_801_209_600_000L),
-            netSales = ProfitMetricComparison(
+            omzet = ProfitMetricComparison(
                 12_000L, 10_000L, 2_000L, BigDecimal("20.00"),
                 ProfitMetricComparisonStatus.COMPARABLE
             ),
@@ -313,7 +313,7 @@ class ProfitIntelligenceScreenTest {
         composeRule.onNodeWithTag("profit.screen")
             .performScrollToNode(hasTestTag("profit.comparison"))
         composeRule.onNodeWithTag("profit.comparison").assertIsDisplayed()
-        composeRule.onNodeWithTag("profit.comparison.metric.net-sales").assertIsDisplayed()
+        composeRule.onNodeWithTag("profit.comparison.metric.omzet").assertIsDisplayed()
         composeRule.onNodeWithTag("profit.comparison.metric.gross-profit").assertIsDisplayed()
         composeRule.onNodeWithTag("profit.comparison.metric.operating-profit").assertIsDisplayed()
         composeRule.onAllNodesWithText("Perubahan: +20,00%").assertCountEquals(2)
@@ -325,7 +325,7 @@ class ProfitIntelligenceScreenTest {
         val comparison = ProfitGrowthComparison(
             currentPeriod = ProfitPeriod(1_801_209_600_000L, 1_801_296_000_000L),
             previousPeriod = ProfitPeriod(1_801_123_200_000L, 1_801_209_600_000L),
-            netSales = ProfitMetricComparison(
+            omzet = ProfitMetricComparison(
                 12_000L, 10_000L, 2_000L, BigDecimal("20.00"),
                 ProfitMetricComparisonStatus.COMPARABLE
             ),
