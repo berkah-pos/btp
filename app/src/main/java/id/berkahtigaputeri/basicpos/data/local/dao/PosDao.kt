@@ -87,7 +87,8 @@ data class ProfitReturnProjection(
     val quantity: Long,
     val salesReversalRupiah: Long,
     val costReversalRupiah: Long?,
-    val restocked: Boolean
+    val restocked: Boolean,
+    val sourceHppKnown: Boolean
 )
 
 /** Only non-voided expenses are eligible for Profit Intelligence. */
@@ -480,9 +481,11 @@ interface PosDao {
             sri.quantity AS quantity,
             sri.salesReversalRupiah AS salesReversalRupiah,
             sri.lineCostReversalRupiah AS costReversalRupiah,
-            sri.restocked AS restocked
+            sri.restocked AS restocked,
+            CASE WHEN sourceItem.lineCostRupiah IS NULL THEN 0 ELSE 1 END AS sourceHppKnown
         FROM sales_returns AS sr
         INNER JOIN sales_return_items AS sri ON sri.returnId = sr.id
+        LEFT JOIN transaction_items AS sourceItem ON sourceItem.id = sri.sourceTransactionItemId
         WHERE sr.createdAtEpochMillis >= :startInclusive
           AND sr.createdAtEpochMillis < :endExclusive
         ORDER BY sr.createdAtEpochMillis ASC, sr.id ASC, sri.id ASC
