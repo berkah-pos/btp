@@ -132,6 +132,53 @@ class ProfitIntelligenceScreenTest {
         composeRule.onAllNodesWithTag("profit.hpp.complete").assertCountEquals(0)
     }
 
+
+    @Test
+    fun noKnownHistoricalHppShowsUnavailableRatherThanPartialCoverage() {
+        val source = partialSnapshot()
+        val noKnownHpp = HppCoverage(
+            status = HppCoverageStatus.NONE,
+            coveragePercent = null,
+            eligibleNetSalesRupiah = 10_000L,
+            knownHppNetSalesRupiah = 0L,
+            knownLineCount = 0,
+            unknownLineCount = 2
+        )
+        val snapshot = source.copy(
+            summary = source.summary.copy(
+                knownCogsRupiah = 0L,
+                partialGrossProfitRupiah = 10_000L,
+                hppCoverage = noKnownHpp
+            ),
+            trend = source.trend.map {
+                it.copy(
+                    knownCogsRupiah = 0L,
+                    partialGrossProfitRupiah = 10_000L,
+                    hppCoverage = noKnownHpp
+                )
+            },
+            unattributedKnownCogsRupiah = 0L
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                ProfitIntelligenceScreen(
+                    state = ProfitIntelligenceUiState.Available(snapshot),
+                    selectedPeriod = SalesPeriodType.MONTHLY,
+                    onPeriodSelected = {},
+                    onOpenFinance = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("profit.screen")
+            .performScrollToNode(hasTestTag("profit.hpp.missing"))
+        composeRule.onNodeWithTag("profit.hpp.missing").assertIsDisplayed()
+        composeRule.onNodeWithText("HPP belum tersedia").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("profit.hpp.warning").assertCountEquals(0)
+    }
+
+
     @Test
     fun noTransactionsHasAnExplicitEmptyStateWithoutSampleStatistics() {
         composeRule.setContent {
