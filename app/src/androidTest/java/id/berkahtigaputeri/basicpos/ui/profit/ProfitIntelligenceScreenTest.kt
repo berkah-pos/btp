@@ -147,6 +147,8 @@ class ProfitIntelligenceScreenTest {
 
         composeRule.onNodeWithTag("profit.no-transactions").assertIsDisplayed()
         composeRule.onNodeWithText("Belum ada transaksi pada periode ini.").assertIsDisplayed()
+        composeRule.onNodeWithTag("profit.screen")
+            .performScrollToNode(hasTestTag("profit.expenses.empty"))
         composeRule.onNodeWithTag("profit.expenses.empty").assertIsDisplayed()
     }
 
