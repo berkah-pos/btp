@@ -16,6 +16,7 @@ import id.berkahtigaputeri.basicpos.domain.model.OperatingExpense
 import id.berkahtigaputeri.basicpos.domain.model.Product
 import id.berkahtigaputeri.basicpos.domain.model.ProfitPeriod
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodCalculator
+import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.model.SalesReturnLineInput
 import id.berkahtigaputeri.basicpos.domain.model.SalesReturnRequest
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationStatus
@@ -251,6 +252,25 @@ class ProfitIntelligenceRepositoryTest {
         assertEquals(
             returnSnapshot.expenses,
             useCases.getExpenseSummary(returnPeriod).first()
+        )
+        assertEquals(
+            returnSnapshot.products,
+            useCases.getProductProfitability(returnPeriod).first()
+        )
+        assertEquals(
+            returnSnapshot.trend,
+            useCases.getProfitTrend(returnPeriod).first()
+        )
+        val comparable = useCases.getComparableProfitIntelligence(
+            periodType = SalesPeriodType.DAILY,
+            nowEpochMillis = currentTime,
+            timeZone = timeZone
+        ).first()
+        assertEquals(returnPeriod.startInclusiveEpochMillis, comparable.current.period.startInclusiveEpochMillis)
+        assertEquals(previousDayStart, comparable.previous.period.startInclusiveEpochMillis)
+        assertEquals(
+            comparable.current.period.endExclusiveEpochMillis - comparable.current.period.startInclusiveEpochMillis,
+            comparable.previous.period.endExclusiveEpochMillis - comparable.previous.period.startInclusiveEpochMillis
         )
         assertTrue(returnSnapshot.summary.estimatedOperatingProfitRupiah!! < 0L)
     }
