@@ -272,12 +272,16 @@ class ProfitIntelligenceRepositoryTest {
 
         val returnPeriod = ProfitPeriod(currentDayStart, nextDayStart)
         val returnSnapshot = useCases.observe(returnPeriod).first()
-        assertEquals(ProfitCalculationStatus.RETURNS_ONLY, returnSnapshot.summary.status)
+        // The repository integration for period inventory-loss facts is a later phase.
+        // Without those supplied facts, HPP and gross profit remain valid but the operating
+        // result is intentionally withheld rather than treating missing loss data as zero.
+        assertEquals(ProfitCalculationStatus.PARTIAL, returnSnapshot.summary.status)
         assertEquals(-1_750L, returnSnapshot.summary.netSalesRupiah)
         assertEquals(-1_000L, returnSnapshot.summary.costOfGoodsSoldRupiah)
         assertEquals(-750L, returnSnapshot.summary.grossProfitRupiah)
         assertEquals(6_000L, returnSnapshot.summary.operatingExpenseRupiah)
-        assertEquals(-6_750L, returnSnapshot.summary.estimatedOperatingProfitRupiah)
+        assertNull(returnSnapshot.summary.estimatedOperatingProfitRupiah)
+        assertNull(returnSnapshot.summary.inventoryLossFacts)
         assertEquals(1_750L, returnSnapshot.summary.salesReturnRupiah)
         assertEquals(1_000L, returnSnapshot.summary.returnCostReversalRupiah)
         assertEquals(HppCoverageStatus.NOT_APPLICABLE, returnSnapshot.summary.hppCoverage.status)
@@ -320,7 +324,6 @@ class ProfitIntelligenceRepositoryTest {
             comparable.current.period.endExclusiveEpochMillis - comparable.current.period.startInclusiveEpochMillis,
             comparable.previous.period.endExclusiveEpochMillis - comparable.previous.period.startInclusiveEpochMillis
         )
-        assertTrue(returnSnapshot.summary.estimatedOperatingProfitRupiah!! < 0L)
     }
 
     @Test
