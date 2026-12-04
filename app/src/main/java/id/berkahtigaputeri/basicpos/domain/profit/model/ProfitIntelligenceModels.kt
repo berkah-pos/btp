@@ -70,7 +70,13 @@ data class ProfitCalculationInput(
     /** Only completed, eligible sales selected by the data layer belong here. */
     val sales: List<ProfitSaleInput>,
     val operatingExpenses: List<ProfitOperatingExpenseInput>
-)
+) {
+    init {
+        require(sales.map { it.transactionId }.toSet().size == sales.size) {
+            "Snapshot transaksi duplikat tidak boleh dihitung lebih dari satu kali."
+        }
+    }
+}
 
 data class ProfitPeriod(
     val startInclusiveEpochMillis: Long,

@@ -74,6 +74,22 @@ class ProfitCalculatorTest {
     }
 
     @Test
+    fun rejectsDuplicateTransactionSnapshotsToPreventDoubleCounting() {
+        val duplicate = ProfitSaleInput(
+            transactionId = 1L,
+            subtotalRupiah = 100L,
+            discountRupiah = 0L,
+            lines = listOf(line(id = 1L, total = 100L, cost = 50L))
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            ProfitCalculationInput(
+                sales = listOf(duplicate, duplicate),
+                operatingExpenses = emptyList()
+            )
+        }
+    }
+
+    @Test
     fun unknownHppIsNotConvertedToZero() {
         val result = calculator.calculate(input(lines = listOf(line(id = 1, total = 10_000, cost = null))))
         assertEquals(ProfitCalculationStatus.PARTIAL, result.status)
