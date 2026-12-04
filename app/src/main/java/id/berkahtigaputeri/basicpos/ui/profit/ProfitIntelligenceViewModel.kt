@@ -63,8 +63,9 @@ class ProfitIntelligenceViewModel(
         mutableSelectedPeriod,
         useCases.observeDataChanges(),
         periodRefreshSignals
-    ) { periodType, _, nowEpochMillis ->
-        periodType to nowEpochMillis
+    ) { periodType, _, _ ->
+        // Read the clock at the moment of either a Room invalidation or a midnight tick.
+        periodType to nowProvider()
     }.flatMapLatest { (periodType, nowEpochMillis) ->
         // This is the selected current-period summary, not a current-vs-previous comparison.
         // Always include the full current month/week/day through now; comparison cutoffs remain
