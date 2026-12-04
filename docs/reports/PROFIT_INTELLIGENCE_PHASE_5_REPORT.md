@@ -192,11 +192,11 @@ Three regression tests were added:
 2. Advances the injected local clock over midnight and verifies that the daily period moves to the new business date.
 3. Verifies that a March 31 monthly summary extends through the current time rather than stopping at the prior-month comparison clamp.
 
-**Current source head:** `c2e9266cf534380cec5b58fc7cf912c0ef924233`.
+**Current source head:** `01618db466cfb35a44b15d2148b09d62e409381d`.
 
 **Current-head CI (pending at report update):**
-- [Android CI #389](https://github.com/berkah-pos/btp/actions/runs/47305577904)
-- [POS / Room instrumentation #265](https://github.com/berkah-pos/btp/actions/runs/47305577916)
+- [Android CI current-head run](https://github.com/berkah-pos/btp/actions/runs/47306007046)
+- [POS / Room instrumentation current-head run](https://github.com/berkah-pos/btp/actions/runs/47306007029)
 
 The older CI runs #380 and #261 document the pre-correction source only. They do not satisfy revalidation of this correction. Update this section with exact pass/fail totals and log evidence after both current-head workflows finish.
 
