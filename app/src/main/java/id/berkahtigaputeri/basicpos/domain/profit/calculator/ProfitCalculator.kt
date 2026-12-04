@@ -70,6 +70,9 @@ class ProfitCalculator(
             if (!row.sourceHppKnown) Math.addExact(sum, row.quantity) else sum
         }
 
+        val salesGrowthOmzet = input.sales.fold(0L) { sum, sale ->
+            Math.addExact(sum, Math.subtractExact(sale.subtotalRupiah, sale.discountRupiah))
+        }
         val saleNetSales = resolvedLines.fold(0L) { sum, line ->
             Math.addExact(sum, line.netSalesRupiah)
         }
@@ -135,6 +138,7 @@ class ProfitCalculator(
             hppCoverage = coverage,
             resolvedLines = resolvedLines,
             salesReturnRupiah = returnSales,
+            salesGrowthOmzetRupiah = salesGrowthOmzet,
             returnCostReversalRupiah = returnCostReversal,
             unknownReturnCostQuantity = unknownReturnCostQuantity,
             unknownReturnSourceHppQuantity = unknownReturnSourceHppQuantity

@@ -65,35 +65,23 @@ class ProfitIntelligenceViewModelTest {
                 viewModel.state.first { it is ProfitIntelligenceUiState.Empty }
             }
 
-            val initialPeriods = withTimeout(5_000L) {
-                repository.observedPeriods.first { it.isNotEmpty() }
-            }
-            assertEquals(
-                ProfitPeriod(
-                    SalesPeriodCalculator.startOfPeriod(SalesPeriodType.MONTHLY, now, zone),
-                    Math.addExact(now, 1L)
-                ),
-                initialPeriods.last()
+            val expectedInitialPeriod = ProfitPeriod(
+                SalesPeriodCalculator.startOfPeriod(SalesPeriodType.MONTHLY, now, zone),
+                Math.addExact(now, 1L)
             )
+            withTimeout(5_000L) {
+                repository.observedPeriods.first { expectedInitialPeriod in it }
+            }
 
             viewModel.selectPeriod(SalesPeriodType.DAILY)
-            val updatedPeriods = withTimeout(5_000L) {
-                repository.observedPeriods.first { periods ->
-                    periods.any { it.startInclusiveEpochMillis == SalesPeriodCalculator.startOfPeriod(
-                        SalesPeriodType.DAILY,
-                        now,
-                        zone
-                    ) }
-                }
+            val expectedUpdatedPeriod = ProfitPeriod(
+                SalesPeriodCalculator.startOfPeriod(SalesPeriodType.DAILY, now, zone),
+                Math.addExact(now, 1L)
+            )
+            withTimeout(5_000L) {
+                repository.observedPeriods.first { expectedUpdatedPeriod in it }
             }
             assertEquals(SalesPeriodType.DAILY, viewModel.selectedPeriod.value)
-            assertEquals(
-                ProfitPeriod(
-                    SalesPeriodCalculator.startOfPeriod(SalesPeriodType.DAILY, now, zone),
-                    Math.addExact(now, 1L)
-                ),
-                updatedPeriods.last()
-            )
         } finally {
             collection.cancelAndJoin()
             scope.cancel()
@@ -234,8 +222,10 @@ class ProfitIntelligenceViewModelTest {
                 }
             }
             assertEquals(SalesPeriodType.DAILY, viewModel.selectedPeriod.value)
-            assertEquals(nextMidnight, refreshedPeriods.last().startInclusiveEpochMillis)
-            assertEquals(Math.addExact(nextMidnight, 1L), refreshedPeriods.last().endExclusiveEpochMillis)
+            assertTrue(refreshedPeriods.any {
+                it.startInclusiveEpochMillis == nextMidnight &&
+                    it.endExclusiveEpochMillis == Math.addExact(nextMidnight, 1L)
+            })
         } finally {
             collection.cancelAndJoin()
             scope.cancel()
@@ -265,18 +255,16 @@ class ProfitIntelligenceViewModelTest {
             val periods = withTimeout(5_000L) {
                 repository.observedPeriods.first { it.isNotEmpty() }
             }
-            val period = periods.last()
             val marchStart = SalesPeriodCalculator.startOfPeriod(
                 SalesPeriodType.MONTHLY,
                 now,
                 zone
             )
-            assertEquals(marchStart, period.startInclusiveEpochMillis)
-            assertEquals(Math.addExact(now, 1L), period.endExclusiveEpochMillis)
-            assertTrue(period.endExclusiveEpochMillis > Calendar.getInstance(zone).apply {
-                clear()
-                set(2026, Calendar.MARCH, 29, 0, 0, 0)
-            }.timeInMillis)
+            assertTrue(periods.any {
+                it.startInclusiveEpochMillis == marchStart &&
+                    it.endExclusiveEpochMillis == Math.addExact(now, 1L)
+            })
+
         } finally {
             collection.cancelAndJoin()
             scope.cancel()

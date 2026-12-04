@@ -45,6 +45,10 @@ import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverageStatus
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitability
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitabilityInsights
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitGrowthComparison
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitMetricComparison
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitMetricComparisonStatus
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitabilityStatus
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationStatus
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitExpenseCategorySummary
@@ -54,6 +58,8 @@ import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitTrendPoint
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import java.math.BigDecimal
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
@@ -141,12 +147,18 @@ fun ProfitIntelligenceScreen(
                 is ProfitIntelligenceUiState.Empty -> profitContent(
                     snapshot = state.snapshot,
                     noSales = true,
+                    selectedPeriod = selectedPeriod,
+                    comparison = state.comparison,
+                    productInsights = state.productInsights,
                     onOpenFinance = onOpenFinance
                 )
 
                 is ProfitIntelligenceUiState.Available -> profitContent(
                     snapshot = state.snapshot,
                     noSales = false,
+                    selectedPeriod = selectedPeriod,
+                    comparison = state.comparison,
+                    productInsights = state.productInsights,
                     onOpenFinance = onOpenFinance
                 )
             }
@@ -180,6 +192,9 @@ private fun PeriodSelector(
 private fun LazyListScope.profitContent(
     snapshot: ProfitIntelligenceSnapshot,
     noSales: Boolean,
+    selectedPeriod: SalesPeriodType,
+    comparison: ProfitGrowthComparison?,
+    productInsights: ProductProfitabilityInsights,
     onOpenFinance: () -> Unit
 ) {
     if (noSales) {
@@ -218,8 +233,14 @@ private fun LazyListScope.profitContent(
     item {
         HppCompletenessCard(snapshot.summary)
     }
+    comparison?.let { comparable ->
+        item { ProfitGrowthComparisonSection(comparable) }
+    }
     item {
         ProfitTrendSection(snapshot.trend)
+    }
+    item {
+        ProductProfitabilityInsightsSection(productInsights, selectedPeriod)
     }
     item {
         ProductProfitabilitySection(
@@ -580,6 +601,193 @@ private fun ChartLegend(color: Color, label: String) {
         ) {}
         Text(label, style = MaterialTheme.typography.labelSmall)
     }
+}
+
+@Composable
+private fun ProfitGrowthComparisonSection(comparison: ProfitGrowthComparison) {
+    SectionCard(title = "Perbandingan periode setara", tag = "profit.comparison") {
+        Text(
+            "Omzet mengikuti metrik Sales Growth (subtotal − diskon) sebelum retur. Laba kotor dan estimasi laba operasional mengikuti retur pada tanggal pencatatannya; pertumbuhan omzet tidak otomatis berarti pertumbuhan laba.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            "Periode terpilih: ${formatProfitPeriod(comparison.currentPeriod)}",
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.testTag("profit.comparison.current-period")
+        )
+        Text(
+            "Periode pembanding: ${formatProfitPeriod(comparison.previousPeriod)}",
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.testTag("profit.comparison.previous-period")
+        )
+        ProfitMetricComparisonContent(
+            label = "Omzet setelah diskon (sebelum retur)",
+            tag = "profit.comparison.metric.omzet",
+            value = comparison.omzet
+        )
+        HorizontalDivider()
+        ProfitMetricComparisonContent(
+            label = "Laba kotor",
+            tag = "profit.comparison.metric.gross-profit",
+            value = comparison.grossProfit
+        )
+        HorizontalDivider()
+        ProfitMetricComparisonContent(
+            label = "Estimasi laba operasional",
+            tag = "profit.comparison.metric.operating-profit",
+            value = comparison.estimatedOperatingProfit
+        )
+    }
+}
+
+@Composable
+private fun ProfitMetricComparisonContent(
+    label: String,
+    tag: String,
+    value: ProfitMetricComparison
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag(tag),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        FinancialMetricRow(
+            "Periode terpilih",
+            value.currentAmountRupiah?.let(::formatSignedRupiah) ?: "Belum dapat dihitung",
+            tag = "$tag.current"
+        )
+        FinancialMetricRow(
+            "Periode pembanding",
+            value.previousAmountRupiah?.let(::formatSignedRupiah) ?: "Belum dapat dihitung",
+            tag = "$tag.previous"
+        )
+        FinancialMetricRow(
+            "Selisih",
+            value.differenceRupiah?.let(::formatDeltaRupiah) ?: "Belum dapat dihitung",
+            tag = "$tag.difference"
+        )
+        Text(
+            value.growthPercent?.let { "Perubahan: ${formatSignedPercent(it)}" }
+                ?: comparisonStatusMessage(value.status),
+            style = MaterialTheme.typography.bodySmall,
+            color = when (value.status) {
+                ProfitMetricComparisonStatus.CURRENT_INCOMPLETE,
+                ProfitMetricComparisonStatus.PREVIOUS_INCOMPLETE,
+                ProfitMetricComparisonStatus.BOTH_INCOMPLETE -> MaterialTheme.colorScheme.error
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.testTag("$tag.status")
+        )
+    }
+}
+
+@Composable
+private fun ProductProfitabilityInsightsSection(
+    insights: ProductProfitabilityInsights,
+    selectedPeriod: SalesPeriodType
+) {
+    SectionCard(title = "Insight profitabilitas produk", tag = "profit.products.insights") {
+        Text(
+            "Berdasarkan periode ${selectedPeriod.label}. Peringkat laba dan margin hanya memakai produk dengan HPP historis lengkap.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        val hasAnyInsight = insights.highestGrossProfit != null ||
+            insights.lowestGrossMargin != null ||
+            insights.incompleteHppProducts.isNotEmpty() ||
+            insights.negativeGrossProfitProducts.isNotEmpty()
+        if (!hasAnyInsight) {
+            Text(
+                "Belum ada data produk dengan kelengkapan HPP yang cukup untuk insight laba dan margin.",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag("profit.insight.empty")
+            )
+        }
+        insights.highestGrossProfit?.let { product ->
+            Column(modifier = Modifier.testTag("profit.insight.highest-gross-profit")) {
+                Text("Kontribusi laba kotor tertinggi", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    "${product.productName}: ${formatSignedRupiah(product.grossProfitRupiah!!)}",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+        insights.lowestGrossMargin?.let { product ->
+            Column(modifier = Modifier.testTag("profit.insight.lowest-margin")) {
+                Text("Margin laba kotor terendah", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    "${product.productName}: ${product.grossMarginPercent?.let(::formatPercent) ?: "Belum tersedia"}",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+        Column(modifier = Modifier.testTag("profit.insight.incomplete-hpp")) {
+            Text("Produk dengan HPP belum lengkap", style = MaterialTheme.typography.labelLarge)
+            if (insights.incompleteHppProducts.isEmpty()) {
+                Text("Tidak ada produk dengan HPP parsial.", style = MaterialTheme.typography.bodySmall)
+            } else {
+                insights.incompleteHppProducts.forEach { product ->
+                    Text("${product.productName} — HPP sebagian", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Column(modifier = Modifier.testTag("profit.insight.negative-gross-profit")) {
+            Text("Produk dengan laba kotor negatif", style = MaterialTheme.typography.labelLarge)
+            if (insights.negativeGrossProfitProducts.isEmpty()) {
+                Text(
+                    "Tidak ada produk dengan laba kotor negatif pada data HPP lengkap.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            } else {
+                insights.negativeGrossProfitProducts.forEach { product ->
+                    Text(
+                        "${product.productName}: ${formatSignedRupiah(product.grossProfitRupiah!!)}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun comparisonStatusMessage(status: ProfitMetricComparisonStatus): String = when (status) {
+    ProfitMetricComparisonStatus.COMPARABLE -> "Perbandingan tersedia."
+    ProfitMetricComparisonStatus.ZERO_BASELINE_UNCHANGED ->
+        "Kedua nilai periode adalah Rp0; persentase perubahan tidak dapat dihitung."
+    ProfitMetricComparisonStatus.ZERO_BASELINE_WITH_ACTIVITY ->
+        "Persentase tidak dapat dihitung karena nilai periode pembanding Rp0."
+    ProfitMetricComparisonStatus.NON_POSITIVE_BASELINE ->
+        "Persentase tidak ditampilkan karena nilai periode pembanding tidak positif."
+    ProfitMetricComparisonStatus.CURRENT_INCOMPLETE ->
+        "Tidak dapat dibandingkan: HPP periode terpilih belum lengkap."
+    ProfitMetricComparisonStatus.PREVIOUS_INCOMPLETE ->
+        "Tidak dapat dibandingkan: HPP periode pembanding belum lengkap."
+    ProfitMetricComparisonStatus.BOTH_INCOMPLETE ->
+        "Tidak dapat dibandingkan: HPP kedua periode belum lengkap."
+    ProfitMetricComparisonStatus.CURRENT_NOT_APPLICABLE ->
+        "Laba tidak berlaku pada periode terpilih karena tidak ada aktivitas penjualan/retur."
+    ProfitMetricComparisonStatus.PREVIOUS_NOT_APPLICABLE ->
+        "Laba tidak berlaku pada periode pembanding karena tidak ada aktivitas penjualan/retur."
+    ProfitMetricComparisonStatus.BOTH_NOT_APPLICABLE ->
+        "Laba tidak berlaku pada kedua periode karena tidak ada aktivitas penjualan/retur."
+}
+
+private fun formatProfitPeriod(period: id.berkahtigaputeri.basicpos.domain.profit.model.ProfitPeriod): String {
+    val formatter = SimpleDateFormat("dd MMM yyyy HH:mm", Locale.forLanguageTag("id-ID"))
+    return "${formatter.format(Date(period.startInclusiveEpochMillis))} – " +
+        formatter.format(Date(period.endExclusiveEpochMillis - 1L))
+}
+
+private fun formatDeltaRupiah(value: Long): String = when {
+    value > 0L -> "+${formatSignedRupiah(value)}"
+    value < 0L -> formatSignedRupiah(value)
+    else -> formatSignedRupiah(0L)
+}
+
+private fun formatSignedPercent(value: BigDecimal): String {
+    val formatted = formatPercent(value)
+    return if (value.signum() > 0) "+$formatted" else formatted
 }
 
 @Composable

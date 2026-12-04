@@ -25,6 +25,7 @@ class ProfitCalculatorPeriodReturnsTest {
         )
 
         assertEquals(750L, result.netSalesRupiah)
+        assertEquals(1_000L, result.salesGrowthOmzetRupiah)
         assertEquals(300L, result.knownCogsRupiah)
         assertEquals(100L, result.returnCostReversalRupiah)
         assertEquals(250L, result.salesReturnRupiah)
@@ -44,6 +45,7 @@ class ProfitCalculatorPeriodReturnsTest {
         )
 
         assertEquals(750L, result.netSalesRupiah)
+        assertEquals(1_000L, result.salesGrowthOmzetRupiah)
         assertEquals(400L, result.knownCogsRupiah)
         assertEquals(0L, result.returnCostReversalRupiah)
         assertEquals(350L, result.grossProfitRupiah)
@@ -60,6 +62,7 @@ class ProfitCalculatorPeriodReturnsTest {
         )
 
         assertEquals(ProfitCalculationStatus.RETURNS_ONLY, result.status)
+        assertEquals(0L, result.salesGrowthOmzetRupiah)
         assertEquals(-500L, result.netSalesRupiah)
         assertEquals(-200L, result.knownCogsRupiah)
         assertEquals(-300L, result.grossProfitRupiah)

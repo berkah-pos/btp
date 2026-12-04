@@ -7,6 +7,8 @@ import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodCalculator
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationStatus
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitIntelligenceSnapshot
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitGrowthComparison
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitabilityInsights
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitPeriod
 import id.berkahtigaputeri.basicpos.domain.profit.usecase.ProfitIntelligenceUseCases
 import java.util.Calendar
@@ -32,11 +34,15 @@ sealed interface ProfitIntelligenceUiState {
     data object Loading : ProfitIntelligenceUiState
 
     data class Available(
-        val snapshot: ProfitIntelligenceSnapshot
+        val snapshot: ProfitIntelligenceSnapshot,
+        val comparison: ProfitGrowthComparison? = null,
+        val productInsights: ProductProfitabilityInsights = ProductProfitabilityInsights()
     ) : ProfitIntelligenceUiState
 
     data class Empty(
-        val snapshot: ProfitIntelligenceSnapshot
+        val snapshot: ProfitIntelligenceSnapshot,
+        val comparison: ProfitGrowthComparison? = null,
+        val productInsights: ProductProfitabilityInsights = ProductProfitabilityInsights()
     ) : ProfitIntelligenceUiState
 
     data class Error(
@@ -70,23 +76,27 @@ class ProfitIntelligenceViewModel(
         // This is the selected current-period summary, not a current-vs-previous comparison.
         // Always include the full current month/week/day through now; comparison cutoffs remain
         // isolated in BuildComparableProfitPeriods.
+        val timeZone = timeZoneProvider()
         val period = ProfitPeriod(
             startInclusiveEpochMillis = SalesPeriodCalculator.startOfPeriod(
                 periodType = periodType,
                 epochMillis = nowEpochMillis,
-                timeZone = timeZoneProvider()
+                timeZone = timeZone
             ),
             endExclusiveEpochMillis = Math.addExact(nowEpochMillis, 1L)
         )
-
-        useCases.observe(period)
-            .map<ProfitIntelligenceSnapshot, ProfitIntelligenceUiState> { snapshot ->
-                if (snapshot.summary.status == ProfitCalculationStatus.NO_SALES) {
-                    ProfitIntelligenceUiState.Empty(snapshot)
-                } else {
-                    ProfitIntelligenceUiState.Available(snapshot)
-                }
+        combine(
+            useCases.observe(period),
+            useCases.getComparableProfitIntelligence(periodType, nowEpochMillis, timeZone)
+        ) { snapshot, comparableSnapshot ->
+            val profitGrowth = useCases.calculateProfitGrowthComparison(comparableSnapshot)
+            val productInsights = useCases.calculateProductProfitabilityInsights(snapshot.products)
+            if (snapshot.summary.status == ProfitCalculationStatus.NO_SALES) {
+                ProfitIntelligenceUiState.Empty(snapshot, profitGrowth, productInsights)
+            } else {
+                ProfitIntelligenceUiState.Available(snapshot, profitGrowth, productInsights)
             }
+        }
             .catch {
                 emit(
                     ProfitIntelligenceUiState.Error(

@@ -183,6 +183,7 @@ class ProfitCalculatorTest {
             operatingExpenses = emptyList()
         ))
         assertEquals(8_999L, result.netSalesRupiah)
+        assertEquals(8_999L, result.salesGrowthOmzetRupiah)
         assertEquals(1_001L, result.resolvedLines.sumOf { 5_000L - it.netSalesRupiah })
     }
 

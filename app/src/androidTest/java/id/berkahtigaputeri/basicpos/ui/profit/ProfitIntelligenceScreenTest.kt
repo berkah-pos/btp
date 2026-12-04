@@ -24,7 +24,13 @@ import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitExpenseSummary
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitIntelligenceSnapshot
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitPeriod
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitSummary
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitability
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitTrendPoint
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitabilityInsights
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitabilityStatus
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitGrowthComparison
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitMetricComparison
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitMetricComparisonStatus
 import java.math.BigDecimal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -271,6 +277,165 @@ class ProfitIntelligenceScreenTest {
 
         composeRule.onNodeWithTag("profit.data-source").assertIsDisplayed()
         composeRule.onNodeWithTag("profit.period.selector").assertIsDisplayed()
+    }
+
+    @Test
+    fun equivalentPeriodComparisonKeepsSalesAndProfitMetricsDistinct() {
+        val comparison = ProfitGrowthComparison(
+            currentPeriod = ProfitPeriod(1_801_209_600_000L, 1_801_296_000_000L),
+            previousPeriod = ProfitPeriod(1_801_123_200_000L, 1_801_209_600_000L),
+            omzet = ProfitMetricComparison(
+                12_000L, 10_000L, 2_000L, BigDecimal("20.00"),
+                ProfitMetricComparisonStatus.COMPARABLE
+            ),
+            grossProfit = ProfitMetricComparison(
+                3_000L, 2_500L, 500L, BigDecimal("20.00"),
+                ProfitMetricComparisonStatus.COMPARABLE
+            ),
+            estimatedOperatingProfit = ProfitMetricComparison(
+                2_000L, 1_500L, 500L, BigDecimal("33.33"),
+                ProfitMetricComparisonStatus.COMPARABLE
+            )
+        )
+        composeRule.setContent {
+            MaterialTheme {
+                ProfitIntelligenceScreen(
+                    state = ProfitIntelligenceUiState.Available(
+                        snapshot = partialSnapshot(),
+                        comparison = comparison
+                    ),
+                    selectedPeriod = SalesPeriodType.MONTHLY,
+                    onPeriodSelected = {},
+                    onOpenFinance = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag("profit.screen")
+            .performScrollToNode(hasTestTag("profit.comparison"))
+        composeRule.onNodeWithTag("profit.comparison").assertIsDisplayed()
+        composeRule.onNodeWithTag("profit.comparison.metric.omzet").assertIsDisplayed()
+        composeRule.onNodeWithTag("profit.comparison.metric.gross-profit").assertIsDisplayed()
+        composeRule.onNodeWithTag("profit.comparison.metric.operating-profit").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Perubahan: +20,00%").assertCountEquals(2)
+        composeRule.onAllNodesWithText("Perubahan: +33,33%").assertCountEquals(1)
+    }
+
+    @Test
+    fun incompleteProfitComparisonNeverDisplaysAFalseGrowthRate() {
+        val comparison = ProfitGrowthComparison(
+            currentPeriod = ProfitPeriod(1_801_209_600_000L, 1_801_296_000_000L),
+            previousPeriod = ProfitPeriod(1_801_123_200_000L, 1_801_209_600_000L),
+            omzet = ProfitMetricComparison(
+                12_000L, 10_000L, 2_000L, BigDecimal("20.00"),
+                ProfitMetricComparisonStatus.COMPARABLE
+            ),
+            grossProfit = ProfitMetricComparison(
+                null, 2_500L, null, null,
+                ProfitMetricComparisonStatus.CURRENT_INCOMPLETE
+            ),
+            estimatedOperatingProfit = ProfitMetricComparison(
+                null, 1_500L, null, null,
+                ProfitMetricComparisonStatus.CURRENT_INCOMPLETE
+            )
+        )
+        composeRule.setContent {
+            MaterialTheme {
+                ProfitIntelligenceScreen(
+                    state = ProfitIntelligenceUiState.Available(
+                        snapshot = partialSnapshot(),
+                        comparison = comparison
+                    ),
+                    selectedPeriod = SalesPeriodType.MONTHLY,
+                    onPeriodSelected = {},
+                    onOpenFinance = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag("profit.screen")
+            .performScrollToNode(hasTestTag("profit.comparison.metric.gross-profit"))
+        composeRule.onAllNodesWithText("Tidak dapat dibandingkan: HPP periode terpilih belum lengkap.")
+            .assertCountEquals(2)
+        composeRule.onAllNodesWithText("Perubahan: +20,00%").assertCountEquals(1)
+        composeRule.onNodeWithTag("profit.comparison.metric.gross-profit.difference")
+            .assertTextEquals("Belum dapat dihitung")
+    }
+
+    @Test
+    fun productInsightsUseCompleteHppForProfitAndMarginRankingsOnly() {
+        val products = listOf(
+            ProductProfitability(
+                rank = 1, productId = 1L, productName = "Produk Alpha",
+                netSalesRupiah = 4_000L, knownCogsRupiah = 1_000L,
+                partialGrossProfitRupiah = 3_000L, grossProfitRupiah = 3_000L,
+                grossMarginPercent = BigDecimal("75.00"), status = ProductProfitabilityStatus.COMPLETE
+            ),
+            ProductProfitability(
+                rank = 2, productId = 2L, productName = "Produk Beta",
+                netSalesRupiah = 3_000L, knownCogsRupiah = 2_700L,
+                partialGrossProfitRupiah = 300L, grossProfitRupiah = 300L,
+                grossMarginPercent = BigDecimal("10.00"), status = ProductProfitabilityStatus.COMPLETE
+            ),
+            ProductProfitability(
+                rank = 3, productId = 3L, productName = "Produk Gamma",
+                netSalesRupiah = 2_000L, knownCogsRupiah = 2_500L,
+                partialGrossProfitRupiah = -500L, grossProfitRupiah = -500L,
+                grossMarginPercent = BigDecimal("-25.00"), status = ProductProfitabilityStatus.COMPLETE
+            ),
+            ProductProfitability(
+                rank = 0, productId = 4L, productName = "Produk Delta",
+                netSalesRupiah = 1_000L, knownCogsRupiah = 800L,
+                partialGrossProfitRupiah = 200L, grossProfitRupiah = null,
+                grossMarginPercent = null, status = ProductProfitabilityStatus.PARTIAL
+            )
+        )
+        val base = partialSnapshot()
+        val coverage = base.summary.hppCoverage.copy(
+            eligibleNetSalesRupiah = 10_000L,
+            knownHppNetSalesRupiah = 7_000L,
+            knownLineCount = 3,
+            unknownLineCount = 1
+        )
+        val snapshot = base.copy(
+            summary = base.summary.copy(
+                knownCogsRupiah = 7_000L,
+                partialGrossProfitRupiah = 3_000L,
+                hppCoverage = coverage
+            ),
+            products = products,
+            trend = base.trend.map {
+                it.copy(knownCogsRupiah = 7_000L, partialGrossProfitRupiah = 3_000L, hppCoverage = coverage)
+            },
+            unattributedNetSalesRupiah = 0L,
+            unattributedKnownCogsRupiah = 0L
+        )
+        val insights = ProductProfitabilityInsights(
+            highestGrossProfit = products[0],
+            lowestGrossMargin = products[2],
+            incompleteHppProducts = listOf(products[3]),
+            negativeGrossProfitProducts = listOf(products[2])
+        )
+        composeRule.setContent {
+            MaterialTheme {
+                ProfitIntelligenceScreen(
+                    state = ProfitIntelligenceUiState.Available(
+                        snapshot = snapshot,
+                        productInsights = insights
+                    ),
+                    selectedPeriod = SalesPeriodType.MONTHLY,
+                    onPeriodSelected = {},
+                    onOpenFinance = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag("profit.screen")
+            .performScrollToNode(hasTestTag("profit.products.insights"))
+        composeRule.onNodeWithTag("profit.insight.highest-gross-profit").assertIsDisplayed()
+        composeRule.onNodeWithText("Produk Alpha: Rp 3.000").assertIsDisplayed()
+        composeRule.onNodeWithTag("profit.insight.lowest-margin").assertIsDisplayed()
+        composeRule.onNodeWithText("Produk Gamma: -25,00%").assertIsDisplayed()
+        composeRule.onNodeWithText("Produk Delta — HPP sebagian").assertIsDisplayed()
+        composeRule.onNodeWithText("Produk Gamma: −Rp 500").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("profit.forecast").assertCountEquals(0)
     }
 
     private fun partialSnapshot(): ProfitIntelligenceSnapshot {

@@ -181,6 +181,8 @@ data class ProfitSummary(
     val hppCoverage: HppCoverage,
     val resolvedLines: List<ResolvedProfitLine>,
     val salesReturnRupiah: Long = 0L,
+    /** Canonical Sales Growth turnover: committed checkout subtotal less discount, before returns. */
+    val salesGrowthOmzetRupiah: Long = Math.addExact(netSalesRupiah, salesReturnRupiah),
     val returnCostReversalRupiah: Long = 0L,
     /** Quantity from restocked return rows whose historical cost reversal is unknown. */
     val unknownReturnCostQuantity: Long = 0L,
@@ -205,6 +207,44 @@ data class ProductProfitability(
     val status: ProductProfitabilityStatus,
     val salesReturnRupiah: Long = 0L,
     val returnCostReversalRupiah: Long = 0L
+)
+
+enum class ProfitMetricComparisonStatus {
+    COMPARABLE,
+    ZERO_BASELINE_UNCHANGED,
+    ZERO_BASELINE_WITH_ACTIVITY,
+    NON_POSITIVE_BASELINE,
+    CURRENT_INCOMPLETE,
+    PREVIOUS_INCOMPLETE,
+    BOTH_INCOMPLETE,
+    CURRENT_NOT_APPLICABLE,
+    PREVIOUS_NOT_APPLICABLE,
+    BOTH_NOT_APPLICABLE
+}
+
+/** A comparison value is null when the underlying period is incomplete or not applicable. */
+data class ProfitMetricComparison(
+    val currentAmountRupiah: Long?,
+    val previousAmountRupiah: Long?,
+    val differenceRupiah: Long?,
+    val growthPercent: BigDecimal?,
+    val status: ProfitMetricComparisonStatus
+)
+
+data class ProfitGrowthComparison(
+    val currentPeriod: ProfitPeriod,
+    val previousPeriod: ProfitPeriod,
+    val omzet: ProfitMetricComparison,
+    val grossProfit: ProfitMetricComparison,
+    val estimatedOperatingProfit: ProfitMetricComparison
+)
+
+/** Product facts are derived only from the selected-period profitability results. */
+data class ProductProfitabilityInsights(
+    val highestGrossProfit: ProductProfitability? = null,
+    val lowestGrossMargin: ProductProfitability? = null,
+    val incompleteHppProducts: List<ProductProfitability> = emptyList(),
+    val negativeGrossProfitProducts: List<ProductProfitability> = emptyList()
 )
 
 data class ExpenseValidationResult(val errors: List<String>) {
