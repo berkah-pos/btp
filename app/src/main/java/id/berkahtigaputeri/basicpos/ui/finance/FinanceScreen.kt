@@ -74,7 +74,7 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
         topBar = { BerkahPosTopAppBar(pageTitle = "Laporan laba-rugi") }
     ) { innerPadding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
+            modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp).testTag("finance.screen.list"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
@@ -552,7 +552,7 @@ private fun FinanceRow(
             fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Normal
         )
         Text(
-            Rupiah.from(value).formatIdr(),
+            formatSignedRupiah(value),
             style = if (emphasized) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
             fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Normal,
             color = when {
@@ -562,4 +562,15 @@ private fun FinanceRow(
             }
         )
     }
+}
+
+
+/**
+ * Profit-and-loss rows are signed presentation values; the Rupiah value object
+ * intentionally accepts only non-negative monetary amounts.
+ */
+private fun formatSignedRupiah(value: Long): String {
+    val sign = if (value < 0L) "−" else ""
+    val magnitude = if (value < 0L) Math.negateExact(value) else value
+    return sign + Rupiah.from(magnitude).formatIdr()
 }
