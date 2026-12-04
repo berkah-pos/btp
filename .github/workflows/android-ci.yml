@@ -663,24 +663,27 @@ jobs:
             app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/5.json \
             app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/6.json
           git diff --cached --check
-          STAGED_PATHS="$(git diff --cached --name-only | sort)"
-          EXPECTED_PATHS="$(printf '%s\n' \
-            app/schemas/README.md \
-            app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/5.json \
-            app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/6.json | sort)"
-          if [[ "$STAGED_PATHS" != "$EXPECTED_PATHS" ]]; then
-            echo "Refusing unexpected paths in Room schema commit: $STAGED_PATHS"
-            exit 1
-          fi
           SCHEMA_CHANGED=false
-          if ! git diff --cached --quiet; then
+          if git diff --cached --quiet; then
+            # The authenticated artifact checks above still ran. An empty index means
+            # the branch already contains byte-identical schema JSON and README content.
+            echo "Authentic Room v5 and v6 schemas already match the verified KSP artifacts; no commit is required."
+          else
+            STAGED_PATHS="$(git diff --cached --name-only | sort)"
+            EXPECTED_PATHS="$(printf '%s\n' \
+              app/schemas/README.md \
+              app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/5.json \
+              app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/6.json | sort)"
+            if [[ "$STAGED_PATHS" != "$EXPECTED_PATHS" ]]; then
+              echo "Refusing unexpected paths in Room schema commit:"
+              printf '%s\n' "$STAGED_PATHS"
+              exit 1
+            fi
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -m "build: add authentic Room v5 and v6 schema baselines"
             git push origin "HEAD:$TARGET_BRANCH"
             SCHEMA_CHANGED=true
-          else
-            echo "Authentic Room v5 and v6 schemas are already committed."
           fi
 
           # GITHUB_TOKEN pushes do not reliably start pull_request workflows.
