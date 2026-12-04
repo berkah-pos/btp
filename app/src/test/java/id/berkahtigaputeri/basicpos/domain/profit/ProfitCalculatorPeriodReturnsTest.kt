@@ -101,10 +101,33 @@ class ProfitCalculatorPeriodReturnsTest {
         )
     )
 
+    @Test
+    fun nonRestockedReturnStillExposesUnknownSourceHpp() {
+        val result = calculator.calculate(
+            ProfitCalculationInput(
+                sales = emptyList(),
+                operatingExpenses = emptyList(),
+                returns = listOf(
+                    returnItem(
+                        sales = 500L,
+                        cost = 0L,
+                        restocked = false,
+                        sourceHppKnown = false
+                    )
+                )
+            )
+        )
+
+        assertEquals(ProfitCalculationStatus.PARTIAL, result.status)
+        assertEquals(1L, result.unknownReturnSourceHppQuantity)
+        assertNull(result.grossProfitRupiah)
+    }
+
     private fun returnItem(
         sales: Long,
         cost: Long?,
-        restocked: Boolean
+        restocked: Boolean,
+        sourceHppKnown: Boolean = true
     ) = ProfitReturnInput(
         returnItemId = 21L,
         sourceTransactionId = 11L,
@@ -114,6 +137,7 @@ class ProfitCalculatorPeriodReturnsTest {
         quantity = 1L,
         salesReversalRupiah = sales,
         costReversalRupiah = cost,
-        restocked = restocked
+        restocked = restocked,
+        sourceHppKnown = sourceHppKnown
     )
 }
