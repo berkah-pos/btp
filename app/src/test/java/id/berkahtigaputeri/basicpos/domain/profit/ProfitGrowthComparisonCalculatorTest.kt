@@ -126,6 +126,7 @@ class ProfitGrowthComparisonCalculatorTest {
             grossProfit = 4_500L,
             operatingProfit = 2_500L
         ).copy(
+            status = ProfitCalculationStatus.PARTIAL,
             inventoryLossFacts = null,
             estimatedOperatingProfitRupiah = 2_500L
         )
