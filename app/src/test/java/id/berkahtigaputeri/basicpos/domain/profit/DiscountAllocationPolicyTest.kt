@@ -34,6 +34,15 @@ class DiscountAllocationPolicyTest {
     }
 
     @Test
+    fun allocationSupportsLargestLongRupiahDiscount() {
+        val allocation = DiscountAllocationPolicy.allocate(
+            Long.MAX_VALUE,
+            listOf(DiscountAllocationBase(1L, Long.MAX_VALUE))
+        )
+        assertEquals(Long.MAX_VALUE, allocation.getValue(1L))
+    }
+
+    @Test
     fun discountAboveEligibleLineValueIsRejected() {
         assertThrows(IllegalArgumentException::class.java) {
             DiscountAllocationPolicy.allocate(11L, listOf(DiscountAllocationBase(1L, 10L)))

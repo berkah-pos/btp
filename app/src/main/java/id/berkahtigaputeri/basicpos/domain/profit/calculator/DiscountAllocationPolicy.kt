@@ -38,14 +38,27 @@ object DiscountAllocationPolicy {
         }
         val result = shares.associate { it.id to it.floor }.toMutableMap()
         val floorTotal = shares.fold(ZERO) { sum, share -> sum.add(share.floor) }
-        val remaining = totalDiscount.subtract(floorTotal).intValueExact()
+        val remainingValue = totalDiscount.subtract(floorTotal)
+        // The largest-remainder residual is strictly less than the number of lines.
+        // Check the bound before converting through the API-24-compatible Number method.
+        check(
+            remainingValue.signum() >= 0 &&
+                remainingValue < BigInteger.valueOf(lines.size.toLong())
+        ) { "Sisa alokasi diskon berada di luar rentang yang diharapkan." }
+        val remaining = remainingValue.toInt()
         shares.sortedWith(compareByDescending<Share> { it.remainder }.thenBy { it.id })
             .take(remaining)
             .forEach { share -> result[share.id] = result.getValue(share.id).add(BigInteger.ONE) }
 
         val reconciled = result.values.fold(ZERO) { sum, amount -> sum.add(amount) }
         check(reconciled == totalDiscount) { "Alokasi diskon tidak merekonsiliasi nilai header." }
-        return result.mapValues { (_, value) -> value.longValueExact() }
+        return result.mapValues { (_, value) ->
+            // Each allocation is non-negative and bounded by the Long input discount.
+            check(value.signum() >= 0 && value <= totalDiscount) {
+                "Nilai alokasi diskon berada di luar rentang Rupiah."
+            }
+            value.toLong()
+        }
     }
 
     fun resolve(
