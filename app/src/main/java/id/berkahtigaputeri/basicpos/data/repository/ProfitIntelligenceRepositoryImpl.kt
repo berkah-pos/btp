@@ -173,7 +173,8 @@ class ProfitIntelligenceRepositoryImpl(
         quantity = quantity,
         salesReversalRupiah = salesReversalRupiah,
         costReversalRupiah = costReversalRupiah,
-        restocked = restocked
+        restocked = restocked,
+        sourceHppKnown = sourceHppKnown
     )
 
     private fun ProfitExpenseProjection.toDomain() = ProfitOperatingExpenseInput(
