@@ -79,6 +79,7 @@ data class ProfitSaleLineProjection(
 data class ProfitReturnProjection(
     val returnItemId: Long,
     val returnId: Long,
+    val returnCreatedAtEpochMillis: Long,
     val sourceTransactionId: Long,
     val sourceTransactionItemId: Long,
     val productId: Long?,
@@ -93,7 +94,8 @@ data class ProfitReturnProjection(
 data class ProfitExpenseProjection(
     val id: Long,
     val category: String,
-    val amountRupiah: Long
+    val amountRupiah: Long,
+    val incurredAtEpochMillis: Long
 )
 
 @Dao
@@ -470,6 +472,7 @@ interface PosDao {
         SELECT
             sri.id AS returnItemId,
             sr.id AS returnId,
+            sr.createdAtEpochMillis AS returnCreatedAtEpochMillis,
             sr.sourceTransactionId AS sourceTransactionId,
             sri.sourceTransactionItemId AS sourceTransactionItemId,
             sri.productId AS productId,
@@ -492,7 +495,7 @@ interface PosDao {
 
     @Query(
         """
-        SELECT id, category, amountRupiah
+        SELECT id, category, amountRupiah, incurredAtEpochMillis
         FROM operating_expenses
         WHERE incurredAtEpochMillis >= :startInclusive
           AND incurredAtEpochMillis < :endExclusive
