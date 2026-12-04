@@ -7,7 +7,7 @@
 **Implementation branch:** `feat/profit-intelligence-phase-5-main`  
 **Previously validated pre-correction commit:** `57470ee9cb634a94527377627bb0b675d7ec1e75`  
 **Report date:** 4 December 2026  
-**Status:** BLOCKED — the active-period refresh correction is implemented on the PR branch; current-head CI and regression results are pending. Not merged to `main`.
+**Status:** BLOCKED — Phase 5 refresh and Room v5/v6 schema files are present; current-head CI/instrumentation revalidation after the idempotent baseline-job fix is running. Not merged to `main`.
 
 ---
 
@@ -192,13 +192,44 @@ Three regression tests were added:
 2. Advances the injected local clock over midnight and verifies that the daily period moves to the new business date.
 3. Verifies that a March 31 monthly summary extends through the current time rather than stopping at the prior-month comparison clamp.
 
-**Current source head:** `01618db466cfb35a44b15d2148b09d62e409381d`.
+The initial current-head check above was superseded by the subsequent Room schema artifact/commit reconciliation described in section 4.2. Its run IDs are retained as historical evidence only.
 
-**Current-head CI (pending at report update):**
-- [Android CI current-head run](https://github.com/berkah-pos/btp/actions/runs/47306007046)
-- [POS / Room instrumentation current-head run](https://github.com/berkah-pos/btp/actions/runs/47306007029)
+## 4.2 Room schema baseline commit-job reconciliation
 
-The older CI runs #380 and #261 document the pre-correction source only. They do not satisfy revalidation of this correction. Update this section with exact pass/fail totals and log evidence after both current-head workflows finish.
+The two screenshots supplied during the final review showed the schema artifact extraction and KSP/schema contract checks succeeding, followed by this job failure:
+
+`Refusing unexpected paths in Room schema commit:`
+
+The complete Android CI #402 job log establishes the exact cause:
+- The v5 ZIP SHA-256 and KSP manifest matched.
+- Room v5 and v6 JSON passed version, identity-hash, 11-entity, and migration-6 column checks.
+- The workflow copied the generated v5/v6 JSON and README into the checkout. Those three files were already byte-identical to the verified artifact/current README on the branch.
+- `git diff --cached --name-only` was therefore empty.
+- The script compared that legitimate empty list to the three-path allowlist before checking whether there was anything to commit. It rejected a valid no-op.
+
+**Fix committed:** `dfdb950a673dc13b27acdd042ec82b78ef6128fc`.
+
+The baseline job now:
+1. Continues to require artifact provenance, SHA-256, exact KSP manifest, Room version/hash/entity/column validation before staging.
+2. Treats an empty staged index as a successful idempotent no-op: the committed schemas already match the freshly verified artifacts.
+3. Applies the exact three-file allowlist only when a staged change exists. Unexpected staged paths still fail closed.
+4. Creates a new schema commit and dispatches post-commit workflows only when schema files actually changed.
+
+The v5/v6 schema files are present in the current PR tree:
+- `5.json`: Room database version 5; identity hash `8588b238c67cbf373da89df6ebf5721d`.
+- `6.json`: Room database version 6; identity hash `02f68a4418fcb2277ea0db9800353d04`.
+- Both contain the same 11 expected Room entities. The v6 operating-expense description and audit timestamps are nullable as required.
+
+**Current-head revalidation after the no-op fix:**
+- [CI Admission #227](https://github.com/berkah-pos/btp/actions/runs/47324415603) — SUCCESS.
+- [Android CI #403](https://github.com/berkah-pos/btp/actions/runs/47324415615) — RUNNING at report update.
+- [POS / Room instrumentation #279](https://github.com/berkah-pos/btp/actions/runs/47324415599) — RUNNING at report update.
+
+Diagnostic evidence from the preceding head:
+- Android CI #402: the unit tests/lint/debug build quality job passed; only the baseline job's incorrect empty-index rejection failed.
+- POS / Room instrumentation #278: **69/69 passed**, but this was the preceding head, not the current acceptance head.
+
+The current-head #403 and #279 runs are the acceptance gates. Do not treat earlier-head successes as substitutes for those results.
 
 ## 5. Constraints and regression boundaries
 
@@ -218,16 +249,18 @@ Verified by the PR file diff and successful gates:
 - PR: [#45 — Profit Intelligence Phase 5 UI](https://github.com/berkah-pos/btp/pull/45)
 - Target: `main`
 - Branch: `feat/profit-intelligence-phase-5-main`
-- Latest refresh-correction head: `c2e9266cf534380cec5b58fc7cf912c0ef924233`
-- Android CI #389: **PENDING current-head revalidation**
-- POS/Room instrumentation #265: **PENDING current-head revalidation**
-- Earlier CI #380 / #261 passed only on the pre-correction implementation.
+- Latest branch head: `dfdb950a673dc13b27acdd042ec82b78ef6128fc`
+- CI Admission #227: **SUCCESS**
+- Android CI #403: **RUNNING at report update**
+- POS/Room instrumentation #279: **RUNNING at report update**
+- Prior Android CI #402: quality job **SUCCESS**; schema no-op allowlist check **FAILED**, fixed by the latest head.
+- Prior POS/Room instrumentation #278: **69/69 SUCCESS** on the previous head.
 - `main`: **unchanged by this work**
-- PR #45: **not merged**
+- PR #45: **open, not merged**
 - Release signing/publication/deployment: **not performed**
 
-Phase 5 refresh logic and its regression tests are implemented on the PR branch, but acceptance remains blocked until Android CI #389 and POS/Room instrumentation #265 pass on the corrected head. The independent Phase 2 Room schema-baseline gap must also be closed before Phases 0–5 can be declared complete. PR #45 remains open and unmerged; this report does not authorize merge or release.
+Phase 5 refresh logic is validated on earlier heads, and authentic Room v5/v6 schema exports are present and verified in the PR tree. Final acceptance is still blocked until Android CI #403 and POS/Room instrumentation #279 both pass on the same current head. Phases 0–5 must not be declared complete before that condition is met and the remaining integration criteria are independently reviewed.
 
 ---
 
-**Final phase status: BLOCKED — current-head retesting pending.**
+**Final phase status: BLOCKED — current-head CI/instrumentation revalidation running.**
