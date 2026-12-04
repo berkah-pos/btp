@@ -402,6 +402,24 @@ class ProfitCalculatorTest {
     }
 
     @Test
+    fun explicitZeroInventoryLossRecordDoesNotBlockOperatingProfit() {
+        val facts = InventoryLossFacts(
+            inventoryLossRupiah = 0L,
+            knownInventoryLossRecordCount = 1L,
+            unknownInventoryLossQuantity = 0L
+        )
+        val result = calculator.calculate(input(
+            lines = listOf(line(id = 1, total = 10_000L, cost = 4_000L)),
+            expenses = listOf(ProfitOperatingExpenseInput("SEWA", 1_000L))
+        ).copy(inventoryLossFacts = facts))
+
+        assertEquals(ProfitCalculationStatus.COMPLETE, result.status)
+        assertEquals(facts, result.inventoryLossFacts)
+        assertEquals(6_000L, result.grossProfitRupiah)
+        assertEquals(5_000L, result.estimatedOperatingProfitRupiah)
+    }
+
+    @Test
     fun incompleteInventoryLossPreservesGrossProfitButWithholdsOperatingResult() {
         val facts = InventoryLossFacts(
             inventoryLossRupiah = 1_250L,

@@ -121,7 +121,7 @@ class ProfitCalculator(
         val grossProfit = partialGrossProfit.takeIf { hppComplete }
         val grossMargin = grossProfit?.let { percentage(it, netSales) }
         // Finance/P&L treats a no-sales period as zero gross profit. Keep the public
-        // gross-profit/turnover fields absent for NO_SALES, but do not hide recorded
+        // gross-profit and margin fields absent for NO_SALES, but do not hide recorded
         // operating expenses or known inventory losses from its qualified result.
         val operatingProfit = if (hppComplete && inventoryLossComplete) {
             val knownInventoryLoss = checkNotNull(inventoryLossFacts).inventoryLossRupiah

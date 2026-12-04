@@ -23,10 +23,10 @@ class ProfitCalculatorPeriodReturnsTest {
                 operatingExpenses = emptyList(),
                 returns = listOf(returnItem(sales = 250L, cost = 100L, restocked = true)),
                 inventoryLossFacts = InventoryLossFacts(
-                                    inventoryLossRupiah = 0L,
-                                    knownInventoryLossRecordCount = 0L,
-                                    unknownInventoryLossQuantity = 0L
-                                )
+                    inventoryLossRupiah = 0L,
+                    knownInventoryLossRecordCount = 0L,
+                    unknownInventoryLossQuantity = 0L
+                )
             )
         )
 
@@ -48,10 +48,10 @@ class ProfitCalculatorPeriodReturnsTest {
                 operatingExpenses = emptyList(),
                 returns = listOf(returnItem(sales = 250L, cost = 0L, restocked = false)),
                 inventoryLossFacts = InventoryLossFacts(
-                                    inventoryLossRupiah = 0L,
-                                    knownInventoryLossRecordCount = 0L,
-                                    unknownInventoryLossQuantity = 0L
-                                )
+                    inventoryLossRupiah = 0L,
+                    knownInventoryLossRecordCount = 0L,
+                    unknownInventoryLossQuantity = 0L
+                )
             )
         )
 
@@ -70,10 +70,10 @@ class ProfitCalculatorPeriodReturnsTest {
                 operatingExpenses = emptyList(),
                 returns = listOf(returnItem(sales = 500L, cost = 200L, restocked = true)),
                 inventoryLossFacts = InventoryLossFacts(
-                                    inventoryLossRupiah = 0L,
-                                    knownInventoryLossRecordCount = 0L,
-                                    unknownInventoryLossQuantity = 0L
-                                )
+                    inventoryLossRupiah = 0L,
+                    knownInventoryLossRecordCount = 0L,
+                    unknownInventoryLossQuantity = 0L
+                )
             )
         )
 
@@ -94,10 +94,10 @@ class ProfitCalculatorPeriodReturnsTest {
                 operatingExpenses = emptyList(),
                 returns = listOf(returnItem(sales = 500L, cost = null, restocked = true)),
                 inventoryLossFacts = InventoryLossFacts(
-                                    inventoryLossRupiah = 0L,
-                                    knownInventoryLossRecordCount = 0L,
-                                    unknownInventoryLossQuantity = 0L
-                                )
+                    inventoryLossRupiah = 0L,
+                    knownInventoryLossRecordCount = 0L,
+                    unknownInventoryLossQuantity = 0L
+                )
             )
         )
 
@@ -140,10 +140,10 @@ class ProfitCalculatorPeriodReturnsTest {
                     )
                 ),
                 inventoryLossFacts = InventoryLossFacts(
-                                    inventoryLossRupiah = 0L,
-                                    knownInventoryLossRecordCount = 0L,
-                                    unknownInventoryLossQuantity = 0L
-                                )
+                    inventoryLossRupiah = 0L,
+                    knownInventoryLossRecordCount = 0L,
+                    unknownInventoryLossQuantity = 0L
+                )
             )
         )
 
