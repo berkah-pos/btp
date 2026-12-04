@@ -60,6 +60,41 @@ class ProfitIntelligenceScreenTest {
         composeRule.onNodeWithText("Rp 3.000").assertDoesNotExist()
     }
 
+
+    @Test
+    fun unknownHistoricalHppOnReturnsIsNotMislabelledAsNotApplicable() {
+        val source = partialSnapshot()
+        val notApplicableCoverage = HppCoverage(
+            status = HppCoverageStatus.NOT_APPLICABLE,
+            coveragePercent = null,
+            eligibleNetSalesRupiah = 0L,
+            knownHppNetSalesRupiah = 0L,
+            knownLineCount = 0,
+            unknownLineCount = 0
+        )
+        val returnsWithUnknownHpp = source.copy(
+            summary = source.summary.copy(hppCoverage = notApplicableCoverage),
+            trend = source.trend.map { it.copy(hppCoverage = notApplicableCoverage) }
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                ProfitIntelligenceScreen(
+                    state = ProfitIntelligenceUiState.Available(returnsWithUnknownHpp),
+                    selectedPeriod = SalesPeriodType.MONTHLY,
+                    onPeriodSelected = {},
+                    onOpenFinance = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("profit.screen")
+            .performScrollToNode(hasTestTag("profit.hpp.warning"))
+        composeRule.onNodeWithTag("profit.hpp.warning").assertIsDisplayed()
+        composeRule.onNodeWithText("HPP sebagian").assertIsDisplayed()
+        composeRule.onNodeWithTag("profit.hpp.not-applicable").assertDoesNotExist()
+    }
+
     @Test
     fun noTransactionsHasAnExplicitEmptyStateWithoutSampleStatistics() {
         composeRule.setContent {

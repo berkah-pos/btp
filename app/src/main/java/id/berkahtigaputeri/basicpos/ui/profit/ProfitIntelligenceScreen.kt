@@ -217,13 +217,17 @@ private fun LazyListScope.profitContent(
         FinancialOverview(snapshot.summary)
     }
     item {
-        HppCompletenessCard(snapshot.summary.hppCoverage)
+        HppCompletenessCard(snapshot.summary)
     }
     item {
         ProfitTrendSection(snapshot.trend)
     }
     item {
-        ProductProfitabilitySection(snapshot.products)
+        ProductProfitabilitySection(
+            products = snapshot.products,
+            unattributedNetSalesRupiah = snapshot.unattributedNetSalesRupiah,
+            unattributedKnownCogsRupiah = snapshot.unattributedKnownCogsRupiah
+        )
     }
     item {
         ExpenseSummarySection(
@@ -302,12 +306,12 @@ private fun FinancialOverview(summary: ProfitSummary) {
             )
             FinancialMetricRow(
                 "Margin laba kotor",
-                summary.grossMarginPercent?.let(::formatPercent) ?: "Belum tersedia",
+                summary.grossMarginPercent?.let(::formatPercent) ?: "Belum dapat dihitung",
                 tag = "profit.metric.gross-margin"
             )
             FinancialMetricRow(
                 "Margin operasional",
-                summary.operatingMarginPercent?.let(::formatPercent) ?: "Belum tersedia",
+                summary.operatingMarginPercent?.let(::formatPercent) ?: "Belum dapat dihitung",
                 tag = "profit.metric.operating-margin"
             )
         }
@@ -346,7 +350,8 @@ private fun FinancialMetricRow(
 }
 
 @Composable
-private fun HppCompletenessCard(coverage: HppCoverage) {
+private fun HppCompletenessCard(summary: ProfitSummary) {
+    val coverage = summary.hppCoverage
     val title: String
     val explanation: String
     val background: Color
@@ -372,10 +377,17 @@ private fun HppCompletenessCard(coverage: HppCoverage) {
             tag = "profit.hpp.missing"
         }
         HppCoverageStatus.NOT_APPLICABLE -> {
-            title = "HPP belum perlu dihitung"
-            explanation = "Belum ada penjualan yang memerlukan perhitungan HPP pada periode ini."
-            background = MaterialTheme.colorScheme.surfaceVariant
-            tag = "profit.hpp.not-applicable"
+            if (summary.status == ProfitCalculationStatus.PARTIAL) {
+                title = "HPP sebagian"
+                explanation = "Ada retur pada periode ini yang berasal dari transaksi tanpa snapshot HPP historis. HPP retur yang tidak diketahui tidak diasumsikan nol."
+                background = MaterialTheme.colorScheme.tertiaryContainer
+                tag = "profit.hpp.warning"
+            } else {
+                title = "HPP belum perlu dihitung"
+                explanation = "Belum ada penjualan yang memerlukan perhitungan HPP pada periode ini."
+                background = MaterialTheme.colorScheme.surfaceVariant
+                tag = "profit.hpp.not-applicable"
+            }
         }
     }
 
@@ -393,7 +405,7 @@ private fun HppCompletenessCard(coverage: HppCoverage) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             coverage.coveragePercent?.let {
                 Text(
-                    "Cakupan HPP ${formatPercent(it)}",
+                    "Cakupan HPP penjualan: ${formatPercent(it)}",
                     style = MaterialTheme.typography.titleSmall
                 )
             }
@@ -555,7 +567,11 @@ private fun ChartLegend(color: Color, label: String) {
 }
 
 @Composable
-private fun ProductProfitabilitySection(products: List<ProductProfitability>) {
+private fun ProductProfitabilitySection(
+    products: List<ProductProfitability>,
+    unattributedNetSalesRupiah: Long,
+    unattributedKnownCogsRupiah: Long
+) {
     SectionCard(title = "Profitabilitas produk", tag = "profit.products") {
         if (products.isEmpty()) {
             Text(
@@ -568,6 +584,14 @@ private fun ProductProfitabilitySection(products: List<ProductProfitability>) {
             products.forEach { product ->
                 ProductProfitabilityRow(product)
             }
+        }
+        if (unattributedNetSalesRupiah != 0L || unattributedKnownCogsRupiah != 0L) {
+            Text(
+                "Rincian historis tanpa ID produk: omzet ${formatSignedRupiah(unattributedNetSalesRupiah)}; HPP diketahui ${formatSignedRupiah(unattributedKnownCogsRupiah)}. Nilai ini masuk ringkasan usaha, tetapi tidak dapat diatribusikan ke produk tertentu.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("profit.products.unattributed")
+            )
         }
     }
 }
