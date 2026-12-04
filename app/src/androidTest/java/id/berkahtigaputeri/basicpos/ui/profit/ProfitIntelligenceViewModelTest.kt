@@ -59,10 +59,11 @@ class ProfitIntelligenceViewModelTest {
         val collection = scope.launch { viewModel.state.collect() }
 
         try {
-            assertEquals(
-                ProfitIntelligenceUiState.Loading,
-                viewModel.state.value
-            )
+            // Loading is transient; it may already have been replaced before this test thread
+            // observes StateFlow. Assert the durable state instead.
+            withTimeout(5_000L) {
+                viewModel.state.first { it is ProfitIntelligenceUiState.Empty }
+            }
 
             val initialPeriods = withTimeout(5_000L) {
                 repository.observedPeriods.first { it.isNotEmpty() }
