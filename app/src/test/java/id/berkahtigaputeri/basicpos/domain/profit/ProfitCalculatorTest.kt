@@ -2,6 +2,7 @@ package id.berkahtigaputeri.basicpos.domain.profit
 
 import id.berkahtigaputeri.basicpos.domain.profit.calculator.ProfitCalculator
 import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverageStatus
+import id.berkahtigaputeri.basicpos.domain.profit.model.InventoryLossFacts
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationInput
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationStatus
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitOperatingExpenseInput
@@ -300,4 +301,72 @@ class ProfitCalculatorTest {
         returnedSalesRupiah = returnedSales,
         returnedCostRupiah = returnedCost
     )
+
+    @Test
+    fun inventoryLossFactsPreserveNoRecordZeroUnknownAndMixedStates() {
+        val noLossRecords = InventoryLossFacts(
+            inventoryLossRupiah = 0L,
+            knownInventoryLossRecordCount = 0L,
+            unknownInventoryLossQuantity = 0L
+        )
+        val explicitZeroLossRecord = InventoryLossFacts(
+            inventoryLossRupiah = 0L,
+            knownInventoryLossRecordCount = 1L,
+            unknownInventoryLossQuantity = 0L
+        )
+        val unknownLossRecord = InventoryLossFacts(
+            inventoryLossRupiah = 0L,
+            knownInventoryLossRecordCount = 0L,
+            unknownInventoryLossQuantity = 3L
+        )
+        val mixedKnownAndUnknownLoss = InventoryLossFacts(
+            inventoryLossRupiah = 1_250L,
+            knownInventoryLossRecordCount = 2L,
+            unknownInventoryLossQuantity = 3L
+        )
+
+        assertTrue(noLossRecords.isComplete)
+        assertTrue(explicitZeroLossRecord.isComplete)
+        assertEquals(0L, noLossRecords.knownInventoryLossRecordCount)
+        assertEquals(1L, explicitZeroLossRecord.knownInventoryLossRecordCount)
+        assertEquals(3L, unknownLossRecord.unknownInventoryLossQuantity)
+        assertEquals(1_250L, mixedKnownAndUnknownLoss.inventoryLossRupiah)
+        assertEquals(2L, mixedKnownAndUnknownLoss.knownInventoryLossRecordCount)
+        assertEquals(3L, mixedKnownAndUnknownLoss.unknownInventoryLossQuantity)
+        assertTrue(!unknownLossRecord.isComplete)
+        assertTrue(!mixedKnownAndUnknownLoss.isComplete)
+    }
+
+    @Test
+    fun calculatorPassesThroughInventoryLossFactsWithoutChangingFinancialCalculations() {
+        val facts = InventoryLossFacts(
+            inventoryLossRupiah = 1_250L,
+            knownInventoryLossRecordCount = 1L,
+            unknownInventoryLossQuantity = 2L
+        )
+
+        val result = calculator.calculate(input(
+            lines = listOf(line(id = 1, total = 10_000L, cost = 4_000L)),
+            expenses = listOf(ProfitOperatingExpenseInput("SEWA", 1_000L))
+        ).copy(inventoryLossFacts = facts))
+
+        assertEquals(facts, result.inventoryLossFacts)
+        assertEquals(6_000L, result.grossProfitRupiah)
+        // Prompt 01 only extends the data contract; inventory-loss deductions are added later.
+        assertEquals(5_000L, result.estimatedOperatingProfitRupiah)
+    }
+
+    @Test
+    fun nullInventoryLossFactsRemainUnavailableInsteadOfDefaultingToKnownZero() {
+        val input = ProfitCalculationInput(
+            sales = emptyList(),
+            operatingExpenses = emptyList()
+        )
+
+        val result = calculator.calculate(input)
+
+        assertEquals(null, input.inventoryLossFacts)
+        assertEquals(null, result.inventoryLossFacts)
+    }
+
 }
