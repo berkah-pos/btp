@@ -328,12 +328,12 @@ jobs:
 
   commit-barcode-dependency-baseline:
     name: Commit generated barcode dependency and Room schema baselines
-    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/android-barcode-scanning' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event_name == 'pull_request' && (github.head_ref == 'feat/android-barcode-scanning' || github.head_ref == 'feat/profit-intelligence-phase-5-main') && github.event.pull_request.head.repo.full_name == github.repository }}
     needs: quality
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      actions: read
+      actions: write
       contents: write
     steps:
       - name: Checkout feature branch
@@ -344,6 +344,7 @@ jobs:
           persist-credentials: true
 
       - name: Download and validate generated dependency and Room schema baselines
+        if: ${{ github.head_ref == 'feat/android-barcode-scanning' }}
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET_BRANCH: ${{ github.head_ref }}
@@ -488,6 +489,7 @@ jobs:
           echo "Generated baselines committed to $TARGET_BRANCH."
 
       - name: Dispatch strict Android CI against committed baseline
+        if: ${{ github.head_ref == 'feat/android-barcode-scanning' }}
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET_BRANCH: ${{ github.head_ref }}
@@ -499,7 +501,172 @@ jobs:
             -f "inputs[commit_dependency_baseline]=false"
           gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/room-migration-tests.yml/dispatches" \
             -f "ref=$TARGET_BRANCH"
-          echo "Dispatched Android CI and Room instrumentation against the committed baseline."
+      - name: Commit authentic Room v5 and v6 schema baselines
+        if: ${{ github.head_ref == 'feat/profit-intelligence-phase-5-main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_BRANCH: ${{ github.head_ref }}
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/current-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/current-artifacts.json"
+
+          python3 - "$RUNNER_TEMP/current-run.json" "$RUNNER_TEMP/current-artifacts.json" > "$RUNNER_TEMP/schema-artifacts.tsv" <<'PY'
+          import json, os, re, sys
+          run = json.loads(open(sys.argv[1], encoding="utf-8").read())
+          artifacts = json.loads(open(sys.argv[2], encoding="utf-8").read()).get("artifacts", [])
+          if run.get("id") != int(os.environ["GITHUB_RUN_ID"]):
+              raise SystemExit("Current workflow run ID mismatch")
+          if run.get("workflow_id") != 432452966 or run.get("event") != "pull_request":
+              raise SystemExit("Unexpected workflow/event for Room schema commit")
+          if run.get("head_branch") != os.environ["TARGET_BRANCH"] or run.get("head_sha") != os.environ["EXPECTED_HEAD_SHA"]:
+              raise SystemExit("Workflow artifacts do not belong to the exact PR head")
+          if run.get("repository", {}).get("full_name") != os.environ["GITHUB_REPOSITORY"]:
+              raise SystemExit("Workflow repository mismatch")
+          for name in (f"berkah-pos-debug-{run['run_number']}", f"berkah-pos-room-v5-ksp-{run['run_number']}"):
+              matches = [a for a in artifacts if a.get("name") == name]
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected exactly one artifact named {name}")
+              artifact = matches[0]
+              digest = artifact.get("digest", "")
+              if artifact.get("expired") is not False or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+                  raise SystemExit(f"Artifact {name} is expired or has no SHA-256 digest")
+              provenance = artifact.get("workflow_run", {})
+              if provenance.get("id") != int(os.environ["GITHUB_RUN_ID"]) or provenance.get("head_sha") != run.get("head_sha"):
+                  raise SystemExit(f"Artifact provenance mismatch: {name}")
+              print(f"{name}\t{artifact['id']}\t{digest}")
+          PY
+
+          download_verified_artifact() {
+            local artifact_name="$1"
+            local artifact_id="$2"
+            local expected_digest="$3"
+            local headers="$RUNNER_TEMP/$artifact_name.headers"
+            local archive="$RUNNER_TEMP/$artifact_name.zip"
+            curl --fail --silent --show-error --dump-header "$headers" --output /dev/null \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip"
+            local status
+            status="$(awk '$1 ~ /^HTTP\// { code=$2 } END { print code }' "$headers")"
+            test "$status" = "302"
+            local location
+            location="$(grep -i '^location:' "$headers" | tail -n 1 | sed -E 's/^[^:]*:[[:space:]]*//; s/\r$//')"
+            case "$location" in https://*) ;; *) echo "Artifact redirect was not HTTPS."; exit 1 ;; esac
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$location" --output "$archive"
+            local digest_hex
+            digest_hex="$(printf '%s' "$expected_digest" | sed 's/^sha256://')"
+            printf '%s  %s\n' "$digest_hex" "$archive" | sha256sum --check
+            unzip -tqq "$archive"
+            printf '%s\n' "$archive"
+          }
+
+          V5_ID="$(awk -F '\t' '$1 ~ /room-v5-ksp/ { print $2 }' "$RUNNER_TEMP/schema-artifacts.tsv")"
+          V5_DIGEST="$(awk -F '\t' '$1 ~ /room-v5-ksp/ { print $3 }' "$RUNNER_TEMP/schema-artifacts.tsv")"
+          DEBUG_ID="$(awk -F '\t' '$1 ~ /debug-/ { print $2 }' "$RUNNER_TEMP/schema-artifacts.tsv")"
+          DEBUG_DIGEST="$(awk -F '\t' '$1 ~ /debug-/ { print $3 }' "$RUNNER_TEMP/schema-artifacts.tsv")"
+          test -n "$V5_ID" && test -n "$DEBUG_ID"
+
+          V5_ARCHIVE="$(download_verified_artifact "room-v5-schema" "$V5_ID" "$V5_DIGEST")"
+          DEBUG_ARCHIVE="$(download_verified_artifact "room-v6-schema" "$DEBUG_ID" "$DEBUG_DIGEST")"
+          mkdir -p "$RUNNER_TEMP/room-v5" "$RUNNER_TEMP/room-v6"
+          unzip -q "$V5_ARCHIVE" -d "$RUNNER_TEMP/room-v5"
+          unzip -q "$DEBUG_ARCHIVE" -d "$RUNNER_TEMP/room-v6"
+
+          V5_SCHEMA="$RUNNER_TEMP/room-v5/5.json"
+          V6_SCHEMA="$RUNNER_TEMP/room-v6/app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/6.json"
+          test -s "$V5_SCHEMA" && test -s "$V6_SCHEMA"
+          (cd "$RUNNER_TEMP/room-v5" && sha256sum --check SHA256SUMS)
+
+          python3 - "$V5_SCHEMA" "$V6_SCHEMA" <<'PY'
+          import json, re, sys
+          from pathlib import Path
+          expected_tables = {
+              "store_profile", "categories", "products", "sales_transactions",
+              "transaction_items", "inventory_purchases", "inventory_purchase_items",
+              "operating_expenses", "inventory_adjustments", "sales_returns", "sales_return_items",
+          }
+          for path, version in ((Path(sys.argv[1]), 5), (Path(sys.argv[2]), 6)):
+              schema = json.loads(path.read_text(encoding="utf-8"))
+              database = schema.get("database", {})
+              if database.get("version") != version:
+                  raise SystemExit(f"{path.name}: expected Room version {version}")
+              if not re.fullmatch(r"[0-9a-f]{32}", database.get("identityHash", "")):
+                  raise SystemExit(f"{path.name}: invalid KSP identity hash")
+              entities = database.get("entities", [])
+              tables = {entity.get("tableName") for entity in entities}
+              if tables != expected_tables or len(entities) != len(expected_tables):
+                  raise SystemExit(f"{path.name}: unexpected Room entity inventory")
+              if version == 6:
+                  items = next(e for e in entities if e["tableName"] == "transaction_items")
+                  basis = next((f for f in items["fields"] if f["columnName"] == "costingUnitBasisSnapshot"), None)
+                  if basis is None or basis.get("notNull", False):
+                      raise SystemExit("Room v6 costingUnitBasisSnapshot must exist and remain nullable")
+                  expenses = next(e for e in entities if e["tableName"] == "operating_expenses")
+                  description = next(f for f in expenses["fields"] if f["columnName"] == "description")
+                  if description.get("notNull", False):
+                      raise SystemExit("Room v6 operating_expenses.description must be nullable")
+                  for column in ("createdAtEpochMillis", "updatedAtEpochMillis"):
+                      field = next((f for f in expenses["fields"] if f["columnName"] == column), None)
+                      if field is None or field.get("notNull", False):
+                          raise SystemExit(f"Room v6 {column} must exist and remain nullable")
+          print("Verified authentic Room v5 and v6 KSP schemas and migration-6 column contracts.")
+          PY
+
+          git fetch origin "+refs/heads/$TARGET_BRANCH:refs/remotes/origin/$TARGET_BRANCH"
+          CURRENT_BRANCH_SHA="$(git rev-parse "refs/remotes/origin/$TARGET_BRANCH")"
+          if [[ "$CURRENT_BRANCH_SHA" != "$EXPECTED_HEAD_SHA" ]]; then
+            echo "PR branch advanced while Room schemas were generated; refusing a stale commit."
+            exit 1
+          fi
+          git reset --hard "$CURRENT_BRANCH_SHA"
+          install -D "$V5_SCHEMA" app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/5.json
+          install -D "$V6_SCHEMA" app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/6.json
+
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("app/schemas/README.md")
+          content = path.read_text(encoding="utf-8")
+          old = """- Version 5: **not present in the repository baseline**. The Room runtime was already version 5 in source before this change, but the committed schema folder contained only versions 1–4. The baseline gap must not be hidden by fabricating an identity hash or schema file.
+          - Version 6: generated by KSP from the Room v6 source in this branch and must be committed from the verified CI artifact. Do not hand-author it."""
+          new = """- Version 5: id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/5.json — authentic KSP schema generated from exact main baseline commit 398d800f8b862a82b086ba935f22179a17977019.
+          - Version 6: id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/6.json — authentic KSP schema generated by Android CI from the Phase 5 PR source. Both files were committed only after artifact provenance, SHA-256, database version, identity hash, and entity/column contracts were verified."""
+          if old not in content:
+              raise SystemExit("Expected Room schema README gap statement was not found; refusing ambiguous documentation edit.")
+          path.write_text(content.replace(old, new), encoding="utf-8")
+          PY
+
+          git add -- \
+            app/schemas/README.md \
+            app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/5.json \
+            app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/6.json
+          git diff --cached --check
+          STAGED_PATHS="$(git diff --cached --name-only | sort)"
+          EXPECTED_PATHS="$(printf '%s\n' \
+            app/schemas/README.md \
+            app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/5.json \
+            app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/6.json | sort)"
+          if [[ "$STAGED_PATHS" != "$EXPECTED_PATHS" ]]; then
+            echo "Refusing unexpected paths in Room schema commit: $STAGED_PATHS"
+            exit 1
+          fi
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "build: add authentic Room v5 and v6 schema baselines"
+            git push origin "HEAD:$TARGET_BRANCH"
+          else
+            echo "Authentic Room v5 and v6 schemas are already committed."
+          fi
+
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/android-ci.yml/dispatches" \
+            -f "ref=$TARGET_BRANCH" \
+            -f "inputs[build_release]=false" \
+            -f "inputs[commit_dependency_baseline]=false"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/room-migration-tests.yml/dispatches" \
+            -f "ref=$TARGET_BRANCH"
+          echo "Dispatched strict Android CI and Room instrumentation after schema commit."
 
   prepare-dependency-baseline:
     name: Prepare dedicated reviewed dependency-baseline artifact
