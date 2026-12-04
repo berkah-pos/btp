@@ -71,7 +71,7 @@ Rumus operasional:
 
 Semua nominal uang menggunakan integer Rupiah `Long` dan pemeriksaan overflow. Semua data tersimpan lokal di Room; tidak ada model AI generatif atau layanan jarak jauh dalam modul finansial.
 
-## 5. Struktur proyek saat ini
+## 5. Struktur proyek pada blueprint awal
 
 ```text
 btp/
@@ -157,14 +157,14 @@ btp/
 └── README.md
 ```
 
-File inti sudah berisi implementasi utuh; bukan skeleton yang menunggu ditulis ulang:
+Pohon di atas adalah snapshot struktur POS saat blueprint awal ditulis, bukan inventaris lengkap `main` pada 4 Desember 2026. Modul tambahan Profit Intelligence yang sekarang terintegrasi dijelaskan pada bagian “Profit Intelligence — status implementasi terintegrasi” di bawah. File inti tersebut sudah berisi implementasi utuh; bukan skeleton yang menunggu ditulis ulang:
 
 - Domain dan checkout: `domain/model/PosModels.kt`, `CheckoutCalculator.kt`
 - Room: `data/local/entity/PosEntities.kt`, `dao/PosDao.kt`, `BerkahPosDatabase.kt`
 - Repository dan checkout atomik: `data/repository/PosRepositoryImpl.kt`
 - UI/logic: seluruh screen dan ViewModel pada `ui/`
 - Backup: semua file dalam `data/backup/`
-- Pengujian: tujuh JVM test class dan dua instrumentation test class.
+- Pengujian POS/Profit Intelligence kini mencakup test domain, DAO/repository, migration Room, ViewModel, Compose UI, checkout, expense persistence, QRIS Static, dan navigasi; daftar serta hasil current-head dicatat pada laporan Tahap 7.
 
 ## 6. Validasi yang teramati
 
