@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodCalculator
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationStatus
+import id.berkahtigaputeri.basicpos.domain.profit.model.InventoryLossFacts
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitIntelligenceSnapshot
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitGrowthComparison
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitabilityInsights
@@ -30,20 +31,61 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
+/**
+ * Read-only data exposed to the Profit Intelligence presentation.
+ *
+ * Financial values and completeness remain domain-owned. This interface only forwards the
+ * persisted loss facts and derives presentation flags from the immutable snapshot; it does not
+ * calculate or substitute financial amounts.
+ */
+interface ProfitIntelligenceSnapshotState {
+    val snapshot: ProfitIntelligenceSnapshot
+    val comparison: ProfitGrowthComparison?
+    val productInsights: ProductProfitabilityInsights
+
+    /** Null means the data source did not supply loss facts; it is not a known zero. */
+    val inventoryLossFacts: InventoryLossFacts?
+        get() = snapshot.summary.inventoryLossFacts
+
+    /** Explicit zero loss is complete; absent facts are not considered complete. */
+    val isInventoryLossComplete: Boolean
+        get() = inventoryLossFacts?.isComplete == true
+
+    /** Null means loss facts were not supplied; zero means no unknown loss quantity. */
+    val unknownInventoryLossQuantity: Long?
+        get() = inventoryLossFacts?.unknownInventoryLossQuantity
+
+    val isNoSales: Boolean
+        get() = snapshot.summary.status == ProfitCalculationStatus.NO_SALES
+
+    /** Recorded expenses and every persisted LOSS row (including explicit zero) count as activity. */
+    val hasRecordedDeductions: Boolean
+        get() {
+            val lossFacts = inventoryLossFacts
+            return snapshot.summary.operatingExpenseRupiah > 0L ||
+                snapshot.expenses.expenseCount > 0 ||
+                lossFacts?.let {
+                    it.inventoryLossRupiah > 0L ||
+                        it.knownInventoryLossRecordCount > 0L ||
+                        it.unknownInventoryLossQuantity > 0L
+                } == true
+        }
+}
+
 sealed interface ProfitIntelligenceUiState {
     data object Loading : ProfitIntelligenceUiState
 
     data class Available(
-        val snapshot: ProfitIntelligenceSnapshot,
-        val comparison: ProfitGrowthComparison? = null,
-        val productInsights: ProductProfitabilityInsights = ProductProfitabilityInsights()
-    ) : ProfitIntelligenceUiState
+        override val snapshot: ProfitIntelligenceSnapshot,
+        override val comparison: ProfitGrowthComparison? = null,
+        override val productInsights: ProductProfitabilityInsights = ProductProfitabilityInsights()
+    ) : ProfitIntelligenceUiState, ProfitIntelligenceSnapshotState
 
     data class Empty(
-        val snapshot: ProfitIntelligenceSnapshot,
-        val comparison: ProfitGrowthComparison? = null,
-        val productInsights: ProductProfitabilityInsights = ProductProfitabilityInsights()
-    ) : ProfitIntelligenceUiState
+        override val snapshot: ProfitIntelligenceSnapshot,
+        override val comparison: ProfitGrowthComparison? = null,
+        override val productInsights: ProductProfitabilityInsights = ProductProfitabilityInsights()
+    ) : ProfitIntelligenceUiState, ProfitIntelligenceSnapshotState
 
     data class Error(
         val message: String
@@ -133,7 +175,8 @@ class ProfitIntelligenceViewModel(
 
 /**
  * Rebuilds the active period at each local midnight. Room table invalidations independently
- * trigger immediate re-windowing when sales, returns, or operating expenses are written.
+ * trigger immediate re-windowing when sales, returns, operating expenses, or inventory
+ * adjustments (including LOSS records) are written.
  */
 private fun localMidnightRefreshSignals(
     nowProvider: () -> Long,
