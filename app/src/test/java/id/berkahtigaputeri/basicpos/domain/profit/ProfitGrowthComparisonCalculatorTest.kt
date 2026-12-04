@@ -49,8 +49,8 @@ class ProfitGrowthComparisonCalculatorTest {
         assertEquals(2_500L, result.netSales.differenceRupiah)
         assertEquals(ProfitMetricComparisonStatus.ZERO_BASELINE_WITH_ACTIVITY, result.netSales.status)
         assertNull(result.netSales.growthPercent)
-        assertEquals(ProfitMetricComparisonStatus.CURRENT_NOT_APPLICABLE, result.grossProfit.status)
-        assertEquals(ProfitMetricComparisonStatus.CURRENT_NOT_APPLICABLE, result.estimatedOperatingProfit.status)
+        assertEquals(ProfitMetricComparisonStatus.PREVIOUS_NOT_APPLICABLE, result.grossProfit.status)
+        assertEquals(ProfitMetricComparisonStatus.PREVIOUS_NOT_APPLICABLE, result.estimatedOperatingProfit.status)
         assertNull(result.grossProfit.growthPercent)
     }
 

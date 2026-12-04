@@ -316,8 +316,8 @@ class ProfitIntelligenceScreenTest {
         composeRule.onNodeWithTag("profit.comparison.metric.net-sales").assertIsDisplayed()
         composeRule.onNodeWithTag("profit.comparison.metric.gross-profit").assertIsDisplayed()
         composeRule.onNodeWithTag("profit.comparison.metric.operating-profit").assertIsDisplayed()
-        composeRule.onNodeWithText("Perubahan: +20,00%").assertIsDisplayed()
-        composeRule.onNodeWithText("Perubahan: +33,33%").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Perubahan: +20,00%").assertCountEquals(2)
+        composeRule.onAllNodesWithText("Perubahan: +33,33%").assertCountEquals(1)
     }
 
     @Test
@@ -353,9 +353,9 @@ class ProfitIntelligenceScreenTest {
         }
         composeRule.onNodeWithTag("profit.screen")
             .performScrollToNode(hasTestTag("profit.comparison.metric.gross-profit"))
-        composeRule.onNodeWithText("Tidak dapat dibandingkan: HPP periode terpilih belum lengkap.")
-            .assertIsDisplayed()
-        composeRule.onNodeWithText("Perubahan: +20,00%").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Tidak dapat dibandingkan: HPP periode terpilih belum lengkap.")
+            .assertCountEquals(2)
+        composeRule.onAllNodesWithText("Perubahan: +20,00%").assertCountEquals(1)
         composeRule.onNodeWithTag("profit.comparison.metric.gross-profit.difference")
             .assertTextEquals("Belum dapat dihitung")
     }
