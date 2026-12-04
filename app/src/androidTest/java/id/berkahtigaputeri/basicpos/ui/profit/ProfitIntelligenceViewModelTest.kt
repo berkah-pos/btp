@@ -65,33 +65,23 @@ class ProfitIntelligenceViewModelTest {
                 viewModel.state.first { it is ProfitIntelligenceUiState.Empty }
             }
 
-            val initialPeriods = withTimeout(5_000L) {
-                repository.observedPeriods.first { it.isNotEmpty() }
+            val expectedInitialPeriod = ProfitPeriod(
+                SalesPeriodCalculator.startOfPeriod(SalesPeriodType.MONTHLY, now, zone),
+                Math.addExact(now, 1L)
+            )
+            withTimeout(5_000L) {
+                repository.observedPeriods.first { expectedInitialPeriod in it }
             }
-            assertTrue(initialPeriods.contains(
-                ProfitPeriod(
-                    SalesPeriodCalculator.startOfPeriod(SalesPeriodType.MONTHLY, now, zone),
-                    Math.addExact(now, 1L)
-                )
-            ))
 
             viewModel.selectPeriod(SalesPeriodType.DAILY)
-            val updatedPeriods = withTimeout(5_000L) {
-                repository.observedPeriods.first { periods ->
-                    periods.any { it.startInclusiveEpochMillis == SalesPeriodCalculator.startOfPeriod(
-                        SalesPeriodType.DAILY,
-                        now,
-                        zone
-                    ) }
-                }
+            val expectedUpdatedPeriod = ProfitPeriod(
+                SalesPeriodCalculator.startOfPeriod(SalesPeriodType.DAILY, now, zone),
+                Math.addExact(now, 1L)
+            )
+            withTimeout(5_000L) {
+                repository.observedPeriods.first { expectedUpdatedPeriod in it }
             }
             assertEquals(SalesPeriodType.DAILY, viewModel.selectedPeriod.value)
-            assertTrue(updatedPeriods.contains(
-                ProfitPeriod(
-                    SalesPeriodCalculator.startOfPeriod(SalesPeriodType.DAILY, now, zone),
-                    Math.addExact(now, 1L)
-                )
-            ))
         } finally {
             collection.cancelAndJoin()
             scope.cancel()
