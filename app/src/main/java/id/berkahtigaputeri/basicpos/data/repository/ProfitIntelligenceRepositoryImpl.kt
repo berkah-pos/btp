@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 
 /**
  * Room adapter for Profit Intelligence.
@@ -39,8 +40,18 @@ class ProfitIntelligenceRepositoryImpl(
     private val timeZoneProvider: () -> TimeZone = { TimeZone.getDefault() }
 ) : ProfitIntelligenceRepository {
     private val dao = database.posDao()
+    private val invalidationTracker = database.invalidationTracker
     private val profitCalculator = ProfitCalculator()
     private val productProfitabilityCalculator = ProductProfitabilityCalculator()
+
+    override fun observeProfitIntelligenceDataChanges(): Flow<Unit> =
+        invalidationTracker.createFlow(
+            "sales_transactions",
+            "transaction_items",
+            "sales_returns",
+            "sales_return_items",
+            "operating_expenses"
+        ).map { Unit }
 
     override fun observeProfitIntelligence(period: ProfitPeriod): Flow<ProfitIntelligenceSnapshot> =
         combine(
