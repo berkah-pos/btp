@@ -3,6 +3,7 @@ package id.berkahtigaputeri.basicpos.ui.profit
 import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import androidx.room.withTransaction
+import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
@@ -18,6 +19,7 @@ import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitPeriod
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitSummary
 import id.berkahtigaputeri.basicpos.domain.profit.usecase.ProfitIntelligenceUseCases
 import id.berkahtigaputeri.basicpos.domain.repository.ProfitIntelligenceRepository
+import java.util.Calendar
 import java.util.TimeZone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
