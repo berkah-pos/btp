@@ -14,6 +14,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
+class ObserveProfitIntelligenceDataChanges(
+    private val repository: ProfitIntelligenceRepository
+) {
+    operator fun invoke(): Flow<Unit> = repository.observeProfitIntelligenceDataChanges()
+}
+
 class ObserveProfitIntelligence(
     private val repository: ProfitIntelligenceRepository
 ) {
@@ -71,6 +77,7 @@ class GetComparableProfitIntelligence(
 /** Explicit manual-DI bundle; no reflection or external DI framework is used. */
 class ProfitIntelligenceUseCases(repository: ProfitIntelligenceRepository) {
     val observe = ObserveProfitIntelligence(repository)
+    val observeDataChanges = ObserveProfitIntelligenceDataChanges(repository)
     val getProfitSummary = GetProfitSummary(repository)
     val getProductProfitability = GetProductProfitability(repository)
     val getExpenseSummary = GetExpenseSummary(repository)
