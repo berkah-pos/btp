@@ -18,8 +18,6 @@ Phase 1 adds a pure Kotlin domain package under `domain/profit`. It does not imp
 - `ProfitCalculator`: net sales after discounts and return reversals; exact historical line HPP only; partial known-cost output is qualified; definitive gross/operating profit and margin are withheld while any eligible line HPP is unknown.
 - `ProductProfitabilityCalculator`: deterministic grouping and ranking; deleted-product references with null IDs do not become phantom products.
 - `OperatingExpenseValidator`: positive Long Rupiah amounts, optional bounded description and forward-compatible unknown category preservation.
-- `CalculateProfitSummary`: focused use-case wrapper around the domain calculator.
-- `ProfitIntelligenceRepository`: domain-side Flow contract for later Room/repository integration.
 
 ## Numeric policy
 
@@ -38,4 +36,4 @@ Scenarios cover complete, unknown, explicit-zero and partial HPP; no sales; expe
 
 ## Phase 1 status
 
-**IMPLEMENTED — CI EXECUTION PENDING.** The phase must not be labelled GREEN until the branch's Android CI executes the new unit tests and they pass. Phase 2 must not begin until that quality gate is satisfied.
+**IMPLEMENTED — CI VERIFIED.** Phase 1 unit tests, Android test compilation, lint, debug/QA builds, and the Room/checkout instrumentation workflow passed on PR head commit `6d7eeb1a9ba50927871d9d2c13afecede0097973` on 4 December 2026. Phase 2 was authorized and implemented in the subsequent phase.
