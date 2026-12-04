@@ -557,7 +557,7 @@ jobs:
             curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$location" --output "$archive"
             local digest_hex
             digest_hex="$(printf '%s' "$expected_digest" | sed 's/^sha256://')"
-            printf '%s  %s\n' "$digest_hex" "$archive" | sha256sum --check
+            printf '%s  %s\n' "$digest_hex" "$archive" | sha256sum --check --status
             unzip -tqq "$archive"
             printf '%s\n' "$archive"
           }
