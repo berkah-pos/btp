@@ -1,11 +1,13 @@
 package id.berkahtigaputeri.basicpos
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
@@ -23,13 +25,10 @@ class ProfitIntelligenceNavigationTest {
 
     @Test
     fun dashboardActionOpensProfitIntelligenceRoute() {
-        composeRule.waitUntil(timeoutMillis = 15_000L) {
-            composeRule.onAllNodesWithTag("dashboard.open-profit-intelligence")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        composeRule.onNodeWithTag("dashboard.list")
+            .performScrollToNode(hasTestTag("dashboard.open-profit-intelligence"))
 
         composeRule.onNodeWithTag("dashboard.open-profit-intelligence")
-            .performScrollTo()
             .assertIsDisplayed()
             .performClick()
 
