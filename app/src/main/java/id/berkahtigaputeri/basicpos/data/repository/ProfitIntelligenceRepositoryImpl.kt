@@ -74,8 +74,8 @@ class ProfitIntelligenceRepositoryImpl(
         timeZone: TimeZone
     ): ProfitIntelligenceSnapshot {
         val sales = saleRows.toDomainSales()
-        val returns = returnRows.map(ProfitReturnProjection::toDomain)
-        val expenses = expenseRows.map(ProfitExpenseProjection::toDomain)
+        val returns = returnRows.map { it.toDomain() }
+        val expenses = expenseRows.map { it.toDomain() }
         val calculationInput = ProfitCalculationInput(
             sales = sales,
             operatingExpenses = expenses,
@@ -246,11 +246,11 @@ class ProfitIntelligenceRepositoryImpl(
                 val dailyReturns = returnsByDate[dateKey].orEmpty().filter {
                     it.returnCreatedAtEpochMillis >= bucketStart &&
                         it.returnCreatedAtEpochMillis < bucketEnd
-                }.map(ProfitReturnProjection::toDomain)
+                }.map { it.toDomain() }
                 val dailyExpenses = expensesByDate[dateKey].orEmpty().filter {
                     it.incurredAtEpochMillis >= bucketStart &&
                         it.incurredAtEpochMillis < bucketEnd
-                }.map(ProfitExpenseProjection::toDomain)
+                }.map { it.toDomain() }
                 val dailySummary = profitCalculator.calculate(
                     ProfitCalculationInput(
                         sales = dailySales.toDomainSales(),
