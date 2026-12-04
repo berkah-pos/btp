@@ -113,11 +113,7 @@ private fun ProfitIntelligenceSnapshot.hasRecordedDeductions(): Boolean {
  */
 private fun ProfitIntelligenceSnapshot.hasNoRecordedDeductions(): Boolean {
     val lossFacts = summary.inventoryLossFacts ?: return false
-    return summary.operatingExpenseRupiah == 0L &&
-        expenses.expenseCount == 0 &&
-        lossFacts.inventoryLossRupiah == 0L &&
-        lossFacts.knownInventoryLossRecordCount == 0L &&
-        lossFacts.unknownInventoryLossQuantity == 0L
+    return lossFacts.isComplete && !hasRecordedDeductions()
 }
 
 /**
