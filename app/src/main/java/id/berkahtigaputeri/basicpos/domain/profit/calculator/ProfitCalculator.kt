@@ -66,6 +66,9 @@ class ProfitCalculator(
                 sum
             }
         }
+        val unknownReturnSourceHppQuantity = input.returns.fold(0L) { sum, row ->
+            if (!row.sourceHppKnown) Math.addExact(sum, row.quantity) else sum
+        }
 
         val saleNetSales = resolvedLines.fold(0L) { sum, line ->
             Math.addExact(sum, line.netSalesRupiah)
@@ -101,7 +104,8 @@ class ProfitCalculator(
         val hasFinancialActivity = hasSales || hasReturns
         val complete = hasFinancialActivity &&
             coverage.unknownLineCount == 0 &&
-            unknownReturnCostQuantity == 0L
+            unknownReturnCostQuantity == 0L &&
+            unknownReturnSourceHppQuantity == 0L
         val partialGrossProfit = if (hasFinancialActivity) {
             Math.subtractExact(netSales, knownCogs)
         } else {
@@ -132,7 +136,8 @@ class ProfitCalculator(
             resolvedLines = resolvedLines,
             salesReturnRupiah = returnSales,
             returnCostReversalRupiah = returnCostReversal,
-            unknownReturnCostQuantity = unknownReturnCostQuantity
+            unknownReturnCostQuantity = unknownReturnCostQuantity,
+            unknownReturnSourceHppQuantity = unknownReturnSourceHppQuantity
         )
     }
 
