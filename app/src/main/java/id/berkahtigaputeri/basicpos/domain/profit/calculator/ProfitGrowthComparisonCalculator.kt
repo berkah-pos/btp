@@ -74,8 +74,8 @@ class ProfitGrowthComparisonCalculator {
                 differenceRupiah = null,
                 growthPercent = null,
                 status = status,
-                currentIncompleteReason = currentValue?.let { null } ?: incompleteReason(current),
-                previousIncompleteReason = previousValue?.let { null } ?: incompleteReason(previous)
+                currentIncompleteReason = if (currentValue == null) incompleteReason(current) else null,
+                previousIncompleteReason = if (previousValue == null) incompleteReason(previous) else null
             )
         }
         return compareKnown(currentValue, previousValue)
