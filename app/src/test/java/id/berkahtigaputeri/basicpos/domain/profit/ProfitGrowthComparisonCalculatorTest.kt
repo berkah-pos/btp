@@ -199,6 +199,32 @@ class ProfitGrowthComparisonCalculatorTest {
     }
 
     @Test
+    fun incompleteOperatingProfitIsStillWithheldWhenOtherPeriodIsNotApplicable() {
+        val current = completeSummary(
+            netSales = 12_000L,
+            grossProfit = 4_500L,
+            operatingProfit = 2_500L
+        ).copy(
+            status = ProfitCalculationStatus.PARTIAL,
+            inventoryLossFacts = incompleteInventoryLossFacts(knownLossRupiah = 250L),
+            estimatedOperatingProfitRupiah = 2_500L
+        )
+        val result = calculator.calculate(
+            comparison(
+                current = current,
+                previous = noSalesSummary()
+            )
+        )
+
+        assertEquals(ProfitMetricComparisonStatus.PREVIOUS_NOT_APPLICABLE, result.estimatedOperatingProfit.status)
+        assertNull(result.estimatedOperatingProfit.currentAmountRupiah)
+        assertEquals(
+            ProfitMetricIncompleteReason.INVENTORY_LOSS_DATA_INCOMPLETE,
+            result.estimatedOperatingProfit.currentIncompleteReason
+        )
+    }
+
+    @Test
     fun hppIncompleteIsReportedSeparatelyWhenInventoryLossIsComplete() {
         val result = calculator.calculate(
             comparison(
