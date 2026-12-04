@@ -38,7 +38,9 @@ class ProductProfitabilityCalculator {
             }
             val knownCogs = Math.subtractExact(grossKnownCogs, returnCost)
             val complete = productLines.all { it.knownCogsRupiah != null } &&
-                productReturns.none { it.restocked && it.costReversalRupiah == null }
+                productReturns.none {
+                    !it.sourceHppKnown || (it.restocked && it.costReversalRupiah == null)
+                }
             val partialGrossProfit = Math.subtractExact(netSales, knownCogs)
             val grossProfit = partialGrossProfit.takeIf { complete }
             val margin = grossProfit?.takeIf { netSales > 0L }?.let {
