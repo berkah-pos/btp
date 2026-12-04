@@ -194,3 +194,8 @@ The 72-test instrumentation pass includes the existing Sales Growth, Predictive 
 Phase 7 — Final QA, audit and release-readiness work — has **not** been started by this execution. Do not interpret the unsigned AAB validation inside Android CI as a signed production release, Play Console submission or deployment.
 
 **Next repository action:** review and merge PR #48 through the normal GitHub review process when authorized. No further Phase 6 application-code change is currently required by the passing gates above.
+
+
+## Addendum — status integrasi GitHub per 4 Desember 2026
+
+Pernyataan “NOT YET MERGED INTO main” dan “PR #48 remains open and mergeable” di bagian awal laporan adalah snapshot sebelum keputusan integrasi. GitHub saat ini menunjukkan PR [#48](https://github.com/berkah-pos/btp/pull/48) **closed dan merged** ke `main` pada 4 Desember 2026; merge commit `9b145a899535a29c956ae8aac97b7f9546bba160`. Report commit `50bf70275e3ae0af478ccc810981f3d44b5204c9` termasuk dalam sejarah PR tersebut. Phase 6 kini tercatat pada `main`; tidak ada klaim publikasi Play Store atau release bertanda tangan dari fakta merge ini.
