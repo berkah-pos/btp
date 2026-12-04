@@ -42,6 +42,8 @@ import id.berkahtigaputeri.basicpos.ui.finance.FinanceScreen
 import id.berkahtigaputeri.basicpos.ui.finance.FinanceViewModel
 import id.berkahtigaputeri.basicpos.ui.products.ProductsScreen
 import id.berkahtigaputeri.basicpos.ui.products.ProductsViewModel
+import id.berkahtigaputeri.basicpos.ui.profit.ProfitIntelligenceRoute
+import id.berkahtigaputeri.basicpos.ui.profit.ProfitIntelligenceViewModel
 import id.berkahtigaputeri.basicpos.ui.settings.SettingsScreen
 import id.berkahtigaputeri.basicpos.ui.settings.SettingsViewModel
 import id.berkahtigaputeri.basicpos.ui.transactions.TransactionsScreen
@@ -56,6 +58,7 @@ private object PosRoute {
     const val SETTINGS = "settings"
     const val PURCHASES = "purchases"
     const val FINANCE = "finance"
+    const val PROFIT_INTELLIGENCE = "profit-intelligence"
 }
 
 private data class NavigationDestination(
@@ -79,7 +82,6 @@ fun PosNavigation() {
         initial = null as Boolean?
     )
 
-    // Do not briefly render the merchant database while the persisted mode is being loaded.
     if (demoMode == null) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -88,7 +90,6 @@ fun PosNavigation() {
             CircularProgressIndicator()
         }
     } else {
-        // Recreate navigation entries and view models when switching databases.
         key(demoMode) {
             PosNavigationContent(application, demoMode == true)
         }
@@ -182,6 +183,16 @@ private fun PosNavigationContent(
                     viewModel = dashboardViewModel,
                     onAddFirstProduct = { navController.navigate(PosRoute.PRODUCTS) },
                     onOpenCashier = { navController.navigate(PosRoute.CASHIER) },
+                    onOpenFinance = { navController.navigate(PosRoute.FINANCE) },
+                    onOpenProfitIntelligence = { navController.navigate(PosRoute.PROFIT_INTELLIGENCE) }
+                )
+            }
+            composable(PosRoute.PROFIT_INTELLIGENCE) {
+                val profitIntelligenceViewModel: ProfitIntelligenceViewModel = viewModel(
+                    factory = ProfitIntelligenceViewModel.Factory(runtime.profitIntelligence)
+                )
+                ProfitIntelligenceRoute(
+                    viewModel = profitIntelligenceViewModel,
                     onOpenFinance = { navController.navigate(PosRoute.FINANCE) }
                 )
             }

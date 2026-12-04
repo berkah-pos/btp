@@ -1,0 +1,759 @@
+package id.berkahtigaputeri.basicpos.ui.profit
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.berkahtigaputeri.basicpos.core.money.Rupiah
+import id.berkahtigaputeri.basicpos.core.money.formatIdr
+import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
+import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverage
+import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverageStatus
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitability
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitabilityStatus
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationStatus
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitExpenseCategorySummary
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitIntelligenceSnapshot
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitSummary
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitTrendPoint
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
+import java.math.BigDecimal
+import java.text.NumberFormat
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+@Composable
+fun ProfitIntelligenceRoute(
+    viewModel: ProfitIntelligenceViewModel,
+    onOpenFinance: () -> Unit
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val selectedPeriod by viewModel.selectedPeriod.collectAsStateWithLifecycle()
+
+    ProfitIntelligenceScreen(
+        state = state,
+        selectedPeriod = selectedPeriod,
+        onPeriodSelected = viewModel::selectPeriod,
+        onOpenFinance = onOpenFinance
+    )
+}
+
+@Composable
+fun ProfitIntelligenceScreen(
+    state: ProfitIntelligenceUiState,
+    selectedPeriod: SalesPeriodType,
+    onPeriodSelected: (SalesPeriodType) -> Unit,
+    onOpenFinance: () -> Unit
+) {
+    androidx.compose.material3.Scaffold(
+        topBar = { BerkahPosTopAppBar(pageTitle = "Profit Intelligence") }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp)
+                .testTag("profit.screen"),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Ringkasan kinerja keuntungan usaha.",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = "Berdasarkan transaksi yang tersimpan di perangkat.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("profit.data-source")
+                    )
+                }
+            }
+
+            item {
+                PeriodSelector(
+                    selectedPeriod = selectedPeriod,
+                    onPeriodSelected = onPeriodSelected
+                )
+            }
+
+            when (state) {
+                ProfitIntelligenceUiState.Loading -> item {
+                    StateCard(tag = "profit.loading") {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                        Text("Memuat analisis keuntungan…")
+                    }
+                }
+
+                is ProfitIntelligenceUiState.Error -> item {
+                    StateCard(tag = "profit.error") {
+                        Text(
+                            text = "Analisis tidak tersedia",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = state.message,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+
+                is ProfitIntelligenceUiState.Empty -> profitContent(
+                    snapshot = state.snapshot,
+                    noSales = true,
+                    onOpenFinance = onOpenFinance
+                )
+
+                is ProfitIntelligenceUiState.Available -> profitContent(
+                    snapshot = state.snapshot,
+                    noSales = false,
+                    onOpenFinance = onOpenFinance
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeriodSelector(
+    selectedPeriod: SalesPeriodType,
+    onPeriodSelected: (SalesPeriodType) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .testTag("profit.period.selector"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        SalesPeriodType.entries.forEach { period ->
+            FilterChip(
+                selected = selectedPeriod == period,
+                onClick = { onPeriodSelected(period) },
+                label = { Text(period.label) },
+                modifier = Modifier.testTag("profit.period.${period.name}")
+            )
+        }
+    }
+}
+
+private fun LazyListScope.profitContent(
+    snapshot: ProfitIntelligenceSnapshot,
+    noSales: Boolean,
+    onOpenFinance: () -> Unit
+) {
+    if (noSales) {
+        item {
+            StateCard(tag = "profit.no-transactions") {
+                Text(
+                    text = "Belum ada transaksi pada periode ini.",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = "Analisis laba akan terbentuk dari penjualan yang benar-benar tersimpan. Biaya operasional yang tercatat tetap ditampilkan terpisah.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    } else if (snapshot.summary.status == ProfitCalculationStatus.RETURNS_ONLY) {
+        item {
+            StateCard(tag = "profit.returns-only") {
+                Text(
+                    text = "Tidak ada penjualan baru pada periode ini.",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = "Periode ini memuat retur yang dicatat. Nilainya tetap diperhitungkan sesuai tanggal retur.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+
+    item {
+        FinancialOverview(snapshot.summary)
+    }
+    item {
+        HppCompletenessCard(snapshot.summary.hppCoverage)
+    }
+    item {
+        ProfitTrendSection(snapshot.trend)
+    }
+    item {
+        ProductProfitabilitySection(snapshot.products)
+    }
+    item {
+        ExpenseSummarySection(
+            totalRupiah = snapshot.expenses.totalRupiah,
+            expenseCount = snapshot.expenses.expenseCount,
+            categories = snapshot.expenses.categories,
+            onOpenFinance = onOpenFinance
+        )
+    }
+    item {
+        DisclosureCard()
+    }
+}
+
+@Composable
+private fun FinancialOverview(summary: ProfitSummary) {
+    val hppValue = when (summary.hppCoverage.status) {
+        HppCoverageStatus.COMPLETE -> summary.costOfGoodsSoldRupiah
+            ?.let(::formatSignedRupiah) ?: "Belum tersedia"
+        HppCoverageStatus.PARTIAL -> "Diketahui ${formatSignedRupiah(summary.knownCogsRupiah)}"
+        HppCoverageStatus.NONE -> "Belum tersedia"
+        HppCoverageStatus.NOT_APPLICABLE -> "—"
+    }
+    val grossProfitLabel = if (
+        summary.grossProfitRupiah == null && summary.partialGrossProfitRupiah != null
+    ) {
+        "Laba kotor sementara"
+    } else {
+        "Laba kotor"
+    }
+    val grossProfitValue = summary.grossProfitRupiah?.let(::formatSignedRupiah)
+        ?: summary.partialGrossProfitRupiah?.let { "Sementara ${formatSignedRupiah(it)}" }
+        ?: "Belum dapat dihitung"
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("profit.overview")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Kinerja keuangan", style = MaterialTheme.typography.titleLarge)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    "Omzet",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    formatSignedRupiah(summary.netSalesRupiah),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.testTag("profit.metric.net-sales")
+                )
+                Text(
+                    "Setelah diskon dan sebelum pajak",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            HorizontalDivider()
+            FinancialMetricRow("HPP", hppValue, tag = "profit.metric.hpp")
+            FinancialMetricRow(grossProfitLabel, grossProfitValue, tag = "profit.metric.gross-profit")
+            FinancialMetricRow(
+                "Biaya operasional",
+                formatSignedRupiah(summary.operatingExpenseRupiah),
+                tag = "profit.metric.expenses"
+            )
+            FinancialMetricRow(
+                "Estimasi laba operasional",
+                summary.estimatedOperatingProfitRupiah?.let(::formatSignedRupiah)
+                    ?: "Belum dapat dihitung",
+                tag = "profit.metric.operating-profit"
+            )
+            FinancialMetricRow(
+                "Margin laba kotor",
+                summary.grossMarginPercent?.let(::formatPercent) ?: "Belum tersedia",
+                tag = "profit.metric.gross-margin"
+            )
+            FinancialMetricRow(
+                "Margin operasional",
+                summary.operatingMarginPercent?.let(::formatPercent) ?: "Belum tersedia",
+                tag = "profit.metric.operating-margin"
+            )
+        }
+    }
+}
+
+@Composable
+private fun FinancialMetricRow(
+    label: String,
+    value: String,
+    tag: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.size(12.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.testTag(tag),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun HppCompletenessCard(coverage: HppCoverage) {
+    val title: String
+    val explanation: String
+    val background: Color
+    val tag: String
+
+    when (coverage.status) {
+        HppCoverageStatus.COMPLETE -> {
+            title = "HPP lengkap"
+            explanation = "Snapshot HPP historis tersedia untuk seluruh rincian penjualan pada periode ini."
+            background = MaterialTheme.colorScheme.primaryContainer
+            tag = "profit.hpp.complete"
+        }
+        HppCoverageStatus.PARTIAL -> {
+            title = "HPP sebagian"
+            explanation = "Sebagian transaksi lama belum memiliki snapshot HPP. Angka laba yang belum final ditampilkan sebagai sementara."
+            background = MaterialTheme.colorScheme.tertiaryContainer
+            tag = "profit.hpp.warning"
+        }
+        HppCoverageStatus.NONE -> {
+            title = "HPP belum tersedia"
+            explanation = "HPP historis tidak tercatat untuk penjualan pada periode ini. Lengkapi HPP produk untuk transaksi berikutnya; catatan lama tidak akan diisi dari HPP saat ini."
+            background = MaterialTheme.colorScheme.errorContainer
+            tag = "profit.hpp.missing"
+        }
+        HppCoverageStatus.NOT_APPLICABLE -> {
+            title = "HPP belum perlu dihitung"
+            explanation = "Belum ada penjualan yang memerlukan perhitungan HPP pada periode ini."
+            background = MaterialTheme.colorScheme.surfaceVariant
+            tag = "profit.hpp.not-applicable"
+        }
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(tag)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            coverage.coveragePercent?.let {
+                Text(
+                    "Cakupan HPP ${formatPercent(it)}",
+                    style = MaterialTheme.typography.titleSmall
+                )
+            }
+            Text(
+                explanation,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (coverage.status == HppCoverageStatus.PARTIAL || coverage.status == HppCoverageStatus.NONE) {
+                Text(
+                    "Mengisi HPP produk sekarang tidak mengubah snapshot biaya pada transaksi historis.",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfitTrendSection(points: List<ProfitTrendPoint>) {
+    SectionCard(title = "Tren omzet dan laba kotor", tag = "profit.trend") {
+        if (points.isEmpty()) {
+            Text(
+                "Belum ada data tren pada periode ini.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            val salesColor = MaterialTheme.colorScheme.primary
+            val profitColor = MaterialTheme.colorScheme.tertiary
+            val description = trendAccessibilityDescription(points)
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(176.dp)
+                    .semantics { contentDescription = description }
+                    .testTag("profit.trend.chart")
+            ) {
+                drawProfitBars(
+                    points = points,
+                    salesColor = salesColor,
+                    profitColor = profitColor,
+                    baselineColor = MaterialTheme.colorScheme.outlineVariant
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                ChartLegend(color = salesColor, label = "Omzet")
+                ChartLegend(color = profitColor, label = "Laba kotor (HPP lengkap)")
+            }
+            Text(
+                text = trendDateRange(points),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "Laba kotor tidak digambar pada hari dengan HPP yang belum lengkap.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawProfitBars(
+    points: List<ProfitTrendPoint>,
+    salesColor: Color,
+    profitColor: Color,
+    baselineColor: Color
+) {
+    val plottedValues = points.flatMap { point ->
+        buildList {
+            add(point.netSalesRupiah)
+            point.grossProfitRupiah?.let(::add)
+        }
+    }
+    val minimum = min(0.0, plottedValues.minOf { it.toDouble() })
+    val maximum = max(0.0, plottedValues.maxOf { it.toDouble() })
+    val range = (maximum - minimum).takeIf { it > 0.0 } ?: 1.0
+    val zeroY = ((maximum / range) * size.height).toFloat()
+    drawLine(
+        color = baselineColor,
+        start = Offset(0f, zeroY),
+        end = Offset(size.width, zeroY),
+        strokeWidth = 1.dp.toPx()
+    )
+
+    val step = size.width / points.size.toFloat()
+    val barWidth = (step * 0.30f).coerceAtLeast(1.5f)
+
+    points.forEachIndexed { index, point ->
+        val center = (index + 0.5f) * step
+        drawProfitBar(point.netSalesRupiah, center - barWidth - 1.dp.toPx(), barWidth, zeroY, minimum, maximum, range, salesColor)
+        point.grossProfitRupiah?.let { profit ->
+            drawProfitBar(profit, center + 1.dp.toPx(), barWidth, zeroY, minimum, maximum, range, profitColor)
+        }
+    }
+}
+
+private fun DrawScope.drawProfitBar(
+    value: Long,
+    left: Float,
+    width: Float,
+    zeroY: Float,
+    minimum: Double,
+    maximum: Double,
+    range: Double,
+    color: Color
+) {
+    val valueY = (((maximum - value.toDouble()) / range) * size.height).toFloat()
+    val top = min(zeroY, valueY)
+    val height = max(1f, abs(zeroY - valueY))
+    drawRect(
+        color = color,
+        topLeft = Offset(left, top),
+        size = Size(width, height)
+    )
+}
+
+private fun trendAccessibilityDescription(points: List<ProfitTrendPoint>): String =
+    buildString {
+        append("Grafik batang omzet dan laba kotor. ")
+        points.forEach { point ->
+            append(point.localDate)
+            append(": omzet ")
+            append(formatSignedRupiah(point.netSalesRupiah))
+            append(". ")
+            append(
+                point.grossProfitRupiah?.let { "laba kotor ${formatSignedRupiah(it)}" }
+                    ?: "laba kotor tidak ditampilkan karena HPP belum lengkap"
+            )
+            append(". ")
+        }
+    }
+
+private fun trendDateRange(points: List<ProfitTrendPoint>): String {
+    val first = points.first().localDate
+    val last = points.last().localDate
+    return if (first == last) "Tanggal: $first" else "Rentang: $first – $last"
+}
+
+@Composable
+private fun ChartLegend(color: Color, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Surface(
+            modifier = Modifier.size(10.dp),
+            shape = RoundedCornerShape(3.dp),
+            color = color
+        ) {}
+        Text(label, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun ProductProfitabilitySection(products: List<ProductProfitability>) {
+    SectionCard(title = "Profitabilitas produk", tag = "profit.products") {
+        if (products.isEmpty()) {
+            Text(
+                "Belum ada rincian produk yang dapat dianalisis pada periode ini.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("profit.products.empty")
+            )
+        } else {
+            products.forEach { product ->
+                ProductProfitabilityRow(product)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProductProfitabilityRow(product: ProductProfitability) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("profit.product.${product.productId}"),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                product.productName,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (product.status == ProductProfitabilityStatus.COMPLETE) {
+                Text(
+                    "Laba #${product.rank}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else {
+                Text(
+                    "HPP sebagian",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+        FinancialMetricRow(
+            "Omzet setelah diskon",
+            formatSignedRupiah(product.netSalesRupiah),
+            tag = "profit.product.${product.productId}.sales"
+        )
+        FinancialMetricRow(
+            if (product.status == ProductProfitabilityStatus.COMPLETE) "HPP" else "HPP diketahui",
+            formatSignedRupiah(product.knownCogsRupiah),
+            tag = "profit.product.${product.productId}.hpp"
+        )
+        if (product.status == ProductProfitabilityStatus.COMPLETE) {
+            FinancialMetricRow(
+                "Laba kotor",
+                product.grossProfitRupiah?.let(::formatSignedRupiah) ?: "Belum tersedia",
+                tag = "profit.product.${product.productId}.gross-profit"
+            )
+            FinancialMetricRow(
+                "Margin laba kotor",
+                product.grossMarginPercent?.let(::formatPercent) ?: "Belum tersedia",
+                tag = "profit.product.${product.productId}.margin"
+            )
+        } else {
+            Text(
+                "Laba kotor sementara: ${formatSignedRupiah(product.partialGrossProfitRupiah)}. HPP historis belum lengkap, jadi angka ini bukan laba final.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        HorizontalDivider()
+    }
+}
+
+@Composable
+private fun ExpenseSummarySection(
+    totalRupiah: Long,
+    expenseCount: Int,
+    categories: List<ProfitExpenseCategorySummary>,
+    onOpenFinance: () -> Unit
+) {
+    SectionCard(title = "Biaya operasional", tag = "profit.expenses") {
+        Text(
+            formatSignedRupiah(totalRupiah),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.testTag("profit.expenses.total")
+        )
+        Text(
+            "$expenseCount catatan biaya",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (categories.isEmpty()) {
+            Text(
+                "Belum ada biaya operasional yang dicatat pada periode ini.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("profit.expenses.empty")
+            )
+        } else {
+            categories.forEach { category ->
+                FinancialMetricRow(
+                    category.category,
+                    formatSignedRupiah(category.amountRupiah),
+                    tag = "profit.expense.category.${category.category}"
+                )
+                Text(
+                    "${category.expenseCount} catatan",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Button(
+            onClick = onOpenFinance,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("profit.expenses.manage")
+        ) {
+            Text("Kelola biaya operasional")
+        }
+    }
+}
+
+@Composable
+private fun DisclosureCard() {
+    StateCard(tag = "profit.disclosure") {
+        Text(
+            "Tentang estimasi keuntungan",
+            style = MaterialTheme.typography.titleMedium
+        )
+        Text(
+            "Estimasi laba operasional dihitung dari laba kotor yang didukung snapshot HPP historis dan biaya operasional yang dicatat di BERKAH POS.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        Text(
+            "Ringkasan ini bukan laporan akuntansi lengkap atau laporan pajak. Pajak, bunga, penyusutan, dan biaya lain yang belum dicatat tidak otomatis diperhitungkan.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun SectionCard(
+    title: String,
+    tag: String,
+    content: @Composable () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(tag)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun StateCard(
+    tag: String,
+    content: @Composable () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(tag)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            content()
+        }
+    }
+}
+
+private fun formatSignedRupiah(value: Long): String {
+    val sign = if (value < 0L) "−" else ""
+    val magnitude = if (value < 0L) Math.negateExact(value) else value
+    return sign + Rupiah.from(magnitude).formatIdr()
+}
+
+private fun formatPercent(value: BigDecimal): String =
+    NumberFormat.getNumberInstance(Locale.forLanguageTag("id-ID")).apply {
+        minimumFractionDigits = 2
+        maximumFractionDigits = 2
+    }.format(value) + "%"
