@@ -9,8 +9,10 @@ data class Product(
     val stockQuantity: Long,
     val categoryId: Long? = null,
     val inventoryValueRupiah: Long? = null,
-    /** Write-only input for initial/baseline valuation; the persisted value is inventoryValueRupiah. */
-    val inputAverageCostRupiah: Long? = null
+    /** Write-only per-unit input; persisted inventory value remains the sole costing source. */
+    val inputAverageCostRupiah: Long? = null,
+    /** True only when the editor explicitly changed or cleared the current HPP field. */
+    val currentUnitCostInputChanged: Boolean = false
 ) {
     /** Nullable current unit HPP derived from exact carrying value; null remains unknown. */
     val currentUnitCostRupiah: Long?

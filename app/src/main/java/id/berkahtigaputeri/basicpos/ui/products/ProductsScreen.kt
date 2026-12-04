@@ -271,11 +271,17 @@ private fun ProductCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = if (grossPerUnit >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                 )
-            } else {
+            } else if (product.stockQuantity > 0L) {
                 Text(
-                    "Modal belum ditetapkan. Laporan laba belum lengkap untuk produk ini.",
+                    "HPP: Belum diisi. Laporan laba belum lengkap untuk produk ini.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
+                )
+            } else {
+                Text(
+                    "HPP akan terbentuk saat stok tersedia.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Text(
@@ -330,11 +336,13 @@ private fun ProductEditorDialog(
         mutableStateOf(product?.priceRupiah?.toString().orEmpty())
     }
     var averageCost by remember(product?.id) {
-        mutableStateOf(product?.averageCostRupiah?.toString().orEmpty())
+        mutableStateOf(product?.currentUnitCostRupiah?.toString().orEmpty())
     }
+    var hppChanged by remember(product?.id) { mutableStateOf(false) }
     var stock by remember(product?.id) {
         mutableStateOf(product?.stockQuantity?.toString() ?: "0")
     }
+    val hppApplicable = stock.toLongOrNull()?.let { it > 0L } == true
     var categoryId by remember(product?.id) { mutableStateOf(product?.categoryId) }
     var categoryMenuExpanded by remember { mutableStateOf(false) }
     var validationMessage by remember { mutableStateOf<String?>(null) }
@@ -380,19 +388,21 @@ private fun ProductEditorDialog(
                 }
                 OutlinedTextField(
                     value = averageCost,
-                    onValueChange = { averageCost = it.filter(Char::isDigit) },
+                    onValueChange = {
+                        averageCost = it.filter(Char::isDigit)
+                        hppChanged = true
+                    },
                     modifier = Modifier.fillMaxWidth().testTag("product.averageCost"),
                     singleLine = true,
-                    enabled = product == null || (product.stockQuantity > 0 && product.inventoryValueRupiah == null),
+                    enabled = if (product == null) hppApplicable else product.stockQuantity > 0L,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    label = { Text("Harga modal rata-rata (Rupiah)") },
+                    label = { Text("Harga Pokok (HPP)") },
                     supportingText = {
                         Text(
                             when {
-                                product == null -> "Wajib jika saldo awal stok lebih dari nol."
-                                product.stockQuantity == 0L -> "Modal akan terbentuk dari pembelian stok."
-                                product.inventoryValueRupiah == null -> "Tetapkan modal baseline untuk stok lama. Tidak mengubah HPP transaksi historis."
-                                else -> "Modal diturunkan dari nilai persediaan; ubah melalui pembelian, bukan form ini."
+                                !hppApplicable -> "HPP akan ditetapkan setelah stok tersedia."
+                                averageCost.isBlank() -> "Belum diisi. Kosong berarti belum diketahui; isi 0 jika HPP memang nol."
+                                else -> "Dalam Rupiah. Perubahan hanya berlaku untuk nilai stok saat ini; transaksi lama tetap."
                             }
                         )
                     }
@@ -471,10 +481,10 @@ private fun ProductEditorDialog(
                     validationMessage = when {
                         name.isBlank() -> "Nama produk wajib diisi."
                         parsedPrice == null -> "Harga jual tidak valid."
-                        averageCost.isNotBlank() && parsedAverageCost == null -> "Harga modal tidak valid."
+                        averageCost.isNotBlank() && parsedAverageCost == null -> "Harga Pokok (HPP) tidak valid."
                         parsedStock == null -> "Stok tidak valid."
-                        product == null && parsedStock > 0 && parsedAverageCost == null ->
-                            "Harga modal awal wajib diisi untuk stok awal."
+                        parsedStock == 0L && averageCost.isNotBlank() ->
+                            "HPP hanya dapat ditetapkan jika stok tersedia."
                         product != null && parsedStock != product.stockQuantity ->
                             "Stok hanya dapat diubah melalui menu Pembelian & persediaan."
                         else -> null
@@ -490,7 +500,8 @@ private fun ProductEditorDialog(
                                 stockQuantity = parsedStock!!,
                                 categoryId = categoryId,
                                 inventoryValueRupiah = product?.inventoryValueRupiah,
-                                inputAverageCostRupiah = parsedAverageCost
+                                inputAverageCostRupiah = parsedAverageCost,
+                                currentUnitCostInputChanged = product != null && hppChanged
                             )
                         )
                     }

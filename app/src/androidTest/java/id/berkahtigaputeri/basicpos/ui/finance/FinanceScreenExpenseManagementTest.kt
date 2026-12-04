@@ -1,0 +1,86 @@
+package id.berkahtigaputeri.basicpos.ui.finance
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
+import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class FinanceScreenExpenseManagementTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private lateinit var database: BerkahPosDatabase
+    private lateinit var viewModel: FinanceViewModel
+
+    @Before
+    fun setUp() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        database = Room.inMemoryDatabaseBuilder(context, BerkahPosDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        viewModel = FinanceViewModel(PosRepositoryImpl(database))
+        composeRule.setContent {
+            MaterialTheme {
+                FinanceScreen(viewModel)
+            }
+        }
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    @Test
+    fun expenseCanBeCreatedEditedAndSoftDeletedFromTheComposeFlow() {
+        composeRule.onNodeWithTag("finance.expense.add").performScrollTo().performClick()
+        composeRule.onNodeWithTag("finance.expense.category").performClick()
+        composeRule.onNodeWithTag("finance.expense.category.SEWA").performClick()
+        composeRule.onNodeWithTag("finance.expense.date").performClick()
+        composeRule.onNodeWithTag("finance.expense.datePicker").assertIsDisplayed()
+        composeRule.onNodeWithText("Pilih").performClick()
+        composeRule.onNodeWithTag("finance.expense.amount").performTextInput("50000")
+        composeRule.onNodeWithTag("finance.expense.description").performTextInput("Sewa awal")
+        composeRule.onNodeWithTag("finance.expense.save").performClick()
+        composeRule.onNodeWithText("Biaya operasional berhasil dicatat.").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("finance.expense.edit.1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("finance.expense.category").performClick()
+        composeRule.onNodeWithTag("finance.expense.category.GAJI").performClick()
+        composeRule.onNodeWithTag("finance.expense.amount").performTextReplacement("60000")
+        composeRule.onNodeWithTag("finance.expense.description").performTextReplacement("Biaya gaji")
+        composeRule.onNodeWithTag("finance.expense.save").performClick()
+        composeRule.onNodeWithText("Biaya operasional berhasil diperbarui.").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("finance.expense.delete.1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("finance.expense.confirmDelete").performClick()
+        composeRule.onNodeWithText("DIHAPUS • jejak audit tetap disimpan").assertIsDisplayed()
+    }
+
+    @Test
+    fun expenseFormRejectsZeroAmountAndKeepsEditorOpen() {
+        composeRule.onNodeWithTag("finance.expense.add").performScrollTo().performClick()
+        composeRule.onNodeWithTag("finance.expense.category").performClick()
+        composeRule.onNodeWithTag("finance.expense.category.LISTRIK_AIR").performClick()
+        composeRule.onNodeWithTag("finance.expense.amount").performTextInput("0")
+        composeRule.onNodeWithTag("finance.expense.save").performClick()
+        composeRule.onNodeWithText("Jumlah biaya harus lebih dari nol.").assertIsDisplayed()
+        composeRule.onNodeWithTag("finance.expense.save").assertIsDisplayed()
+    }
+}

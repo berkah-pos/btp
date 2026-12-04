@@ -48,6 +48,7 @@ interface PosRepository {
     fun observeProfitLoss(period: ProfitLossPeriod): Flow<ProfitLossSummary>
     fun observeOperatingExpenses(period: ProfitLossPeriod): Flow<List<ProfitLossExpenseRow>>
     suspend fun recordOperatingExpense(expense: OperatingExpense)
+    suspend fun updateOperatingExpense(expense: OperatingExpense)
     suspend fun voidOperatingExpense(expenseId: Long)
     suspend fun returnSaleItems(request: SalesReturnRequest)
 }

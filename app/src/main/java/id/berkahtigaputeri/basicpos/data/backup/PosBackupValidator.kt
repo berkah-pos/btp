@@ -183,7 +183,7 @@ internal object PosBackupValidator {
         }) { "Catatan biaya operasional tidak valid." }
 
         require(adjustments.all { row ->
-            row.adjustmentType in setOf("OPENING", "COST_BASELINE", "LOSS") &&
+            row.adjustmentType in setOf("OPENING", "COST_BASELINE", "COST_REVALUATION", "LOSS") &&
                 row.productNameSnapshot.isNotBlank() && row.quantity > 0L &&
                 row.createdAtEpochMillis > 0L &&
                 (row.productId == null || row.productId > 0L) &&

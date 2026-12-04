@@ -123,6 +123,29 @@ class PosBackupValidatorTest {
     }
 
     @Test
+    fun acceptsCurrentInventoryCostRevaluationWithoutTreatingItAsFinancialLoss() {
+        val revaluation = InventoryAdjustmentEntity(
+            id = 3,
+            productId = 1,
+            productNameSnapshot = "Kopi",
+            adjustmentType = "COST_REVALUATION",
+            quantity = 8,
+            inventoryValueChangeRupiah = 2_400L,
+            financialLossRupiah = null,
+            note = "Revaluasi HPP sisa persediaan",
+            createdAtEpochMillis = 600L
+        )
+        PosBackupValidator.validate(
+            profile = profile,
+            categories = listOf(category),
+            products = listOf(product.copy(inventoryValueRupiah = 12_000L)),
+            transactions = listOf(transaction),
+            items = listOf(item),
+            adjustments = listOf(revaluation)
+        )
+    }
+
+    @Test
     fun acceptsConsistentBackupWithStoreSnapshot() {
         PosBackupValidator.validate(
             profile,
