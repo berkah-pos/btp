@@ -5,9 +5,9 @@
 **Repository:** `berkah-pos/btp`  
 **PR:** [#45 — Profit Intelligence Phase 5 UI](https://github.com/berkah-pos/btp/pull/45)  
 **Implementation branch:** `feat/profit-intelligence-phase-5-main`  
-**Code commit validated:** `57470ee9cb634a94527377627bb0b675d7ec1e75`  
+**Previously validated pre-correction commit:** `57470ee9cb634a94527377627bb0b675d7ec1e75`  
 **Report date:** 4 December 2026  
-**Status:** GREEN — Phase 5 implementation and scoped CI/instrumentation gates pass on the PR branch. Not merged to `main`.
+**Status:** BLOCKED — the active-period refresh correction is implemented on the PR branch; current-head CI and regression results are pending. Not merged to `main`.
 
 ---
 
@@ -17,8 +17,8 @@ This work executes **Phase 5 only**.
 
 - Phase 1–4 were read and treated as implementation dependencies. No Phase 1–4 financial calculation, persistence rule, schema, or business workflow was redesigned.
 - Phase 4 had been implemented on `feat/profit-intelligence-phase-4`, but PR #44 was closed without merging after the Phase 3 base branch was removed following the Phase 3 squash merge.
-- To make the Phase 5 PR independently buildable against `main`, the existing Phase 4 prerequisite files were carried forward from the Phase 4 branch without editing their contents. The Phase 5 UI consumes the existing Phase 4 repository and use-case contract.
-- Phase 5 changes are limited to the presentation layer, ViewModel, Dashboard entry point, navigation route, and UI/ViewModel instrumentation tests.
+- Phase 4 prerequisite files remain carried forward in PR #45. To support live selected-period refresh, the repository contract/adapter and use-case bundle now expose a read-only Room invalidation Flow for the five persisted source tables used by Profit Intelligence. No financial formula, persistence schema, or transaction workflow was changed.
+- Phase 5 changes include the UI, ViewModel refresh orchestration, Dashboard entry point, navigation route, repository refresh signal, and regression tests.
 - No merge, signed release, Play Store publication, or deployment was performed.
 
 ## 2. Phase 5 implementation
@@ -33,7 +33,7 @@ The screen is reachable from a new **Buka Profit Intelligence** action in the Da
 
 ### Period selection and data flow
 
-The screen supports the existing `SalesPeriodType` daily, weekly, and monthly periods. The ViewModel uses the existing `SalesPeriodCalculator` and the existing `ProfitIntelligenceUseCases.observe` flow. Period selection causes the ViewModel to observe the corresponding `ProfitPeriod` again.
+The screen supports daily, weekly, and monthly periods. The ViewModel calculates the selected current period from its local start through `now + 1 ms`, and re-observes when the selector changes, when Room invalidates a relevant source table, and at each local midnight. This keeps an open screen current after a sale, return, or expense is recorded and advances the day/week/month window without requiring the user to reselect the period. The separate `BuildComparableProfitPeriods` logic retains its elapsed cutoff for explicit period comparisons; it is not used to truncate the selected-period summary.
 
 The displayed snapshot comes from the Room-backed Phase 4 repository. The screen does not calculate sales, HPP, gross profit, operating profit, margin, or category totals in Composables.
 
@@ -177,6 +177,29 @@ The same 66-test run also passed the five Phase 4 `ProfitIntelligenceRepositoryT
 
 The instrumentation log reports that the existing `createComposeRule` API used by the new Compose tests is deprecated in favor of Compose UI Test v2. It did not fail compilation, lint, or instrumentation. Migration to the v2 test dispatcher is deferred because it can change coroutine scheduling semantics and is not required for the current Phase 5 acceptance gate.
 
+## 4.1 Current-head refresh correction and revalidation
+
+The audit identified a stale selected-period cutoff: the prior ViewModel created a single `now + 1 ms` query boundary only when the user changed the period selector. A later Room invalidation could re-emit the old bounded query but could not include a later transaction. The prior monthly summary could also inherit the comparison clamp when the previous month was shorter.
+
+The correction now:
+- Observes Room invalidations for `sales_transactions`, `transaction_items`, `sales_returns`, `sales_return_items`, and `operating_expenses`.
+- Rebuilds the selected-period query immediately on those invalidations.
+- Emits a fresh local-time boundary at midnight and rebuilds the daily/weekly/monthly range.
+- Uses the selected period's full month/week/day-to-date range, independent of the comparison-only cutoff.
+
+Three regression tests were added:
+1. Inserts a Room-backed sale beyond the initial query cutoff and verifies that the same selected period displays the sale without recreating the ViewModel.
+2. Advances the injected local clock over midnight and verifies that the daily period moves to the new business date.
+3. Verifies that a March 31 monthly summary extends through the current time rather than stopping at the prior-month comparison clamp.
+
+**Current source head:** `c2e9266cf534380cec5b58fc7cf912c0ef924233`.
+
+**Current-head CI (pending at report update):**
+- [Android CI #389](https://github.com/berkah-pos/btp/actions/runs/47305577904)
+- [POS / Room instrumentation #265](https://github.com/berkah-pos/btp/actions/runs/47305577916)
+
+The older CI runs #380 and #261 document the pre-correction source only. They do not satisfy revalidation of this correction. Update this section with exact pass/fail totals and log evidence after both current-head workflows finish.
+
 ## 5. Constraints and regression boundaries
 
 Verified by the PR file diff and successful gates:
@@ -195,15 +218,16 @@ Verified by the PR file diff and successful gates:
 - PR: [#45 — Profit Intelligence Phase 5 UI](https://github.com/berkah-pos/btp/pull/45)
 - Target: `main`
 - Branch: `feat/profit-intelligence-phase-5-main`
-- Validated implementation commit: `57470ee9cb634a94527377627bb0b675d7ec1e75`
-- Android CI #380: **SUCCESS**
-- POS/Room instrumentation #261: **SUCCESS**
+- Latest refresh-correction head: `c2e9266cf534380cec5b58fc7cf912c0ef924233`
+- Android CI #389: **PENDING current-head revalidation**
+- POS/Room instrumentation #265: **PENDING current-head revalidation**
+- Earlier CI #380 / #261 passed only on the pre-correction implementation.
 - `main`: **unchanged by this work**
 - PR #45: **not merged**
 - Release signing/publication/deployment: **not performed**
 
-Phase 5 implementation and scoped CI gates are complete on the PR branch. The remaining integration action is review and merge of PR #45. The Phase 4 source carried by this PR is required so Phase 5 can build against `main`; this does not retroactively mean PR #44 was merged.
+Phase 5 refresh logic and its regression tests are implemented on the PR branch, but acceptance remains blocked until Android CI #389 and POS/Room instrumentation #265 pass on the corrected head. The independent Phase 2 Room schema-baseline gap must also be closed before Phases 0–5 can be declared complete. PR #45 remains open and unmerged; this report does not authorize merge or release.
 
 ---
 
-**Final phase status: GREEN — Phase 5 implementation complete and recorded on GitHub PR #45.**
+**Final phase status: BLOCKED — current-head retesting pending.**
