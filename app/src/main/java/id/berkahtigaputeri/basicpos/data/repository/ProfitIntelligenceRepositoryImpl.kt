@@ -214,9 +214,8 @@ class ProfitIntelligenceRepositoryImpl(
         val salesByDate = saleRows.groupBy {
             SalesPeriodCalculator.localDateKey(it.transactionCreatedAtEpochMillis, timeZone)
         }
-        // Return projections have no return timestamp field because their query is already
-        // bounded to the selected period. The date key is supplied by the timestamp in the DAO
-        // projection, so the repository can distribute event adjustments into the daily series.
+        // Return events are grouped by their recorded event timestamp, independently from the
+        // source sale date. This preserves the same accounting-period rule in summary and trend.
         val returnsByDate = returnRows.groupBy {
             SalesPeriodCalculator.localDateKey(it.returnCreatedAtEpochMillis, timeZone)
         }
