@@ -136,6 +136,40 @@ class ProfitIntelligenceRepositoryTest {
     }
 
     @Test
+    fun headerWithoutCommittedItemsIsExcludedFromEligibleAnalyticsSales() = runBlocking {
+        val timestamp = localTime(2026, Calendar.DECEMBER, 4, 10, 0)
+        val dayStart = SalesPeriodCalculator.startOfPeriod(
+            SalesPeriodType.DAILY,
+            timestamp,
+            timeZone
+        )
+        val dayEnd = Calendar.getInstance(timeZone).apply {
+            timeInMillis = dayStart
+            add(Calendar.DAY_OF_MONTH, 1)
+        }.timeInMillis
+
+        // The current POS has no cancelled/voided transaction status column. A header without
+        // committed line items is not a completed checkout and is excluded by the DAO INNER JOIN.
+        database.posDao().insertTransaction(
+            transaction(
+                number = "INCOMPLETE-NO-LINES",
+                timestamp = timestamp,
+                subtotal = 5_000L
+            )
+        )
+
+        assertTrue(database.posDao().observeProfitSaleLinesBetween(dayStart, dayEnd).first().isEmpty())
+        val snapshot = ProfitIntelligenceRepositoryImpl(
+            database = database,
+            timeZoneProvider = { timeZone }
+        ).observeProfitIntelligence(ProfitPeriod(dayStart, dayEnd)).first()
+
+        assertEquals(ProfitCalculationStatus.NO_SALES, snapshot.summary.status)
+        assertEquals(0L, snapshot.summary.netSalesRupiah)
+        assertEquals(0, snapshot.trend.single().transactionCount)
+    }
+
+    @Test
     fun repositoryUsesHistoricalHppAndAttributesReturnsToTheirEventDate() = runBlocking {
         val currentTime = localTime(2026, Calendar.DECEMBER, 4, 12, 0)
         val currentDayStart = SalesPeriodCalculator.startOfPeriod(
@@ -188,6 +222,7 @@ class ProfitIntelligenceRepositoryTest {
         )
         val persistedSaleLine = database.posDao().getTransactionItems(receipt.sale.id).single()
         assertEquals(2_000L, persistedSaleLine.lineCostRupiah)
+        assertEquals(500L, persistedSaleLine.lineDiscountRupiah)
 
         clock = currentTime
         posRepository.returnSaleItems(
@@ -209,6 +244,13 @@ class ProfitIntelligenceRepositoryTest {
                 incurredAtEpochMillis = currentTime
             )
         )
+        posRepository.recordOperatingExpense(
+            OperatingExpense(
+                category = "Gaji",
+                amountRupiah = 1_000L,
+                incurredAtEpochMillis = currentTime
+            )
+        )
 
         val analyticsRepository = ProfitIntelligenceRepositoryImpl(
             database = database,
@@ -221,6 +263,10 @@ class ProfitIntelligenceRepositoryTest {
         assertEquals(3_500L, historicalSnapshot.summary.netSalesRupiah)
         assertEquals(2_000L, historicalSnapshot.summary.costOfGoodsSoldRupiah)
         assertEquals(1_500L, historicalSnapshot.summary.grossProfitRupiah)
+        assertEquals("42.86", historicalSnapshot.summary.grossMarginPercent?.toPlainString())
+        assertEquals(HppCoverageStatus.COMPLETE, historicalSnapshot.summary.hppCoverage.status)
+        assertEquals("100.00", historicalSnapshot.summary.hppCoverage.coveragePercent?.toPlainString())
+        assertEquals(3_500L, historicalSnapshot.products.single().netSalesRupiah)
         assertEquals(2_000L, historicalSnapshot.products.single().knownCogsRupiah)
 
         val returnPeriod = ProfitPeriod(currentDayStart, nextDayStart)
@@ -229,8 +275,8 @@ class ProfitIntelligenceRepositoryTest {
         assertEquals(-1_750L, returnSnapshot.summary.netSalesRupiah)
         assertEquals(-1_000L, returnSnapshot.summary.costOfGoodsSoldRupiah)
         assertEquals(-750L, returnSnapshot.summary.grossProfitRupiah)
-        assertEquals(5_000L, returnSnapshot.summary.operatingExpenseRupiah)
-        assertEquals(-5_750L, returnSnapshot.summary.estimatedOperatingProfitRupiah)
+        assertEquals(6_000L, returnSnapshot.summary.operatingExpenseRupiah)
+        assertEquals(-6_750L, returnSnapshot.summary.estimatedOperatingProfitRupiah)
         assertEquals(1_750L, returnSnapshot.summary.salesReturnRupiah)
         assertEquals(1_000L, returnSnapshot.summary.returnCostReversalRupiah)
         assertEquals(HppCoverageStatus.NOT_APPLICABLE, returnSnapshot.summary.hppCoverage.status)
@@ -238,12 +284,13 @@ class ProfitIntelligenceRepositoryTest {
         assertEquals(-1_750L, returnSnapshot.products.single().netSalesRupiah)
         assertEquals(-1_000L, returnSnapshot.products.single().knownCogsRupiah)
         assertEquals(-750L, returnSnapshot.products.single().grossProfitRupiah)
-        assertEquals(5_000L, returnSnapshot.expenses.totalRupiah)
-        assertEquals("Sewa", returnSnapshot.expenses.categories.single().category)
-        assertEquals(1, returnSnapshot.expenses.expenseCount)
+        assertEquals(6_000L, returnSnapshot.expenses.totalRupiah)
+        assertEquals(listOf("Sewa", "Gaji"), returnSnapshot.expenses.categories.map { it.category })
+        assertEquals(listOf(5_000L, 1_000L), returnSnapshot.expenses.categories.map { it.amountRupiah })
+        assertEquals(2, returnSnapshot.expenses.expenseCount)
         assertEquals(1, returnSnapshot.trend.size)
         assertEquals(-1_750L, returnSnapshot.trend.single().netSalesRupiah)
-        assertEquals(5_000L, returnSnapshot.trend.single().operatingExpenseRupiah)
+        assertEquals(6_000L, returnSnapshot.trend.single().operatingExpenseRupiah)
 
         assertEquals(
             returnSnapshot.summary,
