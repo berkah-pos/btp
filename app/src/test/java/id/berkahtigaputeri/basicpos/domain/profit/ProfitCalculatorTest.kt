@@ -33,6 +33,24 @@ class ProfitCalculatorTest {
     }
 
     @Test
+    fun exactHistoricalLineCostRemainsAuthoritativeOverRoundedUnitCostSnapshot() {
+        val result = calculator.calculate(input(
+            lines = listOf(
+                line(
+                    id = 1,
+                    total = 1_000,
+                    cost = 401,
+                    quantity = 2,
+                    unitCost = 200
+                )
+            )
+        ))
+
+        assertEquals(401L, result.costOfGoodsSoldRupiah)
+        assertEquals(599L, result.grossProfitRupiah)
+    }
+
+    @Test
     fun completeHppWithoutOperatingExpensesStillProducesProfit() {
         val result = calculator.calculate(input(
             lines = listOf(line(id = 1, total = 2_000, cost = 750))
@@ -250,15 +268,18 @@ class ProfitCalculatorTest {
         cost: Long?,
         discount: Long? = null,
         returnedSales: Long = 0,
-        returnedCost: Long = 0
+        returnedCost: Long = 0,
+        quantity: Long = 1,
+        unitCost: Long? = null
     ) = ProfitSaleLineInput(
         transactionItemId = id,
         productId = id,
         productNameSnapshot = "Produk $id",
-        quantity = 1,
+        quantity = quantity,
         lineTotalRupiah = total,
         lineDiscountRupiah = discount,
         lineCostRupiah = cost,
+        unitCostRupiah = unitCost,
         returnedSalesRupiah = returnedSales,
         returnedCostRupiah = returnedCost
     )

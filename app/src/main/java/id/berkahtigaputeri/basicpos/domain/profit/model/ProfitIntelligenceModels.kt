@@ -15,6 +15,11 @@ data class ProfitSaleLineInput(
     val lineDiscountRupiah: Long? = null,
     /** Exact historical extended cost; null is unknown, zero is known zero. */
     val lineCostRupiah: Long? = null,
+    /**
+     * Existing rounded informational cost per stock unit at checkout.
+     * It is never multiplied back to reconstruct the authoritative line COGS.
+     */
+    val unitCostRupiah: Long? = null,
     val returnedSalesRupiah: Long = 0L,
     /** Cost reversal only for a return that restored stock. */
     val returnedCostRupiah: Long = 0L,
@@ -29,6 +34,7 @@ data class ProfitSaleLineInput(
         require(lineTotalRupiah >= 0L)
         require(lineDiscountRupiah == null || lineDiscountRupiah >= 0L)
         require(lineCostRupiah == null || lineCostRupiah >= 0L)
+        require(unitCostRupiah == null || unitCostRupiah >= 0L)
         require(returnedSalesRupiah >= 0L)
         require(returnedCostRupiah >= 0L)
         require(lineCostRupiah != null || returnedCostRupiah == 0L)
