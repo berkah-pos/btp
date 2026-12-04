@@ -3,11 +3,13 @@ package id.berkahtigaputeri.basicpos.ui.profit
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -57,7 +59,7 @@ class ProfitIntelligenceScreenTest {
             .assertTextEquals("Sementara Rp 4.000")
         composeRule.onNodeWithTag("profit.metric.operating-profit")
             .assertTextEquals("Belum dapat dihitung")
-        composeRule.onNodeWithText("Rp 3.000").assertDoesNotExist()
+        composeRule.onAllNodesWithText("Rp 3.000").assertCountEquals(0)
     }
 
 
@@ -92,7 +94,7 @@ class ProfitIntelligenceScreenTest {
             .performScrollToNode(hasTestTag("profit.hpp.warning"))
         composeRule.onNodeWithTag("profit.hpp.warning").assertIsDisplayed()
         composeRule.onNodeWithText("HPP sebagian").assertIsDisplayed()
-        composeRule.onNodeWithTag("profit.hpp.not-applicable").assertDoesNotExist()
+        composeRule.onAllNodesWithTag("profit.hpp.not-applicable").assertCountEquals(0)
     }
 
 
@@ -127,7 +129,7 @@ class ProfitIntelligenceScreenTest {
             .performScrollToNode(hasTestTag("profit.hpp.warning"))
         composeRule.onNodeWithTag("profit.hpp.warning").assertIsDisplayed()
         composeRule.onNodeWithText("HPP sebagian").assertIsDisplayed()
-        composeRule.onNodeWithTag("profit.hpp.complete").assertDoesNotExist()
+        composeRule.onAllNodesWithTag("profit.hpp.complete").assertCountEquals(0)
     }
 
     @Test
