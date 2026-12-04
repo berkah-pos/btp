@@ -1,6 +1,7 @@
 package id.berkahtigaputeri.basicpos.data.repository
 
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
@@ -382,7 +383,7 @@ class ProfitIntelligenceRepositoryTest {
     }
 
     @Test
-    fun boundedProjectionHandlesFiveHundredPersistedSalesWithoutNPlusOneReads() = runBlocking {
+    fun boundedRoomAnalyticsAggregateFiveHundredSalesAndFiveHundredExpensesWithinBudget() = runBlocking {
         val dayStart = localTime(2026, Calendar.DECEMBER, 4, 0, 0)
         val dayEnd = Calendar.getInstance(timeZone).apply {
             timeInMillis = dayStart
@@ -396,11 +397,12 @@ class ProfitIntelligenceRepositoryTest {
             ).copy(id = id)
         }
         val items = (1L..500L).map { id ->
+            val productId = ((id - 1L) % 25L) + 1L
             TransactionItemEntity(
                 id = id,
                 transactionId = id,
-                productId = 1L,
-                productNameSnapshot = "Produk Volume",
+                productId = productId,
+                productNameSnapshot = "Produk Volume $productId",
                 unitPriceRupiah = 1_000L,
                 quantity = 1L,
                 lineTotalRupiah = 1_000L,
@@ -411,17 +413,46 @@ class ProfitIntelligenceRepositoryTest {
         val dao = database.posDao()
         dao.insertTransactionsForBackup(sales)
         dao.insertTransactionItemsForBackup(items)
+        database.withTransaction {
+            (1L..500L).forEach { id ->
+                dao.insertOperatingExpense(
+                    OperatingExpenseEntity(
+                        id = id,
+                        category = "SEWA",
+                        description = "Biaya uji volume",
+                        amountRupiah = 10_000L,
+                        incurredAtEpochMillis = dayStart + 120_000L,
+                        isVoided = false,
+                        createdAtEpochMillis = dayStart + 120_000L,
+                        updatedAtEpochMillis = dayStart + 120_000L
+                    )
+                )
+            }
+        }
 
         val rows = dao.observeProfitSaleLinesBetween(dayStart, dayEnd).first()
         assertEquals(500, rows.size)
 
+        val startedAtNanos = System.nanoTime()
         val result = ProfitIntelligenceRepositoryImpl(
             database = database,
             timeZoneProvider = { timeZone }
         ).observeProfitIntelligence(ProfitPeriod(dayStart, dayEnd)).first()
+        val elapsedMillis = (System.nanoTime() - startedAtNanos) / 1_000_000L
+
         assertEquals(500_000L, result.summary.netSalesRupiah)
         assertEquals(250_000L, result.summary.knownCogsRupiah)
         assertEquals(500, result.trend.single().transactionCount)
+        assertEquals(500, result.expenses.expenseCount)
+        assertEquals(5_000_000L, result.expenses.totalRupiah)
+        assertEquals(25, result.products.size)
+        assertTrue(
+            "500 sales + 500 expenses exceeded the 5s analytics sanity budget: ${elapsedMillis}ms",
+            elapsedMillis < 5_000L
+        )
+        println(
+            "PROFIT_INTELLIGENCE_PERF sales=500 expenses=500 products=25 elapsedMs=$elapsedMillis"
+        )
     }
 
     private fun transaction(
