@@ -11,7 +11,6 @@ import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitTrendPoint
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitability
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitabilityInsights
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitGrowthComparison
-import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitIntelligenceComparisonSnapshot
 import id.berkahtigaputeri.basicpos.domain.profit.calculator.ProductProfitabilityInsightsCalculator
 import id.berkahtigaputeri.basicpos.domain.profit.calculator.ProfitGrowthComparisonCalculator
 import id.berkahtigaputeri.basicpos.domain.repository.ProfitIntelligenceRepository

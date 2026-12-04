@@ -26,6 +26,11 @@ import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitPeriod
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitSummary
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitability
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitTrendPoint
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitabilityInsights
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitabilityStatus
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitGrowthComparison
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitMetricComparison
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitMetricComparisonStatus
 import java.math.BigDecimal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -350,7 +355,7 @@ class ProfitIntelligenceScreenTest {
             .performScrollToNode(hasTestTag("profit.comparison.metric.gross-profit"))
         composeRule.onNodeWithText("Tidak dapat dibandingkan: HPP periode terpilih belum lengkap.")
             .assertIsDisplayed()
-        composeRule.onNodeWithText("Perubahan: +20,00%").assertExists()
+        composeRule.onNodeWithText("Perubahan: +20,00%").assertIsDisplayed()
         composeRule.onNodeWithTag("profit.comparison.metric.gross-profit.difference")
             .assertTextEquals("Belum dapat dihitung")
     }

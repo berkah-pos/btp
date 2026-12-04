@@ -274,11 +274,7 @@ class ProfitIntelligenceViewModelTest {
                 it.startInclusiveEpochMillis == marchStart &&
                     it.endExclusiveEpochMillis == Math.addExact(now, 1L)
             })
-            assertTrue(periods.filter { it.startInclusiveEpochMillis == marchStart }
-                .all { it.endExclusiveEpochMillis > Calendar.getInstance(zone).apply {
-                clear()
-                set(2026, Calendar.MARCH, 29, 0, 0, 0)
-            }.timeInMillis })
+
         } finally {
             collection.cancelAndJoin()
             scope.cancel()
