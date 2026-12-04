@@ -5,7 +5,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -49,7 +51,9 @@ class FinanceScreenExpenseManagementTest {
 
     @Test
     fun expenseCanBeCreatedEditedAndSoftDeletedFromTheComposeFlow() {
-        composeRule.onNodeWithTag("finance.expense.add").performScrollTo().performClick()
+        composeRule.onNodeWithTag("finance.screen.list")
+            .performScrollToNode(hasTestTag("finance.expense.add"))
+        composeRule.onNodeWithTag("finance.expense.add").performClick()
         composeRule.onNodeWithTag("finance.expense.category").performClick()
         composeRule.onNodeWithTag("finance.expense.category.SEWA").performClick()
         composeRule.onNodeWithTag("finance.expense.date").performClick()
@@ -75,7 +79,9 @@ class FinanceScreenExpenseManagementTest {
 
     @Test
     fun expenseFormRejectsZeroAmountAndKeepsEditorOpen() {
-        composeRule.onNodeWithTag("finance.expense.add").performScrollTo().performClick()
+        composeRule.onNodeWithTag("finance.screen.list")
+            .performScrollToNode(hasTestTag("finance.expense.add"))
+        composeRule.onNodeWithTag("finance.expense.add").performClick()
         composeRule.onNodeWithTag("finance.expense.category").performClick()
         composeRule.onNodeWithTag("finance.expense.category.LISTRIK_AIR").performClick()
         composeRule.onNodeWithTag("finance.expense.amount").performTextInput("0")
