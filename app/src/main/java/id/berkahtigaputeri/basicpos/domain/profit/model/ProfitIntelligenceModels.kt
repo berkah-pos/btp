@@ -92,12 +92,43 @@ data class ProfitOperatingExpenseInput(
     val description: String? = null
 )
 
+
+/**
+ * Period-bounded facts from persisted inventory-adjustment rows of type LOSS only.
+ *
+ * [inventoryLossRupiah] sums non-null financialLossRupiah values. The known-record count
+ * includes explicit zero values, so an empty period remains distinguishable from a recorded
+ * zero-value loss. [unknownInventoryLossQuantity] sums quantities only where the financial
+ * loss amount is null; it must never be inferred from inventory valuation or HPP.
+ *
+ * A null [ProfitCalculationInput.inventoryLossFacts] means these facts were not supplied,
+ * not that the period is known to have zero inventory loss.
+ */
+data class InventoryLossFacts(
+    val inventoryLossRupiah: Long,
+    val knownInventoryLossRecordCount: Long,
+    val unknownInventoryLossQuantity: Long
+) {
+    init {
+        require(inventoryLossRupiah >= 0L)
+        require(knownInventoryLossRecordCount >= 0L)
+        require(unknownInventoryLossQuantity >= 0L)
+    }
+
+    /** Completeness is derived from the unknown quantity; no parallel mutable flag is stored. */
+    val isComplete: Boolean
+        get() = unknownInventoryLossQuantity == 0L
+}
+
+
 data class ProfitCalculationInput(
     /** Only completed, eligible sales selected by the data layer belong here. */
     val sales: List<ProfitSaleInput>,
     val operatingExpenses: List<ProfitOperatingExpenseInput>,
     /** Returns are selected by the date the return was recorded, not the original sale date. */
-    val returns: List<ProfitReturnInput> = emptyList()
+    val returns: List<ProfitReturnInput> = emptyList(),
+    /** Null means period inventory-loss facts have not been supplied; it is not known zero. */
+    val inventoryLossFacts: InventoryLossFacts? = null
 ) {
     init {
         require(sales.map { it.transactionId }.toSet().size == sales.size) {
@@ -187,7 +218,9 @@ data class ProfitSummary(
     /** Quantity from restocked return rows whose historical cost reversal is unknown. */
     val unknownReturnCostQuantity: Long = 0L,
     /** Includes non-restocked returns whose source sale line had no historical HPP. */
-    val unknownReturnSourceHppQuantity: Long = 0L
+    val unknownReturnSourceHppQuantity: Long = 0L,
+    /** Period inventory-loss facts, null only when the data layer has not supplied them. */
+    val inventoryLossFacts: InventoryLossFacts? = null
 )
 
 enum class ProductProfitabilityStatus {
