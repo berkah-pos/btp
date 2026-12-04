@@ -141,7 +141,8 @@ class ProfitCalculator(
             salesGrowthOmzetRupiah = salesGrowthOmzet,
             returnCostReversalRupiah = returnCostReversal,
             unknownReturnCostQuantity = unknownReturnCostQuantity,
-            unknownReturnSourceHppQuantity = unknownReturnSourceHppQuantity
+            unknownReturnSourceHppQuantity = unknownReturnSourceHppQuantity,
+            inventoryLossFacts = input.inventoryLossFacts
         )
     }
 
