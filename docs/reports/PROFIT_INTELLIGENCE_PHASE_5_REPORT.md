@@ -264,3 +264,8 @@ Phase 5 refresh logic is validated on earlier heads, and authentic Room v5/v6 sc
 ---
 
 **Final phase status: BLOCKED — current-head CI/instrumentation revalidation running.**
+
+
+## Addendum — status integrasi GitHub per 4 Desember 2026
+
+Pernyataan “BLOCKED / Not merged to main” di bagian awal laporan adalah snapshot sebelum PR #45 ditutup. Status GitHub saat ini: PR [#45](https://github.com/berkah-pos/btp/pull/45) **merged** ke `main` pada 4 Desember 2026; merge commit `ebb52b3c61b7c9473bcb255cd3758cc138eedce3`. PR ini membawa integrasi Phase 4 yang sebelumnya berada pada PR #44 sekaligus UI Phase 5. Laporan historis di atas tidak diubah untuk mempertahankan konteks eksekusi; addendum ini adalah status integrasi yang berlaku.

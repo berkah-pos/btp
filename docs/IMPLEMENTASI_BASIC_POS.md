@@ -71,7 +71,7 @@ Rumus operasional:
 
 Semua nominal uang menggunakan integer Rupiah `Long` dan pemeriksaan overflow. Semua data tersimpan lokal di Room; tidak ada model AI generatif atau layanan jarak jauh dalam modul finansial.
 
-## 5. Struktur proyek saat ini
+## 5. Struktur proyek pada blueprint awal
 
 ```text
 btp/
@@ -157,14 +157,14 @@ btp/
 └── README.md
 ```
 
-File inti sudah berisi implementasi utuh; bukan skeleton yang menunggu ditulis ulang:
+Pohon di atas adalah snapshot struktur POS saat blueprint awal ditulis, bukan inventaris lengkap `main` pada 4 Desember 2026. Modul tambahan Profit Intelligence yang sekarang terintegrasi dijelaskan pada bagian “Profit Intelligence — status implementasi terintegrasi” di bawah. File inti tersebut sudah berisi implementasi utuh; bukan skeleton yang menunggu ditulis ulang:
 
 - Domain dan checkout: `domain/model/PosModels.kt`, `CheckoutCalculator.kt`
 - Room: `data/local/entity/PosEntities.kt`, `dao/PosDao.kt`, `BerkahPosDatabase.kt`
 - Repository dan checkout atomik: `data/repository/PosRepositoryImpl.kt`
 - UI/logic: seluruh screen dan ViewModel pada `ui/`
 - Backup: semua file dalam `data/backup/`
-- Pengujian: tujuh JVM test class dan dua instrumentation test class.
+- Pengujian POS/Profit Intelligence kini mencakup test domain, DAO/repository, migration Room, ViewModel, Compose UI, checkout, expense persistence, QRIS Static, dan navigasi; daftar serta hasil current-head dicatat pada laporan Tahap 7.
 
 ## 6. Validasi yang teramati
 
@@ -249,3 +249,30 @@ Dashboard menambahkan prediksi omzet tujuh hari lengkap berikutnya, estimasi laj
 Omzet Level 2 tetap subtotalRupiah - discountRupiah, setelah diskon dan sebelum pajak. Definisi KPI lama yang menggunakan total transaksi tidak berubah. Prediksi tidak dibuat saat data kurang dari 56 hari kalender lengkap dan berurutan. Estimasi cakupan stok memerlukan jendela transaksi lengkap 28 hari dan penjualan pada minimal tiga tanggal berbeda; perhitungan tidak mengetahui penerimaan stok maupun koreksi stok. Kandidat anomali hanya menunjukkan deviasi statistik dan harus ditafsirkan manusia.
 
 Implementasi hanya menambah query baca/proyeksi Room; entity, database version 2, file schema, migrasi, dan JSON backup tidak berubah.
+
+
+## Profit Intelligence — status implementasi terintegrasi
+
+Modul Profit Intelligence sudah menjadi bagian dari aplikasi Android BERKAH POS; bukan layanan SaaS terpisah. Jalur aplikasi adalah `DashboardScreen` → `PosNavigation` route `profit-intelligence` → `ProfitIntelligenceViewModel` → `ProfitIntelligenceUseCases` → `ProfitIntelligenceRepositoryImpl` → `PosDao` → Room. `BerkahPosApplication` mendaftarkan use case pada runtime produksi dan demo dengan database terpisah.
+
+Komponen domain yang bertanggung jawab:
+- `ProfitCalculator`: penjualan bersih, HPP historis, retur, biaya operasional, laba kotor, dan status kelengkapan.
+- `DiscountAllocationPolicy`: alokasi diskon baris deterministik dengan largest remainder dan tie-break ID item.
+- `HppCoverageCalculator`: kelengkapan HPP terhadap penjualan bersih eligible.
+- `ProductProfitabilityCalculator` dan `ProductProfitabilityInsightsCalculator`: agregasi/peringkat dan insight produk yang tidak menyatakan laba definitif ketika HPP tidak lengkap.
+- `BuildComparableProfitPeriods` dan `ProfitGrowthComparisonCalculator`: perbandingan periode setara dengan semantik kalender yang dipakai bersama.
+
+Definisi yang harus dipertahankan:
+- Omzet Sales Growth = subtotal transaksi − diskon, sebelum pajak dan sebelum retur.
+- Penjualan bersih Profit Intelligence = omzet transaksi − pembalikan penjualan retur yang tanggal pencatatannya masuk periode.
+- HPP = total snapshot biaya historis baris transaksi; angka HPP per unit yang dibulatkan hanya untuk tampilan.
+- Laba kotor definitif = penjualan bersih − HPP bersih, hanya ketika semua HPP yang diperlukan diketahui.
+- Estimasi laba operasional = laba kotor definitif − biaya operasional yang dicatat dan belum di-void. Hasil ini adalah estimasi manajemen, bukan laba bersih/statutori atau perhitungan pajak.
+
+HPP disimpan pada saat checkout di dalam transaksi Room yang sama dengan update stok, header transaksi, dan item struk. Snapshot `lineCostRupiah` adalah nilai total eksak dalam Rupiah dan `costingUnitBasisSnapshot` menyatakan basis unit produk. POS saat ini hanya memakai kuantitas stok utuh (`Long`); fractional unit dan konversi antar-satuan belum tersedia. HPP `null` berarti tidak diketahui; HPP `0L` berarti nilai nol yang diketahui. Perubahan HPP saat ini hanya mengubah valuasi stok tersisa dan tidak menulis ulang transaksi lama. Transaksi lama tanpa snapshot tetap tidak diketahui.
+
+Retur mengurangi penjualan pada periode saat retur dicatat, tidak memindahkan tanggal penjualan asal. Pembalikan HPP hanya dilakukan ketika barang direstock. Pembelian stok dan landed cost menambah nilai persediaan sehingga tidak dibukukan lagi sebagai biaya operasional; biaya operasional menggunakan kategori tervalidasi dan soft void dengan audit timestamp.
+
+Room saat ini berada pada schema version **6** dengan migrasi berurutan 1→2→3→4→5→6. Backup JSON saat ini schema version **7** dan menerima format lama v2–v6 serta v7. Versi backup dan Room merupakan dua nomor terpisah.
+
+Validasi sumber menunjukkan implementasi masih lokal/offline: merged Android manifest tidak meminta `android.permission.INTERNET`; dependency yang terdaftar untuk aplikasi adalah AndroidX/Compose/Room/DataStore/Coroutines/CameraX/ZXing, JUnit, dan AndroidX Test. Tidak ada backend, analytics, telemetry, atau remote ML untuk Profit Intelligence.

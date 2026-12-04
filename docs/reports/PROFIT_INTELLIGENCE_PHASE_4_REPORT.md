@@ -240,3 +240,8 @@ The Finance Compose test that failed in run #254 passed in run #255 without an a
 **Phase 5 readiness:** Phase 4 branch validation is complete. PR #43 remains the upstream merge dependency; Phase 4 must be integrated after Phase 3. Phase 5 code has not been started.
 
 No Phase 5 code has been started. No code was merged to `main`, no release was signed/published, and no deployment was performed.
+
+
+## Addendum — status integrasi GitHub per 4 Desember 2026
+
+Status pada laporan utama di atas menggambarkan keadaan saat Phase 4 selesai dan PR #44 belum dapat digabungkan sebagai PR mandiri. Setelahnya, perubahan Phase 4 yang diperlukan dibawa bersama Phase 5 melalui PR #45. PR #44 sendiri ditutup tanpa merge; ini tidak berarti implementasi Phase 4 hilang dari produk. PR #45 kemudian merged ke `main` pada 4 Desember 2026, merge commit `ebb52b3c61b7c9473bcb255cd3758cc138eedce3`. Dengan demikian kode Phase 4 yang dibawa oleh PR #45 dan UI Phase 5 tercatat pada `main`.
