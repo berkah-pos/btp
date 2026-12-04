@@ -4,16 +4,21 @@
 **Repository:** `berkah-pos/btp`  
 **Base:** `main` at `f917889e8f735dde3c6f908532085b5494a0f28c`  
 **Working branch:** `feat/profit-intelligence-phase-3`  
-**Implementation commit:** `e8248d290aa500124cbf76c8c2bf81d975687003`  
+**Initial implementation commit:** `e8248d290aa500124cbf76c8c2bf81d975687003`  
+**Validated source/test commit:** `c9ca4b5e8b1ce2743a096c8a9a6fc2f7a5418137`  
 **Pull request:** [#43 — Product Cost & Operating Expense Management](https://github.com/berkah-pos/btp/pull/43)  
 **Scope:** Phase 3 only. No Phase 4 or later work was started.
 
 ## PHASE
 
 **PHASE:** 3 — PRODUCT COST & OPERATING EXPENSE MANAGEMENT  
-**STATUS:** **BLOCKED — implementation committed; execution evidence is pending.**
+**STATUS:** **GREEN — Phase 3 implementation and automated validation passed.**
 
-The Phase 3 source changes and tests are committed to the dedicated GitHub branch and PR #43 is open against `main`. The phase is not marked GREEN because neither Android CI nor Room/emulator instrumentation produced a workflow run/check result for the PR head when this report was written. The local execution environment has Java 21, but no Gradle executable, no configured Android SDK, and no JDK 17 toolchain; an external Git clone also could not resolve `github.com`. No test command is represented as executed.
+The validated source/test tree is commit `c9ca4b5e8b1ce2743a096c8a9a6fc2f7a5418137` on the dedicated branch. GitHub Actions completed both required workflows successfully:
+- [Android CI #365 — PASS](https://github.com/berkah-pos/btp/actions/runs/47275124821)
+- [POS and Room Instrumentation Tests #247 — PASS](https://github.com/berkah-pos/btp/actions/runs/47275124841), with **50/50 tests completed, 0 skipped, 0 failed**.
+
+The Phase 3 source and test changes were not modified after this validated commit. The report is being revised separately to record the completed evidence. This GREEN status applies to Phase 3 implementation and its automated gates; it does not mean the PR has been merged, a signed production AAB has been released, or the inherited Room schema-history gap has been closed.
 
 ## 1. Implementation summary
 
@@ -73,24 +78,32 @@ Total new/extended Phase 3 test cases: **10** (3 product-cost repository, 3 expe
 
 ## 4. Tests executed
 
-**Executed in this workspace:** none.
+**GitHub Actions evidence — validated source/test commit `c9ca4b5e8b1ce2743a096c8a9a6fc2f7a5418137`:**
 
-The following checks are required and have not yet been run against the Phase 3 commit:
+| Workflow / task | Status | Evidence |
+|---|---|---|
+| `testDebugUnitTest` | PASS | Android CI #365 |
+| `compileDebugAndroidTestKotlin` | PASS | Android CI #365 |
+| `lintDebug` | PASS | Android CI #365 |
+| `assembleDebug` | PASS | Android CI #365 |
+| `assembleQa` | PASS | Android CI #365 |
+| `:app:bundleRelease` | PASS | Android CI #365 |
+| Unsigned release AAB validation and 16 KB alignment | PASS | Android CI #365 |
+| `connectedDebugAndroidTest` | PASS — **50/50, 0 skipped, 0 failed** | POS/Room Instrumentation #247 |
 
-| Command / workflow | Status |
-|---|---|
-| `./gradlew --no-daemon testDebugUnitTest --console=plain` | BLOCKED — not executed |
-| `./gradlew --no-daemon compileDebugAndroidTestKotlin --console=plain` | BLOCKED — not executed |
-| `./gradlew --no-daemon lintDebug --console=plain` | BLOCKED — not executed |
-| `./gradlew --no-daemon assembleDebug --console=plain` | BLOCKED — not executed |
-| `./gradlew --no-daemon connectedDebugAndroidTest --stacktrace --console=plain` | BLOCKED — not executed |
+Run links:
+- [Android CI #365](https://github.com/berkah-pos/btp/actions/runs/47275124821)
+- [POS and Room Instrumentation Tests #247](https://github.com/berkah-pos/btp/actions/runs/47275124841)
 
-At the time of this report:
-- PR #43 is open and not merged.
-- GitHub reports the PR head as `e8248d290aa500124cbf76c8c2bf81d975687003`.
-- The Actions run listing for that head returned no workflow runs.
-- The commit check-runs endpoint returned zero check-runs.
-- Therefore there are no measured test counts, failure counts, lint results, emulator results, or successful build artifacts to report.
+The signed release AAB job was skipped by the workflow; this report does not claim a production-signed AAB was created. No deployment or merge was performed.
+
+### Defects found during validation and corrected
+
+1. **New-product HPP field disabled too early.** The initial instrumentation run exposed that the HPP field was disabled while a new product's stock quantity was still zero, preventing the established cashier happy-path tests from entering HPP before the stock field. The field is now enabled for new-product forms; repository validation still governs whether stock/HPP input is valid.
+2. **Negative profit-and-loss rows crashed rendering.** `FinanceRow` passed negative expense/discount/COGS values to `Rupiah.from()`, whose invariant rejects negative values. Presentation now formats the sign separately and passes only the non-negative magnitude to the value object.
+3. **Finance Compose tests targeted off-screen lazy items.** Expense add/edit/delete tests now scroll through the tagged `LazyColumn` and wait for repository-backed `StateFlow` state before acting on row controls. This fixed the final test-only failure.
+
+The final instrumentation run passed all 50 tests, including the existing checkout and QRIS Static happy-path tests and the new Phase 3 expense and HPP coverage. No test failures remain in the validated run.
 
 ## 5. Data integrity
 
@@ -104,39 +117,41 @@ At the time of this report:
 - Expense records remain in the existing Room database. A close/reopen persistence instrumentation test has been added but is not executed yet.
 - No new Room migration or destructive database operation is present in this phase.
 
-**Inherited Phase 2 caveat:** the Phase 2 report identifies the authentic Room KSP schema export as outstanding. The current `main` schema directory still contains schema JSON files 1–4 while the database source is version 6. Phase 3 deliberately does not fabricate or modify Room schema files because it adds no schema change. This remains a separate repository baseline blocker to resolve before declaring the complete Profit Intelligence sequence fully GREEN.
+**Inherited Room schema-history caveat:** the checked-in `app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase` directory currently contains only `1.json` through `4.json`; no `5.json` or `6.json` is present, while the database source is version 6. Android CI #365 successfully generated and uploaded the authentic Room v5 KSP baseline as a workflow artifact, but the repository schema directory remains unchanged and there is still no checked-in v6 export. Phase 3 adds no schema change and correctly does not fabricate a schema. This is an inherited repository-baseline issue, separate from the Phase 3 test result, and should be resolved before later work that changes the Room schema.
 
 ## 6. Existing functionality regression
 
-**Source review only; runtime regression evidence is pending.**
+**Runtime regression validation: PASS** on [POS/Room Instrumentation #247](https://github.com/berkah-pos/btp/actions/runs/47275124841), 50/50 tests.
 
-- Existing product save/edit fields, SKU/barcode uniqueness, and stock-management restrictions are retained.
-- Checkout arithmetic, sale totals, discount/tax allocation, inventory issue logic, QRIS Static confirmation, and transaction receipt snapshots were not edited.
+- Existing product save/edit fields, SKU/barcode uniqueness, and stock-management restrictions remain covered by the passing product and checkout test flows.
+- Existing checkout, transaction receipt, and QRIS Static cashier simulation tests passed on the final validated commit.
+- The Phase 3 Finance expense create/edit/void and HPP tests also passed.
 - Sales Growth Intelligence and Predictive Intelligence implementations were not edited.
 - Existing Finance profit/loss aggregation definitions were not changed; expense records continue to be read through the existing period query.
 - No Internet permission, backend, network API, analytics, telemetry, Firebase, external dependency, DI framework, or new Gradle module was introduced.
 
-Runtime regression results remain BLOCKED until the relevant CI workflows execute on PR #43.
-
 ## 7. Outstanding risks
 
-1. **CI execution blocker:** automatic GitHub Actions runs/check-runs were absent for the PR head when checked. The repository connector available for this session can read GitHub Actions results but does not expose a workflow-dispatch operation. The local environment also lacks Gradle, Android SDK, and JDK 17; repository cloning could not resolve GitHub.
-2. **Inherited Room schema export gap:** the checked-in Room schema history does not yet reflect the runtime version 6 baseline, as already disclosed by Phase 2.
-3. **Soft delete semantics:** operating expense deletion is intentionally represented by `isVoided` with audit retention, matching the existing storage model. It is not physical deletion.
+1. **Inherited Room schema export gap:** the repository still has schema JSON 1–4 only. CI generated Room v5 as an artifact, but v5 and v6 are not yet checked in; the runtime database source is v6. Phase 3 itself made no schema change.
+2. **Soft delete semantics:** operating expense deletion is intentionally represented by `isVoided` with audit retention, matching the existing storage model. It is not physical deletion.
+3. **Release signing:** Android CI validated `bundleRelease` and the unsigned AAB alignment, but its separate signed-release job was skipped. This phase did not create or publish a production-signed release.
 
 ## 8. Acceptance criteria checklist
 
 | Criterion | Status | Evidence |
 |---|---|---|
-| HPP editable in existing product workflow | IMPLEMENTED — runtime test pending | Existing `ProductsScreen` editor updated |
-| Unknown HPP distinct from explicit zero | IMPLEMENTED — runtime test pending | Nullable HPP input and repository tests added |
-| Expense create/edit/delete works end-to-end | IMPLEMENTED — runtime test pending | Repository, ViewModel, Finance Compose flow and tests added |
-| Expense records survive app/database restart | TEST ADDED — execution pending | Room close/reopen instrumentation case |
-| Historical HPP snapshots remain unchanged after current HPP edits | IMPLEMENTED — runtime test pending | Repository checkout snapshot path unchanged; regression test added |
-| UI integrated into existing navigation/design | PASS by source inspection | Existing Products and Finance destinations reused; no parallel navigation stack |
-| Compose validation and interaction tests pass | BLOCKED | Tests added; no workflow result available |
-| All mandatory phase tests pass | BLOCKED | No Phase 3 workflow run/check result available |
+| HPP editable in existing product workflow | PASS | Product Compose and cashier regression tests in Instrumentation #247 |
+| Unknown HPP distinct from explicit zero | PASS | Product-cost repository and Compose coverage in Instrumentation #247 |
+| Current-stock HPP revaluation preserves historic snapshots | PASS | Product-cost repository instrumentation in Instrumentation #247 |
+| Expense create/edit/void works end-to-end | PASS | Finance Compose and repository tests in Instrumentation #247 |
+| Expense records survive database close/reopen | PASS | Expense persistence instrumentation in Instrumentation #247 |
+| Existing checkout and QRIS Static flows remain functional | PASS | Existing happy-path tests in Instrumentation #247 |
+| Kotlin unit tests, lint, debug/QA builds and release bundle task | PASS | Android CI #365 |
+| Room emulator instrumentation | PASS — 50/50 | POS/Room Instrumentation #247 |
+| No Room schema or migration change introduced by Phase 3 | PASS by source diff | Phase 3 changes do not modify Room entity schema or DB version |
 
 ## 9. Next phase readiness
 
-**NOT READY.** Phase 3 implementation is committed and submitted for review, but it is not GREEN until Android CI and POS/Room instrumentation complete successfully on the final PR head. The inherited Phase 2 schema-export issue also remains open. Do not start Phase 4 until the Phase 3 checks pass, the report is updated with actual evidence, and the project owner explicitly authorizes Phase 4.
+**PHASE 3: GREEN.** The final validated source/test commit passed Android CI #365 and POS/Room Instrumentation #247 (50/50 tests). PR #43 remains open and unmerged. The inherited Room schema-history gap remains a separate repository issue; Phase 3 introduced no schema change.
+
+**PHASE 4: NOT STARTED.** This task was limited to checking and repairing Phase 3. Do not begin Phase 4 without the project owner's explicit authorization.
