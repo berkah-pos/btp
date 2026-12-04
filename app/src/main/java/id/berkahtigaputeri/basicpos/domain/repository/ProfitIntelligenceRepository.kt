@@ -6,5 +6,8 @@ import kotlinx.coroutines.flow.Flow
 
 /** Repository contract for period-bounded, persisted Profit Intelligence analytics. */
 interface ProfitIntelligenceRepository {
+    /** Emits immediately and whenever a persisted source used by Profit Intelligence changes. */
+    fun observeProfitIntelligenceDataChanges(): Flow<Unit>
+
     fun observeProfitIntelligence(period: ProfitPeriod): Flow<ProfitIntelligenceSnapshot>
 }
