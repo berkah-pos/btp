@@ -394,7 +394,7 @@ private fun ProductEditorDialog(
                     },
                     modifier = Modifier.fillMaxWidth().testTag("product.averageCost"),
                     singleLine = true,
-                    enabled = if (product == null) hppApplicable else product.stockQuantity > 0L,
+                    enabled = product == null || product.stockQuantity > 0L,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     label = { Text("Harga Pokok (HPP)") },
                     supportingText = {
