@@ -90,8 +90,8 @@ class ProfitGrowthComparisonCalculator {
         current: ProfitSummary,
         previous: ProfitSummary
     ): ProfitMetricComparison {
-        val currentNotApplicable = current.status == ProfitCalculationStatus.NO_SALES
-        val previousNotApplicable = previous.status == ProfitCalculationStatus.NO_SALES
+        val currentNotApplicable = current.isOperatingProfitNotApplicable()
+        val previousNotApplicable = previous.isOperatingProfitNotApplicable()
         if (currentNotApplicable || previousNotApplicable) {
             val status = notApplicableStatus(currentNotApplicable, previousNotApplicable)
             val currentReason = current.operatingProfitIncompleteReason()
@@ -134,6 +134,19 @@ class ProfitGrowthComparisonCalculator {
             previous = checkNotNull(previous.estimatedOperatingProfitRupiah)
         )
     }
+
+    /**
+     * No-sales operating profit is not applicable only for a fully known empty period.
+     * Missing or incomplete LOSS facts remain potentially deduction-bearing, never zero.
+     */
+    private fun ProfitSummary.isOperatingProfitNotApplicable(): Boolean =
+        status == ProfitCalculationStatus.NO_SALES &&
+            operatingExpenseRupiah == 0L &&
+            inventoryLossFacts?.let { facts ->
+                facts.inventoryLossRupiah == 0L &&
+                    facts.knownInventoryLossRecordCount == 0L &&
+                    facts.unknownInventoryLossQuantity == 0L
+            } == true
 
     private fun ProfitSummary.operatingProfitIncompleteReason(): ProfitMetricIncompleteReason? {
         val hppIncomplete = isHppIncomplete()
