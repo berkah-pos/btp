@@ -515,5 +515,11 @@
     }
   ],
   "retained_bytes": 79952899,
-  "delete_bytes": 11333933
+  "delete_bytes": 11333933,
+  "cleanup_authorization": {
+    "approved_by": "Andisatriawan",
+    "purpose": "Delete only the 28 exact artifact IDs in this manifest's delete array after live metadata verification; retain all 28 IDs in the retained array.",
+    "authorization_source": "User-approved cleanup request in the current conversation",
+    "scope": "No workflow runs, logs, repository source files, branches, releases, or artifacts outside the exact delete ID list."
+  }
 }
