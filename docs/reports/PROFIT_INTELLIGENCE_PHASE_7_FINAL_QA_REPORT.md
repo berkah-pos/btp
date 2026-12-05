@@ -199,3 +199,8 @@ Evidence is from the final PR head `37e30bba30eac9978948f2b6a0a1e2d7216b75ac`:
 **GitHub integration status:** PR [#50](https://github.com/berkah-pos/btp/pull/50) is open and mergeable but **not merged**. The eight Phase 7 files are recorded on branch `qa/profit-intelligence-phase-7-final-gate`; `main` has not been changed by this Phase 7 work. No signed AAB, Play Store submission, production deployment or publication was performed.
 
 Accordingly, Phase 7's implementation and required CI acceptance are complete on the PR branch. Integration into `main` remains pending PR merge and is not represented as completed in this report.
+
+
+## Addendum — status integrasi GitHub terkini (5 Desember 2026)
+
+Pernyataan pada laporan utama bahwa PR [#50](https://github.com/berkah-pos/btp/pull/50) masih open dan belum merged adalah snapshot saat laporan dibuat. Status GitHub terkini telah diverifikasi: PR #50 **closed dan merged** ke `main` pada 4 Desember 2026 pukul 14:53:07 UTC (21:53:07 WIB), dengan merge commit `f7b5cd9ebe81379ad026834b611adbf8b94cb4c1`. Karena itu dokumentasi Phase 7 yang tercatat pada PR tersebut sekarang sudah berada di `main`; tidak ada release signing, Play Store publication, atau deployment yang disimpulkan dari status merge ini. Laporan utama dipertahankan sebagai catatan historis; addendum ini memperbarui status integrasi saja.
