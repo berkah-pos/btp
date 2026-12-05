@@ -174,7 +174,7 @@ class ProfitGrowthComparisonCalculatorTest {
     }
 
     @Test
-    fun noSalesPeriodWithCompleteDeductionsRetainsNotApplicableComparisonBehavior() {
+    fun noSalesWithExpensesAndKnownInventoryLossComparesTheExistingSignedOperatingResult() {
         val noSales = noSalesSummary(
             operatingExpenses = 300L,
             inventoryLossRupiah = 200L
@@ -190,12 +190,193 @@ class ProfitGrowthComparisonCalculatorTest {
             )
         )
 
+        assertEquals(ProfitCalculationStatus.NO_SALES, noSales.status)
+        assertEquals(300L, noSales.operatingExpenseRupiah)
+        assertEquals(200L, noSales.inventoryLossFacts?.inventoryLossRupiah)
+        assertEquals(1L, noSales.inventoryLossFacts?.knownInventoryLossRecordCount)
         assertEquals(-500L, noSales.estimatedOperatingProfitRupiah)
-        assertEquals(ProfitMetricComparisonStatus.CURRENT_NOT_APPLICABLE, result.estimatedOperatingProfit.status)
+        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.estimatedOperatingProfit.status)
+        assertEquals(-500L, result.estimatedOperatingProfit.currentAmountRupiah)
+        assertEquals(2_000L, result.estimatedOperatingProfit.previousAmountRupiah)
+        assertEquals(-2_500L, result.estimatedOperatingProfit.differenceRupiah)
+        assertEquals(BigDecimal("-125.00"), result.estimatedOperatingProfit.growthPercent)
+    }
+
+    @Test
+    fun noSalesWithOperatingExpensesOnlyComparesTheNegativeOperatingResult() {
+        val noSales = noSalesSummary(operatingExpenses = 300L)
+        val result = calculator.calculate(
+            comparison(
+                current = noSales,
+                previous = completeSummary(
+                    netSales = 10_000L,
+                    grossProfit = 4_000L,
+                    operatingProfit = 2_000L
+                )
+            )
+        )
+
+        assertEquals(-300L, noSales.estimatedOperatingProfitRupiah)
+        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.estimatedOperatingProfit.status)
+        assertEquals(-300L, result.estimatedOperatingProfit.currentAmountRupiah)
+        assertEquals(2_000L, result.estimatedOperatingProfit.previousAmountRupiah)
+        assertEquals(-2_300L, result.estimatedOperatingProfit.differenceRupiah)
+        assertEquals(BigDecimal("-115.00"), result.estimatedOperatingProfit.growthPercent)
+    }
+
+    @Test
+    fun noSalesWithKnownPositiveInventoryLossOnlyComparesTheNegativeOperatingResult() {
+        val noSales = noSalesSummary(inventoryLossRupiah = 200L)
+        val result = calculator.calculate(
+            comparison(
+                current = noSales,
+                previous = completeSummary(
+                    netSales = 10_000L,
+                    grossProfit = 4_000L,
+                    operatingProfit = 2_000L
+                )
+            )
+        )
+
+        assertEquals(0L, noSales.operatingExpenseRupiah)
+        assertEquals(200L, noSales.inventoryLossFacts?.inventoryLossRupiah)
+        assertEquals(1L, noSales.inventoryLossFacts?.knownInventoryLossRecordCount)
+        assertEquals(-200L, noSales.estimatedOperatingProfitRupiah)
+        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.estimatedOperatingProfit.status)
+        assertEquals(-200L, result.estimatedOperatingProfit.currentAmountRupiah)
+        assertEquals(-2_200L, result.estimatedOperatingProfit.differenceRupiah)
+        assertEquals(BigDecimal("-110.00"), result.estimatedOperatingProfit.growthPercent)
+    }
+
+    @Test
+    fun noSalesWithExplicitZeroLossRecordIsDeductionBearingAndComparable() {
+        val noSales = noSalesSummary(knownInventoryLossRecordCount = 1L)
+        val result = calculator.calculate(
+            comparison(
+                current = noSales,
+                previous = completeSummary(
+                    netSales = 10_000L,
+                    grossProfit = 4_000L,
+                    operatingProfit = 2_000L
+                )
+            )
+        )
+
+        assertEquals(0L, noSales.inventoryLossFacts?.inventoryLossRupiah)
+        assertEquals(1L, noSales.inventoryLossFacts?.knownInventoryLossRecordCount)
+        assertEquals(0L, noSales.estimatedOperatingProfitRupiah)
+        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.estimatedOperatingProfit.status)
+        assertEquals(0L, result.estimatedOperatingProfit.currentAmountRupiah)
+        assertEquals(-2_000L, result.estimatedOperatingProfit.differenceRupiah)
+        assertEquals(BigDecimal("-100.00"), result.estimatedOperatingProfit.growthPercent)
+    }
+
+    @Test
+    fun twoNoSalesPeriodsWithRecordedDeductionsCompareSignedValuesWithoutNegativeBaselineGrowth() {
+        val current = noSalesSummary(operatingExpenses = 300L, inventoryLossRupiah = 200L)
+        val previous = noSalesSummary(operatingExpenses = 100L, inventoryLossRupiah = 200L)
+
+        val result = calculator.calculate(comparison(current, previous))
+
+        assertEquals(-500L, current.estimatedOperatingProfitRupiah)
+        assertEquals(-300L, previous.estimatedOperatingProfitRupiah)
+        assertEquals(ProfitMetricComparisonStatus.NON_POSITIVE_BASELINE, result.estimatedOperatingProfit.status)
+        assertEquals(-500L, result.estimatedOperatingProfit.currentAmountRupiah)
+        assertEquals(-300L, result.estimatedOperatingProfit.previousAmountRupiah)
+        assertEquals(-200L, result.estimatedOperatingProfit.differenceRupiah)
+        assertNull(result.estimatedOperatingProfit.growthPercent)
+    }
+
+    @Test
+    fun noSalesWithExpensesAndIncompleteInventoryLossWithholdsOnlyAffectedAmount() {
+        val noSales = noSalesSummary(
+            operatingExpenses = 300L,
+            inventoryLossRupiah = 200L
+        ).copy(
+            inventoryLossFacts = incompleteInventoryLossFacts(knownLossRupiah = 200L)
+        )
+        val result = calculator.calculate(
+            comparison(
+                current = noSales,
+                previous = completeSummary(
+                    netSales = 10_000L,
+                    grossProfit = 4_000L,
+                    operatingProfit = 2_000L
+                )
+            )
+        )
+
+        assertEquals(ProfitMetricComparisonStatus.CURRENT_INCOMPLETE, result.estimatedOperatingProfit.status)
         assertNull(result.estimatedOperatingProfit.currentAmountRupiah)
         assertEquals(2_000L, result.estimatedOperatingProfit.previousAmountRupiah)
         assertNull(result.estimatedOperatingProfit.differenceRupiah)
         assertNull(result.estimatedOperatingProfit.growthPercent)
+        assertEquals(
+            ProfitMetricIncompleteReason.INVENTORY_LOSS_DATA_INCOMPLETE,
+            result.estimatedOperatingProfit.currentIncompleteReason
+        )
+    }
+
+    @Test
+    fun noSalesWithExpensesAndMissingInventoryLossFactsIsIncompleteNotNotApplicable() {
+        val noSales = noSalesSummary(operatingExpenses = 300L).copy(
+            inventoryLossFacts = null
+        )
+        val result = calculator.calculate(
+            comparison(
+                current = noSales,
+                previous = completeSummary(
+                    netSales = 10_000L,
+                    grossProfit = 4_000L,
+                    operatingProfit = 2_000L
+                )
+            )
+        )
+
+        assertEquals(ProfitMetricComparisonStatus.CURRENT_INCOMPLETE, result.estimatedOperatingProfit.status)
+        assertNull(result.estimatedOperatingProfit.currentAmountRupiah)
+        assertEquals(2_000L, result.estimatedOperatingProfit.previousAmountRupiah)
+        assertNull(result.estimatedOperatingProfit.differenceRupiah)
+        assertNull(result.estimatedOperatingProfit.growthPercent)
+        assertEquals(
+            ProfitMetricIncompleteReason.INVENTORY_LOSS_DATA_INCOMPLETE,
+            result.estimatedOperatingProfit.currentIncompleteReason
+        )
+    }
+
+    @Test
+    fun noSalesDeductionsAffectOnlyOperatingProfitNotGrossProfitOrOmzetSemantics() {
+        val noSales = noSalesSummary(
+            operatingExpenses = 300L,
+            inventoryLossRupiah = 200L
+        )
+        val result = calculator.calculate(
+            comparison(
+                current = noSales,
+                previous = completeSummary(
+                    netSales = 10_000L,
+                    grossProfit = 4_000L,
+                    operatingProfit = 2_000L
+                )
+            )
+        )
+
+        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.omzet.status)
+        assertEquals(0L, result.omzet.currentAmountRupiah)
+        assertEquals(10_000L, result.omzet.previousAmountRupiah)
+        assertEquals(-10_000L, result.omzet.differenceRupiah)
+        assertEquals(BigDecimal("-100.00"), result.omzet.growthPercent)
+
+        assertEquals(ProfitMetricComparisonStatus.CURRENT_NOT_APPLICABLE, result.grossProfit.status)
+        assertNull(result.grossProfit.currentAmountRupiah)
+        assertEquals(4_000L, result.grossProfit.previousAmountRupiah)
+        assertNull(result.grossProfit.differenceRupiah)
+        assertNull(result.grossProfit.growthPercent)
+
+        assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.estimatedOperatingProfit.status)
+        assertEquals(-500L, result.estimatedOperatingProfit.currentAmountRupiah)
+        assertEquals(-2_500L, result.estimatedOperatingProfit.differenceRupiah)
+        assertEquals(BigDecimal("-125.00"), result.estimatedOperatingProfit.growthPercent)
     }
 
     @Test
@@ -359,6 +540,10 @@ class ProfitGrowthComparisonCalculatorTest {
         assertEquals(ProfitMetricComparisonStatus.COMPARABLE, result.omzet.status)
         assertEquals(ProfitMetricComparisonStatus.CURRENT_NOT_APPLICABLE, result.grossProfit.status)
         assertEquals(ProfitMetricComparisonStatus.CURRENT_NOT_APPLICABLE, result.estimatedOperatingProfit.status)
+        assertNull(result.estimatedOperatingProfit.currentAmountRupiah)
+        assertEquals(2_000L, result.estimatedOperatingProfit.previousAmountRupiah)
+        assertNull(result.estimatedOperatingProfit.differenceRupiah)
+        assertNull(result.estimatedOperatingProfit.growthPercent)
     }
 
     private fun comparison(
@@ -423,7 +608,8 @@ class ProfitGrowthComparisonCalculatorTest {
 
     private fun noSalesSummary(
         operatingExpenses: Long = 0L,
-        inventoryLossRupiah: Long = 0L
+        inventoryLossRupiah: Long = 0L,
+        knownInventoryLossRecordCount: Long = if (inventoryLossRupiah > 0L) 1L else 0L
     ): ProfitSummary = ProfitSummary(
         status = ProfitCalculationStatus.NO_SALES,
         netSalesRupiah = 0L,
@@ -437,7 +623,10 @@ class ProfitGrowthComparisonCalculatorTest {
         operatingMarginPercent = null,
         hppCoverage = HppCoverageStatus.NOT_APPLICABLE.toCoverage(),
         resolvedLines = emptyList(),
-        inventoryLossFacts = completeInventoryLossFacts(lossRupiah = inventoryLossRupiah)
+        inventoryLossFacts = completeInventoryLossFacts(
+            lossRupiah = inventoryLossRupiah,
+            knownRecordCount = knownInventoryLossRecordCount
+        )
     )
 
     private fun completeInventoryLossFacts(
