@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -44,11 +45,13 @@ import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.profit.model.HppCoverageStatus
+import id.berkahtigaputeri.basicpos.domain.profit.model.InventoryLossFacts
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitability
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitabilityInsights
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitGrowthComparison
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitMetricComparison
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitMetricComparisonStatus
+import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitMetricIncompleteReason
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProductProfitabilityStatus
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitCalculationStatus
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitExpenseCategorySummary
@@ -145,8 +148,7 @@ fun ProfitIntelligenceScreen(
                 }
 
                 is ProfitIntelligenceUiState.Empty -> profitContent(
-                    snapshot = state.snapshot,
-                    noSales = true,
+                    presentationState = state,
                     selectedPeriod = selectedPeriod,
                     comparison = state.comparison,
                     productInsights = state.productInsights,
@@ -154,8 +156,7 @@ fun ProfitIntelligenceScreen(
                 )
 
                 is ProfitIntelligenceUiState.Available -> profitContent(
-                    snapshot = state.snapshot,
-                    noSales = false,
+                    presentationState = state,
                     selectedPeriod = selectedPeriod,
                     comparison = state.comparison,
                     productInsights = state.productInsights,
@@ -190,22 +191,44 @@ private fun PeriodSelector(
 }
 
 private fun LazyListScope.profitContent(
-    snapshot: ProfitIntelligenceSnapshot,
-    noSales: Boolean,
+    presentationState: ProfitIntelligenceSnapshotState,
     selectedPeriod: SalesPeriodType,
     comparison: ProfitGrowthComparison?,
     productInsights: ProductProfitabilityInsights,
     onOpenFinance: () -> Unit
 ) {
-    if (noSales) {
+    val snapshot = presentationState.snapshot
+
+    if (presentationState.isNoSales) {
         item {
-            StateCard(tag = "profit.no-transactions") {
+            val hasRecordedDeductions = presentationState.hasRecordedDeductions
+            val noSalesExplanation = when {
+                hasRecordedDeductions ->
+                    "Biaya operasional dan kerugian persediaan yang tercatat tetap ditampilkan. Hasil operasional mengikuti kelengkapan data yang tersedia."
+                !presentationState.isInventoryLossComplete ->
+                    "Belum ada penjualan atau biaya operasional yang tercatat. Data kerugian persediaan belum lengkap, sehingga jumlah dan nilainya belum dapat dipastikan."
+                else ->
+                    "Belum ada penjualan, biaya operasional, atau kerugian persediaan yang tercatat pada periode ini."
+            }
+            StateCard(
+                tag = if (hasRecordedDeductions) {
+                    "profit.no-sales.with-deductions"
+                } else if (presentationState.isInventoryLossComplete) {
+                    "profit.no-transactions"
+                } else {
+                    "profit.no-sales.loss-status-unknown"
+                }
+            ) {
                 Text(
-                    text = "Belum ada transaksi pada periode ini.",
+                    text = if (hasRecordedDeductions) {
+                        "Tidak ada penjualan pada periode ini."
+                    } else {
+                        "Belum ada transaksi pada periode ini."
+                    },
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
-                    text = "Analisis laba akan terbentuk dari penjualan yang benar-benar tersimpan. Biaya operasional yang tercatat tetap ditampilkan terpisah.",
+                    text = noSalesExplanation,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -228,7 +251,14 @@ private fun LazyListScope.profitContent(
     }
 
     item {
-        FinancialOverview(snapshot.summary)
+        FinancialOverview(
+            summary = snapshot.summary,
+            inventoryLossFacts = presentationState.inventoryLossFacts,
+            isInventoryLossComplete = presentationState.isInventoryLossComplete
+        )
+    }
+    item {
+        InventoryLossCompletenessCard(presentationState)
     }
     item {
         HppCompletenessCard(snapshot.summary)
@@ -263,7 +293,11 @@ private fun LazyListScope.profitContent(
 }
 
 @Composable
-private fun FinancialOverview(summary: ProfitSummary) {
+private fun FinancialOverview(
+    summary: ProfitSummary,
+    inventoryLossFacts: InventoryLossFacts?,
+    isInventoryLossComplete: Boolean
+) {
     val hppValue = when (summary.hppCoverage.status) {
         HppCoverageStatus.COMPLETE -> summary.costOfGoodsSoldRupiah
             ?.let(::formatSignedRupiah) ?: "Belum tersedia"
@@ -281,6 +315,21 @@ private fun FinancialOverview(summary: ProfitSummary) {
     val grossProfitValue = summary.grossProfitRupiah?.let(::formatSignedRupiah)
         ?: summary.partialGrossProfitRupiah?.let { "Sementara ${formatSignedRupiah(it)}" }
         ?: "Belum dapat dihitung"
+    val inventoryLossValue = when {
+        inventoryLossFacts == null -> "Belum tersedia"
+        isInventoryLossComplete -> formatSignedRupiah(inventoryLossFacts.inventoryLossRupiah)
+        else -> "Diketahui ${formatSignedRupiah(inventoryLossFacts.inventoryLossRupiah)}"
+    }
+    val operatingProfitValue = if (isInventoryLossComplete) {
+        summary.estimatedOperatingProfitRupiah?.let(::formatSignedRupiah) ?: "Belum dapat dihitung"
+    } else {
+        "Belum dapat dihitung"
+    }
+    val operatingMarginValue = if (isInventoryLossComplete) {
+        summary.operatingMarginPercent?.let(::formatPercent) ?: "Belum dapat dihitung"
+    } else {
+        "Belum dapat dihitung"
+    }
 
     Card(
         modifier = Modifier
@@ -319,9 +368,13 @@ private fun FinancialOverview(summary: ProfitSummary) {
                 tag = "profit.metric.expenses"
             )
             FinancialMetricRow(
+                "Kerugian persediaan",
+                inventoryLossValue,
+                tag = "profit.metric.inventory-loss"
+            )
+            FinancialMetricRow(
                 "Estimasi laba operasional",
-                summary.estimatedOperatingProfitRupiah?.let(::formatSignedRupiah)
-                    ?: "Belum dapat dihitung",
+                operatingProfitValue,
                 tag = "profit.metric.operating-profit"
             )
             FinancialMetricRow(
@@ -331,7 +384,7 @@ private fun FinancialOverview(summary: ProfitSummary) {
             )
             FinancialMetricRow(
                 "Margin operasional",
-                summary.operatingMarginPercent?.let(::formatPercent) ?: "Belum dapat dihitung",
+                operatingMarginValue,
                 tag = "profit.metric.operating-margin"
             )
         }
@@ -372,6 +425,8 @@ private fun FinancialMetricRow(
 @Composable
 private fun HppCompletenessCard(summary: ProfitSummary) {
     val coverage = summary.hppCoverage
+    val hasUnknownReturnHpp =
+        summary.unknownReturnCostQuantity > 0L || summary.unknownReturnSourceHppQuantity > 0L
     val title: String
     val explanation: String
     val background: Color
@@ -384,16 +439,18 @@ private fun HppCompletenessCard(summary: ProfitSummary) {
             background = MaterialTheme.colorScheme.errorContainer
             tag = "profit.hpp.missing"
         }
-        summary.status == ProfitCalculationStatus.PARTIAL -> {
+        coverage.status == HppCoverageStatus.PARTIAL -> {
             title = "HPP sebagian"
-            explanation = when (coverage.status) {
-                HppCoverageStatus.NOT_APPLICABLE ->
-                    "Retur pada periode ini berasal dari transaksi yang snapshot HPP historisnya belum diketahui. HPP retur yang tidak diketahui tidak diasumsikan nol."
-                HppCoverageStatus.COMPLETE ->
-                    "Snapshot HPP baris penjualan tersedia, tetapi sebagian nilai HPP pada retur historis belum diketahui. Laba final tetap ditahan."
-                HppCoverageStatus.PARTIAL ->
-                    "Sebagian penjualan atau retur belum memiliki snapshot HPP historis. Nilai HPP yang tidak diketahui tidak dianggap nol."
-                HppCoverageStatus.NONE -> error("NONE coverage must be handled before partial summary.")
+            explanation = "Sebagian penjualan belum memiliki snapshot HPP historis. Nilai HPP yang tidak diketahui tidak dianggap nol."
+            background = MaterialTheme.colorScheme.tertiaryContainer
+            tag = "profit.hpp.warning"
+        }
+        hasUnknownReturnHpp -> {
+            title = "HPP sebagian"
+            explanation = if (coverage.status == HppCoverageStatus.NOT_APPLICABLE) {
+                "Retur pada periode ini berasal dari transaksi yang snapshot HPP historisnya belum diketahui. HPP retur yang tidak diketahui tidak diasumsikan nol."
+            } else {
+                "Snapshot HPP baris penjualan tersedia, tetapi sebagian nilai HPP pada retur historis belum diketahui. Laba final tetap ditahan."
             }
             background = MaterialTheme.colorScheme.tertiaryContainer
             tag = "profit.hpp.warning"
@@ -429,6 +486,7 @@ private fun HppCompletenessCard(summary: ProfitSummary) {
     }
 
     Card(
+        colors = CardDefaults.cardColors(containerColor = background),
         modifier = Modifier
             .fillMaxWidth()
             .testTag(tag)
@@ -451,13 +509,70 @@ private fun HppCompletenessCard(summary: ProfitSummary) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (summary.status == ProfitCalculationStatus.PARTIAL || coverage.status == HppCoverageStatus.NONE) {
+            if (tag == "profit.hpp.warning" || tag == "profit.hpp.missing") {
                 Text(
                     "Mengisi HPP produk sekarang tidak mengubah snapshot biaya pada transaksi historis.",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun InventoryLossCompletenessCard(state: ProfitIntelligenceSnapshotState) {
+    if (state.isInventoryLossComplete) return
+
+    val unknownQuantity = state.unknownInventoryLossQuantity?.takeIf { it > 0L }
+    val explanation = when {
+        state.inventoryLossFacts == null ->
+            "Data nilai kerugian persediaan untuk periode ini belum tersedia. Nilai yang tidak diketahui tidak dianggap nol."
+        unknownQuantity != null ->
+            "Sebagian kerugian persediaan belum memiliki nilai Rupiah. Jumlah yang belum dinilai: ${NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID")).format(unknownQuantity)}. Nilai yang belum diketahui tidak dianggap nol."
+        else ->
+            "Sebagian catatan kerugian persediaan belum memiliki nilai Rupiah. Nilai yang tidak diketahui tidak dianggap nol."
+    }
+
+    val containerColor = if (state.inventoryLossFacts == null) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.tertiaryContainer
+    }
+    val contentColor = if (state.inventoryLossFacts == null) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onTertiaryContainer
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("profit.inventory-loss.warning")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                "Kerugian persediaan belum lengkap",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor
+            )
+            Text(
+                explanation,
+                style = MaterialTheme.typography.bodySmall,
+                color = contentColor
+            )
+            Text(
+                "Estimasi laba operasional dan margin operasional tidak ditampilkan sampai data kerugian persediaan lengkap.",
+                style = MaterialTheme.typography.bodySmall,
+                color = contentColor
+            )
         }
     }
 }
@@ -669,7 +784,7 @@ private fun ProfitMetricComparisonContent(
         )
         Text(
             value.growthPercent?.let { "Perubahan: ${formatSignedPercent(it)}" }
-                ?: comparisonStatusMessage(value.status),
+                ?: comparisonStatusMessage(value),
             style = MaterialTheme.typography.bodySmall,
             color = when (value.status) {
                 ProfitMetricComparisonStatus.CURRENT_INCOMPLETE,
@@ -751,7 +866,7 @@ private fun ProductProfitabilityInsightsSection(
     }
 }
 
-private fun comparisonStatusMessage(status: ProfitMetricComparisonStatus): String = when (status) {
+private fun comparisonStatusMessage(value: ProfitMetricComparison): String = when (value.status) {
     ProfitMetricComparisonStatus.COMPARABLE -> "Perbandingan tersedia."
     ProfitMetricComparisonStatus.ZERO_BASELINE_UNCHANGED ->
         "Kedua nilai periode adalah Rp0; persentase perubahan tidak dapat dihitung."
@@ -760,17 +875,33 @@ private fun comparisonStatusMessage(status: ProfitMetricComparisonStatus): Strin
     ProfitMetricComparisonStatus.NON_POSITIVE_BASELINE ->
         "Persentase tidak ditampilkan karena nilai periode pembanding tidak positif."
     ProfitMetricComparisonStatus.CURRENT_INCOMPLETE ->
-        "Tidak dapat dibandingkan: HPP periode terpilih belum lengkap."
+        "Tidak dapat dibandingkan: ${incompleteReasonLabel(value.currentIncompleteReason, "periode terpilih")}."
     ProfitMetricComparisonStatus.PREVIOUS_INCOMPLETE ->
-        "Tidak dapat dibandingkan: HPP periode pembanding belum lengkap."
+        "Tidak dapat dibandingkan: ${incompleteReasonLabel(value.previousIncompleteReason, "periode pembanding")}."
     ProfitMetricComparisonStatus.BOTH_INCOMPLETE ->
-        "Tidak dapat dibandingkan: HPP kedua periode belum lengkap."
+        "Tidak dapat dibandingkan: ${incompleteReasonLabel(value.currentIncompleteReason, "periode terpilih")} dan ${incompleteReasonLabel(value.previousIncompleteReason, "periode pembanding")}."
     ProfitMetricComparisonStatus.CURRENT_NOT_APPLICABLE ->
         "Laba tidak berlaku pada periode terpilih karena tidak ada aktivitas penjualan/retur."
     ProfitMetricComparisonStatus.PREVIOUS_NOT_APPLICABLE ->
         "Laba tidak berlaku pada periode pembanding karena tidak ada aktivitas penjualan/retur."
     ProfitMetricComparisonStatus.BOTH_NOT_APPLICABLE ->
         "Laba tidak berlaku pada kedua periode karena tidak ada aktivitas penjualan/retur."
+}
+
+private fun incompleteReasonLabel(
+    reason: ProfitMetricIncompleteReason?,
+    periodLabel: String
+): String = when (reason) {
+    ProfitMetricIncompleteReason.HPP_DATA_INCOMPLETE ->
+        "HPP $periodLabel belum lengkap"
+    ProfitMetricIncompleteReason.INVENTORY_LOSS_DATA_INCOMPLETE ->
+        "data kerugian persediaan $periodLabel belum lengkap"
+    ProfitMetricIncompleteReason.HPP_AND_INVENTORY_LOSS_DATA_INCOMPLETE ->
+        "HPP dan data kerugian persediaan $periodLabel belum lengkap"
+    ProfitMetricIncompleteReason.METRIC_UNAVAILABLE ->
+        "data $periodLabel belum lengkap"
+    null ->
+        "kelengkapan data $periodLabel belum diketahui"
 }
 
 private fun formatProfitPeriod(period: id.berkahtigaputeri.basicpos.domain.profit.model.ProfitPeriod): String {
@@ -944,7 +1075,7 @@ private fun DisclosureCard() {
             style = MaterialTheme.typography.titleMedium
         )
         Text(
-            "Estimasi laba operasional dihitung dari laba kotor yang didukung snapshot HPP historis dan biaya operasional yang dicatat di BERKAH POS.",
+            "Estimasi laba operasional dihitung dari laba kotor yang didukung snapshot HPP historis, dikurangi biaya operasional dan kerugian persediaan yang tercatat serta telah diketahui nilainya. Data HPP atau kerugian persediaan yang belum lengkap dapat membuat estimasi tidak tersedia.",
             style = MaterialTheme.typography.bodySmall
         )
         Text(
