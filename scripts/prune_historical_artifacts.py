@@ -177,9 +177,16 @@ def main():
         if aid in live_by_id and live_by_id[aid].get("expired") is not True
     ]
     bytes_to_delete = sum(int(targets_by_id[aid].get("size_in_bytes") or 0) for aid in pending)
+    inventory_scope = manifest.get("inventory_scope")
+    manifest_records = len(retained_by_id) + len(targets_by_id)
     report = [
         f"### Historical artifact cleanup — {REPO}",
-        f"- Snapshot inventory: {manifest.get('active_count')} active artifacts",
+        (
+            f"- Inventory scope: {inventory_scope}"
+            if isinstance(inventory_scope, str) and inventory_scope.strip()
+            else f"- Snapshot inventory: {manifest.get('active_count')} active artifacts"
+        ),
+        f"- Manifest records: {manifest_records}",
         f"- Retained: {len(retained)} artifacts ({int(manifest.get('retained_bytes') or 0) / 1048576:.2f} MiB)",
         f"- Historical artifacts listed for deletion: {len(targets)}",
         f"- Still active at execution: {len(pending)} ({bytes_to_delete / 1048576:.2f} MiB)",
