@@ -633,8 +633,17 @@ class ProfitIntelligenceScreenTest {
         composeRule.onNodeWithTag("profit.screen")
             .performScrollToNode(hasTestTag("profit.metric.gross-profit"))
         composeRule.onNodeWithTag("profit.metric.gross-profit").assertTextEquals("Rp 4.000")
+
+        composeRule.onNodeWithTag("profit.screen")
+            .performScrollToNode(hasTestTag("profit.hpp.complete"))
         composeRule.onNodeWithTag("profit.hpp.complete").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("profit.screen")
+            .performScrollToNode(hasTestTag("profit.inventory-loss.warning"))
         composeRule.onNodeWithTag("profit.inventory-loss.warning").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("profit.screen")
+            .performScrollToNode(hasTestTag("profit.metric.operating-profit"))
         composeRule.onNodeWithTag("profit.metric.operating-profit")
             .assertTextEquals("Belum dapat dihitung")
     }
@@ -654,11 +663,14 @@ class ProfitIntelligenceScreenTest {
         }
 
         composeRule.onNodeWithTag("profit.screen")
+            .performScrollToNode(hasTestTag("profit.inventory-loss.warning"))
+        composeRule.onNodeWithTag("profit.inventory-loss.warning").assertIsDisplayed()
+        composeRule.onNodeWithText("Kerugian persediaan belum lengkap").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("profit.screen")
             .performScrollToNode(hasTestTag("profit.hpp.warning"))
         composeRule.onNodeWithTag("profit.hpp.warning").assertIsDisplayed()
-        composeRule.onNodeWithTag("profit.inventory-loss.warning").assertIsDisplayed()
         composeRule.onNodeWithText("HPP sebagian").assertIsDisplayed()
-        composeRule.onNodeWithText("Kerugian persediaan belum lengkap").assertIsDisplayed()
     }
 
     @Test
@@ -732,6 +744,9 @@ class ProfitIntelligenceScreenTest {
         composeRule.onNodeWithTag("profit.screen")
             .performScrollToNode(hasTestTag("profit.metric.inventory-loss"))
         composeRule.onNodeWithTag("profit.metric.inventory-loss").assertTextEquals("Rp 0")
+
+        composeRule.onNodeWithTag("profit.screen")
+            .performScrollToNode(hasTestTag("profit.expenses.empty"))
         composeRule.onNodeWithTag("profit.expenses.empty").assertIsDisplayed()
         composeRule.onAllNodesWithTag("profit.inventory-loss.warning").assertCountEquals(0)
     }
