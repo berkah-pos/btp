@@ -99,7 +99,7 @@ Profit Intelligence adalah subsistem manajemen usaha lokal yang menggunakan data
 
 ### Jalur tanggung jawab
 
-- `ProfitIntelligenceRepositoryImpl` mengambil proyeksi penjualan, retur, dan biaya dari DAO menggunakan rentang waktu terbatas `[startInclusive, endExclusive)`. Penjualan memakai timestamp checkout, retur memakai timestamp retur, dan biaya memakai tanggal biaya serta mengecualikan catatan yang di-void.
+- `ProfitIntelligenceRepositoryImpl` mengambil proyeksi penjualan, retur, biaya non-void, dan agregat kerugian persediaan dari `PosDao` menggunakan rentang waktu terbatas `[startInclusive, endExclusive)`. Penjualan memakai timestamp checkout, retur memakai timestamp retur, biaya memakai `incurredAtEpochMillis`, sedangkan LOSS memakai timestamp peristiwa `inventory_adjustments.createdAtEpochMillis`. Query agregat Finance yang ada dipakai ulang; proyeksi event LOSS berbatasan periode terpisah dipakai untuk atribusi tren harian berdasarkan zona waktu merchant. Invalidation Room juga mengamati `inventory_adjustments`.
 - `ProfitCalculator` menjadi sumber perhitungan ringkasan; `DiscountAllocationPolicy` menyelesaikan alokasi diskon baris secara deterministik; `HppCoverageCalculator` mengukur cakupan HPP; `ProductProfitabilityCalculator` menghitung profitabilitas produk dari fakta baris yang sama.
 - `BuildComparableProfitPeriods` menggunakan kembali kalender periode bisnis; `ProfitGrowthComparisonCalculator` membandingkan omzet, laba kotor, dan estimasi laba operasional secara terpisah. Omzet Sales Growth tidak disamakan dengan penjualan bersih Profit Intelligence setelah retur.
 - `ProfitIntelligenceUseCases` menyediakan kontrak use case; `ProfitIntelligenceViewModel` mengatur periode, Room invalidation, pergantian tengah malam lokal, dan state UI. `ProfitIntelligenceScreen` menampilkan state yang dihitung domain, bukan menghitung keuangan di Composable.
@@ -110,7 +110,7 @@ Profit Intelligence adalah subsistem manajemen usaha lokal yang menggunakan data
 - Omzet kanonis Sales Growth: `subtotalRupiah - discountRupiah`, setelah diskon dan sebelum pajak, tanpa dikurangi retur.
 - Penjualan bersih Profit Intelligence: omzet penjualan pada periode dikurangi pembalikan penjualan dari retur yang tercatat pada periode tersebut.
 - HPP menggunakan `lineCostRupiah` historis pada item transaksi. `unitCostRupiah` hanya angka informasional yang dibulatkan dan tidak dikalikan kembali untuk menghitung HPP.
-- Laba kotor hanya definitif jika seluruh HPP historis dan biaya pembalikan retur yang diperlukan diketahui. Estimasi laba operasional adalah laba kotor definitif dikurangi biaya operasional tercatat; hasil tidak ditampilkan sebagai angka final jika HPP belum lengkap.
+- Laba kotor definitif hanya bergantung pada kelengkapan HPP historis dan biaya pembalikan retur yang diperlukan. Estimasi laba operasional = laba kotor definitif − biaya operasional eligible yang belum di-void − nilai `financialLossRupiah` yang diketahui dari penyesuaian `LOSS`. Estimasi final hanya tersedia ketika HPP/biaya retur dan seluruh nilai kerugian persediaan pada periode sama-sama lengkap; ketidaklengkapan LOSS tidak mengubah kelengkapan HPP atau laba kotor.
 - Persentase menggunakan `BigDecimal` dengan `HALF_UP`; nominal Rupiah menggunakan `Long` dan checked arithmetic. Baseline nol tidak menghasilkan persentase pertumbuhan rekaan.
 
 ### HPP, retur, dan biaya
@@ -120,6 +120,9 @@ Profit Intelligence adalah subsistem manajemen usaha lokal yang menggunakan data
 - HPP tidak diketahui tetap `null`, sedangkan HPP nol yang benar-benar diketahui adalah `0L`. Perubahan HPP master hanya menilai ulang stok tersisa; snapshot transaksi lama tidak berubah. Data historis tanpa snapshot tidak di-backfill.
 - Retur diatribusikan pada tanggal retur dicatat. HPP hanya dibalik saat item direstock; retur tanpa restock tidak membalik biaya barang.
 - Biaya operasional menggunakan kategori yang divalidasi dan catatan yang di-void secara audit, bukan dihapus secara fisik. Pembelian persediaan dan landed cost menambah nilai persediaan; pembayaran pembelian tidak dimasukkan lagi sebagai biaya operasional. Kehilangan stok berada pada ledger penyesuaian tersendiri dan bukan salah satu kategori biaya operasional.
+- Sumber kerugian persediaan Profit Intelligence adalah `inventory_adjustments` dengan `adjustmentType = 'LOSS'` saja. `financialLossRupiah != null` adalah nominal terukur (termasuk `0L` sebagai nol yang diketahui); `null` berarti tidak diketahui dan kuantitas baris tersebut dijumlahkan terpisah sebagai kuantitas yang belum dinilai. `inventoryValueChangeRupiah` atau HPP produk tidak pernah dipakai sebagai pengganti nilai kerugian.
+- Kerugian diatribusikan menurut waktu peristiwa `createdAtEpochMillis` dengan interval `[startInclusive, endExclusive)`. Tidak adanya baris LOSS pada proyeksi periode menghasilkan fakta nol yang lengkap; `InventoryLossFacts == null` berarti data tidak diberikan dan tetap dianggap belum diketahui.
+- Pada periode `NO_SALES`, gross profit/margin tetap tidak ditampilkan sebagai metrik penjualan. Bila HPP tidak berlaku dan fakta LOSS lengkap, estimasi operasional memakai basis Finance/P&L: `0 − biaya operasional − kerugian persediaan`. Bila ada nilai LOSS yang belum diketahui, estimasi operasional dan marginnya ditahan; biaya serta subtotal kerugian yang diketahui tetap ditampilkan.
 
 ### Skema dan batasan
 
