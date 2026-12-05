@@ -199,7 +199,7 @@
     {
       "id": 15913345362,
       "name": "berkah-pos-play-store-assets-453",
-      "digest": "sha256:dacdf078085ebaba9ede1c71aa593abbfe9b7121f5c275851b55981c336059f",
+      "digest": "sha256:dacdf078085ebaba9ede1c71aa593abbfe9b7121f5c275851b55981c336059f8",
       "created_at": "2026-12-05T03:31:28Z",
       "size_in_bytes": 57009,
       "head_branch": "fix/profit-growth-no-sales-operating-loss-2026-12-05",
@@ -371,19 +371,19 @@
     },
     {
       "id": 15898777308,
-      "name": "berkah-pos-debug-436",
-      "digest": "sha256:2bb6358b882c46f60978b3ba5720fd8953046b1a4b9469bb8216f82ffbfbae6a",
-      "created_at": "2026-12-04T22:50:23Z",
-      "size_in_bytes": 223281,
+      "name": "berkah-pos-room-v5-ksp-436",
+      "digest": "sha256:d88378c39484d9e358301948a860b9556477a5c31491e2adf378509a8ff901ba",
+      "created_at": "2026-12-04T22:49:47Z",
+      "size_in_bytes": 2976,
       "head_branch": "test/prompt-07-profit-intelligence-repository-loss",
       "head_sha": "40a1c82b32778b1c360ce3cdc2224aa2ed17397a"
     },
     {
       "id": 15898617855,
-      "name": "berkah-pos-room-v5-ksp-436",
-      "digest": "sha256:d88378c39484d9e358301948a860b9556477a5c31491e2adf378509a8ff901ba",
-      "created_at": "2026-12-04T22:49:47Z",
-      "size_in_bytes": 2976,
+      "name": "berkah-pos-debug-436",
+      "digest": "sha256:2bb6358b882c46f60978b3ba5720fd8953046b1a4b9469bb8216f82ffbfbae6a",
+      "created_at": "2026-12-04T22:50:23Z",
+      "size_in_bytes": 223281,
       "head_branch": "test/prompt-07-profit-intelligence-repository-loss",
       "head_sha": "40a1c82b32778b1c360ce3cdc2224aa2ed17397a"
     },
