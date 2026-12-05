@@ -267,11 +267,15 @@ Definisi yang harus dipertahankan:
 - Penjualan bersih Profit Intelligence = omzet transaksi − pembalikan penjualan retur yang tanggal pencatatannya masuk periode.
 - HPP = total snapshot biaya historis baris transaksi; angka HPP per unit yang dibulatkan hanya untuk tampilan.
 - Laba kotor definitif = penjualan bersih − HPP bersih, hanya ketika semua HPP yang diperlukan diketahui.
-- Estimasi laba operasional = laba kotor definitif − biaya operasional yang dicatat dan belum di-void. Hasil ini adalah estimasi manajemen, bukan laba bersih/statutori atau perhitungan pajak.
+- Estimasi laba operasional = laba kotor definitif − biaya operasional yang dicatat dan belum di-void − nilai kerugian persediaan terukur dari penyesuaian `LOSS`. Hasil final hanya tersedia ketika HPP/retur dan nilai seluruh kerugian persediaan pada periode lengkap; hasil ini tetap estimasi manajemen, bukan laba bersih/statutori atau perhitungan pajak.
 
 HPP disimpan pada saat checkout di dalam transaksi Room yang sama dengan update stok, header transaksi, dan item struk. Snapshot `lineCostRupiah` adalah nilai total eksak dalam Rupiah dan `costingUnitBasisSnapshot` menyatakan basis unit produk. POS saat ini hanya memakai kuantitas stok utuh (`Long`); fractional unit dan konversi antar-satuan belum tersedia. HPP `null` berarti tidak diketahui; HPP `0L` berarti nilai nol yang diketahui. Perubahan HPP saat ini hanya mengubah valuasi stok tersisa dan tidak menulis ulang transaksi lama. Transaksi lama tanpa snapshot tetap tidak diketahui.
 
 Retur mengurangi penjualan pada periode saat retur dicatat, tidak memindahkan tanggal penjualan asal. Pembalikan HPP hanya dilakukan ketika barang direstock. Pembelian stok dan landed cost menambah nilai persediaan sehingga tidak dibukukan lagi sebagai biaya operasional; biaya operasional menggunakan kategori tervalidasi dan soft void dengan audit timestamp.
+
+**Kerugian persediaan di Profit Intelligence:** sumbernya adalah ledger `inventory_adjustments` dengan `adjustmentType = 'LOSS'`, dibatasi berdasarkan `createdAtEpochMillis` dan interval `[startInclusive, endExclusive)`. Nilai `financialLossRupiah` non-null dijumlahkan sebagai nominal diketahui; nilai `0L` adalah nol yang diketahui, sedangkan `null` tetap tidak diketahui dan kuantitasnya dilaporkan terpisah. Nilai HPP atau `inventoryValueChangeRupiah` tidak boleh dipakai untuk menebak nilai finansial LOSS. Kerugian tetap terpisah dari kategori CRUD biaya operasional.
+
+Kelengkapan HPP dan kerugian persediaan merupakan dua dimensi independen: laba kotor dapat tetap definitif ketika HPP lengkap meskipun LOSS belum lengkap, tetapi estimasi laba operasional final membutuhkan keduanya lengkap. Pada `NO_SALES`, status tanpa penjualan dan margin null dipertahankan; bila ada biaya/kerugian terukur, estimasi operasional mengikuti basis Finance/P&L `0 − biaya operasional − kerugian persediaan`. Nilai LOSS yang belum diketahui menahan hasil final tanpa menghapus subtotal yang diketahui.
 
 Room saat ini berada pada schema version **6** dengan migrasi berurutan 1→2→3→4→5→6. Backup JSON saat ini schema version **7** dan menerima format lama v2–v6 serta v7. Versi backup dan Room merupakan dua nomor terpisah.
 
