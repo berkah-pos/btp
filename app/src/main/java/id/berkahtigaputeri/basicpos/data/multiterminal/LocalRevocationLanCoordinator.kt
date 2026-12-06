@@ -8,8 +8,6 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NsdManager
 import android.net.NsdServiceInfo
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
@@ -35,7 +33,6 @@ import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
-import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509KeyManager
 import javax.net.ssl.X509TrustManager
@@ -51,7 +48,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -70,9 +69,9 @@ class LocalRevocationLanCoordinator(
     private val appContext = context.applicationContext
     private val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
     private val nsd = appContext.getSystemService(NsdManager::class.java)
-    private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val networkMutex = Mutex()
+    private val inboundSemaphore = Semaphore(MAX_CONCURRENT_CONNECTIONS)
     private val resolvedPeers = ConcurrentHashMap<String, NsdServiceInfo>()
     private val lastSentSnapshotByPeer = ConcurrentHashMap<String, String>()
     private val stateLock = Any()
@@ -80,6 +79,8 @@ class LocalRevocationLanCoordinator(
     @Volatile private var started = false
     @Volatile private var currentIdentity: LocalTransportIdentity? = null
     @Volatile private var currentNetworkKey: String? = null
+    @Volatile private var currentKeyAlias: String? = null
+    @Volatile private var currentDeviceId: String? = null
     @Volatile private var serverSocket: SSLServerSocket? = null
     @Volatile private var acceptJob: Job? = null
     @Volatile private var pollJob: Job? = null
@@ -152,9 +153,13 @@ class LocalRevocationLanCoordinator(
             stopNetworkServices()
             return
         }
-        if (serverSocket == null || currentNetworkKey != binding.networkKey) {
+        val identityChanged =
+            currentKeyAlias != identity.keyAlias || currentDeviceId != identity.deviceId
+        if (serverSocket == null || currentNetworkKey != binding.networkKey || identityChanged) {
             networkMutex.withLock {
-                if (serverSocket == null || currentNetworkKey != binding.networkKey) {
+                if (serverSocket == null || currentNetworkKey != binding.networkKey ||
+                    currentKeyAlias != identity.keyAlias || currentDeviceId != identity.deviceId
+                ) {
                     stopNetworkServicesLocked()
                     startNetworkServicesLocked(binding, identity)
                 }
@@ -217,12 +222,18 @@ class LocalRevocationLanCoordinator(
         server.soTimeout = ACCEPT_POLL_TIMEOUT_MS
         serverSocket = server
         currentNetworkKey = binding.networkKey
+        currentKeyAlias = identity.keyAlias
+        currentDeviceId = identity.deviceId
 
         acceptJob = scope.launch {
             while (isActive && started && serverSocket === server) {
                 try {
                     val accepted = server.accept() as SSLSocket
-                    launch { handleInboundConnection(accepted) }
+                    launch {
+                        inboundSemaphore.withPermit {
+                            handleInboundConnection(accepted)
+                        }
+                    }
                 } catch (_: SocketTimeoutException) {
                     // Re-check lifecycle and socket identity after a bounded accept wait.
                 } catch (cancelled: CancellationException) {
@@ -251,6 +262,8 @@ class LocalRevocationLanCoordinator(
         val oldServer = serverSocket
         serverSocket = null
         currentNetworkKey = null
+        currentKeyAlias = null
+        currentDeviceId = null
         acceptJob?.cancel()
         acceptJob = null
         runCatching { oldServer?.close() }
@@ -271,6 +284,7 @@ class LocalRevocationLanCoordinator(
 
     private fun registerService(port: Int) {
         if (registrationListener != null) return
+        actualServiceName = serviceName
         val info = NsdServiceInfo().apply {
             serviceName = this@LocalRevocationLanCoordinator.serviceName
             serviceType = SERVICE_TYPE
@@ -356,9 +370,7 @@ class LocalRevocationLanCoordinator(
         identity: LocalTransportIdentity
     ) {
         if (!started || identity.role != "INVENTORY_AUTHORITY" || !isFreshForCommand(identity)) return
-        val network = connectivity.activeNetwork ?: return
-        val capabilities = connectivity.getNetworkCapabilities(network) ?: return
-        if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return
+        val network = activeWifiBinding()?.network ?: return
         val host = service.host ?: return
         val peerPort = service.port.takeIf { it in 1..65535 } ?: return
         val sslContext = createSslContext(identity)
@@ -664,6 +676,7 @@ class LocalRevocationLanCoordinator(
         private const val SERVICE_TYPE = "_berkahpos._tcp."
         private const val PROTOCOL_VERSION = 1
         private const val SERVER_BACKLOG = 8
+        private const val MAX_CONCURRENT_CONNECTIONS = 4
         private const val ACCEPT_POLL_TIMEOUT_MS = 1_000
         private const val CONNECT_TIMEOUT_MS = 3_000
         private const val READ_TIMEOUT_MS = 4_000
