@@ -636,6 +636,8 @@ The following are source-level findings for subsequent implementation; this phas
 3. The current credential JWS includes issuer, subject/device, merchant, store, role, epoch, issue time and expiry, but does not carry explicit protocol major/minor or negotiated feature claims. The D1 device row stores only integer protocol_version today.
 4. The current server spec lists status/trust-bundle/credential-refresh routes that are not implemented under those names. Android must use an agreed current route contract, not route names copied from a proposal document.
 5. The current manager membership is stored but not granted owner action authority by requireOwner. Keep that behavior until an explicit least-privilege role matrix is implemented and tested.
+6. The current device claim handler validates installationId but the inspected D1 device schema/insert does not persist it. Add an explicit installation_id field and ensure claim, trust-bundle and revocation logic consistently bind deviceId to installationId before depending on that identity in later phases.
+7. The issued JWS is not currently bound with an explicit confirmation-key thumbprint claim (for example, a cnf/SPKI fingerprint). Require an explicit key-binding claim or equivalent receiver-side binding in addition to the one-time enrollment proof, and test token-copy/replay attempts.
 
 ## 8. Component interaction diagram
 
