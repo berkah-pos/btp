@@ -526,6 +526,8 @@ class DeviceEnrollmentManager(
         senderInstallationId: String,
         senderKeyFingerprint: String,
         signedJws: String,
+        expectedSnapshotId: String,
+        expectedAuthorityEpoch: Long,
         messageId: String,
         sequenceNumber: Long,
         nonce: String,
@@ -539,6 +541,9 @@ class DeviceEnrollmentManager(
             issuerPublicJwk = BuildConfig.OCDE_ISSUER_PUBLIC_JWK,
             expectedKeyId = BuildConfig.OCDE_ISSUER_KEY_ID
         ) ?: return@withContext DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
+        if (incoming.snapshotId != expectedSnapshotId ||
+            incoming.authorityEpoch != expectedAuthorityEpoch
+        ) return@withContext DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
         val current = readTrustReceipt()
             ?: return@withContext DurableReplayResult(DurableReplayDecision.STALE_TRUST)
         val localIdentity = readIdentity()
