@@ -125,7 +125,7 @@ class LocalRevocationLanCoordinator(
                             if (!started) break
                             refreshIdentityAndNetwork()
                             if (!started) break
-                            broadcastLatestSnapshot()
+                            synchronizeKnownPeers()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
@@ -213,16 +213,32 @@ class LocalRevocationLanCoordinator(
         }
     }
 
-    private suspend fun broadcastLatestSnapshot() {
+    /**
+     * Periodically reconcile known same-store peers. Authorities push the complete
+     * issuer-signed roster; replicas retry a full-snapshot request when a prior
+     * discovery/connect attempt failed. Neither path creates or modifies issuer state.
+     */
+    private suspend fun synchronizeKnownPeers() {
         if (!started) return
         val identity = currentIdentity ?: return
-        if (identity.role != "INVENTORY_AUTHORITY") return
-        if (!isFreshForCommand(identity)) return
         val services = resolvedPeers.values.toList()
-        for (service in services) {
-            if (!started) return
-            runCatching { pushSnapshotToPeer(service, identity) }
-                .onFailure { Log.w(TAG, "A trusted LAN peer did not accept the current snapshot.", it) }
+        when (identity.role) {
+            "INVENTORY_AUTHORITY" -> {
+                if (!isFreshForCommand(identity)) return
+                for (service in services) {
+                    if (!started) return
+                    runCatching { pushSnapshotToPeer(service, identity) }
+                        .onFailure { Log.w(TAG, "A trusted LAN peer did not accept the current snapshot.", it) }
+                }
+            }
+            "POS_REPLICA" -> {
+                if (identity.trustSnapshot.authorityDeviceId == null) return
+                for (service in services) {
+                    if (!started) return
+                    runCatching { requestFullSnapshotFromPeer(service, identity) }
+                        .onFailure { Log.w(TAG, "Replica could not resynchronize its full signed trust snapshot from a known LAN peer.", it) }
+                }
+            }
         }
     }
 
@@ -519,6 +535,8 @@ class LocalRevocationLanCoordinator(
                 if (lastRequest != null &&
                     (nowElapsed < lastRequest || nowElapsed - lastRequest < SNAPSHOT_REQUEST_INTERVAL_MILLIS)
                 ) return
+                // Record the attempt before sending so failed reads/ACKs are still rate-limited.
+                lastSnapshotRequestElapsedByPeer[peer.deviceId] = nowElapsed
 
                 val requestId = UUID.randomUUID().toString()
                 val request = JSONObject()
@@ -584,7 +602,6 @@ class LocalRevocationLanCoordinator(
                     .put("snapshotId", frame.getString("idempotencyKey"))
                 writeFrame(socket, ack.toString())
                 if (!ok) throw SecurityException("Full trust snapshot rejected: " + accepted.decision + ".")
-                lastSnapshotRequestElapsedByPeer[peer.deviceId] = nowElapsed
                 val refreshedIdentity = enrollmentManager.localTransportIdentity()
                 currentIdentity = refreshedIdentity
                 if (refreshedIdentity == null) {
