@@ -27,7 +27,7 @@ class DeviceSignedTokenVerifierTest {
     private val installationId = "replica-install-001"
     private val merchantId = "merchant-0001"
     private val storeId = "store-000001"
-    private val fingerprint = "replica-key-fingerprint"
+    private val fingerprint = "a".repeat(64)
     private val serial = "credential-serial-00000000000000"
 
     private fun issuer(): Issuer {
@@ -98,7 +98,7 @@ class DeviceSignedTokenVerifierTest {
                 .put("status", "APPROVED")
                 .put("device_role", "INVENTORY_AUTHORITY")
                 .put("authority_epoch", 7)
-                .put("device_key_sha256", "authority-key-fingerprint")
+                .put("device_key_sha256", "b".repeat(64))
                 .put("credential_serial", "authority-credential-serial")
                 .put("credential_version", 1))
             .put(JSONObject()
@@ -112,22 +112,24 @@ class DeviceSignedTokenVerifierTest {
                 .put("credential_version", 1))
         )
 
-    private fun signJws(issuer: Issuer, type: String, claims: JSONObject): String {
+    private fun signJws(issuer: Issuer, type: String, claims: JSONObject): String =
+        signJwsRawPayload(issuer, type, claims.toString())
+
+    private fun signJwsRawPayload(issuer: Issuer, type: String, payloadText: String): String {
         val header = encode(JSONObject()
             .put("alg", "ES256")
             .put("typ", type)
             .put("kid", "issuer-test-1")
             .toString().toByteArray(Charsets.UTF_8))
-        val payload = encode(claims.toString().toByteArray(Charsets.UTF_8))
+        val payload = encode(payloadText.toByteArray(Charsets.UTF_8))
         val input = "$header.$payload"
         val der = Signature.getInstance("SHA256withECDSA").run {
             initSign(issuer.pair.private)
             update(input.toByteArray(Charsets.US_ASCII))
             sign()
         }
-        return "$input.${encode(derToRaw(der))}"
+        return input + "." + encode(derToRaw(der))
     }
-
     @Test
     fun issuerSignedCredentialIsVerifiedAgainstChallengeAndInstallationBinding() {
         val issuer = issuer()
@@ -202,17 +204,84 @@ class DeviceSignedTokenVerifierTest {
         ))
     }
 
+
+    @Test
+    fun credentialRejectsMissingMalformedDuplicateAndUnknownClaims() {
+        val issuer = issuer()
+        val missing = credentialClaims().apply { remove("aud") }
+        assertNull(verifyCredential(signJws(issuer, "JWT", missing), issuer))
+
+        val wrongNumericType = credentialClaims().put("authority_epoch", "7")
+        assertNull(verifyCredential(signJws(issuer, "JWT", wrongNumericType), issuer))
+
+        val unknownClaim = credentialClaims().put("unexpected", "not-supported")
+        assertNull(verifyCredential(signJws(issuer, "JWT", unknownClaim), issuer))
+
+        val duplicateIss = credentialClaims().toString().replace(
+            "\"iss\":\"https://berkahtigaputeri.co.id\",",
+            "\"iss\":\"https://berkahtigaputeri.co.id\",\"iss\":\"https://berkahtigaputeri.co.id\","
+        )
+        assertNull(verifyCredential(signJwsRawPayload(issuer, "JWT", duplicateIss), issuer))
+
+        val unsupportedCapability = credentialClaims().put(
+            "capabilities",
+            JSONArray(listOf("READ_CATALOG", "READ_STOCK_PROJECTION", "WRITE_CANONICAL_STOCK"))
+        )
+        assertNull(verifyCredential(signJws(issuer, "JWT", unsupportedCapability), issuer))
+    }
+
+    @Test
+    fun credentialRejectsWrongMerchantAuthorityEpochAndInvalidTimeWindow() {
+        val issuer = issuer()
+        val token = signJws(issuer, "JWT", credentialClaims())
+        assertNull(verifyCredential(token, issuer, merchant = "merchant-foreign"))
+        assertNull(verifyCredential(token, issuer, epoch = 8))
+
+        val notYetValid = credentialClaims().put("nbf", now + 31)
+        assertNull(verifyCredential(signJws(issuer, "JWT", notYetValid), issuer))
+
+        val expiredAtIssue = credentialClaims().put("exp", now)
+        assertNull(verifyCredential(signJws(issuer, "JWT", expiredAtIssue), issuer))
+    }
+
+    @Test
+    fun peerSelfSignedCredentialIsRejectedByPinnedIssuerVerifier() {
+        val pinnedIssuer = issuer()
+        val peerOwnedKey = issuer()
+        val selfSigned = signJws(peerOwnedKey, "JWT", credentialClaims())
+        assertNull(verifyCredential(selfSigned, pinnedIssuer))
+    }
+
+    @Test
+    fun cachedCredentialRejectsPrivateIssuerKeyAndMalformedFingerprint() {
+        val issuer = issuer()
+        val token = signJws(issuer, "JWT", credentialClaims(key = "b".repeat(64)))
+        assertNull(DeviceSignedTokenVerifier.verifyCachedCredential(
+            token, issuer.publicJwk, "issuer-test-1"
+        ))
+        val privateJwk = JSONObject(issuer.publicJwk)
+            .put("d", encode(ByteArray(32) { 1 }))
+            .toString()
+        assertNull(DeviceSignedTokenVerifier.verifyCachedCredential(
+            signJws(issuer, "JWT", credentialClaims()),
+            privateJwk,
+            "issuer-test-1"
+        ))
+    }
+
     private fun verifyCredential(
         token: String,
         issuer: Issuer,
         store: String = storeId,
         role: String = "POS_REPLICA",
         key: String = fingerprint,
-        device: String = deviceId
+        device: String = deviceId,
+        merchant: String = merchantId,
+        epoch: Long = 7
     ) = DeviceSignedTokenVerifier.verifyCredential(
         token, issuer.publicJwk, "issuer-test-1",
-        device, installationId, key, merchantId, store,
-        role, 7, challengeId, nonce, now * 1000
+        device, installationId, key, merchant, store,
+        role, epoch, challengeId, nonce, now * 1000
     )
 
     private fun encode(value: ByteArray): String =
