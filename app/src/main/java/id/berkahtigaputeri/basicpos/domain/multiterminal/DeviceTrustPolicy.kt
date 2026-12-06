@@ -17,7 +17,10 @@ data class DeviceTrustEntry(
     val authorityEpoch: Long,
     val keyFingerprint: String,
     val credentialSerial: String?,
-    val credentialVersion: Long
+    val credentialVersion: Long,
+    val revocationReasonCode: String? = null,
+    val revocationVersion: Long? = null,
+    val revocationEffectiveAtEpochSeconds: Long? = null
 )
 
 data class DeviceTrustSnapshot(
@@ -35,7 +38,8 @@ data class DeviceTrustSnapshot(
     val issuedAtEpochSeconds: Long,
     val notBeforeEpochSeconds: Long,
     val expiresAtEpochSeconds: Long,
-    val entries: List<DeviceTrustEntry>
+    val entries: List<DeviceTrustEntry>,
+    val snapshotId: String = ""
 )
 
 data class DeviceTrustReceipt(
@@ -101,6 +105,14 @@ object DeviceTrustPolicy {
     const val EXPECTED_ISSUER = "https://berkahtigaputeri.co.id"
     const val CREDENTIAL_AUDIENCE = "berkah-pos-device-peer"
     const val SNAPSHOT_AUDIENCE = "berkah-pos-trust-snapshot"
+    val REVOCATION_REASON_CODES = setOf(
+        "OWNER_REVOKED_TERMINAL",
+        "DEVICE_LOST",
+        "DEVICE_REPLACED",
+        "SECURITY_COMPROMISE",
+        "POLICY_VIOLATION",
+        "LEGACY_REVOCATION_REASON_UNRECORDED"
+    )
 
     /**
      * Renewal is due when no credential exists, its trusted validity is exhausted, or
@@ -146,12 +158,29 @@ object DeviceTrustPolicy {
         ) return false
 
         if (snapshot.entries.map { it.deviceId }.toSet().size != snapshot.entries.size) return false
-        if (snapshot.entries.any {
-                it.deviceId.isBlank() || it.installationId.isBlank() ||
-                    it.keyFingerprint.isBlank() || it.authorityEpoch < 0 ||
-                    it.credentialVersion < 0 ||
-                    it.status !in setOf("APPROVED", "SUSPENDED", "REVOKED") ||
-                    it.role !in setOf("INVENTORY_AUTHORITY", "POS_REPLICA")
+        if (snapshot.snapshotId.isBlank()) return false
+        if (snapshot.entries.any { entry ->
+                val baseInvalid = entry.deviceId.isBlank() || entry.installationId.isBlank() ||
+                    !Regex("[a-f0-9]{64}").matches(entry.keyFingerprint) ||
+                    entry.authorityEpoch < 0 || entry.credentialVersion < 0 ||
+                    entry.status !in setOf("APPROVED", "SUSPENDED", "REVOKED") ||
+                    entry.role !in setOf("INVENTORY_AUTHORITY", "POS_REPLICA") ||
+                    (entry.credentialSerial != null &&
+                        !Regex("[A-Za-z0-9_-]{32,64}").matches(entry.credentialSerial))
+                val revocationInvalid = if (entry.status == "REVOKED") {
+                    entry.revocationReasonCode !in REVOCATION_REASON_CODES ||
+                        entry.revocationVersion == null || entry.revocationVersion < 1L ||
+                        entry.revocationVersion > snapshot.trustVersion ||
+                        entry.revocationEffectiveAtEpochSeconds == null ||
+                        entry.revocationEffectiveAtEpochSeconds < 1L ||
+                        entry.revocationEffectiveAtEpochSeconds > snapshot.issuedAtEpochSeconds + 60L ||
+                        (entry.credentialVersion > 0L && entry.credentialSerial == null)
+                } else {
+                    entry.revocationReasonCode != null ||
+                        entry.revocationVersion != null ||
+                        entry.revocationEffectiveAtEpochSeconds != null
+                }
+                baseInvalid || revocationInvalid
             }) return false
 
         val activeAuthorities = snapshot.entries.filter {
