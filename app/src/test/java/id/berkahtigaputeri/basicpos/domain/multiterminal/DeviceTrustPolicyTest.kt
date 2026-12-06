@@ -311,6 +311,40 @@ class DeviceTrustPolicyTest {
     }
 
     @Test
+    fun completeSignedSnapshotCanResynchronizeSeveralMissedRevocationVersions() {
+        val prior = snapshot(version = 12)
+        val current = receipt(prior, 25_000L)
+        // The incoming object is a complete issuer-signed roster, not a delta. It may
+        // safely jump versions because every receiver independently verifies the whole JWS.
+        val recovered = prior.copy(
+            snapshotId = "full-resync-after-gap",
+            trustVersion = 19,
+            revocationVersion = 19,
+            issuedAtEpochSeconds = issuedAt + 1,
+            notBeforeEpochSeconds = issuedAt + 1,
+            expiresAtEpochSeconds = issuedAt + 301,
+            requesterDeviceId = authority.deviceId,
+            requesterInstallationId = authority.installationId
+        )
+        assertNotNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current,
+            recovered,
+            authority.deviceId,
+            authority.installationId,
+            authority.keyFingerprint,
+            25_100L
+        ))
+        assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current,
+            recovered.copy(revocationVersion = 11, trustVersion = 19),
+            authority.deviceId,
+            authority.installationId,
+            authority.keyFingerprint,
+            25_100L
+        ))
+    }
+
+    @Test
     fun onlineSnapshotCannotDowngradeCachedTrustVersionOrAuthorityEpoch() {
         val current = receipt(snapshot(version = 12, epoch = 7))
         assertNull(DeviceTrustPolicy.applyOnlineSnapshot(current, snapshot(version = 11), 20_000L))
