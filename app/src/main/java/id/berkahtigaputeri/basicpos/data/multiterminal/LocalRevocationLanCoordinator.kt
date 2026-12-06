@@ -32,6 +32,7 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -265,58 +266,67 @@ class LocalRevocationLanCoordinator(
         identity: LocalTransportIdentity
     ) {
         acquireMulticastLockIfRequired()
-        val sslContext = DeviceLanTlsContextFactory.create { currentIdentity }
-        val server = sslContext.serverSocketFactory.createServerSocket() as SSLServerSocket
-        server.reuseAddress = true
-        server.needClientAuth = true
-        server.enabledProtocols = supportedTlsProtocols(server.supportedProtocols)
-        server.bind(InetSocketAddress(binding.address, 0), SERVER_BACKLOG)
-        server.soTimeout = ACCEPT_POLL_TIMEOUT_MS
-        serverSocket = server
-        currentNetworkKey = binding.networkKey
-        currentKeyAlias = identity.keyAlias
-        currentDeviceId = identity.deviceId
-
-        acceptJob = scope.launch {
-            while (isActive && started && serverSocket === server) {
-                try {
-                    val accepted = server.accept() as SSLSocket
-                    if (inboundSemaphore.tryAcquire()) {
-                        launch {
-                            try {
-                                handleInboundConnection(accepted)
-                            } finally {
-                                inboundSemaphore.release()
+        try {
+            val sslContext = DeviceLanTlsContextFactory.create { currentIdentity }
+            val server = sslContext.serverSocketFactory.createServerSocket() as SSLServerSocket
+            server.reuseAddress = true
+            server.needClientAuth = true
+            server.enabledProtocols = supportedTlsProtocols(server.supportedProtocols)
+            server.bind(InetSocketAddress(binding.address, 0), SERVER_BACKLOG)
+            server.soTimeout = ACCEPT_POLL_TIMEOUT_MS
+            serverSocket = server
+            currentNetworkKey = binding.networkKey
+            currentKeyAlias = identity.keyAlias
+            currentDeviceId = identity.deviceId
+    
+            acceptJob = scope.launch {
+                while (isActive && started && serverSocket === server) {
+                    try {
+                        val accepted = server.accept() as SSLSocket
+                        if (inboundSemaphore.tryAcquire()) {
+                            launch {
+                                try {
+                                    handleInboundConnection(accepted)
+                                } finally {
+                                    inboundSemaphore.release()
+                                }
                             }
+                        } else {
+                            // Do not queue unbounded coroutines or open sockets while saturated.
+                            runCatching { accepted.close() }
                         }
-                    } else {
-                        // Do not queue unbounded coroutines or open sockets while saturated.
-                        runCatching { accepted.close() }
+                    } catch (_: SocketTimeoutException) {
+                        // Re-check lifecycle and socket identity after a bounded accept wait.
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        if (started && serverSocket === server) {
+                            Log.w(TAG, "Local TLS listener encountered a connection error.", error)
+                        }
+                        break
                     }
-                } catch (_: SocketTimeoutException) {
-                    // Re-check lifecycle and socket identity after a bounded accept wait.
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    if (started && serverSocket === server) {
-                        Log.w(TAG, "Local TLS listener encountered a connection error.", error)
-                    }
-                    break
                 }
             }
-        }
-
-        withContext(Dispatchers.Main.immediate) {
-            if (started) {
-                registerService(server.localPort)
-                startDiscovery()
+    
+            withContext(Dispatchers.Main.immediate) {
+                if (started) {
+                    registerService(server.localPort)
+                    startDiscovery()
+                }
             }
+            if (!started) {
+                stopNetworkServicesLocked()
+                return
+            }
+            Log.i(TAG, "Foreground LAN trust listener ready on Wi-Fi.")
         }
-        if (!started) {
-            stopNetworkServicesLocked()
-            return
+    
+        } catch (error: Throwable) {
+            withContext(NonCancellable) {
+                stopNetworkServicesLocked()
+            }
+            throw error
         }
-        Log.i(TAG, "Foreground LAN trust listener ready on Wi-Fi.")
     }
 
     private suspend fun stopNetworkServices() {
