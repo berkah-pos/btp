@@ -519,7 +519,12 @@ class DeviceTrustPolicyTest {
             notBeforeEpochSeconds = issuedAt + 1,
             expiresAtEpochSeconds = issuedAt + 301,
             entries = listOf(
-                authority.copy(status = "REVOKED", authorityEpoch = 8),
+                authority.copy(
+                    status = "REVOKED",
+                    revocationReasonCode = "OWNER_REVOKED_TERMINAL",
+                    revocationVersion = 13L,
+                    revocationEffectiveAtEpochSeconds = issuedAt + 1L
+                ),
                 promotedAuthority
             )
         )

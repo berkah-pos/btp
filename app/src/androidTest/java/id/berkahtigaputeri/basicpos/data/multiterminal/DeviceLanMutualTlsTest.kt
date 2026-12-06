@@ -12,12 +12,10 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -147,7 +145,10 @@ class DeviceLanMutualTlsTest {
                 }
             }
 
-            val rejected = assertThrows(SSLHandshakeException::class.java) {
+            // TLS 1.3 may let the client finish its local handshake before the server
+            // reports rejection of the client certificate. The listener's decision is
+            // authoritative: it must never complete a session with an unregistered key.
+            runCatching {
                 (serverContext(unregistered).socketFactory.createSocket() as SSLSocket).use { client ->
                     client.connect(
                         InetSocketAddress(InetAddress.getLoopbackAddress(), server.localPort),
@@ -158,8 +159,10 @@ class DeviceLanMutualTlsTest {
                     client.startHandshake()
                 }
             }
-            assertNotNull(rejected)
-            assertTrue(serverTask.get(SOCKET_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS))
+            assertTrue(
+                "The server must reject the unregistered terminal certificate during mutual TLS.",
+                serverTask.get(SOCKET_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
+            )
         } finally {
             runCatching { server.close() }
             executor.shutdownNow()
