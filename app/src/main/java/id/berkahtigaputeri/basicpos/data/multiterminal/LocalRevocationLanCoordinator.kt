@@ -882,7 +882,7 @@ class LocalRevocationLanCoordinator(
         private const val ACCEPT_POLL_TIMEOUT_MS = 1_000
         private const val CONNECT_TIMEOUT_MS = 3_000
         private const val READ_TIMEOUT_MS = 4_000
-        private const val MAX_FRAME_BYTES = 64 * 1024
+        private const val MAX_FRAME_BYTES = 256 * 1024
         private const val MAX_MESSAGE_VALIDITY_SECONDS = 120L
         private const val POLL_INTERVAL_MILLIS = 60_000L
         private const val SNAPSHOT_REQUEST_INTERVAL_MILLIS = 30_000L
