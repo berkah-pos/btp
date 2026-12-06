@@ -2,6 +2,7 @@ package id.berkahtigaputeri.basicpos.domain.multiterminal
 
 enum class DeviceTrustFreshness {
     FRESH,
+    UNKNOWN,
     MISSING,
     STALE,
     EXPIRED,
@@ -20,6 +21,26 @@ data class DeviceTrustEntry(
     val credentialVersion: Long
 )
 
+data class DeviceRevocationStatement(
+    val issuer: String,
+    val audience: String,
+    val statementId: String,
+    val merchantId: String,
+    val storeId: String,
+    val deviceId: String,
+    val installationId: String,
+    val credentialSerial: String,
+    val deviceKeyFingerprint: String,
+    val status: String,
+    val reasonCode: String,
+    val revocationVersion: Long,
+    val authorityEpoch: Long,
+    val credentialAuthorityEpoch: Long,
+    val issuedAtEpochSeconds: Long,
+    val effectiveAtEpochSeconds: Long,
+    val issuerKeyId: String
+)
+
 data class DeviceTrustSnapshot(
     val issuer: String,
     val audience: String,
@@ -36,7 +57,9 @@ data class DeviceTrustSnapshot(
     val issuedAtEpochSeconds: Long,
     val notBeforeEpochSeconds: Long,
     val expiresAtEpochSeconds: Long,
-    val entries: List<DeviceTrustEntry>
+    val entries: List<DeviceTrustEntry>,
+    val revocationVersion: Long = trustVersion,
+    val revocationStatements: List<DeviceRevocationStatement> = emptyList()
 )
 
 data class DeviceTrustReceipt(
@@ -101,6 +124,7 @@ object DeviceTrustPolicy {
     const val EXPECTED_ISSUER = "https://berkahtigaputeri.co.id"
     const val CREDENTIAL_AUDIENCE = "berkah-pos-device-peer"
     const val SNAPSHOT_AUDIENCE = "berkah-pos-trust-snapshot"
+    const val REVOCATION_AUDIENCE = "berkah-pos-revocation-statement"
 
     fun validateOnlineSnapshot(
         snapshot: DeviceTrustSnapshot,
@@ -127,7 +151,9 @@ object DeviceTrustPolicy {
             snapshot.expiresAtEpochSeconds <= snapshot.issuedAtEpochSeconds ||
             snapshot.expiresAtEpochSeconds - snapshot.issuedAtEpochSeconds > MAX_SNAPSHOT_LIFETIME_SECONDS ||
             snapshot.trustVersion < 0 || snapshot.authorityEpoch < 0 ||
-            snapshot.entries.size > 128
+            snapshot.revocationVersion != snapshot.trustVersion ||
+            snapshot.entries.size > 128 ||
+            snapshot.revocationStatements.size > 128
         ) return false
 
         if (snapshot.entries.map { it.deviceId }.toSet().size != snapshot.entries.size) return false
@@ -142,13 +168,48 @@ object DeviceTrustPolicy {
         val activeAuthorities = snapshot.entries.filter {
             it.status == "APPROVED" && it.role == "INVENTORY_AUTHORITY"
         }
-        return if (snapshot.authorityDeviceId == null) {
+        val inactiveEntries = snapshot.entries.filter { it.status == "SUSPENDED" || it.status == "REVOKED" }
+        val statementIds = snapshot.revocationStatements.map { it.statementId }
+        val statementDevices = snapshot.revocationStatements.map { it.deviceId }
+        val revocationsValid = statementIds.toSet().size == statementIds.size &&
+            statementDevices.toSet().size == statementDevices.size &&
+            inactiveEntries.size == snapshot.revocationStatements.size &&
+            snapshot.revocationStatements.all { statement ->
+                val entry = inactiveEntries.singleOrNull {
+                    it.deviceId == statement.deviceId &&
+                        it.installationId == statement.installationId &&
+                        it.credentialSerial == statement.credentialSerial &&
+                        it.keyFingerprint == statement.deviceKeyFingerprint &&
+                        it.authorityEpoch == statement.credentialAuthorityEpoch &&
+                        it.status == statement.status
+                }
+                statement.issuer == EXPECTED_ISSUER &&
+                    statement.audience == REVOCATION_AUDIENCE &&
+                    statement.statementId.isNotBlank() &&
+                    statement.merchantId == snapshot.merchantId &&
+                    statement.storeId == snapshot.storeId &&
+                    statement.status in setOf("SUSPENDED", "REVOKED") &&
+                    statement.reasonCode == if (statement.status == "REVOKED") {
+                        "OWNER_REVOKED_TERMINAL"
+                    } else {
+                        "OWNER_SUSPENDED_TERMINAL"
+                    } &&
+                    statement.revocationVersion in 1..snapshot.revocationVersion &&
+                    statement.authorityEpoch == snapshot.authorityEpoch &&
+                    statement.credentialAuthorityEpoch >= 0 &&
+                    statement.issuedAtEpochSeconds == snapshot.issuedAtEpochSeconds &&
+                    statement.effectiveAtEpochSeconds <= statement.issuedAtEpochSeconds &&
+                    statement.issuerKeyId.isNotBlank() &&
+                    entry != null
+            }
+        val authorityValid = if (snapshot.authorityDeviceId == null) {
             activeAuthorities.isEmpty()
         } else {
             activeAuthorities.size == 1 &&
                 activeAuthorities.single().deviceId == snapshot.authorityDeviceId &&
                 activeAuthorities.single().authorityEpoch == snapshot.authorityEpoch
         }
+        return authorityValid && revocationsValid
     }
 
     fun applyOnlineSnapshot(
@@ -161,6 +222,7 @@ object DeviceTrustPolicy {
             if (current.snapshot.merchantId != incoming.merchantId ||
                 current.snapshot.storeId != incoming.storeId ||
                 incoming.trustVersion < current.snapshot.trustVersion ||
+                incoming.revocationVersion < current.snapshot.revocationVersion ||
                 incoming.authorityEpoch < current.snapshot.authorityEpoch ||
                 (incoming.snapshotId != current.snapshot.snapshotId &&
                     incoming.issuedAtEpochSeconds < current.snapshot.issuedAtEpochSeconds)
@@ -200,6 +262,7 @@ object DeviceTrustPolicy {
             incoming.storeId != prior.storeId ||
             incoming.snapshotId.isBlank() ||
             incoming.trustVersion < prior.trustVersion ||
+            incoming.revocationVersion < prior.revocationVersion ||
             incoming.authorityEpoch < prior.authorityEpoch
         ) return null
 
@@ -208,6 +271,7 @@ object DeviceTrustPolicy {
             incoming.snapshotId == prior.snapshotId &&
                 incoming.issuedAtEpochSeconds == prior.issuedAtEpochSeconds &&
                 incoming.trustVersion == prior.trustVersion &&
+                incoming.revocationVersion == prior.revocationVersion &&
                 incoming.authorityEpoch == prior.authorityEpoch
         if ((!exactSnapshotReplay && incoming.issuedAtEpochSeconds < prior.issuedAtEpochSeconds) ||
             incoming.issuedAtEpochSeconds > trustedServerNow + 60 ||
@@ -316,7 +380,7 @@ object DeviceTrustPolicy {
         receipt: DeviceTrustReceipt?,
         nowElapsedRealtimeMillis: Long
     ): DeviceTrustFreshness {
-        if (receipt == null) return DeviceTrustFreshness.MISSING
+        if (receipt == null) return DeviceTrustFreshness.UNKNOWN
         if (nowElapsedRealtimeMillis < receipt.receivedElapsedRealtimeMillis) {
             return DeviceTrustFreshness.CLOCK_RESET
         }
@@ -347,6 +411,7 @@ object DeviceTrustPolicy {
         if (credential == null) return DeviceTrustDecision.CREDENTIAL_MISSING
         if (receipt == null) return DeviceTrustDecision.TRUST_SNAPSHOT_MISSING
         when (freshness(receipt, nowElapsedRealtimeMillis)) {
+            DeviceTrustFreshness.UNKNOWN,
             DeviceTrustFreshness.MISSING -> return DeviceTrustDecision.TRUST_SNAPSHOT_MISSING
             DeviceTrustFreshness.STALE, DeviceTrustFreshness.CLOCK_RESET ->
                 return DeviceTrustDecision.TRUST_SNAPSHOT_STALE
