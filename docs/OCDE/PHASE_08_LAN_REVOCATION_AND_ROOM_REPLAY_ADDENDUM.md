@@ -32,7 +32,7 @@ Migration `MIGRATION_6_7` is additive. It creates:
 | `device_command_sequences` | Outbound/inbound monotonic sequence cursor per device pair and authority epoch |
 | `device_command_inbox` | Durable message, nonce, sequence, idempotency hash and original result receipt |
 
-The inbox adds unique indexes for sender/recipient/epoch/sequence, sender/idempotency key, and sender/nonce. Sequence cursor rows survive inbox cleanup and database restart. Inbox result receipts are retained for 90 days; message expiry controls first delivery, not the lifetime of a previously committed idempotency result.
+The inbox adds unique indexes for sender/recipient/epoch/sequence, sender/idempotency key, sender/nonce, and server-anchored envelope expiry. Sequence cursor rows survive inbox cleanup and database restart. Inbox result receipts are retained for 90 days after the signed envelope's server-anchored `expiresAtEpochSeconds`. Local `receivedAtEpochMillis` is audit metadata only and is not used for security retention, so wall-clock changes cannot prematurely prune deduplication receipts. Message expiry controls first delivery, not the lifetime of a previously committed idempotency result.
 
 ## Durable replay semantics
 
