@@ -13,6 +13,7 @@ import android.os.SystemClock
 import android.os.Build
 import android.os.ext.SdkExtensions
 import android.util.Log
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustDecision
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustPolicy
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustReceipt
 import java.io.DataInputStream
@@ -230,6 +231,20 @@ class LocalRevocationLanCoordinator(
             DeviceTrustReceipt(identity.trustSnapshot, identity.receivedElapsedRealtimeMillis),
             SystemClock.elapsedRealtime()
         ) == id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustFreshness.FRESH
+
+    /**
+     * An Authority roster entry and a fresh snapshot are necessary but not sufficient.
+     * Relay requires the active, issuer-signed Authority credential to carry the
+     * ACCEPT_STOCK_COMMANDS capability as well.
+     */
+    private suspend fun isAuthorizedAuthorityRelay(identity: LocalTransportIdentity): Boolean {
+        if (!started || identity.role != "INVENTORY_AUTHORITY" ||
+            identity.trustSnapshot.authorityDeviceId != identity.deviceId ||
+            !isFreshForCommand(identity)
+        ) return false
+        return enrollmentManager.authorizeHighRiskCommand("ACCEPT_STOCK_COMMANDS") ==
+            DeviceTrustDecision.ALLOW
+    }
 
     private data class WifiBinding(
         val network: Network,
@@ -583,10 +598,7 @@ class LocalRevocationLanCoordinator(
         service: NsdServiceInfo,
         identity: LocalTransportIdentity
     ) {
-        if (!started || identity.role != "INVENTORY_AUTHORITY" ||
-            identity.trustSnapshot.authorityDeviceId != identity.deviceId ||
-            !isFreshForCommand(identity)
-        ) return
+        if (!isAuthorizedAuthorityRelay(identity)) return
         val network = activeWifiBinding()?.network ?: return
         val host = service.host ?: return
         val peerPort = service.port.takeIf { it in 1..65535 } ?: return
@@ -674,9 +686,9 @@ class LocalRevocationLanCoordinator(
                     ?: throw SecurityException("TLS peer certificate is not in the signed same-store roster.")
                 val frame = JSONObject(readFrame(secureSocket))
                 if (frame.optString("type") == "REQUEST_FULL_TRUST_SNAPSHOT") {
-                    require(identity.role == "INVENTORY_AUTHORITY")
-                    require(identity.trustSnapshot.authorityDeviceId == identity.deviceId)
-                    require(isFreshForCommand(identity))
+                    require(isAuthorizedAuthorityRelay(identity)) {
+                        "Only a currently authorized Inventory Authority may relay a signed trust snapshot."
+                    }
                     require(frame.getInt("protocolVersion") == PROTOCOL_VERSION)
                     require(frame.getInt("payloadVersion") == PAYLOAD_VERSION)
                     require(frame.getString("merchantId") == identity.merchantId)

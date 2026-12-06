@@ -297,6 +297,50 @@ class DeviceTrustPolicyTest {
     }
 
     @Test
+    fun authoritySnapshotRelayRequiresActiveIssuerCredentialCapability() {
+        val authorityCredential = credential().copy(
+            deviceId = authority.deviceId,
+            serial = authority.credentialSerial!!,
+            installationId = authority.installationId,
+            role = authority.role,
+            capabilities = setOf(
+                "READ_CATALOG",
+                "READ_STOCK_PROJECTION",
+                "WRITE_CANONICAL_STOCK",
+                "ACCEPT_STOCK_COMMANDS"
+            ),
+            authorityEpoch = authority.authorityEpoch,
+            keyFingerprint = authority.keyFingerprint,
+            credentialVersion = authority.credentialVersion
+        )
+        fun authorize(token: DeviceCredentialClaims) =
+            DeviceTrustPolicy.authorizeHighRiskCommand(
+                credential = token,
+                receipt = receipt(),
+                expectedMerchantId = "merchant-0001",
+                expectedStoreId = "store-000001",
+                expectedDeviceId = authority.deviceId,
+                expectedInstallationId = authority.installationId,
+                expectedRole = "INVENTORY_AUTHORITY",
+                expectedKeyFingerprint = authority.keyFingerprint,
+                requiredCapability = "ACCEPT_STOCK_COMMANDS",
+                nowElapsedRealtimeMillis = 10_100L
+            )
+
+        assertEquals(DeviceTrustDecision.ALLOW, authorize(authorityCredential))
+        assertEquals(
+            DeviceTrustDecision.CAPABILITY_DENIED,
+            authorize(authorityCredential.copy(
+                capabilities = authorityCredential.capabilities - "ACCEPT_STOCK_COMMANDS"
+            ))
+        )
+        assertEquals(
+            DeviceTrustDecision.WRONG_ROLE,
+            authorize(authorityCredential.copy(role = "POS_REPLICA"))
+        )
+    }
+
+    @Test
     fun credentialRenewalOpensOnlyWithinTheFinal24Hours() {
         val expiresAt = issuedAt + DeviceTrustPolicy.MAX_CREDENTIAL_LIFETIME_SECONDS
         val current = credential(expiresAt = expiresAt)
