@@ -210,6 +210,23 @@ class DeviceTrustPolicyTest {
     }
 
     @Test
+    fun credentialRenewalOpensOnlyWithinTheFinal24Hours() {
+        val expiresAt = issuedAt + DeviceTrustPolicy.MAX_CREDENTIAL_LIFETIME_SECONDS
+        val current = credential(expiresAt = expiresAt)
+        assertFalse(DeviceTrustPolicy.isCredentialRenewalDue(
+            current,
+            expiresAt - DeviceTrustPolicy.CREDENTIAL_RENEWAL_WINDOW_SECONDS - 1L
+        ))
+        assertTrue(DeviceTrustPolicy.isCredentialRenewalDue(
+            current,
+            expiresAt - DeviceTrustPolicy.CREDENTIAL_RENEWAL_WINDOW_SECONDS
+        ))
+        assertTrue(DeviceTrustPolicy.isCredentialRenewalDue(current, expiresAt))
+        assertTrue(DeviceTrustPolicy.isCredentialRenewalDue(null, issuedAt))
+        assertTrue(DeviceTrustPolicy.isCredentialRenewalDue(current, 0L))
+    }
+
+    @Test
     fun onlyCurrentInventoryAuthorityCanRelayNewerSameStoreSnapshot() {
         val prior = snapshot()
         val newer = snapshot(version = 13, entries = listOf(authority, replica))
