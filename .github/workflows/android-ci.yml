@@ -741,10 +741,22 @@ jobs:
               raise SystemExit("Current workflow run ID mismatch")
           if run.get("workflow_id") != 432452966 or run.get("event") != "pull_request":
               raise SystemExit("Unexpected workflow/event for Room v7 schema export")
-          if run.get("head_branch") != os.environ["TARGET_BRANCH"] or run.get("head_sha") != os.environ["EXPECTED_HEAD_SHA"]:
-              raise SystemExit("Room v7 artifact does not belong to the exact PR head")
+          if run.get("head_branch") != os.environ["TARGET_BRANCH"]:
+              raise SystemExit("Room v7 workflow branch mismatch")
           if run.get("repository", {}).get("full_name") != os.environ["GITHUB_REPOSITORY"]:
               raise SystemExit("Workflow repository mismatch")
+          pull_requests = run.get("pull_requests", [])
+          if len(pull_requests) != 1:
+              raise SystemExit("Expected exactly one pull request associated with the schema run")
+          pull_request = pull_requests[0]
+          source = pull_request.get("head", {})
+          base = pull_request.get("base", {})
+          if source.get("sha") != os.environ["EXPECTED_HEAD_SHA"] or source.get("ref") != os.environ["TARGET_BRANCH"]:
+              raise SystemExit("Room v7 artifact does not belong to the exact PR source head")
+          if source.get("repo", {}).get("full_name") != os.environ["GITHUB_REPOSITORY"]:
+              raise SystemExit("Room v7 source PR is not from the same repository")
+          if base.get("ref") != "main" or base.get("repo", {}).get("full_name") != os.environ["GITHUB_REPOSITORY"]:
+              raise SystemExit("Room v7 PR base repository/branch mismatch")
           name = f"berkah-pos-debug-{run['run_number']}"
           matches = [a for a in artifacts if a.get("name") == name]
           if len(matches) != 1:
