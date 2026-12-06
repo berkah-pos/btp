@@ -389,6 +389,9 @@ class DeviceEnrollmentManager(
     suspend fun authorizeHighRiskCommand(requiredCapability: String): DeviceTrustDecision =
         withContext(Dispatchers.IO) {
             try {
+                if (!restoreDurableTrustSnapshot()) {
+                    return@withContext DeviceTrustDecision.TRUST_SNAPSHOT_MISSING
+                }
                 val identity = readIdentity() ?: return@withContext DeviceTrustDecision.CREDENTIAL_MISSING
                 val publicKey = keyStore.getExisting(identity.keyAlias)
                 val fingerprint = sha256Base64Url(decodeBase64Url(publicKey.publicKeySpkiBase64Url))
@@ -443,8 +446,22 @@ class DeviceEnrollmentManager(
         val receivedAt = SystemClock.elapsedRealtime()
         val receipt = DeviceTrustPolicy.applyOnlineSnapshot(current, snapshot, receivedAt)
             ?: throw IllegalStateException("Trust version atau authority epoch mengalami rollback.")
-        check(replayRepository.persistOnlineTrustSnapshot(snapshot, signedJws, receivedAt)) {
-            "Trust snapshot ditolak oleh persistensi Room. Otorisasi tetap fail-closed."
+        val persisted = try {
+            replayRepository.persistOnlineTrustSnapshot(snapshot, signedJws, receivedAt)
+        } catch (error: Exception) {
+            clearCredential()
+            clearTrustSnapshot()
+            throw IllegalStateException(
+                "Trust snapshot tidak dapat dipersist ke Room; cache otorisasi lama dihapus.",
+                error
+            )
+        }
+        if (!persisted) {
+            clearCredential()
+            clearTrustSnapshot()
+            throw IllegalStateException(
+                "Trust snapshot ditolak oleh persistensi Room; cache otorisasi lama dihapus."
+            )
         }
         preferences.edit()
             .putString(KEY_TRUST_SNAPSHOT, signedJws)
@@ -454,25 +471,46 @@ class DeviceEnrollmentManager(
         return receipt
     }
 
-    /** Restore Room's committed issuer snapshot before starting LAN discovery. */
+    /**
+     * Room is the authoritative durable trust source. SharedPreferences is only a
+     * non-authoritative cache and must never be used for high-risk authorization when
+     * the corresponding signed snapshot cannot be restored from Room.
+     */
     suspend fun restoreDurableTrustSnapshot(): Boolean = withContext(Dispatchers.IO) {
-        if (BuildConfig.OCDE_ISSUER_PUBLIC_JWK.isBlank()) return@withContext false
+        if (BuildConfig.OCDE_ISSUER_PUBLIC_JWK.isBlank()) {
+            clearCachedTrustAndCredential()
+            return@withContext false
+        }
         val merchantId = preferences.getString(KEY_MERCHANT_ID, "").orEmpty()
         val storeId = preferences.getString(KEY_STORE_ID, "").orEmpty()
-        if (merchantId.isBlank() || storeId.isBlank()) return@withContext false
-        val stored = replayRepository.loadTrustSnapshot(merchantId, storeId) ?: return@withContext false
+        if (merchantId.isBlank() || storeId.isBlank()) {
+            clearCachedTrustAndCredential()
+            return@withContext false
+        }
+        val stored = replayRepository.loadTrustSnapshot(merchantId, storeId)
+        if (stored == null) {
+            clearCachedTrustAndCredential()
+            return@withContext false
+        }
         val snapshot = DeviceSignedTokenVerifier.verifyCachedTrustSnapshot(
             jws = stored.signedJws,
             issuerPublicJwk = BuildConfig.OCDE_ISSUER_PUBLIC_JWK,
             expectedKeyId = BuildConfig.OCDE_ISSUER_KEY_ID
-        ) ?: return@withContext false
-        if (snapshot.snapshotId != stored.snapshotId ||
+        )
+        if (snapshot == null ||
+            snapshot.snapshotId != stored.snapshotId ||
             snapshot.merchantId != stored.merchantId ||
             snapshot.storeId != stored.storeId ||
             snapshot.trustVersion != stored.trustVersion ||
             snapshot.authorityEpoch != stored.authorityEpoch ||
-            snapshot.issuedAtEpochSeconds != stored.issuedAtEpochSeconds
-        ) return@withContext false
+            snapshot.issuedAtEpochSeconds != stored.issuedAtEpochSeconds ||
+            snapshot.notBeforeEpochSeconds != stored.notBeforeEpochSeconds ||
+            snapshot.expiresAtEpochSeconds != stored.expiresAtEpochSeconds ||
+            stored.receivedElapsedRealtimeMillis < 0L
+        ) {
+            clearCachedTrustAndCredential()
+            return@withContext false
+        }
         preferences.edit()
             .putString(KEY_TRUST_SNAPSHOT, stored.signedJws)
             .putLong(KEY_TRUST_RECEIVED_ELAPSED, stored.receivedElapsedRealtimeMillis)
@@ -480,9 +518,13 @@ class DeviceEnrollmentManager(
         true
     }
 
+    private fun clearCachedTrustAndCredential() {
+        clearCredential()
+        clearTrustSnapshot()
+    }
+
     suspend fun localTransportIdentity(): LocalTransportIdentity? = withContext(Dispatchers.IO) {
-        if (BuildConfig.OCDE_ISSUER_PUBLIC_JWK.isBlank()) return@withContext null
-        restoreDurableTrustSnapshot()
+        if (!restoreDurableTrustSnapshot()) return@withContext null
         if (preferences.getString(KEY_STATUS, "") != "APPROVED") return@withContext null
         val identity = readIdentity() ?: return@withContext null
         val receipt = readTrustReceipt() ?: return@withContext null
@@ -519,7 +561,7 @@ class DeviceEnrollmentManager(
     }
 
     suspend fun currentTrustSnapshotJws(): String? = withContext(Dispatchers.IO) {
-        restoreDurableTrustSnapshot()
+        if (!restoreDurableTrustSnapshot()) return@withContext null
         preferences.getString(KEY_TRUST_SNAPSHOT, null)
     }
 
@@ -542,8 +584,8 @@ class DeviceEnrollmentManager(
         nonce: String,
         expiresAtEpochSeconds: Long
     ): DurableReplayResult = withContext(Dispatchers.IO) {
-        if (BuildConfig.OCDE_ISSUER_PUBLIC_JWK.isBlank()) {
-            return@withContext DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
+        if (!restoreDurableTrustSnapshot()) {
+            return@withContext DurableReplayResult(DurableReplayDecision.STALE_TRUST)
         }
         val incoming = DeviceSignedTokenVerifier.verifyCachedTrustSnapshot(
             jws = signedJws,
