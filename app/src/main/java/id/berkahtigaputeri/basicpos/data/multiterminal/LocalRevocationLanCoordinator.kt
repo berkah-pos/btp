@@ -7,8 +7,11 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NsdManager
+import android.net.wifi.WifiManager
 import android.net.NsdServiceInfo
 import android.os.SystemClock
+import android.os.Build
+import android.os.ext.SdkExtensions
 import android.util.Base64
 import android.util.Log
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustPolicy
@@ -57,6 +60,7 @@ class LocalRevocationLanCoordinator(
     private val appContext = context.applicationContext
     private val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
     private val nsd = appContext.getSystemService(NsdManager::class.java)
+    private val wifiManager = appContext.getSystemService(WifiManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val networkMutex = Mutex()
     private val inboundSemaphore = Semaphore(MAX_CONCURRENT_CONNECTIONS)
@@ -75,6 +79,7 @@ class LocalRevocationLanCoordinator(
     @Volatile private var registrationListener: NsdManager.RegistrationListener? = null
     @Volatile private var discoveryListener: NsdManager.DiscoveryListener? = null
     @Volatile private var actualServiceName: String? = null
+    @Volatile private var multicastLock: WifiManager.MulticastLock? = null
 
     private val serviceName = "BerkahPOS-LAN-" + UUID.randomUUID().toString().take(8)
 
@@ -218,6 +223,7 @@ class LocalRevocationLanCoordinator(
         binding: WifiBinding,
         identity: LocalTransportIdentity
     ) {
+        acquireMulticastLockIfRequired()
         val sslContext = DeviceLanTlsContextFactory.create { currentIdentity }
         val server = sslContext.serverSocketFactory.createServerSocket() as SSLServerSocket
         server.reuseAddress = true
@@ -272,6 +278,7 @@ class LocalRevocationLanCoordinator(
         acceptJob?.cancel()
         acceptJob = null
         runCatching { oldServer?.close() }
+        releaseMulticastLock()
         withContext(Dispatchers.Main.immediate) {
             discoveryListener?.let { listener ->
                 runCatching { nsd.stopServiceDiscovery(listener) }
@@ -285,6 +292,23 @@ class LocalRevocationLanCoordinator(
         }
         resolvedPeers.clear()
         lastSentSnapshotByPeer.clear()
+    }
+
+    private fun acquireMulticastLockIfRequired() {
+        val requiresLock = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            SdkExtensions.getExtensionVersion(Build.VERSION_CODES.TIRAMISU) < 7
+        if (!requiresLock || multicastLock?.isHeld == true) return
+        val lock = wifiManager.createMulticastLock("BerkahPos-OCDE-NSD").apply {
+            setReferenceCounted(false)
+        }
+        lock.acquire()
+        multicastLock = lock
+    }
+
+    private fun releaseMulticastLock() {
+        val lock = multicastLock ?: return
+        multicastLock = null
+        if (lock.isHeld) runCatching { lock.release() }
     }
 
     private fun registerService(port: Int) {
