@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
 import android.util.Base64
+import android.util.Log
 import id.berkahtigaputeri.basicpos.BuildConfig
 import id.berkahtigaputeri.basicpos.data.local.entity.DeviceTrustSnapshotEntity
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCredentialClaims
@@ -937,6 +938,7 @@ class DeviceEnrollmentManager(
     ) : IllegalStateException(message)
 
     companion object {
+        private const val TAG = "DeviceEnrollmentManager"
         private const val CONTROL_PLANE_URL = "https://berkahtigaputeri.co.id/api/ocde"
         private const val PREFERENCES_NAME = "berkahpos_ocde_enrollment"
         private const val CONNECT_TIMEOUT_MS = 10_000
