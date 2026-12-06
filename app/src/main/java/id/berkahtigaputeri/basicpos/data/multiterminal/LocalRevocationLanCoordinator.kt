@@ -130,6 +130,9 @@ class LocalRevocationLanCoordinator(
         }
         pollJob?.cancel()
         pollJob = null
+        // Close the listener synchronously so no new LAN session is accepted after ON_STOP.
+        runCatching { serverSocket?.close() }
+        acceptJob?.cancel()
         scope.launch {
             stopNetworkServices()
             currentIdentity = null
@@ -137,8 +140,16 @@ class LocalRevocationLanCoordinator(
     }
 
     override fun close() {
-        stop()
-        scope.cancel()
+        synchronized(stateLock) { started = false }
+        pollJob?.cancel()
+        pollJob = null
+        runCatching { serverSocket?.close() }
+        acceptJob?.cancel()
+        scope.launch {
+            networkMutex.withLock { stopNetworkServicesLocked() }
+            currentIdentity = null
+            scope.cancel()
+        }
     }
 
     private suspend fun refreshIdentityAndNetwork() {
@@ -193,20 +204,26 @@ class LocalRevocationLanCoordinator(
 
     @SuppressLint("MissingPermission")
     private fun activeWifiBinding(): WifiBinding? {
-        val network = connectivity.activeNetwork ?: return null
-        val capabilities = connectivity.getNetworkCapabilities(network) ?: return null
-        if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null
-        val properties = connectivity.getLinkProperties(network) ?: return null
-        val address = properties.linkAddresses
-            .map { it.address }
-            .filterIsInstance<Inet4Address>()
-            .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
-            ?: return null
-        return WifiBinding(
-            network = network,
-            address = address,
-            networkKey = network.toString() + "|" + address.hostAddress
-        )
+        val activeNetwork = connectivity.activeNetwork
+        return connectivity.allNetworks
+            .sortedBy { if (it == activeNetwork) 0 else 1 }
+            .asSequence()
+            .mapNotNull { network ->
+                val capabilities = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
+                if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return@mapNotNull null
+                val properties: LinkProperties = connectivity.getLinkProperties(network) ?: return@mapNotNull null
+                val address = properties.linkAddresses
+                    .map { it.address }
+                    .filterIsInstance<Inet4Address>()
+                    .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+                    ?: return@mapNotNull null
+                WifiBinding(
+                    network = network,
+                    address = address,
+                    networkKey = network.toString() + "|" + address.hostAddress
+                )
+            }
+            .firstOrNull()
     }
 
     private suspend fun startNetworkServicesLocked(
