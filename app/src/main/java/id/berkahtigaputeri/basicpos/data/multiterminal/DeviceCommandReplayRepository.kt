@@ -352,8 +352,10 @@ class DeviceCommandReplayRepository(
             snapshot.storeId.isNotBlank() &&
             snapshot.snapshotId.isNotBlank() &&
             snapshot.trustVersion >= 0 &&
+            snapshot.revocationVersion == snapshot.trustVersion &&
             snapshot.authorityEpoch >= 0 &&
-            snapshot.entries.size <= 128
+            snapshot.entries.size <= 128 &&
+            snapshot.revocationStatements.size <= 128
 
     private fun DeviceTrustSnapshot.toEntity(
         jws: String,
