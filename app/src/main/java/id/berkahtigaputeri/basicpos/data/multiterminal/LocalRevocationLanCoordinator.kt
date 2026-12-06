@@ -597,7 +597,12 @@ class LocalRevocationLanCoordinator(
                     val refreshedIdentity = enrollmentManager.localTransportIdentity()
                     currentIdentity = refreshedIdentity
                     if (refreshedIdentity == null) {
-                        stopNetworkServices()
+                        // This handler is a child of the accept-loop job. Stopping the
+                        // listener cancels that parent; finish unregistering NSD and
+                        // releasing multicast state before propagating cancellation.
+                        withContext(NonCancellable) {
+                            stopNetworkServices()
+                        }
                     }
                 }
             } catch (cancelled: CancellationException) {
