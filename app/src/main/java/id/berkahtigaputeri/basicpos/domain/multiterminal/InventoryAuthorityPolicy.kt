@@ -64,6 +64,16 @@ object InventoryAuthorityPolicy {
         ) {
             return AuthorityRejection.LOCAL_DEVICE_NOT_AUTHORITY
         }
+        if (
+            localAuthority.merchantId != assignment.merchantId ||
+            localAuthority.storeId != assignment.storeId
+        ) {
+            return if (localAuthority.merchantId != assignment.merchantId) {
+                AuthorityRejection.MERCHANT_MISMATCH
+            } else {
+                AuthorityRejection.STORE_MISMATCH
+            }
+        }
         if (sender.enrollmentStatus != EnrollmentStatus.APPROVED) {
             return AuthorityRejection.SENDER_NOT_APPROVED
         }

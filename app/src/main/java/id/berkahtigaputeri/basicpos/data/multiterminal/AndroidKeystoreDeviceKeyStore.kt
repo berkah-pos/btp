@@ -2,12 +2,12 @@ package id.berkahtigaputeri.basicpos.data.multiterminal
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Base64
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
-import java.util.Base64
 
 data class DevicePublicKey(
     val keyAlias: String,
@@ -43,16 +43,18 @@ class AndroidKeystoreDeviceKeyStore {
             generator.initialize(spec)
             generator.generateKeyPair()
         }
-        val certificate = keyStore.getCertificate(keyAlias)
+        val encoded = keyStore.getCertificate(keyAlias)?.publicKey?.encoded
             ?: throw IllegalStateException("Public key terminal tidak tersedia.")
-        val encoded = certificate.publicKey.encoded
-            ?: throw IllegalStateException("Public key terminal tidak dapat dienkode.")
         val fingerprint = MessageDigest.getInstance("SHA-256")
             .digest(encoded)
-            .joinToString("") { byte -> "%02x".format(byte) }
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+        val base64Url = Base64.encodeToString(
+            encoded,
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        )
         return DevicePublicKey(
             keyAlias = keyAlias,
-            publicKeySpkiBase64Url = Base64.getUrlEncoder().withoutPadding().encodeToString(encoded),
+            publicKeySpkiBase64Url = base64Url,
             fingerprintSha256Hex = fingerprint
         )
     }
