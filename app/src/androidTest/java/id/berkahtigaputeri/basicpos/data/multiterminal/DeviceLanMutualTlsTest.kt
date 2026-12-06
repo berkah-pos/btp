@@ -28,14 +28,15 @@ class DeviceLanMutualTlsTest {
 
     @Test
     fun enrolledP256PeersCompleteMutualTlsAndExchangeAnAck() {
-        val authority = createKey("authority")
-        val replica = createKey("replica")
+        val authorityKey = createKey("authority")
+        val replicaKey = createKey("replica")
+        val authority = createIdentity(authorityKey, replicaKey, isAuthority = true)
+        val replica = createIdentity(replicaKey, authorityKey, isAuthority = false)
         val executor = Executors.newSingleThreadExecutor()
-        val server = serverContext(authority.identity).serverSocketFactory
+        val server = serverContext(authority).serverSocketFactory
             .createServerSocket() as SSLServerSocket
         try {
-            val protocols = enabledProtocols(server.supportedProtocols)
-            server.enabledProtocols = protocols
+            server.enabledProtocols = enabledProtocols(server.supportedProtocols)
             server.needClientAuth = true
             server.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 1)
             server.soTimeout = SOCKET_TIMEOUT_MILLIS
@@ -47,21 +48,25 @@ class DeviceLanMutualTlsTest {
                     peer.startHandshake()
                     val peerCertificate = peer.session.peerCertificates.first()
                     val fingerprint = sha256Base64Url(peerCertificate.publicKey.encoded)
-                    assertEquals(replica.identity.keyFingerprintBase64Url, fingerprint)
+                    assertEquals(replica.keyFingerprintBase64Url, fingerprint)
                     peer.outputStream.write(0x5a)
                     peer.outputStream.flush()
                     "AUTHENTICATED"
                 }
             }
 
-            val clientContext = serverContext(replica.identity)
-            (clientContext.socketFactory.createSocket() as SSLSocket).use { client ->
-                client.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), server.localPort), SOCKET_TIMEOUT_MILLIS)
+            (serverContext(replica).socketFactory.createSocket() as SSLSocket).use { client ->
+                client.connect(
+                    InetSocketAddress(InetAddress.getLoopbackAddress(), server.localPort),
+                    SOCKET_TIMEOUT_MILLIS
+                )
                 client.soTimeout = SOCKET_TIMEOUT_MILLIS
                 client.enabledProtocols = enabledProtocols(client.supportedProtocols)
                 client.startHandshake()
-                val serverFingerprint = sha256Base64Url(client.session.peerCertificates.first().publicKey.encoded)
-                assertEquals(authority.identity.keyFingerprintBase64Url, serverFingerprint)
+                val serverFingerprint = sha256Base64Url(
+                    client.session.peerCertificates.first().publicKey.encoded
+                )
+                assertEquals(authority.keyFingerprintBase64Url, serverFingerprint)
                 assertEquals(0x5a, client.inputStream.read())
             }
 
@@ -70,16 +75,19 @@ class DeviceLanMutualTlsTest {
             runCatching { server.close() }
             executor.shutdownNow()
             runCatching { executor.awaitTermination(2, TimeUnit.SECONDS) }
-            deleteKeys(authority, replica)
+            deleteKeys(authorityKey, replicaKey)
         }
     }
 
     @Test
     fun unregisteredTerminalCertificateIsRejectedByPinnedRoster() {
-        val authority = createKey("authority")
-        val unregistered = createKey("unregistered")
+        val authorityKey = createKey("authority")
+        val replicaKey = createKey("replica")
+        val unregisteredKey = createKey("unregistered")
+        val authority = createIdentity(authorityKey, replicaKey, isAuthority = true)
+        val unregistered = createIdentity(unregisteredKey, authorityKey, isAuthority = false)
         val executor = Executors.newSingleThreadExecutor()
-        val server = serverContext(authority.identity).serverSocketFactory
+        val server = serverContext(authority).serverSocketFactory
             .createServerSocket() as SSLServerSocket
         try {
             server.enabledProtocols = enabledProtocols(server.supportedProtocols)
@@ -101,7 +109,7 @@ class DeviceLanMutualTlsTest {
             }
 
             val rejected = assertThrows(SSLHandshakeException::class.java) {
-                (serverContext(unregistered.identity).socketFactory.createSocket() as SSLSocket).use { client ->
+                (serverContext(unregistered).socketFactory.createSocket() as SSLSocket).use { client ->
                     client.connect(
                         InetSocketAddress(InetAddress.getLoopbackAddress(), server.localPort),
                         SOCKET_TIMEOUT_MILLIS
@@ -117,92 +125,99 @@ class DeviceLanMutualTlsTest {
             runCatching { server.close() }
             executor.shutdownNow()
             runCatching { executor.awaitTermination(2, TimeUnit.SECONDS) }
-            deleteKeys(authority, unregistered)
+            deleteKeys(authorityKey, replicaKey, unregisteredKey)
         }
     }
 
-    private data class TestIdentity(
+    private data class TestKey(
         val alias: String,
-        val identity: LocalTransportIdentity
+        val keyFingerprintBase64Url: String,
+        val publicKeySpkiBase64Url: String
     )
 
-    private fun createKey(label: String): TestIdentity {
+    private fun createKey(label: String): TestKey {
         val alias = "berkahpos-test-" + label + "-" + UUID.randomUUID().toString().replace("-", "")
         val publicKey = keyStore.create(alias)
-        val fingerprint = sha256Base64Url(
-            Base64.decode(
-                publicKey.publicKeySpkiBase64Url,
-                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
-            )
+        val spki = Base64.decode(
+            publicKey.publicKeySpkiBase64Url,
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
         )
-        val authorityId = "authority-" + alias.takeLast(8)
-        val replicaId = "replica-" + alias.takeLast(8)
-        val deviceId = if (label == "authority") authorityId else replicaId
-        val installationId = "install-" + UUID.randomUUID().toString().take(8)
-        val peerDeviceId = if (label == "authority") "replica-peer-0001" else "authority-peer-0001"
-        val peerInstallId = "peer-install-0001"
-        val peerFingerprint = "peer-key-fingerprint-placeholder"
-        val issuedAt = System.currentTimeMillis() / 1000
-        val selfEntry = DeviceTrustEntry(
-            deviceId = deviceId,
-            installationId = installationId,
+        return TestKey(
+            alias,
+            sha256Base64Url(spki),
+            publicKey.publicKeySpkiBase64Url
+        )
+    }
+
+    private fun createIdentity(
+        key: TestKey,
+        other: TestKey,
+        isAuthority: Boolean
+    ): LocalTransportIdentity {
+        val authorityId = "device-authority-0001"
+        val replicaId = "device-replica-0001"
+        val authorityInstall = "install-authority-01"
+        val replicaInstall = "install-replica-001"
+        val authority = DeviceTrustEntry(
+            deviceId = authorityId,
+            installationId = authorityInstall,
             status = "APPROVED",
-            role = if (label == "authority") "INVENTORY_AUTHORITY" else "POS_REPLICA",
+            role = "INVENTORY_AUTHORITY",
             authorityEpoch = 5,
-            keyFingerprint = fingerprint,
-            credentialSerial = "credential-serial-test-0000000001",
+            keyFingerprint = if (isAuthority) key.keyFingerprintBase64Url else other.keyFingerprintBase64Url,
+            credentialSerial = "authority-credential-serial-0001",
             credentialVersion = 1
         )
-        val peerEntry = DeviceTrustEntry(
-            deviceId = peerDeviceId,
-            installationId = peerInstallId,
+        val replica = DeviceTrustEntry(
+            deviceId = replicaId,
+            installationId = replicaInstall,
             status = "APPROVED",
-            role = if (label == "authority") "POS_REPLICA" else "INVENTORY_AUTHORITY",
+            role = "POS_REPLICA",
             authorityEpoch = 5,
-            keyFingerprint = peerFingerprint,
-            credentialSerial = "peer-credential-serial-000000001",
+            keyFingerprint = if (isAuthority) other.keyFingerprintBase64Url else key.keyFingerprintBase64Url,
+            credentialSerial = "replica-credential-serial-000001",
             credentialVersion = 1
         )
-        val authority = if (label == "authority") deviceId else peerDeviceId
+        val self = if (isAuthority) authority else replica
+        val now = System.currentTimeMillis() / 1000
         val snapshot = DeviceTrustSnapshot(
             issuer = DeviceTrustPolicy.EXPECTED_ISSUER,
             audience = DeviceTrustPolicy.SNAPSHOT_AUDIENCE,
-            snapshotId = "tls-snapshot-" + UUID.randomUUID().toString(),
+            snapshotId = "tls-snapshot-" + UUID.randomUUID(),
             merchantId = "merchant-tls-test",
             storeId = "store-tls-test",
-            requesterDeviceId = deviceId,
-            requesterInstallationId = installationId,
+            requesterDeviceId = self.deviceId,
+            requesterInstallationId = self.installationId,
             challengeId = "challenge-tls-test",
             challengeNonceSha256 = "nonce-hash-tls-test",
-            authorityDeviceId = authority,
+            authorityDeviceId = authorityId,
             authorityEpoch = 5,
             trustVersion = 1,
-            issuedAtEpochSeconds = issuedAt,
-            notBeforeEpochSeconds = issuedAt,
-            expiresAtEpochSeconds = issuedAt + 300,
-            entries = listOf(selfEntry, peerEntry)
+            issuedAtEpochSeconds = now,
+            notBeforeEpochSeconds = now,
+            expiresAtEpochSeconds = now + 300,
+            entries = listOf(authority, replica)
         )
-        val identity = LocalTransportIdentity(
-            deviceId = deviceId,
-            installationId = installationId,
+        return LocalTransportIdentity(
+            deviceId = self.deviceId,
+            installationId = self.installationId,
             merchantId = "merchant-tls-test",
             storeId = "store-tls-test",
-            role = selfEntry.role,
-            keyAlias = alias,
-            publicKeySpkiBase64Url = publicKey.publicKeySpkiBase64Url,
-            keyFingerprintBase64Url = fingerprint,
+            role = self.role,
+            keyAlias = key.alias,
+            publicKeySpkiBase64Url = key.publicKeySpkiBase64Url,
+            keyFingerprintBase64Url = key.keyFingerprintBase64Url,
             trustSnapshotJws = "test-jws-not-used-by-tls-context",
             trustSnapshot = snapshot,
             receivedElapsedRealtimeMillis = SystemClock.elapsedRealtime()
         )
-        return TestIdentity(alias, identity)
     }
 
     private fun serverContext(identity: LocalTransportIdentity) =
         DeviceLanTlsContextFactory.create { identity }
 
-    private fun deleteKeys(vararg identities: TestIdentity) {
-        identities.forEach { runCatching { keyStore.delete(it.alias) } }
+    private fun deleteKeys(vararg keys: TestKey) {
+        keys.forEach { runCatching { keyStore.delete(it.alias) } }
     }
 
     private fun enabledProtocols(supported: Array<String>): Array<String> =
