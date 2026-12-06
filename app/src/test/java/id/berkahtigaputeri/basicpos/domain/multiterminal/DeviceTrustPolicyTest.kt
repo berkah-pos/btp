@@ -1,0 +1,236 @@
+package id.berkahtigaputeri.basicpos.domain.multiterminal
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DeviceTrustPolicyTest {
+    private val issuedAt = 1_800_000_000L
+    private val authority = DeviceTrustEntry(
+        deviceId = "authority-00001",
+        installationId = "authority-install-01",
+        status = "APPROVED",
+        role = "INVENTORY_AUTHORITY",
+        authorityEpoch = 7,
+        keyFingerprint = "authority-key-fingerprint",
+        credentialSerial = "authority-serial-000000000000",
+        credentialVersion = 1
+    )
+    private val replica = DeviceTrustEntry(
+        deviceId = "replica-00000001",
+        installationId = "replica-install-001",
+        status = "APPROVED",
+        role = "POS_REPLICA",
+        authorityEpoch = 7,
+        keyFingerprint = "replica-key-fingerprint",
+        credentialSerial = "replica-serial-00000000000",
+        credentialVersion = 3
+    )
+    private fun snapshot(
+        version: Long = 12,
+        entries: List<DeviceTrustEntry> = listOf(authority, replica),
+        authorityId: String? = authority.deviceId,
+        epoch: Long = 7
+    ) = DeviceTrustSnapshot(
+        issuer = DeviceTrustPolicy.EXPECTED_ISSUER,
+        audience = DeviceTrustPolicy.SNAPSHOT_AUDIENCE,
+        merchantId = "merchant-0001",
+        storeId = "store-000001",
+        requesterDeviceId = replica.deviceId,
+        requesterInstallationId = replica.installationId,
+        challengeId = "challenge-000001",
+        challengeNonceSha256 = "nonce-hash",
+        authorityDeviceId = authorityId,
+        authorityEpoch = epoch,
+        trustVersion = version,
+        issuedAtEpochSeconds = issuedAt,
+        notBeforeEpochSeconds = issuedAt,
+        expiresAtEpochSeconds = issuedAt + 300,
+        entries = entries
+    )
+    private fun credential(
+        capabilities: Set<String> = setOf("READ_CATALOG", "READ_STOCK_PROJECTION", "SUBMIT_STOCK_COMMAND"),
+        expiresAt: Long = issuedAt + DeviceTrustPolicy.MAX_CREDENTIAL_LIFETIME_SECONDS,
+        epoch: Long = 7,
+        serial: String = replica.credentialSerial!!
+    ) = DeviceCredentialClaims(
+        issuer = DeviceTrustPolicy.EXPECTED_ISSUER,
+        audience = DeviceTrustPolicy.CREDENTIAL_AUDIENCE,
+        deviceId = replica.deviceId,
+        serial = serial,
+        merchantId = "merchant-0001",
+        storeId = "store-000001",
+        installationId = replica.installationId,
+        role = "POS_REPLICA",
+        capabilities = capabilities,
+        authorityEpoch = epoch,
+        keyFingerprint = replica.keyFingerprint,
+        credentialVersion = if (serial == replica.credentialSerial) 3 else 4,
+        issuedAtEpochSeconds = issuedAt,
+        notBeforeEpochSeconds = issuedAt,
+        expiresAtEpochSeconds = expiresAt
+    )
+    private fun receipt(value: DeviceTrustSnapshot = snapshot(), received: Long = 10_000L) =
+        DeviceTrustReceipt(value, received)
+
+    @Test
+    fun onlineSnapshotMustMatchHttpsChallengeAndExactMerchantStoreInstallation() {
+        val value = snapshot()
+        assertTrue(DeviceTrustPolicy.validateOnlineSnapshot(
+            snapshot = value,
+            expectedMerchantId = "merchant-0001",
+            expectedStoreId = "store-000001",
+            expectedDeviceId = replica.deviceId,
+            expectedInstallationId = replica.installationId,
+            expectedChallengeId = "challenge-000001",
+            expectedNonceSha256 = "nonce-hash",
+            challengeIssuedAtEpochMillis = issuedAt * 1000
+        ))
+        assertFalse(DeviceTrustPolicy.validateOnlineSnapshot(
+            value, "merchant-foreign", value.storeId, replica.deviceId, replica.installationId,
+            value.challengeId, value.challengeNonceSha256, issuedAt * 1000
+        ))
+        assertFalse(DeviceTrustPolicy.validateOnlineSnapshot(
+            value, value.merchantId, "store-foreign", replica.deviceId, replica.installationId,
+            value.challengeId, value.challengeNonceSha256, issuedAt * 1000
+        ))
+        assertFalse(DeviceTrustPolicy.validateOnlineSnapshot(
+            value, value.merchantId, value.storeId, replica.deviceId, replica.installationId,
+            "replayed-challenge", value.challengeNonceSha256, issuedAt * 1000
+        ))
+        assertFalse(DeviceTrustPolicy.validateOnlineSnapshot(
+            value, value.merchantId, value.storeId, replica.deviceId, replica.installationId,
+            value.challengeId, "wrong-nonce-hash", issuedAt * 1000
+        ))
+    }
+
+    @Test
+    fun offlineCommandAuthorizationUsesMonotonicReceiptTimeAndDoesNotDependOnWallClock() {
+        val result = DeviceTrustPolicy.authorizeHighRiskCommand(
+            credential = credential(),
+            receipt = receipt(),
+            expectedMerchantId = "merchant-0001",
+            expectedStoreId = "store-000001",
+            expectedDeviceId = replica.deviceId,
+            expectedInstallationId = replica.installationId,
+            expectedRole = "POS_REPLICA",
+            expectedKeyFingerprint = replica.keyFingerprint,
+            requiredCapability = "SUBMIT_STOCK_COMMAND",
+            nowElapsedRealtimeMillis = 10_100L
+        )
+        assertEquals(DeviceTrustDecision.ALLOW, result)
+        assertEquals(DeviceTrustFreshness.FRESH, DeviceTrustPolicy.freshness(receipt(), 10_100L))
+    }
+
+    @Test
+    fun staleExpiredOrRebootedCacheFailsClosed() {
+        assertEquals(
+            DeviceTrustFreshness.STALE,
+            DeviceTrustPolicy.freshness(receipt(), 10_000L + DeviceTrustPolicy.MAX_SNAPSHOT_AGE_MILLIS + 1)
+        )
+        assertEquals(DeviceTrustFreshness.CLOCK_RESET, DeviceTrustPolicy.freshness(receipt(), 1_000L))
+        val alreadyExpired = snapshot().copy(expiresAtEpochSeconds = issuedAt + 2)
+        assertEquals(
+            DeviceTrustFreshness.EXPIRED,
+            DeviceTrustPolicy.freshness(receipt(alreadyExpired), 13_000L)
+        )
+        assertEquals(
+            DeviceTrustDecision.TRUST_SNAPSHOT_STALE,
+            DeviceTrustPolicy.authorizeHighRiskCommand(
+                credential(), receipt(), "merchant-0001", "store-000001",
+                replica.deviceId, replica.installationId, "POS_REPLICA", replica.keyFingerprint,
+                "SUBMIT_STOCK_COMMAND", 10_000L + DeviceTrustPolicy.MAX_SNAPSHOT_AGE_MILLIS + 1
+            )
+        )
+    }
+
+    @Test
+    fun revokedSuspendedWrongStoreWrongRoleWrongKeyAndRotatedCredentialAreRejected() {
+        fun authorize(
+            value: DeviceTrustSnapshot = snapshot(),
+            token: DeviceCredentialClaims = credential(),
+            storeId: String = "store-000001",
+            role: String = "POS_REPLICA",
+            key: String = replica.keyFingerprint
+        ) = DeviceTrustPolicy.authorizeHighRiskCommand(
+            token, receipt(value), "merchant-0001", storeId,
+            replica.deviceId, replica.installationId, role, key,
+            "SUBMIT_STOCK_COMMAND", 10_100L
+        )
+
+        assertEquals(
+            DeviceTrustDecision.DEVICE_REVOKED,
+            authorize(snapshot(entries = listOf(authority, replica.copy(status = "REVOKED"))))
+        )
+        assertEquals(
+            DeviceTrustDecision.DEVICE_SUSPENDED,
+            authorize(snapshot(entries = listOf(authority, replica.copy(status = "SUSPENDED"))))
+        )
+        assertEquals(DeviceTrustDecision.WRONG_STORE, authorize(storeId = "another-store"))
+        assertEquals(DeviceTrustDecision.WRONG_ROLE, authorize(role = "INVENTORY_AUTHORITY"))
+        assertEquals(DeviceTrustDecision.WRONG_KEY, authorize(key = "other-fingerprint"))
+        assertEquals(
+            DeviceTrustDecision.CREDENTIAL_ROTATED,
+            authorize(
+                snapshot(entries = listOf(authority, replica.copy(
+                    credentialSerial = "new-serial-00000000000000",
+                    credentialVersion = 4
+                )))
+            )
+        )
+    }
+
+    @Test
+    fun expiredCredentialAndMissingCapabilityAreRejected() {
+        val expired = credential(expiresAt = issuedAt + 2)
+        assertEquals(
+            DeviceTrustDecision.CREDENTIAL_EXPIRED,
+            DeviceTrustPolicy.authorizeHighRiskCommand(
+                expired, receipt(), "merchant-0001", "store-000001",
+                replica.deviceId, replica.installationId, "POS_REPLICA", replica.keyFingerprint,
+                "SUBMIT_STOCK_COMMAND", 13_000L
+            )
+        )
+        assertEquals(
+            DeviceTrustDecision.CAPABILITY_DENIED,
+            DeviceTrustPolicy.authorizeHighRiskCommand(
+                credential(capabilities = setOf("READ_CATALOG")), receipt(),
+                "merchant-0001", "store-000001", replica.deviceId, replica.installationId,
+                "POS_REPLICA", replica.keyFingerprint, "SUBMIT_STOCK_COMMAND", 10_100L
+            )
+        )
+    }
+
+    @Test
+    fun onlyCurrentInventoryAuthorityCanRelayNewerSameStoreSnapshot() {
+        val prior = snapshot()
+        val newer = snapshot(version = 13, entries = listOf(authority, replica))
+        val current = receipt(prior, 20_000L)
+        assertNotNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current, newer, authority.deviceId, 20_100L
+        ))
+        assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current, newer, replica.deviceId, 20_100L
+        ))
+        assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current, newer, "unknown-device", 20_100L
+        ))
+        assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current, newer.copy(storeId = "foreign-store"), authority.deviceId, 20_100L
+        ))
+        assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current, prior.copy(trustVersion = 11), authority.deviceId, 20_100L
+        ))
+    }
+
+    @Test
+    fun onlineSnapshotCannotDowngradeCachedTrustVersionOrAuthorityEpoch() {
+        val current = receipt(snapshot(version = 12, epoch = 7))
+        assertNull(DeviceTrustPolicy.applyOnlineSnapshot(current, snapshot(version = 11), 20_000L))
+        assertNull(DeviceTrustPolicy.applyOnlineSnapshot(current, snapshot(version = 13, epoch = 6), 20_000L))
+        assertNotNull(DeviceTrustPolicy.applyOnlineSnapshot(current, snapshot(version = 13), 20_000L))
+    }
+}
