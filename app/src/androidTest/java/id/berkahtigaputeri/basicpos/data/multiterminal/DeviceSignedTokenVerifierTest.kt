@@ -27,7 +27,7 @@ class DeviceSignedTokenVerifierTest {
     private val installationId = "replica-install-001"
     private val merchantId = "merchant-0001"
     private val storeId = "store-000001"
-    private val fingerprint = "replica-key-fingerprint"
+    private val fingerprint = "r".repeat(43)
     private val serial = "credential-serial-00000000000000"
 
     private fun issuer(): Issuer {
@@ -87,6 +87,8 @@ class DeviceSignedTokenVerifierTest {
         .put("authority_device_id", "authority-00001")
         .put("authority_epoch", 7)
         .put("trust_version", 12)
+        .put("revocation_version", 12)
+        .put("revocation_statements", JSONArray())
         .put("protocol_version", 1)
         .put("iat", now)
         .put("nbf", now)
@@ -111,6 +113,37 @@ class DeviceSignedTokenVerifierTest {
                 .put("credential_serial", serial)
                 .put("credential_version", 1))
         )
+
+    private fun revocationClaims() = JSONObject()
+        .put("iss", DeviceTrustPolicy.EXPECTED_ISSUER)
+        .put("aud", DeviceTrustPolicy.REVOCATION_AUDIENCE)
+        .put("sub", deviceId)
+        .put("jti", "revocation-statement-000001")
+        .put("merchant_id", merchantId)
+        .put("store_id", storeId)
+        .put("device_id", deviceId)
+        .put("installation_id", installationId)
+        .put("credential_serial", serial)
+        .put("device_key_sha256", fingerprint)
+        .put("revocation_status", "REVOKED")
+        .put("reason_code", "OWNER_REVOKED_TERMINAL")
+        .put("revocation_version", 11)
+        .put("authority_epoch", 7)
+        .put("credential_authority_epoch", 7)
+        .put("protocol_version", 1)
+        .put("effective_at", now - 5)
+        .put("iat", now)
+        .put("nbf", now - 5)
+
+    private fun revokedTrustClaims(issuer: Issuer): JSONObject {
+        val claims = trustClaims()
+        claims.getJSONArray("devices").getJSONObject(1).put("status", "REVOKED")
+        claims.put(
+            "revocation_statements",
+            JSONArray().put(signJws(issuer, "ocde-revocation-statement+jwt", revocationClaims()))
+        )
+        return claims
+    }
 
     private fun signJws(issuer: Issuer, type: String, claims: JSONObject): String {
         val header = encode(JSONObject()
@@ -172,6 +205,51 @@ class DeviceSignedTokenVerifierTest {
         assertNull(DeviceSignedTokenVerifier.verifyTrustSnapshot(
             token, issuer.publicJwk, "issuer-test-1",
             merchantId, "foreign-store", deviceId, installationId,
+            challengeId, nonce, now * 1000
+        ))
+    }
+
+    @Test
+    fun signedRevocationStatementMustIndependentlyVerifyAndMatchTheRosterEntry() {
+        val issuer = issuer()
+        val token = signJws(issuer, "ocde-trust-snapshot+jwt", revokedTrustClaims(issuer))
+        val verified = DeviceSignedTokenVerifier.verifyTrustSnapshot(
+            token, issuer.publicJwk, "issuer-test-1",
+            merchantId, storeId, deviceId, installationId,
+            challengeId, nonce, now * 1000
+        )
+        assertNotNull(verified)
+        assertEquals(12L, verified?.revocationVersion)
+        assertEquals(1, verified?.revocationStatements?.size)
+        assertEquals("REVOKED", verified?.revocationStatements?.single()?.status)
+        assertEquals("OWNER_REVOKED_TERMINAL", verified?.revocationStatements?.single()?.reasonCode)
+
+        val forgedClaims = revokedTrustClaims(issuer)
+        val forgedArray = forgedClaims.getJSONArray("revocation_statements")
+        val validStatement = forgedArray.getString(0).split(".")
+        val forgedPayload = JSONObject(String(Base64.decode(
+            validStatement[1], Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        ), Charsets.UTF_8)).put("merchant_id", "foreign-merchant")
+        val forgedJws = validStatement[0] + "." +
+            encode(forgedPayload.toString().toByteArray(Charsets.UTF_8)) + "." + validStatement[2]
+        forgedClaims.put("revocation_statements", JSONArray().put(forgedJws))
+        assertNull(DeviceSignedTokenVerifier.verifyTrustSnapshot(
+            signJws(issuer, "ocde-trust-snapshot+jwt", forgedClaims),
+            issuer.publicJwk, "issuer-test-1",
+            merchantId, storeId, deviceId, installationId,
+            challengeId, nonce, now * 1000
+        ))
+
+        val wrongKeyStatementClaims = revocationClaims().put("device_key_sha256", "x".repeat(43))
+        val wrongKeySnapshot = trustClaims()
+        wrongKeySnapshot.getJSONArray("devices").getJSONObject(1).put("status", "REVOKED")
+        wrongKeySnapshot.put("revocation_statements", JSONArray().put(
+            signJws(issuer, "ocde-revocation-statement+jwt", wrongKeyStatementClaims)
+        ))
+        assertNull(DeviceSignedTokenVerifier.verifyTrustSnapshot(
+            signJws(issuer, "ocde-trust-snapshot+jwt", wrongKeySnapshot),
+            issuer.publicJwk, "issuer-test-1",
+            merchantId, storeId, deviceId, installationId,
             challengeId, nonce, now * 1000
         ))
     }
