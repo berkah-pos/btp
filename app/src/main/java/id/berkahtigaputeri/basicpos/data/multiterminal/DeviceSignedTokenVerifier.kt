@@ -176,6 +176,7 @@ internal object DeviceSignedTokenVerifier {
         val snapshot = DeviceTrustSnapshot(
             issuer = claims.getString("iss"),
             audience = claims.getString("aud"),
+            snapshotId = claims.getString("jti"),
             merchantId = claims.getString("merchant_id"),
             storeId = claims.getString("store_id"),
             requesterDeviceId = claims.getString("sub"),
