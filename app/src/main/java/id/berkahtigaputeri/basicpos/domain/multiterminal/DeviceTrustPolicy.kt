@@ -312,3 +312,93 @@ object DeviceTrustPolicy {
             peer.authorityEpoch == receipt.snapshot.authorityEpoch
     }
 }
+
+
+data class DeviceCommandReplayState(
+    val lastSequenceByDevice: Map<String, Long> = emptyMap(),
+    val consumedNonces: Set<String> = emptySet()
+)
+
+data class DeviceCommandReplayEnvelope(
+    val merchantId: String,
+    val storeId: String,
+    val senderDeviceId: String,
+    val senderInstallationId: String,
+    val authorityEpoch: Long,
+    val sequenceNumber: Long,
+    val nonce: String,
+    val expiresAtEpochSeconds: Long
+)
+
+enum class DeviceCommandReplayDecision {
+    ACCEPT,
+    WRONG_SCOPE,
+    WRONG_SENDER,
+    WRONG_AUTHORITY_EPOCH,
+    INVALID_SEQUENCE,
+    REPLAYED_NONCE,
+    INVALID_NONCE,
+    EXPIRED,
+    EXPIRY_TOO_FAR_AHEAD
+}
+
+data class DeviceCommandReplayResult(
+    val decision: DeviceCommandReplayDecision,
+    val nextState: DeviceCommandReplayState?
+)
+
+/**
+ * Pure replay guard for the signed command envelope introduced by the LAN command protocol.
+ * The caller must persist nextState atomically with command acceptance in Room.
+ */
+object DeviceCommandReplayPolicy {
+    private val noncePattern = Regex("[A-Za-z0-9_-]{22,64}")
+    const val MAX_COMMAND_VALIDITY_SECONDS = 120L
+
+    fun evaluate(
+        state: DeviceCommandReplayState,
+        envelope: DeviceCommandReplayEnvelope,
+        snapshot: DeviceTrustSnapshot,
+        trustedNowEpochSeconds: Long
+    ): DeviceCommandReplayResult {
+        fun reject(reason: DeviceCommandReplayDecision) =
+            DeviceCommandReplayResult(reason, null)
+
+        if (envelope.merchantId != snapshot.merchantId || envelope.storeId != snapshot.storeId) {
+            return reject(DeviceCommandReplayDecision.WRONG_SCOPE)
+        }
+        if (envelope.authorityEpoch != snapshot.authorityEpoch) {
+            return reject(DeviceCommandReplayDecision.WRONG_AUTHORITY_EPOCH)
+        }
+        if (envelope.sequenceNumber <= 0) return reject(DeviceCommandReplayDecision.INVALID_SEQUENCE)
+        if (!noncePattern.matches(envelope.nonce)) return reject(DeviceCommandReplayDecision.INVALID_NONCE)
+        if (envelope.expiresAtEpochSeconds <= trustedNowEpochSeconds) {
+            return reject(DeviceCommandReplayDecision.EXPIRED)
+        }
+        if (envelope.expiresAtEpochSeconds - trustedNowEpochSeconds > MAX_COMMAND_VALIDITY_SECONDS) {
+            return reject(DeviceCommandReplayDecision.EXPIRY_TOO_FAR_AHEAD)
+        }
+        if (envelope.nonce in state.consumedNonces) {
+            return reject(DeviceCommandReplayDecision.REPLAYED_NONCE)
+        }
+        val sender = snapshot.entries.singleOrNull {
+            it.deviceId == envelope.senderDeviceId &&
+                it.installationId == envelope.senderInstallationId
+        } ?: return reject(DeviceCommandReplayDecision.WRONG_SENDER)
+        if (sender.status != "APPROVED" || sender.role != "POS_REPLICA") {
+            return reject(DeviceCommandReplayDecision.WRONG_SENDER)
+        }
+        if (sender.authorityEpoch != snapshot.authorityEpoch) {
+            return reject(DeviceCommandReplayDecision.WRONG_AUTHORITY_EPOCH)
+        }
+        val previous = state.lastSequenceByDevice[envelope.senderDeviceId] ?: 0L
+        if (envelope.sequenceNumber <= previous) {
+            return reject(DeviceCommandReplayDecision.INVALID_SEQUENCE)
+        }
+        val next = DeviceCommandReplayState(
+            lastSequenceByDevice = state.lastSequenceByDevice + (envelope.senderDeviceId to envelope.sequenceNumber),
+            consumedNonces = (state.consumedNonces + envelope.nonce).takeLast(1024).toSet()
+        )
+        return DeviceCommandReplayResult(DeviceCommandReplayDecision.ACCEPT, next)
+    }
+}
