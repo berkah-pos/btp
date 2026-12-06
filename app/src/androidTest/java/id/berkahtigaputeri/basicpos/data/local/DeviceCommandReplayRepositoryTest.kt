@@ -312,6 +312,100 @@ class DeviceCommandReplayRepositoryTest {
         }
     }
 
+    @Test
+    fun receiptRetentionUsesServerEnvelopeExpiryAndNeverDeletesSequenceCursor() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = testDatabaseName()
+        val retentionSeconds = 90L * 24L * 60L * 60L
+        val farFutureWallMillis = 9_000_000_000_000L
+        val nearEpochWallMillis = 1L
+        val initialTrust = snapshot("snapshot-retention-0001", requester = authority)
+        val laterTrust = snapshot(
+            snapshotId = "snapshot-retention-0002",
+            requester = authority,
+            issuedAt = now + retentionSeconds - 100L
+        )
+        try {
+            val database = openDatabase(context, name)
+            try {
+                val repository = DeviceCommandReplayRepository(database)
+                val firstEnvelope = DeviceCommandReplayEnvelope(
+                    merchantId = initialTrust.merchantId,
+                    storeId = initialTrust.storeId,
+                    senderDeviceId = replica.deviceId,
+                    senderInstallationId = replica.installationId,
+                    authorityEpoch = initialTrust.authorityEpoch,
+                    sequenceNumber = 1L,
+                    nonce = "abcdefghijklmnopqrstuv",
+                    expiresAtEpochSeconds = now + 90L
+                )
+                val firstMetadata = DurableMessageEnvelope(
+                    messageId = "retention-message-000001",
+                    idempotencyKey = "retention-idem-000001",
+                    requestSha256 = sha256("retention-payload-one"),
+                    messageType = "STOCK_MOVEMENT_COMMAND",
+                    senderDeviceId = replica.deviceId,
+                    senderInstallationId = replica.installationId,
+                    senderKeyFingerprint = replica.keyFingerprint,
+                    recipientDeviceId = authority.deviceId,
+                    sequenceNumber = 1L,
+                    nonce = firstEnvelope.nonce,
+                    expiresAtEpochSeconds = firstEnvelope.expiresAtEpochSeconds
+                )
+                assertEquals(
+                    DurableReplayDecision.ACCEPTED,
+                    repository.acceptIncomingCommand(
+                        firstEnvelope, firstMetadata, initialTrust, now + 1L, farFutureWallMillis
+                    ) { DurableCommandResult("RECORDED", "first") }.decision
+                )
+
+                val secondEnvelope = firstEnvelope.copy(
+                    sequenceNumber = 2L,
+                    nonce = "bcdefghijklmnopqrstuvw",
+                    expiresAtEpochSeconds = now + retentionSeconds - 10L
+                )
+                val secondMetadata = firstMetadata.copy(
+                    messageId = "retention-message-000002",
+                    idempotencyKey = "retention-idem-000002",
+                    requestSha256 = sha256("retention-payload-two"),
+                    sequenceNumber = 2L,
+                    nonce = secondEnvelope.nonce,
+                    expiresAtEpochSeconds = secondEnvelope.expiresAtEpochSeconds
+                )
+                assertEquals(
+                    DurableReplayDecision.ACCEPTED,
+                    repository.acceptIncomingCommand(
+                        secondEnvelope,
+                        secondMetadata,
+                        laterTrust,
+                        now + retentionSeconds - 101L,
+                        nearEpochWallMillis
+                    ) { DurableCommandResult("RECORDED", "second") }.decision
+                )
+
+                val removed = repository.pruneExpiredInbox(now + retentionSeconds + 200L)
+                assertEquals(1, removed)
+                assertEquals(
+                    "Only the receipt whose server-anchored expiry is older than 90 days may be pruned.",
+                    1L,
+                    database.deviceCommandDao().countInboxRows()
+                )
+                val cursor = database.deviceCommandDao().getSequence(
+                    merchantId = initialTrust.merchantId,
+                    storeId = initialTrust.storeId,
+                    localDeviceId = authority.deviceId,
+                    peerDeviceId = replica.deviceId,
+                    authorityEpoch = initialTrust.authorityEpoch
+                )
+                assertEquals("Sequence cursor must survive inbox receipt cleanup.", 2L, cursor?.lastSequence)
+            } finally {
+                database.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
     private fun snapshot(
         snapshotId: String,
         requester: DeviceTrustEntry,
