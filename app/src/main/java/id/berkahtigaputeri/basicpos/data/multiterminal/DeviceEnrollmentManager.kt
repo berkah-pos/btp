@@ -279,7 +279,7 @@ class DeviceEnrollmentManager(context: Context) {
             requiredCapability = "READ_STOCK_PROJECTION",
             nowElapsedRealtimeMillis = nowElapsed
         )
-        val renewalDue = if (cached == null || receipt == null) {
+        val renewalDue = if (receipt == null) {
             true
         } else {
             val ageMillis = nowElapsed - receipt.receivedElapsedRealtimeMillis
@@ -287,7 +287,7 @@ class DeviceEnrollmentManager(context: Context) {
                 true
             } else {
                 val trustedServerNow = receipt.snapshot.issuedAtEpochSeconds + ageMillis / 1000
-                cached.expiresAtEpochSeconds <= trustedServerNow + CREDENTIAL_RENEWAL_WINDOW_SECONDS
+                DeviceTrustPolicy.isCredentialRenewalDue(cached, trustedServerNow)
             }
         }
         if (decision == DeviceTrustDecision.ALLOW && !renewalDue) {
@@ -730,7 +730,6 @@ class DeviceEnrollmentManager(context: Context) {
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 15_000
         private const val MAX_RESPONSE_BYTES = 64 * 1024
-        private const val CREDENTIAL_RENEWAL_WINDOW_SECONDS = 24 * 60 * 60L
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_INSTALLATION_ID = "installation_id"
         private const val KEY_KEY_ALIAS = "key_alias"
