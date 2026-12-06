@@ -15,9 +15,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
@@ -25,6 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -80,9 +83,6 @@ private val destinations = listOf(
 @Composable
 fun PosNavigation() {
     val application = LocalContext.current.applicationContext as BerkahPosApplication
-    val deviceEnrollmentManager = remember(application) {
-        DeviceEnrollmentManager(application.applicationContext)
-    }
     val demoMode by application.container.demoModeController.isDemoMode.collectAsState(
         initial = null as Boolean?
     )
@@ -96,7 +96,7 @@ fun PosNavigation() {
         }
     } else {
         key(demoMode) {
-            PosNavigationContent(application, demoMode == true, deviceEnrollmentManager)
+            PosNavigationContent(application, demoMode == true, application.deviceEnrollmentManager)
         }
     }
 }
@@ -107,6 +107,26 @@ private fun PosNavigationContent(
     isDemoMode: Boolean,
     deviceEnrollmentManager: DeviceEnrollmentManager
 ) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, isDemoMode) {
+        val coordinator = application.localRevocationLanCoordinator
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> if (isDemoMode) coordinator.stop() else coordinator.start()
+                Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> coordinator.stop()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (!isDemoMode && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            coordinator.start()
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            coordinator.stop()
+        }
+    }
+
     val runtime = application.container.runtime(isDemoMode)
     val isDarkTheme by application.appearancePreferences.isDarkTheme.collectAsState(initial = false)
     val coroutineScope = rememberCoroutineScope()
