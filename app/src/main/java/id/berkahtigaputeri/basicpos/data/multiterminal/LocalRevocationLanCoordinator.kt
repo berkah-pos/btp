@@ -511,6 +511,7 @@ class LocalRevocationLanCoordinator(
                     expectedSnapshotId = frame.getString("idempotencyKey"),
                     expectedAuthorityDeviceId = frame.getString("authorityDeviceId"),
                     expectedAuthorityEpoch = frame.getLong("authorityEpoch"),
+                    expectedSnapshotIssuedAtEpochSeconds = frame.getLong("snapshotIssuedAtEpochSeconds"),
                     messageId = messageId,
                     sequenceNumber = frame.getLong("sequenceNumber"),
                     nonce = frame.getString("nonce"),
