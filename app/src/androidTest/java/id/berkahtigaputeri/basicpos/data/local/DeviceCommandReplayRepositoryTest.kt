@@ -107,6 +107,12 @@ class DeviceCommandReplayRepositoryTest {
                 assertEquals(incoming.snapshotId, stored?.snapshotId)
                 assertEquals(incoming.trustVersion, stored?.trustVersion)
                 assertEquals(
+                    "The exact issuer-signed envelope (including nested revocations) must survive Room reopen.",
+                    jws,
+                    stored?.signedJws
+                )
+                assertEquals(incoming.authorityEpoch, stored?.authorityEpoch)
+                assertEquals(
                     1L,
                     database.deviceCommandDao().getSequence(
                         "merchant-0001",
