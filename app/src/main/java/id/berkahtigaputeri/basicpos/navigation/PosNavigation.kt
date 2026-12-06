@@ -31,6 +31,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import id.berkahtigaputeri.basicpos.BerkahPosApplication
+import id.berkahtigaputeri.basicpos.data.multiterminal.DeviceEnrollmentManager
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import id.berkahtigaputeri.basicpos.ui.cashier.CashierScreen
 import id.berkahtigaputeri.basicpos.ui.cashier.CashierViewModel
@@ -78,6 +79,9 @@ private val destinations = listOf(
 @Composable
 fun PosNavigation() {
     val application = LocalContext.current.applicationContext as BerkahPosApplication
+    val deviceEnrollmentManager = remember(application) {
+        DeviceEnrollmentManager(application.applicationContext)
+    }
     val demoMode by application.container.demoModeController.isDemoMode.collectAsState(
         initial = null as Boolean?
     )
@@ -176,7 +180,8 @@ private fun PosNavigationContent(
                 val dashboardViewModel: DashboardViewModel = viewModel(
                     factory = DashboardViewModel.Factory(
                         runtime.posRepository,
-                        runtime.preferencesRepository
+                        runtime.preferencesRepository,
+                        deviceEnrollmentManager
                     )
                 )
                 DashboardScreen(

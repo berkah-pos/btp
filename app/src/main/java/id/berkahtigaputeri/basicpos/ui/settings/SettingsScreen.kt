@@ -1,10 +1,6 @@
 package id.berkahtigaputeri.basicpos.ui.settings
 
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalContext
-import id.berkahtigaputeri.basicpos.data.multiterminal.DeviceEnrollmentManager
 import id.berkahtigaputeri.basicpos.ui.barcode.BarcodeScannerDialog
-import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
@@ -72,11 +68,8 @@ fun SettingsScreen(
     val lowStockThreshold by viewModel.lowStockThreshold.collectAsState()
     val staticQris by viewModel.staticQrisConfiguration.collectAsState()
     val uriHandler = LocalUriHandler.current
-    val context = LocalContext.current
-    val enrollmentManager = remember(context) { DeviceEnrollmentManager(context) }
-    val enrollmentScope = rememberCoroutineScope()
-    var enrollmentSnapshot by remember { mutableStateOf(enrollmentManager.readSnapshot()) }
-    var enrollmentBusy by remember { mutableStateOf(false) }
+    val enrollmentSnapshot by viewModel.enrollmentSnapshot.collectAsState()
+    val enrollmentBusy by viewModel.isEnrollmentBusy.collectAsState()
     var showEnrollmentScanner by remember { mutableStateOf(false) }
 
     var showRestoreConfirmation by remember { mutableStateOf(false) }
@@ -172,11 +165,7 @@ fun SettingsScreen(
                         ) { Text("Pindai QR undangan Owner") }
                         OutlinedButton(
                             onClick = {
-                                enrollmentScope.launch {
-                                    enrollmentBusy = true
-                                    enrollmentSnapshot = enrollmentManager.refreshStatus()
-                                    enrollmentBusy = false
-                                }
+                                viewModel.refreshEnrollmentStatus()
                             },
                             enabled = !enrollmentBusy &&
                                 enrollmentSnapshot.status in setOf("PENDING_APPROVAL", "APPROVED", "RETRY_REQUIRED"),
@@ -192,11 +181,7 @@ fun SettingsScreen(
                     qrOnly = true,
                     onBarcodeDetected = { payload ->
                         showEnrollmentScanner = false
-                        enrollmentScope.launch {
-                            enrollmentBusy = true
-                            enrollmentSnapshot = enrollmentManager.redeemInvitation(payload)
-                            enrollmentBusy = false
-                        }
+                        viewModel.redeemEnrollmentInvitation(payload)
                     },
                     onDismiss = { showEnrollmentScanner = false }
                 )

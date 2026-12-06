@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import id.berkahtigaputeri.basicpos.data.multiterminal.DeviceEnrollmentManager
+import id.berkahtigaputeri.basicpos.data.multiterminal.DeviceEnrollmentSnapshot
 import id.berkahtigaputeri.basicpos.data.backup.PosBackupService
 import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.domain.model.StoreProfile
@@ -19,7 +21,8 @@ import kotlinx.coroutines.launch
 class SettingsViewModel(
     private val repository: PosRepository,
     private val backupService: PosBackupService,
-    private val preferencesRepository: UserPreferencesRepository
+    private val preferencesRepository: UserPreferencesRepository,
+    private val deviceEnrollmentManager: DeviceEnrollmentManager
 ) : ViewModel() {
     val profile: StateFlow<StoreProfile?> = repository
         .observeStoreProfile()
@@ -30,6 +33,44 @@ class SettingsViewModel(
 
     val staticQrisConfiguration = preferencesRepository.staticQrisConfiguration
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), id.berkahtigaputeri.basicpos.domain.model.StaticQrisConfiguration())
+
+    private val mutableEnrollmentSnapshot = MutableStateFlow(deviceEnrollmentManager.readSnapshot())
+    val enrollmentSnapshot: StateFlow<DeviceEnrollmentSnapshot> = mutableEnrollmentSnapshot.asStateFlow()
+
+    private val mutableEnrollmentBusy = MutableStateFlow(false)
+    val isEnrollmentBusy: StateFlow<Boolean> = mutableEnrollmentBusy.asStateFlow()
+
+    fun redeemEnrollmentInvitation(qrPayload: String) {
+        if (mutableEnrollmentBusy.value) return
+        viewModelScope.launch {
+            mutableEnrollmentBusy.value = true
+            try {
+                mutableEnrollmentSnapshot.value = deviceEnrollmentManager.redeemInvitation(qrPayload)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableMessage.value = error.message ?: "Pendaftaran terminal gagal."
+            } finally {
+                mutableEnrollmentBusy.value = false
+            }
+        }
+    }
+
+    fun refreshEnrollmentStatus() {
+        if (mutableEnrollmentBusy.value) return
+        viewModelScope.launch {
+            mutableEnrollmentBusy.value = true
+            try {
+                mutableEnrollmentSnapshot.value = deviceEnrollmentManager.refreshStatus()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableMessage.value = error.message ?: "Status terminal belum dapat diperiksa."
+            } finally {
+                mutableEnrollmentBusy.value = false
+            }
+        }
+    }
 
     private val mutableMessage = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = mutableMessage.asStateFlow()
@@ -173,12 +214,15 @@ class SettingsViewModel(
     class Factory(
         private val repository: PosRepository,
         private val backupService: PosBackupService,
-        private val preferencesRepository: UserPreferencesRepository
+        private val preferencesRepository: UserPreferencesRepository,
+        private val deviceEnrollmentManager: DeviceEnrollmentManager
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(SettingsViewModel::class.java)) {
-                return SettingsViewModel(repository, backupService, preferencesRepository) as T
+                return SettingsViewModel(
+                    repository, backupService, preferencesRepository, deviceEnrollmentManager
+                ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
