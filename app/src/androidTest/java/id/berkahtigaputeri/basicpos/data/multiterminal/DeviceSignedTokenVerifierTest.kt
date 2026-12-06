@@ -78,7 +78,7 @@ class DeviceSignedTokenVerifierTest {
         .put("iss", DeviceTrustPolicy.EXPECTED_ISSUER)
         .put("aud", DeviceTrustPolicy.SNAPSHOT_AUDIENCE)
         .put("sub", deviceId)
-        .put("jti", "trust-snapshot-serial")
+        .put("jti", "abcdef12-3456-7890-abcd-ef1234567890")
         .put("merchant_id", merchantId)
         .put("store_id", storeId)
         .put("requester_installation_id", installationId)
@@ -99,8 +99,11 @@ class DeviceSignedTokenVerifierTest {
                 .put("device_role", "INVENTORY_AUTHORITY")
                 .put("authority_epoch", 7)
                 .put("device_key_sha256", "b".repeat(64))
-                .put("credential_serial", "authority-credential-serial")
-                .put("credential_version", 1))
+                .put("credential_serial", "a".repeat(32))
+                .put("credential_version", 1)
+                .put("revocation_reason_code", JSONObject.NULL)
+                .put("revocation_version", JSONObject.NULL)
+                .put("revocation_effective_at_epoch_seconds", JSONObject.NULL))
             .put(JSONObject()
                 .put("device_id", deviceId)
                 .put("installation_id", installationId)
@@ -109,6 +112,9 @@ class DeviceSignedTokenVerifierTest {
                 .put("authority_epoch", 7)
                 .put("device_key_sha256", fingerprint)
                 .put("credential_serial", serial)
+                .put("revocation_reason_code", JSONObject.NULL)
+                .put("revocation_version", JSONObject.NULL)
+                .put("revocation_effective_at_epoch_seconds", JSONObject.NULL)
                 .put("credential_version", 1))
         )
 
@@ -174,6 +180,51 @@ class DeviceSignedTokenVerifierTest {
         assertNull(DeviceSignedTokenVerifier.verifyTrustSnapshot(
             token, issuer.publicJwk, "issuer-test-1",
             merchantId, "foreign-store", deviceId, installationId,
+            challengeId, nonce, now * 1000
+        ))
+    }
+
+    @Test
+    fun issuerSignedRevocationEntryBindsDeviceSerialKeyReasonVersionAndEffectiveTime() {
+        val issuer = issuer()
+        val claims = trustClaims().apply {
+            put("jti", "abcdef12-3456-7890-abcd-ef1234567891")
+            put("trust_version", 13)
+            val devices = getJSONArray("devices")
+            devices.put(JSONObject()
+                .put("device_id", "revoked-device-0001")
+                .put("installation_id", "revoked-install-01")
+                .put("status", "REVOKED")
+                .put("device_role", "POS_REPLICA")
+                .put("authority_epoch", 7)
+                .put("device_key_sha256", "c".repeat(64))
+                .put("credential_serial", "d".repeat(32))
+                .put("credential_version", 2)
+                .put("revocation_reason_code", "DEVICE_LOST")
+                .put("revocation_version", 13)
+                .put("revocation_effective_at_epoch_seconds", now))
+            put("devices", devices)
+        }
+        val token = signJws(issuer, "ocde-trust-snapshot+jwt", claims)
+        val verified = DeviceSignedTokenVerifier.verifyTrustSnapshot(
+            token, issuer.publicJwk, "issuer-test-1",
+            merchantId, storeId, deviceId, installationId,
+            challengeId, nonce, now * 1000
+        )
+        assertNotNull(verified)
+        val entry = verified?.entries?.single { it.deviceId == "revoked-device-0001" }
+        assertEquals("REVOKED", entry?.status)
+        assertEquals("d".repeat(32), entry?.credentialSerial)
+        assertEquals("c".repeat(64), entry?.keyFingerprint)
+        assertEquals("DEVICE_LOST", entry?.revocationReasonCode)
+        assertEquals(13L, entry?.revocationVersion)
+        assertEquals(now, entry?.revocationEffectiveAtEpochSeconds)
+
+        val altered = claims.toString().replace("DEVICE_LOST", "UNAPPROVED_REASON")
+        val badToken = signJwsRawPayload(issuer, "ocde-trust-snapshot+jwt", altered)
+        assertNull(DeviceSignedTokenVerifier.verifyTrustSnapshot(
+            badToken, issuer.publicJwk, "issuer-test-1",
+            merchantId, storeId, deviceId, installationId,
             challengeId, nonce, now * 1000
         ))
     }
