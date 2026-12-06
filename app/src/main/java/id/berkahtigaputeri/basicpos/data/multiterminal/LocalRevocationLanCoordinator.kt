@@ -461,9 +461,10 @@ class LocalRevocationLanCoordinator(
         val peerPort = service.port.takeIf { it in 1..65535 } ?: return
         val sslContext = DeviceLanTlsContextFactory.create { currentIdentity }
         val rawSocket = network.socketFactory.createSocket()
-        rawSocket.connect(InetSocketAddress(host, peerPort), CONNECT_TIMEOUT_MS)
-        val sslSocket = sslContext.socketFactory.createSocket(
-            rawSocket,
+        rawSocket.use { raw ->
+            raw.connect(InetSocketAddress(host, peerPort), CONNECT_TIMEOUT_MS)
+            val sslSocket = sslContext.socketFactory.createSocket(
+            raw,
             host.hostAddress ?: host.hostName,
             peerPort,
             true
@@ -526,6 +527,7 @@ class LocalRevocationLanCoordinator(
                 ack.optString("snapshotId") != identity.trustSnapshot.snapshotId
             ) throw SecurityException("LAN peer did not durably acknowledge the trust snapshot.")
             lastSentSnapshotByPeer[peer.deviceId] = identity.trustSnapshot.snapshotId
+        }
         }
     }
 
