@@ -529,6 +529,7 @@ class DeviceEnrollmentManager(
         expectedSnapshotId: String,
         expectedAuthorityDeviceId: String,
         expectedAuthorityEpoch: Long,
+        expectedSnapshotIssuedAtEpochSeconds: Long,
         messageId: String,
         sequenceNumber: Long,
         nonce: String,
@@ -544,7 +545,8 @@ class DeviceEnrollmentManager(
         ) ?: return@withContext DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
         if (incoming.snapshotId != expectedSnapshotId ||
             incoming.authorityDeviceId != expectedAuthorityDeviceId ||
-            incoming.authorityEpoch != expectedAuthorityEpoch
+            incoming.authorityEpoch != expectedAuthorityEpoch ||
+            incoming.issuedAtEpochSeconds != expectedSnapshotIssuedAtEpochSeconds
         ) return@withContext DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
         val current = readTrustReceipt()
             ?: return@withContext DurableReplayResult(DurableReplayDecision.STALE_TRUST)
