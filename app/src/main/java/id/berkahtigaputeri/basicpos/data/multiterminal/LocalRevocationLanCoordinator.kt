@@ -278,7 +278,7 @@ class LocalRevocationLanCoordinator(
             currentNetworkKey = binding.networkKey
             currentKeyAlias = identity.keyAlias
             currentDeviceId = identity.deviceId
-    
+
             acceptJob = scope.launch {
                 while (isActive && started && serverSocket === server) {
                     try {
@@ -307,7 +307,7 @@ class LocalRevocationLanCoordinator(
                     }
                 }
             }
-    
+
             withContext(Dispatchers.Main.immediate) {
                 if (started) {
                     registerService(server.localPort)
@@ -320,7 +320,7 @@ class LocalRevocationLanCoordinator(
             }
             Log.i(TAG, "Foreground LAN trust listener ready on Wi-Fi.")
         }
-    
+
         } catch (error: Throwable) {
             withContext(NonCancellable) {
                 stopNetworkServicesLocked()
@@ -490,14 +490,14 @@ class LocalRevocationLanCoordinator(
                     peer.deviceId == identity.deviceId ||
                     lastSentSnapshotByPeer[peer.deviceId] == identity.trustSnapshot.snapshotId
                 ) return
-    
+
                 val trustedNow = trustedServerNow(identity)
                 val expiry = minOf(
                     identity.trustSnapshot.expiresAtEpochSeconds,
                     trustedNow + MAX_MESSAGE_VALIDITY_SECONDS
                 )
                 if (expiry <= trustedNow) return
-    
+
                 val sequence = replayRepository.allocateOutboundSequence(
                     merchantId = identity.merchantId,
                     storeId = identity.storeId,
@@ -595,6 +595,13 @@ class LocalRevocationLanCoordinator(
                     .put("resultCode", result.storedResultCode ?: result.decision.name)
                     .put("snapshotId", frame.getString("idempotencyKey"))
                 writeFrame(secureSocket, ack.toString())
+                if (accepted) {
+                    val refreshedIdentity = enrollmentManager.localTransportIdentity()
+                    currentIdentity = refreshedIdentity
+                    if (refreshedIdentity == null) {
+                        stopNetworkServices()
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
