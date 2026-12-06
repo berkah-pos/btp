@@ -332,13 +332,14 @@ class DeviceCommandReplayRepository(
 
     /**
      * Message expiry blocks first-time acceptance; it does not erase a previously committed
-     * outcome. Keep idempotency/nonce receipts for 90 days so late retries still receive the
-     * original result. Per-peer sequence cursors remain permanent for the authority epoch.
+     * outcome. Keep idempotency/nonce receipts for 90 days after the server-anchored envelope
+     * expiry. Wall-clock audit timestamps are deliberately not used for security retention.
+     * Per-peer sequence cursors remain permanent for the authority epoch.
      */
     suspend fun pruneExpiredInbox(nowEpochSeconds: Long): Int {
         val retentionSeconds = 90L * 24L * 60L * 60L
-        val cutoffEpochMillis = (nowEpochSeconds - retentionSeconds).coerceAtLeast(0L) * 1000L
-        return dao.deleteRetainedInboxBefore(cutoffEpochMillis)
+        val cutoffEpochSeconds = (nowEpochSeconds - retentionSeconds).coerceAtLeast(0L)
+        return dao.deleteRetainedInboxBefore(cutoffEpochSeconds)
     }
 
     private fun sha256Hex(value: String): String =
