@@ -42,4 +42,22 @@ object EnrollmentProofMessages {
 
     fun credential(deviceId: String, challengeId: String, nonce: String) =
         "BERKAH-POS-OCDE-CHALLENGE-V1|$deviceId|$challengeId|$nonce"
+
+    fun keyRotationRequest(
+        deviceId: String,
+        installationId: String,
+        rotationId: String,
+        oldFingerprint: String,
+        newFingerprint: String,
+        nonce: String
+    ) = "BERKAH-POS-OCDE-KEY-ROTATION-REQUEST-V1|$deviceId|$installationId|$rotationId|$oldFingerprint|$newFingerprint|$nonce"
+
+    fun keyRotationActivation(
+        deviceId: String,
+        installationId: String,
+        rotationId: String,
+        newFingerprint: String,
+        candidateSerial: String,
+        activationNonce: String
+    ) = "BERKAH-POS-OCDE-KEY-ROTATION-ACTIVATE-V1|$deviceId|$installationId|$rotationId|$newFingerprint|$candidateSerial|$activationNonce"
 }
