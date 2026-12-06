@@ -1,5 +1,10 @@
 package id.berkahtigaputeri.basicpos.ui.settings
 
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import id.berkahtigaputeri.basicpos.data.multiterminal.DeviceEnrollmentManager
+import id.berkahtigaputeri.basicpos.ui.barcode.BarcodeScannerDialog
+import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
@@ -67,6 +72,12 @@ fun SettingsScreen(
     val lowStockThreshold by viewModel.lowStockThreshold.collectAsState()
     val staticQris by viewModel.staticQrisConfiguration.collectAsState()
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    val enrollmentManager = remember(context) { DeviceEnrollmentManager(context) }
+    val enrollmentScope = rememberCoroutineScope()
+    var enrollmentSnapshot by remember { mutableStateOf(enrollmentManager.readSnapshot()) }
+    var enrollmentBusy by remember { mutableStateOf(false) }
+    var showEnrollmentScanner by remember { mutableStateOf(false) }
 
     var showRestoreConfirmation by remember { mutableStateOf(false) }
     var showDemoResetConfirmation by remember { mutableStateOf(false) }
@@ -170,6 +181,72 @@ fun SettingsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+            if (!isDemoMode) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Pendaftaran Terminal", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Hubungkan instalasi ini ke toko melalui QR undangan Owner. Identitas perangkat dibuat lokal dengan Android Keystore; hanya metadata enrollment yang dikirim melalui HTTPS.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "Status: ${enrollmentSnapshot.status}",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.testTag("settings.enrollment.status")
+                        )
+                        Text(
+                            enrollmentSnapshot.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (enrollmentSnapshot.displayLabel.isNotBlank()) {
+                            Text(
+                                "${enrollmentSnapshot.displayLabel} · ${enrollmentSnapshot.role} · Toko ${enrollmentSnapshot.storeId}",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                        Button(
+                            onClick = { showEnrollmentScanner = true },
+                            enabled = !enrollmentBusy &&
+                                enrollmentSnapshot.status !in setOf("PENDING_APPROVAL", "APPROVED"),
+                            modifier = Modifier.fillMaxWidth().testTag("settings.enrollment.scan")
+                        ) { Text("Pindai QR undangan Owner") }
+                        OutlinedButton(
+                            onClick = {
+                                enrollmentScope.launch {
+                                    enrollmentBusy = true
+                                    enrollmentSnapshot = enrollmentManager.refreshStatus()
+                                    enrollmentBusy = false
+                                }
+                            },
+                            enabled = !enrollmentBusy &&
+                                enrollmentSnapshot.status in setOf("PENDING_APPROVAL", "APPROVED", "RETRY_REQUIRED"),
+                            modifier = Modifier.fillMaxWidth().testTag("settings.enrollment.refresh")
+                        ) {
+                            if (enrollmentBusy) CircularProgressIndicator() else Text("Periksa status / credential")
+                        }
+                    }
+                }
+            }
+            if (showEnrollmentScanner) {
+                BarcodeScannerDialog(
+                    qrOnly = true,
+                    onBarcodeDetected = { payload ->
+                        showEnrollmentScanner = false
+                        enrollmentScope.launch {
+                            enrollmentBusy = true
+                            enrollmentSnapshot = enrollmentManager.redeemInvitation(payload)
+                            enrollmentBusy = false
+                        }
+                    },
+                    onDismiss = { showEnrollmentScanner = false }
+                )
+            }
+
                     Text("Mode demonstrasi AI Insight", style = MaterialTheme.typography.titleMedium)
                     Text(
                         if (isDemoMode) {
