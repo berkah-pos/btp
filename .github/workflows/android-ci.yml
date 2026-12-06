@@ -849,7 +849,10 @@ jobs:
           sequence_indices = {index.get("name"): index for index in by_table["device_command_sequences"].get("indices", [])}
           if "index_device_command_sequences_merchantId_storeId_peerDeviceId" not in sequence_indices:
               raise SystemExit("Room v7 peer sequence lookup index is missing")
-          print(f"Verified authentic KSP Room v7 schema {database['identityHash']} with {len(entities)} entities and replay indexes.")
+          inbox_retention_indices = {index.get("name"): index for index in by_table["device_command_inbox"].get("indices", [])}
+          if "index_device_command_inbox_expiresAtEpochSeconds" not in inbox_retention_indices:
+              raise SystemExit("Room v7 server-expiry retention index is missing")
+          print(f"Verified authentic KSP Room v7 schema {database['identityHash']} with {len(entities)} entities, replay indexes and expiry retention index.")
           PY
 
           git fetch origin "+refs/heads/$TARGET_BRANCH:refs/remotes/origin/$TARGET_BRANCH"
