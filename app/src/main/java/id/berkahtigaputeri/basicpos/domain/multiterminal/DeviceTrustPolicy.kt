@@ -93,6 +93,7 @@ enum class DeviceTrustDecision {
 object DeviceTrustPolicy {
     const val MAX_SNAPSHOT_AGE_MILLIS = 5 * 60 * 1000L
     const val MAX_SNAPSHOT_LIFETIME_SECONDS = 5 * 60L
+    const val MAX_RELAY_ANCHOR_AGE_MILLIS = 24 * 60 * 60 * 1000L
     const val MAX_CREDENTIAL_LIFETIME_SECONDS = 7 * 24 * 60 * 60L
     const val EXPECTED_ISSUER = "https://berkahtigaputeri.co.id"
     const val CREDENTIAL_AUDIENCE = "berkah-pos-device-peer"
@@ -118,7 +119,7 @@ object DeviceTrustPolicy {
             snapshot.challengeId != expectedChallengeId ||
             snapshot.challengeNonceSha256 != expectedNonceSha256 ||
             snapshot.issuedAtEpochSeconds !in (serverSeconds - 120)..(serverSeconds + 120) ||
-            snapshot.notBeforeEpochSeconds > serverSeconds + 120 ||
+            snapshot.notBeforeEpochSeconds !in (snapshot.issuedAtEpochSeconds - 30)..(serverSeconds + 120) ||
             snapshot.expiresAtEpochSeconds <= serverSeconds ||
             snapshot.expiresAtEpochSeconds <= snapshot.issuedAtEpochSeconds ||
             snapshot.expiresAtEpochSeconds - snapshot.issuedAtEpochSeconds > MAX_SNAPSHOT_LIFETIME_SECONDS ||
@@ -174,7 +175,11 @@ object DeviceTrustPolicy {
         nowElapsedRealtimeMillis: Long
     ): DeviceTrustReceipt? {
         if (current == null || senderDeviceId.isBlank()) return null
-        if (freshness(current, nowElapsedRealtimeMillis) != DeviceTrustFreshness.FRESH) return null
+        if (nowElapsedRealtimeMillis < current.receivedElapsedRealtimeMillis) return null
+        val elapsedSinceSync = nowElapsedRealtimeMillis - current.receivedElapsedRealtimeMillis
+        // An Authority may refresh peers after their five-minute command cache window. The
+        // prior issuer time anchor is usable for relay admission for at most 24 hours per boot.
+        if (elapsedSinceSync > MAX_RELAY_ANCHOR_AGE_MILLIS) return null
         val prior = current.snapshot
         if (incoming.issuer != EXPECTED_ISSUER ||
             incoming.audience != SNAPSHOT_AUDIENCE ||
@@ -190,8 +195,6 @@ object DeviceTrustPolicy {
             authority.role != "INVENTORY_AUTHORITY" ||
             authority.authorityEpoch != prior.authorityEpoch
         ) return null
-        val elapsedSinceSync = nowElapsedRealtimeMillis - current.receivedElapsedRealtimeMillis
-        if (elapsedSinceSync < 0) return null
         val trustedServerNow = prior.issuedAtEpochSeconds + elapsedSinceSync / 1000
         if (incoming.issuedAtEpochSeconds > trustedServerNow + 60 ||
             incoming.expiresAtEpochSeconds <= trustedServerNow ||
