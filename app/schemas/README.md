@@ -10,10 +10,11 @@ Room schema JSON hasil ekspor KSP disimpan per versi database. Jangan menghapus 
 - Version 4: `id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/4.json`.
 - Version 5: `id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/5.json` — authentic KSP export from the exact `main` baseline commit `398d800f8b862a82b086ba935f22179a17977019`. Identity hash: `8588b238c67cbf373da89df6ebf5721d`.
 - Version 6: `id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/6.json` — authentic KSP export from Phase 5 Android CI. Identity hash: `02f68a4418fcb2277ea0db9800353d04`.
+- Version 7: `id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/7.json` — authentic KSP export from Android CI for Part 08.3. Identity hash: `077e366d8cd7def9541d32a8c838b2f9`; includes durable issuer-signed trust snapshots, replay protection, and boot-count cache freshness.
 
 The previously missing v5 export has now been restored without hand-authoring an identity hash. Both v5 and v6 schemas were extracted from provenance-checked CI artifacts, verified against SHA-256 and Room contracts, and committed to the Phase 5 branch.
 
-Room runtime is now version **6**. Migration 5→6 adds nullable `transaction_items.costingUnitBasisSnapshot`, makes operating-expense description nullable, and adds nullable creation/update audit timestamps. Existing expense rows retain their IDs, category, description, amount, expense date and void state; their new audit timestamps remain NULL because historical creation/update times were never stored. Known legacy category labels are normalized to the stable storage keys; unknown category strings remain untouched.
+Room runtime is now version **7**. Migration 5→6 adds nullable `transaction_items.costingUnitBasisSnapshot`, makes operating-expense description nullable, and adds nullable creation/update audit timestamps. Existing expense rows retain their IDs, category, description, amount, expense date and void state; their new audit timestamps remain NULL because historical creation/update times were never stored. Known legacy category labels are normalized to the stable storage keys; unknown category strings remain untouched.
 
 ## Migration 1 → 2
 
@@ -56,3 +57,8 @@ The original `main` baseline did not include a standalone v5 KSP JSON export. Ph
 ## Previous baseline evidence
 
 The historical [POS and Room Instrumentation run #75](https://github.com/berkah-pos/btp/actions/runs/46083906878) passed the then-current v1→v4 baseline. It is not evidence for the new 5→6 migration. The branch's own Phase 2 CI run is the acceptance gate for these changes.
+
+
+## Migration 6 → 7
+
+Migration additive menambahkan tabel device_trust_snapshots, device_command_sequences, dan device_command_inbox untuk cache trust bertanda tangan, cursor sequence, idempotency, dan replay protection. device_trust_snapshots juga menyimpan Android BOOT_COUNT untuk mendeteksi reboot: JWS lama dipertahankan sebagai transport-only recovery anchor, sedangkan operasi berisiko tetap ditolak sampai snapshot HTTPS baru mengikat ulang freshness. Seluruh tabel POS lama dipertahankan tanpa destructive fallback. Instrumentation test memverifikasi migrasi v6→v7 dan retensi data POS.
