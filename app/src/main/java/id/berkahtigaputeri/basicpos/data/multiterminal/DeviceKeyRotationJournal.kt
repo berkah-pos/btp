@@ -143,14 +143,28 @@ class DeviceKeyRotationJournal(
 
     suspend fun clear() {
         dataStore.edit { values ->
-            listOf(
-                OLD_ALIAS, DEVICE_ID, INSTALLATION_ID, NEW_ALIAS, PUBLIC_KEY, FINGERPRINT,
-                SECURITY_LEVEL, HARDWARE_BACKED, STRONGBOX_BACKED, CREATED_AT, ROTATION_ID,
-                STAGE, REQUEST_NONCE, REQUEST_ISSUED_AT, REQUEST_EXPIRES_AT,
-                REQUEST_OLD_SIGNATURE, REQUEST_NEW_SIGNATURE, ACTIVATION_NONCE,
-                ACTIVATION_ISSUED_AT, CANDIDATE_CREDENTIAL, ACTIVATION_OLD_SIGNATURE,
-                ACTIVATION_NEW_SIGNATURE
-            ).forEach(values::remove)
+            values.remove(OLD_ALIAS)
+            values.remove(DEVICE_ID)
+            values.remove(INSTALLATION_ID)
+            values.remove(NEW_ALIAS)
+            values.remove(PUBLIC_KEY)
+            values.remove(FINGERPRINT)
+            values.remove(SECURITY_LEVEL)
+            values.remove(HARDWARE_BACKED)
+            values.remove(STRONGBOX_BACKED)
+            values.remove(CREATED_AT)
+            values.remove(ROTATION_ID)
+            values.remove(STAGE)
+            values.remove(REQUEST_NONCE)
+            values.remove(REQUEST_ISSUED_AT)
+            values.remove(REQUEST_EXPIRES_AT)
+            values.remove(REQUEST_OLD_SIGNATURE)
+            values.remove(REQUEST_NEW_SIGNATURE)
+            values.remove(ACTIVATION_NONCE)
+            values.remove(ACTIVATION_ISSUED_AT)
+            values.remove(CANDIDATE_CREDENTIAL)
+            values.remove(ACTIVATION_OLD_SIGNATURE)
+            values.remove(ACTIVATION_NEW_SIGNATURE)
         }
     }
 
