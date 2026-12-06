@@ -72,7 +72,14 @@ class DeviceCommandReplayRepositoryTest {
             var database = openDatabase(context, name)
             try {
                 val repository = DeviceCommandReplayRepository(database)
-                assertTrue(repository.persistOnlineTrustSnapshot(previous, "prior-jws", 50_000L))
+                assertTrue(
+                    repository.persistOnlineTrustSnapshot(
+                        snapshot = previous,
+                        signedJws = "prior-jws",
+                        receivedElapsedRealtimeMillis = 50_000L,
+                        receivedBootCount = 8
+                    )
+                )
                 val result = repository.acceptRelayedTrustSnapshot(
                     snapshot = incoming,
                     signedJws = jws,
@@ -129,6 +136,84 @@ class DeviceCommandReplayRepositoryTest {
                         nowEpochMillis = 1_800_000_033_000L
                     ).decision
                 )
+            } finally {
+                database.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun recoveryOnlySnapshotReceiptSurvivesDatabaseReopenWithoutFresheningTheLease() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = testDatabaseName()
+        val previous = snapshot("snapshot-before-reboot-0001", requester = authority)
+        val recovered = snapshot(
+            snapshotId = "snapshot-after-reboot-0002",
+            requester = authority,
+            issuedAt = now + 30L,
+            trustVersion = 2L
+        )
+        val jws = "opaque issuer-signed recovery snapshot"
+        val envelope = trustEnvelope(
+            sender = authority,
+            recipient = replica.deviceId,
+            sequence = 1L,
+            nonce = "abcdefghijklmnopqrstuv",
+            idempotencyKey = recovered.snapshotId,
+            signedJws = jws,
+            expiresAt = now + 120L
+        )
+        try {
+            var database = openDatabase(context, name)
+            try {
+                val repository = DeviceCommandReplayRepository(database)
+                assertTrue(
+                    repository.persistOnlineTrustSnapshot(
+                        snapshot = previous,
+                        signedJws = "prior-issuer-signed-snapshot",
+                        receivedElapsedRealtimeMillis = 80_000L,
+                        receivedBootCount = 8
+                    )
+                )
+                val accepted = repository.acceptRelayedTrustSnapshot(
+                    snapshot = recovered,
+                    signedJws = jws,
+                    priorSnapshotId = previous.snapshotId,
+                    envelope = envelope,
+                    receivedElapsedRealtimeMillis = Long.MAX_VALUE,
+                    receivedBootCount = -1,
+                    nowEpochSeconds = now,
+                    nowEpochMillis = 1_800_000_000_000L
+                )
+                assertEquals(DurableReplayDecision.ACCEPTED, accepted.decision)
+                assertEquals(
+                    DurableReplayDecision.DUPLICATE,
+                    repository.acceptRelayedTrustSnapshot(
+                        snapshot = recovered,
+                        signedJws = jws,
+                        priorSnapshotId = previous.snapshotId,
+                        envelope = envelope,
+                        receivedElapsedRealtimeMillis = Long.MAX_VALUE,
+                        receivedBootCount = -1,
+                        nowEpochSeconds = now + 1L,
+                        nowEpochMillis = 1_800_000_001_000L
+                    ).decision
+                )
+            } finally {
+                database.close()
+            }
+
+            database = openDatabase(context, name)
+            try {
+                val stored = DeviceCommandReplayRepository(database)
+                    .loadTrustSnapshot("merchant-0001", "store-000001")
+                assertNotNull(stored)
+                assertEquals(recovered.snapshotId, stored?.snapshotId)
+                assertEquals(Long.MAX_VALUE, stored?.receivedElapsedRealtimeMillis)
+                assertEquals(-1, stored?.receivedBootCount)
+                assertEquals(1L, database.deviceCommandDao().countInboxRows())
             } finally {
                 database.close()
             }

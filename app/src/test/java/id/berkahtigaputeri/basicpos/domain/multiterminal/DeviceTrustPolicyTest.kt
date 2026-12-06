@@ -154,6 +154,92 @@ class DeviceTrustPolicyTest {
     }
 
     @Test
+    fun recoveryOnlyReceiptPreservesTransportButNeverAuthorizesHighRiskCommands() {
+        val recovered = receipt(
+            snapshot(),
+            DeviceTrustPolicy.RECOVERY_ONLY_RECEIPT_ELAPSED_MILLIS
+        )
+        assertEquals(
+            DeviceTrustFreshness.CLOCK_RESET,
+            DeviceTrustPolicy.freshness(recovered, 100_000L)
+        )
+        assertEquals(
+            DeviceTrustDecision.TRUST_SNAPSHOT_STALE,
+            DeviceTrustPolicy.authorizeHighRiskCommand(
+                credential(), recovered, "merchant-0001", "store-000001",
+                replica.deviceId, replica.installationId, "POS_REPLICA",
+                replica.keyFingerprint, "SUBMIT_STOCK_COMMAND", 100_000L
+            )
+        )
+        assertTrue(
+            DeviceTrustPolicy.isTrustedTransportPeer(
+                recovered, replica.deviceId, replica.installationId,
+                replica.keyFingerprint, 100_000L
+            )
+        )
+        assertFalse(
+            DeviceTrustPolicy.isTrustedTransportPeer(
+                recovered, replica.deviceId, replica.installationId,
+                "d".repeat(64), 100_000L
+            )
+        )
+
+        val authoritySigned = snapshot(version = 13).copy(
+            requesterDeviceId = authority.deviceId,
+            requesterInstallationId = authority.installationId,
+            snapshotId = "recovery-relay-snapshot-0001",
+            issuedAtEpochSeconds = issuedAt + 30L,
+            notBeforeEpochSeconds = issuedAt + 30L,
+            expiresAtEpochSeconds = issuedAt + 330L
+        )
+        val relayed = DeviceTrustPolicy.acceptRelayedSnapshot(
+            current = recovered,
+            incoming = authoritySigned,
+            senderDeviceId = authority.deviceId,
+            senderInstallationId = authority.installationId,
+            senderKeyFingerprint = authority.keyFingerprint,
+            nowElapsedRealtimeMillis = 100_100L
+        )
+        assertNotNull(relayed)
+        assertEquals(
+            DeviceTrustPolicy.RECOVERY_ONLY_RECEIPT_ELAPSED_MILLIS,
+            relayed?.receivedElapsedRealtimeMillis
+        )
+        assertEquals(
+            DeviceTrustFreshness.CLOCK_RESET,
+            DeviceTrustPolicy.freshness(relayed, 100_200L)
+        )
+        assertEquals(
+            DeviceTrustDecision.TRUST_SNAPSHOT_STALE,
+            DeviceTrustPolicy.authorizeHighRiskCommand(
+                credential(), relayed, "merchant-0001", "store-000001",
+                replica.deviceId, replica.installationId, "POS_REPLICA",
+                replica.keyFingerprint, "SUBMIT_STOCK_COMMAND", 100_200L
+            )
+        )
+        assertNull(
+            DeviceTrustPolicy.acceptRelayedSnapshot(
+                current = recovered,
+                incoming = authoritySigned.copy(trustVersion = 11L),
+                senderDeviceId = authority.deviceId,
+                senderInstallationId = authority.installationId,
+                senderKeyFingerprint = authority.keyFingerprint,
+                nowElapsedRealtimeMillis = 100_100L
+            )
+        )
+        assertNull(
+            DeviceTrustPolicy.acceptRelayedSnapshot(
+                current = recovered,
+                incoming = authoritySigned.copy(storeId = "foreign-store"),
+                senderDeviceId = authority.deviceId,
+                senderInstallationId = authority.installationId,
+                senderKeyFingerprint = authority.keyFingerprint,
+                nowElapsedRealtimeMillis = 100_100L
+            )
+        )
+    }
+
+    @Test
     fun revokedSuspendedWrongStoreWrongRoleWrongKeyAndRotatedCredentialAreRejected() {
         fun authorize(
             value: DeviceTrustSnapshot = snapshot(),

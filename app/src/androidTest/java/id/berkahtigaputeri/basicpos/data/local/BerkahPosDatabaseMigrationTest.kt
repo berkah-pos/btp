@@ -367,6 +367,10 @@ class BerkahPosDatabaseMigrationTest {
                 "Trust cache must retain an informational wall-clock synchronization time.",
                 "receivedAtEpochMillis" in tableColumns(migrated, "device_trust_snapshots")
             )
+            assertTrue(
+                "Trust cache must record the Android boot generation for monotonic freshness.",
+                "receivedBootCount" in tableColumns(migrated, "device_trust_snapshots")
+            )
             assertTrue(tableExists(migrated, "device_command_sequences"))
             assertTrue(tableExists(migrated, "device_command_inbox"))
             assertEquals(0L, scalarLong(migrated, "SELECT COUNT(*) FROM device_trust_snapshots"))
