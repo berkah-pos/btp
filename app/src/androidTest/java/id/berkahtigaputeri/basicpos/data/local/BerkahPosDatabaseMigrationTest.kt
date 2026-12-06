@@ -387,6 +387,10 @@ class BerkahPosDatabaseMigrationTest {
                 "index_device_command_sequences_merchantId_storeId_peerDeviceId" in
                     indexNames(migrated, "device_command_sequences")
             )
+            assertTrue(
+                "Inbox retention must use the trusted server expiry index rather than the local audit clock.",
+                "index_device_command_inbox_expiresAtEpochSeconds" in indexNames(migrated, "device_command_inbox")
+            )
         } finally {
             migratedRoom.close()
             context.deleteDatabase(databaseName)
