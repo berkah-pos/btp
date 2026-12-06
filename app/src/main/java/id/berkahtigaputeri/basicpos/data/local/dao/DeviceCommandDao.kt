@@ -85,9 +85,9 @@ interface DeviceCommandDao {
 
     @Query(
         """DELETE FROM device_command_inbox
-           WHERE expiresAtEpochSeconds < :nowEpochSeconds"""
+           WHERE receivedAtEpochMillis < :cutoffEpochMillis"""
     )
-    suspend fun deleteExpiredInbox(nowEpochSeconds: Long): Int
+    suspend fun deleteRetainedInboxBefore(cutoffEpochMillis: Long): Int
 
     @Query("SELECT COUNT(*) FROM device_command_inbox")
     suspend fun countInboxRows(): Long
