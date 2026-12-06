@@ -77,6 +77,30 @@ class DeviceTrustPolicyTest {
     private fun receipt(value: DeviceTrustSnapshot = snapshot(), received: Long = 10_000L) =
         DeviceTrustReceipt(value, received)
 
+    private fun authorityCredential(
+        capabilities: Set<String> = setOf(
+            "READ_CATALOG", "READ_STOCK_PROJECTION",
+            "WRITE_CANONICAL_STOCK", "ACCEPT_STOCK_COMMANDS"
+        ),
+        expiresAt: Long = issuedAt + DeviceTrustPolicy.MAX_CREDENTIAL_LIFETIME_SECONDS
+    ) = DeviceCredentialClaims(
+        issuer = DeviceTrustPolicy.EXPECTED_ISSUER,
+        audience = DeviceTrustPolicy.CREDENTIAL_AUDIENCE,
+        deviceId = authority.deviceId,
+        serial = authority.credentialSerial!!,
+        merchantId = "merchant-0001",
+        storeId = "store-000001",
+        installationId = authority.installationId,
+        role = "INVENTORY_AUTHORITY",
+        capabilities = capabilities,
+        authorityEpoch = 7,
+        keyFingerprint = authority.keyFingerprint,
+        credentialVersion = 1,
+        issuedAtEpochSeconds = issuedAt,
+        notBeforeEpochSeconds = issuedAt,
+        expiresAtEpochSeconds = expiresAt
+    )
+
     @Test
     fun onlineSnapshotMustMatchHttpsChallengeAndExactMerchantStoreInstallation() {
         val value = snapshot()
@@ -281,6 +305,35 @@ class DeviceTrustPolicyTest {
                 "merchant-0001", "store-000001", replica.deviceId, replica.installationId,
                 "POS_REPLICA", replica.keyFingerprint, "SUBMIT_STOCK_COMMAND", 10_100L
             )
+        )
+    }
+
+    @Test
+    fun AuthorityRelayRequiresUnexpiredCredentialAndAcceptStockCommandsCapability() {
+        val decision = { token: DeviceCredentialClaims ->
+            DeviceTrustPolicy.authorizeHighRiskCommand(
+                credential = token,
+                receipt = receipt(),
+                expectedMerchantId = "merchant-0001",
+                expectedStoreId = "store-000001",
+                expectedDeviceId = authority.deviceId,
+                expectedInstallationId = authority.installationId,
+                expectedRole = "INVENTORY_AUTHORITY",
+                expectedKeyFingerprint = authority.keyFingerprint,
+                requiredCapability = "ACCEPT_STOCK_COMMANDS",
+                nowElapsedRealtimeMillis = 10_100L
+            )
+        }
+        assertEquals(DeviceTrustDecision.ALLOW, decision(authorityCredential()))
+        assertEquals(
+            DeviceTrustDecision.CAPABILITY_DENIED,
+            decision(authorityCredential(
+                capabilities = setOf("READ_CATALOG", "READ_STOCK_PROJECTION", "WRITE_CANONICAL_STOCK")
+            ))
+        )
+        assertEquals(
+            DeviceTrustDecision.CREDENTIAL_EXPIRED,
+            decision(authorityCredential(expiresAt = issuedAt + 10))
         )
     }
 
