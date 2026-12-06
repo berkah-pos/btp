@@ -16,6 +16,7 @@ import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustSnapshot
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -47,7 +48,7 @@ class DeviceCommandReplayRepositoryTest {
     )
 
     @Test
-    fun relayedTrustSnapshotAndReplayReceiptSurviveDatabaseReopen() {
+    fun relayedTrustSnapshotAndReplayReceiptSurviveDatabaseReopen() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = testDatabaseName()
         val previous = snapshot("snapshot-000001", requester = authority)
@@ -137,7 +138,7 @@ class DeviceCommandReplayRepositoryTest {
     }
 
     @Test
-    fun commandIdempotencyReplaysStoredResultWithoutApplyingAgain() {
+    fun commandIdempotencyReplaysStoredResultWithoutApplyingAgain() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = testDatabaseName()
         val trust = snapshot("snapshot-command-0001", requester = authority)
@@ -220,7 +221,7 @@ class DeviceCommandReplayRepositoryTest {
     }
 
     @Test
-    fun nonceSequenceAndIdempotencyPayloadMismatchAreRejectedDurably() {
+    fun nonceSequenceAndIdempotencyPayloadMismatchAreRejectedDurably() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = testDatabaseName()
         val trust = snapshot("snapshot-command-0002", requester = authority)
