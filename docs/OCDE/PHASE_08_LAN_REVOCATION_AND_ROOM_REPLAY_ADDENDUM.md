@@ -1,7 +1,7 @@
 # Phase 08 Addendum — LAN Revocation Distribution and Durable Room Replay
 
 **Branch:** `feat/ocde-phase-08-lan-revocation-room-replay`  
-**Base:** Phase 08 merged to `main`  
+**Base:** `main` (PR #67 is not yet stacked on the open Part 08.1/08.2 branches)  
 **Database:** Room v6 → v7 (additive)
 
 ## Scope
