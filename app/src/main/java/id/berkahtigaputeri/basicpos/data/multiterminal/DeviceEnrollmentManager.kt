@@ -40,6 +40,7 @@ class DeviceEnrollmentManager(context: Context) {
     private val keyStore = AndroidKeystoreDeviceKeyStore()
     private val identityMetadataStore = DeviceIdentityMetadataStore(context.applicationContext)
     private val issuanceJournal = CredentialIssuanceJournal(context.applicationContext)
+    private val rotationJournal = DeviceKeyRotationJournal(context.applicationContext)
 
     fun readSnapshot(): DeviceEnrollmentSnapshot {
         val status = preferences.getString(KEY_STATUS, "UNENROLLED") ?: "UNENROLLED"
@@ -157,6 +158,16 @@ class DeviceEnrollmentManager(context: Context) {
 
     suspend fun refreshStatus(): DeviceEnrollmentSnapshot = withContext(Dispatchers.IO) {
         try {
+            val pendingAtStartup = rotationJournal.read()
+            if (pendingAtStartup?.hasActivationProof() == true) {
+                try {
+                    return@withContext completeApprovedKeyRotation(pendingAtStartup)
+                } catch (error: EnrollmentApiException) {
+                    if (error.state != "ROTATION_OWNER_APPROVAL_PENDING") throw error
+                    // Owner approval is not yet available. The existing key remains active;
+                    // continue with the old-key status exchange below.
+                }
+            }
             val identity = readIdentity()
                 ?: return@withContext if (hasEnrollmentBinding()) {
                     markKeyLost()
@@ -226,7 +237,26 @@ class DeviceEnrollmentManager(context: Context) {
             }
 
             when (state) {
-                "APPROVED" -> ensureCredential(identity)
+                "APPROVED" -> {
+                    val rotationStatus = statusPayload.optString("keyRotationStatus", "")
+                    val pending = rotationJournal.read()
+                    when {
+                        rotationStatus == "OWNER_APPROVED" || rotationStatus == "PREPARED" -> {
+                            if (pending != null) completeApprovedKeyRotation(pending)
+                            else saveMessage("Owner menyetujui rotasi, tetapi journal kunci baru tidak tersedia. Kunci lama tidak diubah.")
+                        }
+                        rotationStatus == "DENIED" || rotationStatus == "EXPIRED" || rotationStatus == "CANCELLED" -> {
+                            discardPendingKeyRotation(pending)
+                            ensureCredential(identity)
+                        }
+                        rotationStatus == "ACTIVATED" && pending == null -> {
+                            clearCredential()
+                            saveMessage("Server mencatat rotasi aktif, tetapi journal pemulihan lokal tidak tersedia. Otorisasi ditutup sampai identitas dipulihkan.")
+                        }
+                        pending != null -> saveMessage("Permintaan rotasi menunggu persetujuan Owner. Kunci lama tetap aktif.")
+                        else -> ensureCredential(identity)
+                    }
+                }
                 "PENDING_APPROVAL" -> {
                     clearCredential()
                     saveMessage("Pendaftaran masih menunggu persetujuan Owner.")
@@ -253,6 +283,299 @@ class DeviceEnrollmentManager(context: Context) {
         } catch (error: Exception) {
             stateForError(error, preserveApproved = true)
         }
+    }
+
+    /** Starts or resumes an Owner-approved, two-phase Android Keystore key rotation. */
+    suspend fun requestDeviceKeyRotation(): DeviceEnrollmentSnapshot = withContext(Dispatchers.IO) {
+        try {
+            require(BuildConfig.OCDE_ISSUER_PUBLIC_JWK.isNotBlank()) {
+                "Rotasi kunci memerlukan issuer public key yang dipin pada build ini."
+            }
+            val identity = readIdentity()
+                ?: throw IllegalStateException("Terminal belum memiliki identitas yang dapat dirotasi.")
+            require(readSnapshot().status == "APPROVED") {
+                "Rotasi kunci hanya tersedia untuk terminal dengan status APPROVED."
+            }
+            val existing = rotationJournal.read()
+            val rotation = if (existing != null) {
+                existing
+            } else {
+                val current = identityMetadataStore.read()
+                    ?: throw IllegalStateException("Metadata identitas aktif tidak tersedia.")
+                val alias = "berkahpos-${identity.deviceId.take(8)}-rot-${UUID.randomUUID().toString().replace("-", "")}"
+                val newPublicKey = keyStore.create(alias)
+                val newMetadata = DeviceIdentityMetadata.from(identity.deviceId, identity.installationId, newPublicKey)
+                PendingDeviceKeyRotation(
+                    oldKeyAlias = identity.keyAlias,
+                    newIdentity = newMetadata,
+                    rotationId = UUID.randomUUID().toString(),
+                    stage = "KEY_GENERATED"
+                ).also { rotationJournal.save(it) }
+            }
+            val submitted = submitKeyRotationRequest(rotation)
+            setMessage(
+                "APPROVED",
+                if (submitted.stage == "REQUEST_PROVED") {
+                    "Permintaan rotasi dikirim. Credential lama tetap aktif sampai Owner menyetujui dan aktivasi kunci baru selesai."
+                } else {
+                    "Proses rotasi tersimpan secara lokal dan sedang dipulihkan. Credential lama tetap aktif."
+                }
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: DeviceKeyException) {
+            stateForDeviceKeyError(error, preserveApproved = true)
+        } catch (error: Exception) {
+            stateForError(error, preserveApproved = true)
+        }
+    }
+
+    private suspend fun submitKeyRotationRequest(
+        initial: PendingDeviceKeyRotation
+    ): PendingDeviceKeyRotation {
+        var rotation = initial
+        if (!rotation.hasRequestProof()) {
+            val challenge = post(
+                "device/key-rotation/challenge",
+                JSONObject()
+                    .put("deviceId", rotation.newIdentity.deviceId)
+                    .put("installationId", rotation.newIdentity.installationId)
+                    .put("rotationId", rotation.rotationId)
+                    .put("newPublicKeySpkiBase64Url", rotation.newIdentity.publicKeySpkiBase64Url)
+            )
+            val nonce = challenge.optString("nonce", "")
+            if (nonce.isBlank()) {
+                val status = challenge.optString("status", "")
+                if (status == "PENDING_OWNER_APPROVAL" || status == "OWNER_APPROVED" || status == "PREPARED") {
+                    return rotation
+                }
+                throw IllegalStateException("Server tidak mengembalikan nonce rotasi yang dapat diverifikasi.")
+            }
+            val message = EnrollmentProofMessages.keyRotationRequest(
+                rotation.newIdentity.deviceId,
+                rotation.newIdentity.installationId,
+                rotation.rotationId,
+                challenge.getString("oldKeySha256"),
+                challenge.getString("newKeySha256"),
+                nonce
+            )
+            val oldProof = keyStore.sign(rotation.oldKeyAlias, message.toByteArray(Charsets.UTF_8))
+            val newProof = keyStore.sign(rotation.newIdentity.keyAlias, message.toByteArray(Charsets.UTF_8))
+            rotation = rotation.copy(
+                stage = "REQUEST_PROVED",
+                requestNonce = nonce,
+                requestIssuedAtEpochMillis = challenge.getLong("issuedAtEpochMillis"),
+                requestExpiresAtEpochMillis = challenge.getLong("expiresAtEpochMillis"),
+                requestOldSignatureDerBase64Url = encodeBase64Url(oldProof),
+                requestNewSignatureDerBase64Url = encodeBase64Url(newProof)
+            )
+            rotationJournal.save(rotation)
+        }
+
+        val body = JSONObject()
+            .put("deviceId", rotation.newIdentity.deviceId)
+            .put("installationId", rotation.newIdentity.installationId)
+            .put("rotationId", rotation.rotationId)
+            .put("nonce", rotation.requestNonce)
+            .put("oldSignatureDerBase64Url", rotation.requestOldSignatureDerBase64Url)
+            .put("newSignatureDerBase64Url", rotation.requestNewSignatureDerBase64Url)
+        try {
+            post("device/key-rotation/request", body)
+        } catch (error: IOException) {
+            post("device/key-rotation/request", body)
+        }
+        return rotation
+    }
+
+    private suspend fun completeApprovedKeyRotation(
+        initial: PendingDeviceKeyRotation
+    ): DeviceEnrollmentSnapshot {
+        require(initial.hasRequestProof()) {
+            "Journal rotasi belum memiliki dual-key proof. Identitas lama tetap dipertahankan."
+        }
+        var rotation = initial
+        var attempt = 0
+        while (attempt < 2) {
+            if (!rotation.hasActivationProof()) {
+                val prepared = post(
+                    "device/key-rotation/prepare",
+                    JSONObject()
+                        .put("deviceId", rotation.newIdentity.deviceId)
+                        .put("installationId", rotation.newIdentity.installationId)
+                        .put("rotationId", rotation.rotationId)
+                        .put("nonce", rotation.requestNonce)
+                        .put("oldSignatureDerBase64Url", rotation.requestOldSignatureDerBase64Url)
+                        .put("newSignatureDerBase64Url", rotation.requestNewSignatureDerBase64Url)
+                )
+                val activationNonce = prepared.getString("activationNonce")
+                val issuedAt = prepared.getLong("activationIssuedAtEpochMillis")
+                val serial = prepared.getString("credentialSerial")
+                val credentialJws = prepared.getString("credentialJws")
+                val merchantId = preferences.getString(KEY_MERCHANT_ID, "").orEmpty()
+                val storeId = preferences.getString(KEY_STORE_ID, "").orEmpty()
+                val role = preferences.getString(KEY_ROLE, "").orEmpty()
+                val epoch = preferences.getLong(KEY_AUTHORITY_EPOCH, -1L)
+                require(epoch >= 0L) { "Authority epoch lokal belum tersedia." }
+                val claims = DeviceSignedTokenVerifier.verifyCredential(
+                    jws = credentialJws,
+                    issuerPublicJwk = BuildConfig.OCDE_ISSUER_PUBLIC_JWK,
+                    expectedKeyId = BuildConfig.OCDE_ISSUER_KEY_ID,
+                    expectedDeviceId = rotation.newIdentity.deviceId,
+                    expectedInstallationId = rotation.newIdentity.installationId,
+                    expectedKeyFingerprint = rotation.newIdentity.fingerprintSha256Hex,
+                    expectedMerchantId = merchantId,
+                    expectedStoreId = storeId,
+                    expectedRole = role,
+                    expectedAuthorityEpoch = epoch,
+                    expectedChallengeId = rotation.rotationId,
+                    expectedNonce = activationNonce,
+                    challengeIssuedAtEpochMillis = issuedAt
+                ) ?: throw IllegalStateException("Candidate credential tidak valid untuk kunci pengganti.")
+                require(claims.serial == serial)
+                require(prepared.getString("deviceKeySha256") == rotation.newIdentity.fingerprintSha256Hex)
+                val message = EnrollmentProofMessages.keyRotationActivation(
+                    rotation.newIdentity.deviceId,
+                    rotation.newIdentity.installationId,
+                    rotation.rotationId,
+                    rotation.newIdentity.fingerprintSha256Hex,
+                    serial,
+                    activationNonce
+                )
+                val oldProof = keyStore.sign(rotation.oldKeyAlias, message.toByteArray(Charsets.UTF_8))
+                val newProof = keyStore.sign(rotation.newIdentity.keyAlias, message.toByteArray(Charsets.UTF_8))
+                rotation = rotation.copy(
+                    stage = "ACTIVATION_PROVED",
+                    activationNonce = activationNonce,
+                    activationIssuedAtEpochMillis = issuedAt,
+                    candidateCredentialJws = credentialJws,
+                    activationOldSignatureDerBase64Url = encodeBase64Url(oldProof),
+                    activationNewSignatureDerBase64Url = encodeBase64Url(newProof)
+                )
+                rotationJournal.save(rotation)
+            }
+
+            val activateBody = JSONObject()
+                .put("deviceId", rotation.newIdentity.deviceId)
+                .put("installationId", rotation.newIdentity.installationId)
+                .put("rotationId", rotation.rotationId)
+                .put("activationNonce", rotation.activationNonce)
+                .put("oldSignatureDerBase64Url", rotation.activationOldSignatureDerBase64Url)
+                .put("newSignatureDerBase64Url", rotation.activationNewSignatureDerBase64Url)
+            val activated = try {
+                try {
+                    post("device/key-rotation/activate", activateBody)
+                } catch (error: IOException) {
+                    post("device/key-rotation/activate", activateBody)
+                }
+            } catch (error: EnrollmentApiException) {
+                if (error.state == "ROTATION_CANDIDATE_EXPIRED" && attempt == 0) {
+                    rotation = rotation.copy(
+                        stage = "OWNER_APPROVED",
+                        activationNonce = null,
+                        activationIssuedAtEpochMillis = null,
+                        candidateCredentialJws = null,
+                        activationOldSignatureDerBase64Url = null,
+                        activationNewSignatureDerBase64Url = null
+                    )
+                    rotationJournal.save(rotation)
+                    attempt++
+                    continue
+                }
+                throw error
+            }
+
+            val credentialJws = activated.getString("credentialJws")
+            val challengeIssuedAt = activated.getLong("activationIssuedAtEpochMillis")
+            val merchantId = preferences.getString(KEY_MERCHANT_ID, "").orEmpty()
+            val storeId = preferences.getString(KEY_STORE_ID, "").orEmpty()
+            val role = preferences.getString(KEY_ROLE, "").orEmpty()
+            val epoch = preferences.getLong(KEY_AUTHORITY_EPOCH, -1L)
+            val credential = DeviceSignedTokenVerifier.verifyCredential(
+                jws = credentialJws,
+                issuerPublicJwk = BuildConfig.OCDE_ISSUER_PUBLIC_JWK,
+                expectedKeyId = BuildConfig.OCDE_ISSUER_KEY_ID,
+                expectedDeviceId = rotation.newIdentity.deviceId,
+                expectedInstallationId = rotation.newIdentity.installationId,
+                expectedKeyFingerprint = rotation.newIdentity.fingerprintSha256Hex,
+                expectedMerchantId = merchantId,
+                expectedStoreId = storeId,
+                expectedRole = role,
+                expectedAuthorityEpoch = epoch,
+                expectedChallengeId = rotation.rotationId,
+                expectedNonce = rotation.activationNonce.orEmpty(),
+                challengeIssuedAtEpochMillis = challengeIssuedAt
+            ) ?: throw IllegalStateException("Credential hasil aktivasi tidak cocok dengan identitas baru.")
+            require(activated.getString("credentialSerial") == credential.serial)
+            require(activated.getString("deviceKeySha256") == rotation.newIdentity.fingerprintSha256Hex)
+
+            val snapshotJws = activated.getString("trustSnapshotJws")
+            val snapshot = DeviceSignedTokenVerifier.verifyTrustSnapshot(
+                jws = snapshotJws,
+                issuerPublicJwk = BuildConfig.OCDE_ISSUER_PUBLIC_JWK,
+                expectedKeyId = BuildConfig.OCDE_ISSUER_KEY_ID,
+                expectedMerchantId = merchantId,
+                expectedStoreId = storeId,
+                expectedDeviceId = rotation.newIdentity.deviceId,
+                expectedInstallationId = rotation.newIdentity.installationId,
+                expectedChallengeId = rotation.rotationId,
+                expectedNonce = rotation.activationNonce.orEmpty(),
+                challengeIssuedAtEpochMillis = challengeIssuedAt
+            ) ?: throw IllegalStateException("Trust snapshot pasca-rotasi tidak valid.")
+            val receipt = persistOnlineTrustSnapshot(snapshot, snapshotJws)
+            val decision = DeviceTrustPolicy.authorizeHighRiskCommand(
+                credential = credential,
+                receipt = receipt,
+                expectedMerchantId = merchantId,
+                expectedStoreId = storeId,
+                expectedDeviceId = rotation.newIdentity.deviceId,
+                expectedInstallationId = rotation.newIdentity.installationId,
+                expectedRole = role,
+                expectedKeyFingerprint = rotation.newIdentity.fingerprintSha256Hex,
+                requiredCapability = if (role == "INVENTORY_AUTHORITY") "WRITE_CANONICAL_STOCK" else "SUBMIT_STOCK_COMMAND",
+                nowElapsedRealtimeMillis = SystemClock.elapsedRealtime()
+            )
+            check(decision == DeviceTrustDecision.ALLOW || decision == DeviceTrustDecision.CREDENTIAL_EXPIRED) {
+                "Trust snapshot tidak mengizinkan identitas hasil rotasi: $decision"
+            }
+
+            val editor = preferences.edit()
+                .remove(KEY_TRUST_BUNDLE)
+                .putString(KEY_MESSAGE, "Rotasi kunci terkonfirmasi oleh issuer. Fingerprint baru telah aktif.")
+                .putString(KEY_ROTATION_STATUS, "ACTIVATED")
+            if (decision == DeviceTrustDecision.ALLOW) editor.putString(KEY_CREDENTIAL, credentialJws)
+            else editor.remove(KEY_CREDENTIAL)
+            check(editor.commit()) { "Hasil aktivasi belum dapat disimpan secara durable." }
+
+            // Switch the durable local identity only after the server's atomic activation and
+            // signed trust snapshot have been verified. Keep both Keystore keys until then.
+            identityMetadataStore.save(rotation.newIdentity)
+            keyStore.delete(rotation.oldKeyAlias)
+            rotationJournal.clear()
+            preferences.edit()
+                .putString(KEY_STATUS, "APPROVED")
+                .putString(KEY_MESSAGE, "Rotasi kunci selesai. Kunci lama telah dipensiunkan; credential baru terikat ke Android Keystore.")
+                .commit()
+
+            val newIdentity = EnrollmentIdentity(
+                rotation.newIdentity.deviceId,
+                rotation.newIdentity.installationId,
+                rotation.newIdentity.keyAlias
+            )
+            if (decision == DeviceTrustDecision.CREDENTIAL_EXPIRED) {
+                acquireCredential(newIdentity)
+            }
+            return readSnapshot()
+        }
+        throw IllegalStateException("Rotasi kunci belum dapat diselesaikan. Kunci lama tetap tersedia untuk pemulihan.")
+    }
+
+    private suspend fun discardPendingKeyRotation(rotation: PendingDeviceKeyRotation?) {
+        if (rotation == null) return
+        if (rotation.newIdentity.keyAlias != rotation.oldKeyAlias) {
+            runCatching { keyStore.delete(rotation.newIdentity.keyAlias) }
+        }
+        rotationJournal.clear()
+        preferences.edit().putString(KEY_ROTATION_STATUS, "DENIED_OR_EXPIRED").apply()
     }
 
     /**
