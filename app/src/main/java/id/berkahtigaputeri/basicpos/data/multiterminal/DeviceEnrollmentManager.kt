@@ -589,7 +589,7 @@ class DeviceEnrollmentManager(
         result
     }
 
-    private fun persistRelayedState(
+    private suspend fun persistRelayedState(
         snapshot: DeviceTrustSnapshot,
         signedJws: String,
         receivedElapsedRealtimeMillis: Long
