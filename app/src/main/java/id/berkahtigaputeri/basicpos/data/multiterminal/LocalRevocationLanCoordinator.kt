@@ -232,7 +232,9 @@ class LocalRevocationLanCoordinator(
                 }
             }
             "POS_REPLICA" -> {
-                if (identity.trustSnapshot.authorityDeviceId == null) return
+                if (!isLocallyApprovedReplica(identity) ||
+                    identity.trustSnapshot.authorityDeviceId == null
+                ) return
                 for (service in services) {
                     if (!started) return
                     runCatching { requestFullSnapshotFromPeer(service, identity) }
@@ -260,6 +262,14 @@ class LocalRevocationLanCoordinator(
         ) return false
         return enrollmentManager.authorizeHighRiskCommand("ACCEPT_STOCK_COMMANDS") ==
             DeviceTrustDecision.ALLOW
+    }
+
+    /** A suspended replica may receive an Authority push, but it must not initiate relay requests. */
+    private fun isLocallyApprovedReplica(identity: LocalTransportIdentity): Boolean {
+        if (identity.role != "POS_REPLICA") return false
+        return identity.trustSnapshot.entries.singleOrNull {
+            it.deviceId == identity.deviceId && it.installationId == identity.installationId
+        }?.status == "APPROVED"
     }
 
     private data class WifiBinding(
@@ -462,7 +472,8 @@ class LocalRevocationLanCoordinator(
                                         runCatching { pushSnapshotToPeer(info, identity) }
                                             .onFailure { Log.w(TAG, "Newly discovered peer did not accept the trust snapshot.", it) }
                                     }
-                                } else if (identity?.role == "POS_REPLICA" &&
+                                } else if (identity != null &&
+                                    isLocallyApprovedReplica(identity) &&
                                     identity.trustSnapshot.authorityDeviceId != null
                                 ) {
                                     scope.launch {
@@ -504,7 +515,7 @@ class LocalRevocationLanCoordinator(
         service: NsdServiceInfo,
         identity: LocalTransportIdentity
     ) {
-        if (!started || identity.role != "POS_REPLICA") return
+        if (!started || !isLocallyApprovedReplica(identity)) return
         val host = service.host ?: return
         val peerPort = service.port.takeIf { it in 1..65535 } ?: return
         val network = activeWifiBinding()?.network ?: return

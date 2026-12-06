@@ -998,7 +998,9 @@ class DeviceEnrollmentManager(
 
     suspend fun localTransportIdentity(): LocalTransportIdentity? = withContext(Dispatchers.IO) {
         if (!restoreDurableTrustSnapshot()) return@withContext null
-        if (preferences.getString(KEY_STATUS, "") != "APPROVED") return@withContext null
+        if (preferences.getString(KEY_STATUS, "") !in setOf("APPROVED", "SUSPENDED")) {
+            return@withContext null
+        }
         val identity = readIdentity() ?: return@withContext null
         val receipt = readTrustReceipt() ?: return@withContext null
         val publicKey = keyStore.getExisting(identity.keyAlias)
@@ -1006,7 +1008,7 @@ class DeviceEnrollmentManager(
         val selfEntry = receipt.snapshot.entries.singleOrNull {
             it.deviceId == identity.deviceId && it.installationId == identity.installationId
         } ?: return@withContext null
-        if (selfEntry.status != "APPROVED" ||
+        if (selfEntry.status !in setOf("APPROVED", "SUSPENDED") ||
             selfEntry.keyFingerprint != fingerprint ||
             !DeviceTrustPolicy.isTrustedTransportPeer(
                 receipt = receipt,
