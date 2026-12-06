@@ -97,9 +97,25 @@ object DeviceTrustPolicy {
     const val MAX_SNAPSHOT_LIFETIME_SECONDS = 5 * 60L
     const val MAX_RELAY_ANCHOR_AGE_MILLIS = 24 * 60 * 60 * 1000L
     const val MAX_CREDENTIAL_LIFETIME_SECONDS = 7 * 24 * 60 * 60L
+    const val CREDENTIAL_RENEWAL_WINDOW_SECONDS = 24 * 60 * 60L
     const val EXPECTED_ISSUER = "https://berkahtigaputeri.co.id"
     const val CREDENTIAL_AUDIENCE = "berkah-pos-device-peer"
     const val SNAPSHOT_AUDIENCE = "berkah-pos-trust-snapshot"
+
+    /**
+     * Renewal is due when no credential exists, its trusted validity is exhausted, or
+     * no more than 24 hours remain. The reference time comes from the latest signed
+     * snapshot plus elapsedRealtime age; wall-clock changes cannot delay or accelerate it.
+     */
+    fun isCredentialRenewalDue(
+        credential: DeviceCredentialClaims?,
+        trustedServerNowEpochSeconds: Long
+    ): Boolean {
+        if (credential == null || trustedServerNowEpochSeconds < 1L) return true
+        if (credential.expiresAtEpochSeconds <= credential.issuedAtEpochSeconds) return true
+        return credential.expiresAtEpochSeconds <=
+            trustedServerNowEpochSeconds + CREDENTIAL_RENEWAL_WINDOW_SECONDS
+    }
 
     fun validateOnlineSnapshot(
         snapshot: DeviceTrustSnapshot,
