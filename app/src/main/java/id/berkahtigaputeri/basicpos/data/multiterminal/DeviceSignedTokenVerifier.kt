@@ -236,7 +236,7 @@ internal object DeviceSignedTokenVerifier {
             update((segments[0] + "." + segments[1]).toByteArray(Charsets.US_ASCII))
         }
         require(verifier.verify(rawSignatureToDer(decode(segments[2]))))
-        JSONObject(String(decode(segments[1]), Charsets.UTF_8))
+        return JSONObject(String(decode(segments[1]), Charsets.UTF_8))
     }
 
     private fun expectedCapabilities(role: String): Set<String> = when (role) {
