@@ -381,7 +381,7 @@ class LocalRevocationLanCoordinator(
         val network = activeWifiBinding()?.network ?: return
         val host = service.host ?: return
         val peerPort = service.port.takeIf { it in 1..65535 } ?: return
-        val sslContext = createSslContext(identity)
+        val sslContext = DeviceLanTlsContextFactory.create { currentIdentity }
         val rawSocket = network.socketFactory.createSocket()
         rawSocket.connect(InetSocketAddress(host, peerPort), CONNECT_TIMEOUT_MS)
         val sslSocket = sslContext.socketFactory.createSocket(
