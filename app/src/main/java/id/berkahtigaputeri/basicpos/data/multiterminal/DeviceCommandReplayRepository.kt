@@ -10,7 +10,6 @@ import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCommandReplayEnve
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCommandReplayPolicy
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCommandReplayState
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustSnapshot
-import java.security.MessageDigest
 
 enum class DurableReplayDecision {
     ACCEPTED,
@@ -106,8 +105,8 @@ class DeviceCommandReplayRepository(
         ) return@withTransaction DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
 
         val existingIdempotency = dao.findByIdempotencyKey(
-            envelopeStoreMerchant = snapshot.merchantId,
-            envelopeStoreId = snapshot.storeId,
+            merchantId = snapshot.merchantId,
+            storeId = snapshot.storeId,
             senderDeviceId = envelope.senderDeviceId,
             idempotencyKey = envelope.idempotencyKey
         )
@@ -319,7 +318,5 @@ class DeviceCommandReplayRepository(
         expiresAtEpochSeconds = expiresAtEpochSeconds
     )
 
-    private fun sha256Hex(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
 }
