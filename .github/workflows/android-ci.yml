@@ -787,11 +787,30 @@ jobs:
           case "$LOCATION" in https://*) ;; *) echo "Artifact redirect was not HTTPS."; exit 1 ;; esac
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$LOCATION" --output "$ARCHIVE"
           printf '%s  %s\n' "${ARTIFACT_DIGEST#sha256:}" "$ARCHIVE" | sha256sum --check
-          unzip -tqq "$ARCHIVE"
-          mkdir -p "$RUNNER_TEMP/room-v7-artifact"
-          unzip -q "$ARCHIVE" -d "$RUNNER_TEMP/room-v7-artifact"
+          SCHEMA="$RUNNER_TEMP/room-v7-schema/7.json"
+          python3 - "$ARCHIVE" "$SCHEMA" <<'PY'
+          import sys
+          import zipfile
+          from pathlib import Path
 
-          SCHEMA="$RUNNER_TEMP/room-v7-artifact/app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/7.json"
+          archive_path = Path(sys.argv[1])
+          output_path = Path(sys.argv[2])
+          expected = "app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/7.json"
+          with zipfile.ZipFile(archive_path) as archive:
+              matches = [entry for entry in archive.infolist() if entry.filename == expected]
+              if len(matches) != 1:
+                  raise SystemExit("Expected exactly one authentic Room v7 KSP schema file in artifact")
+              entry = matches[0]
+              if entry.file_size <= 0 or entry.file_size > 1_048_576:
+                  raise SystemExit("Room v7 schema JSON is empty or exceeds the 1 MiB limit")
+              if entry.is_dir() or (entry.external_attr >> 16) & 0o170000 == 0o120000:
+                  raise SystemExit("Room v7 schema artifact entry must be a regular file")
+              payload = archive.read(entry)
+              if len(payload) != entry.file_size:
+                  raise SystemExit("Room v7 schema extracted size mismatch")
+          output_path.parent.mkdir(parents=True, exist_ok=True)
+          output_path.write_bytes(payload)
+          PY
           test -s "$SCHEMA"
           python3 - "$SCHEMA" <<'PY'
           import json, re, sys
