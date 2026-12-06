@@ -1406,5 +1406,9 @@ class DeviceEnrollmentManager(
         private fun sha256Base64Url(value: String): String =
             encodeBase64Url(MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)))
 
+        private fun sha256Hex(value: String): String =
+            MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
     }
 }
