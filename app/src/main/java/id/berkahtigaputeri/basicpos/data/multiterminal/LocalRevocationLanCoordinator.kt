@@ -8,7 +8,8 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NsdManager
 import android.net.wifi.WifiManager
-import android.net.NsdServiceInfo
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
 import android.os.SystemClock
 import android.os.Build
 import android.os.ext.SdkExtensions
@@ -25,6 +26,8 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.interfaces.ECPublicKey
+import java.security.cert.X509Certificate
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.SSLServerSocket
