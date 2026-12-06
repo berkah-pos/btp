@@ -40,9 +40,19 @@ class SettingsViewModel(
     private val mutableEnrollmentBusy = MutableStateFlow(false)
     val isEnrollmentBusy: StateFlow<Boolean> = mutableEnrollmentBusy.asStateFlow()
 
-    init {
+    fun validateEnrollmentIdentity() {
+        if (mutableEnrollmentBusy.value) return
         viewModelScope.launch {
-            mutableEnrollmentSnapshot.value = deviceEnrollmentManager.validateInstallationKey()
+            mutableEnrollmentBusy.value = true
+            try {
+                mutableEnrollmentSnapshot.value = deviceEnrollmentManager.validateInstallationKey()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableMessage.value = error.message ?: "Identitas terminal belum dapat diverifikasi."
+            } finally {
+                mutableEnrollmentBusy.value = false
+            }
         }
     }
 

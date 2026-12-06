@@ -103,6 +103,10 @@ fun SettingsScreen(
     var thresholdValidationMessage by remember { mutableStateOf<String?>(null) }
     var legalDocument by remember { mutableStateOf<LegalDocument?>(null) }
 
+    LaunchedEffect(isDemoMode) {
+        if (!isDemoMode) viewModel.validateEnrollmentIdentity()
+    }
+
     LaunchedEffect(lowStockThreshold) {
         lowStockThresholdText = lowStockThreshold.toString()
     }
