@@ -309,7 +309,7 @@ class DeviceTrustPolicyTest {
     }
 
     @Test
-    fun AuthorityRelayRequiresUnexpiredCredentialAndAcceptStockCommandsCapability() {
+    fun authorityRelayRequiresUnexpiredCredentialAndAcceptStockCommandsCapability() {
         val decision = { token: DeviceCredentialClaims ->
             DeviceTrustPolicy.authorizeHighRiskCommand(
                 credential = token,
@@ -333,7 +333,7 @@ class DeviceTrustPolicyTest {
         )
         assertEquals(
             DeviceTrustDecision.CREDENTIAL_EXPIRED,
-            decision(authorityCredential(expiresAt = issuedAt + 10))
+            decision(authorityCredential(expiresAt = issuedAt - 1))
         )
     }
 
