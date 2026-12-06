@@ -134,6 +134,7 @@ class DeviceCommandReplayRepositoryTest {
                         priorSnapshotId = incoming.snapshotId,
                         envelope = envelope,
                         receivedElapsedRealtimeMillis = 62_000L,
+                        receivedBootCount = 8,
                         nowEpochSeconds = now + 33,
                         nowEpochMillis = 1_800_000_033_000L
                     ).decision
