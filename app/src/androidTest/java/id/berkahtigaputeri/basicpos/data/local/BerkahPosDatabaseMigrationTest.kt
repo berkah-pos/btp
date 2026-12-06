@@ -234,6 +234,166 @@ class BerkahPosDatabaseMigrationTest {
     }
 
     @Test
+    fun migratesInstalledVersionSixDatabaseToSevenWithoutChangingPosFinancialRows() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val databaseName = "room-installed-v6-to-v7.db"
+        context.deleteDatabase(databaseName)
+
+        // Seed real Room-generated v7 tables and representative business rows. The
+        // v6 fixture below is produced by removing only the three tables introduced in
+        // v7 and restoring the exact authentic v6 Room identity hash.
+        val seed = Room.databaseBuilder(
+            context,
+            BerkahPosDatabase::class.java,
+            databaseName
+        ).allowMainThreadQueries().build()
+
+        val productId: Long
+        val saleId: Long
+        try {
+            val dao = seed.posDao()
+            productId = dao.insertProductAndGetId(
+                ProductEntity(
+                    name = "Produk v6 terpasang",
+                    sku = "V6-001",
+                    priceRupiah = 12_500L,
+                    stockQuantity = 9L,
+                    updatedAtEpochMillis = 1_700_000_000_000L,
+                    inventoryValueRupiah = 54_000L
+                )
+            )
+            saleId = dao.insertTransaction(
+                SalesTransactionEntity(
+                    transactionNumber = "BTP-V6-TO-V7-0001",
+                    createdAtEpochMillis = 1_700_000_100_000L,
+                    subtotalRupiah = 25_000L,
+                    discountRupiah = 2_500L,
+                    taxRupiah = 0L,
+                    totalRupiah = 22_500L,
+                    paidRupiah = 25_000L,
+                    changeRupiah = 2_500L,
+                    paymentMethod = "CASH"
+                )
+            )
+            dao.insertTransactionItems(
+                listOf(
+                    TransactionItemEntity(
+                        transactionId = saleId,
+                        productId = productId,
+                        productNameSnapshot = "Produk v6 terpasang",
+                        unitPriceRupiah = 12_500L,
+                        quantity = 2L,
+                        lineTotalRupiah = 25_000L,
+                        lineCostRupiah = 9_000L,
+                        unitCostRupiah = 4_500L,
+                        costingUnitBasisSnapshot = "UNIT"
+                    )
+                )
+            )
+            dao.insertOperatingExpense(
+                OperatingExpenseEntity(
+                    category = "Listrik & Air",
+                    description = "Pengeluaran versi enam",
+                    amountRupiah = 3_500L,
+                    incurredAtEpochMillis = 1_700_000_200_000L,
+                    isVoided = false,
+                    createdAtEpochMillis = 1_700_000_210_000L,
+                    updatedAtEpochMillis = 1_700_000_210_000L
+                )
+            )
+        } finally {
+            seed.close()
+        }
+
+        val installedV6 = SQLiteDatabase.openDatabase(
+            context.getDatabasePath(databaseName).absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READWRITE
+        )
+        try {
+            installedV6.beginTransaction()
+            try {
+                installedV6.execSQL("DROP TABLE device_trust_snapshots")
+                installedV6.execSQL("DROP TABLE device_command_sequences")
+                installedV6.execSQL("DROP TABLE device_command_inbox")
+                installedV6.execSQL(
+                    "UPDATE room_master_table SET identity_hash = '02f68a4418fcb2277ea0db9800353d04' WHERE id = 42"
+                )
+                installedV6.version = 6
+                installedV6.setTransactionSuccessful()
+            } finally {
+                installedV6.endTransaction()
+            }
+        } finally {
+            installedV6.close()
+        }
+
+        val migratedRoom = Room.databaseBuilder(
+            context,
+            BerkahPosDatabase::class.java,
+            databaseName
+        )
+            .addMigrations(BerkahPosDatabase.MIGRATION_6_7)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val migrated = migratedRoom.openHelper.writableDatabase
+            assertEquals("Installed Room v6 must migrate directly to v7.", 7, migrated.version)
+            assertEquals(1L, scalarLong(
+                migrated,
+                "SELECT COUNT(*) FROM products WHERE id = $productId AND sku = 'V6-001'"
+            ))
+            assertEquals(54_000L, scalarLong(
+                migrated,
+                "SELECT inventoryValueRupiah FROM products WHERE id = $productId"
+            ))
+            assertEquals(1L, scalarLong(
+                migrated,
+                "SELECT COUNT(*) FROM sales_transactions WHERE id = $saleId " +
+                    "AND transactionNumber = 'BTP-V6-TO-V7-0001' AND totalRupiah = 22500"
+            ))
+            assertEquals(1L, scalarLong(
+                migrated,
+                "SELECT COUNT(*) FROM transaction_items WHERE transactionId = $saleId " +
+                    "AND productId = $productId AND lineCostRupiah = 9000"
+            ))
+            assertEquals(1L, scalarLong(
+                migrated,
+                "SELECT COUNT(*) FROM operating_expenses " +
+                    "WHERE description = 'Pengeluaran versi enam' AND amountRupiah = 3500"
+            ))
+            assertTrue(tableExists(migrated, "device_trust_snapshots"))
+            assertTrue(tableExists(migrated, "device_command_sequences"))
+            assertTrue(tableExists(migrated, "device_command_inbox"))
+            assertEquals(0L, scalarLong(migrated, "SELECT COUNT(*) FROM device_trust_snapshots"))
+            assertEquals(0L, scalarLong(migrated, "SELECT COUNT(*) FROM device_command_sequences"))
+            assertEquals(0L, scalarLong(migrated, "SELECT COUNT(*) FROM device_command_inbox"))
+
+            val inboxIndexes = indexNames(migrated, "device_command_inbox")
+            assertTrue(
+                "The migration must create a unique sender/recipient/epoch/sequence index.",
+                "index_device_command_inbox_merchantId_storeId_senderDeviceId_recipientDeviceId_authorityEpoch_sequenceNumber" in inboxIndexes
+            )
+            assertTrue(
+                "The migration must create a unique sender/idempotency index.",
+                "index_device_command_inbox_merchantId_storeId_senderDeviceId_idempotencyKey" in inboxIndexes
+            )
+            assertTrue(
+                "The migration must create a unique sender/nonce index.",
+                "index_device_command_inbox_merchantId_storeId_senderDeviceId_nonce" in inboxIndexes
+            )
+            assertTrue(
+                "The durable peer sequence cursor lookup index must exist.",
+                "index_device_command_sequences_merchantId_storeId_peerDeviceId" in
+                    indexNames(migrated, "device_command_sequences")
+            )
+        } finally {
+            migratedRoom.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+    @Test
     fun migratesRealVersionThreeDatabaseToSixAndPreservesExistingSales() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val databaseName = "room-real-v3-to-v6.db"
