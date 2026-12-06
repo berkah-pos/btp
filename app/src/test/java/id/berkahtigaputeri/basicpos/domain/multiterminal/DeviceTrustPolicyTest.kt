@@ -109,6 +109,80 @@ class DeviceTrustPolicyTest {
     }
 
     @Test
+    fun revocationStatementMustCoverEveryInactiveEntryAndMatchItsCredentialBinding() {
+        val revoked = replica.copy(status = "REVOKED")
+        val statement = DeviceRevocationStatement(
+            issuer = DeviceTrustPolicy.EXPECTED_ISSUER,
+            audience = DeviceTrustPolicy.REVOCATION_AUDIENCE,
+            statementId = "revocation-event-000001",
+            merchantId = "merchant-0001",
+            storeId = "store-000001",
+            deviceId = replica.deviceId,
+            installationId = replica.installationId,
+            credentialSerial = replica.credentialSerial!!,
+            deviceKeyFingerprint = replica.keyFingerprint,
+            status = "REVOKED",
+            reasonCode = "OWNER_REVOKED_TERMINAL",
+            revocationVersion = 11,
+            authorityEpoch = 7,
+            credentialAuthorityEpoch = replica.authorityEpoch,
+            issuedAtEpochSeconds = issuedAt,
+            effectiveAtEpochSeconds = issuedAt - 1,
+            issuerKeyId = "issuer-test-1"
+        )
+        val revokedSnapshot = snapshot(entries = listOf(authority, revoked)).copy(
+            revocationStatements = listOf(statement)
+        )
+        assertTrue(DeviceTrustPolicy.validateOnlineSnapshot(
+            revokedSnapshot,
+            revokedSnapshot.merchantId,
+            revokedSnapshot.storeId,
+            revokedSnapshot.requesterDeviceId,
+            revokedSnapshot.requesterInstallationId,
+            revokedSnapshot.challengeId,
+            revokedSnapshot.challengeNonceSha256,
+            issuedAt * 1000
+        ))
+        assertFalse(DeviceTrustPolicy.validateOnlineSnapshot(
+            revokedSnapshot.copy(revocationStatements = emptyList()),
+            revokedSnapshot.merchantId,
+            revokedSnapshot.storeId,
+            revokedSnapshot.requesterDeviceId,
+            revokedSnapshot.requesterInstallationId,
+            revokedSnapshot.challengeId,
+            revokedSnapshot.challengeNonceSha256,
+            issuedAt * 1000
+        ))
+        assertFalse(DeviceTrustPolicy.validateOnlineSnapshot(
+            revokedSnapshot.copy(revocationStatements = listOf(statement.copy(
+                credentialSerial = "different-serial"
+            ))),
+            revokedSnapshot.merchantId,
+            revokedSnapshot.storeId,
+            revokedSnapshot.requesterDeviceId,
+            revokedSnapshot.requesterInstallationId,
+            revokedSnapshot.challengeId,
+            revokedSnapshot.challengeNonceSha256,
+            issuedAt * 1000
+        ))
+        assertFalse(DeviceTrustPolicy.validateOnlineSnapshot(
+            revokedSnapshot.copy(revocationVersion = 10),
+            revokedSnapshot.merchantId,
+            revokedSnapshot.storeId,
+            revokedSnapshot.requesterDeviceId,
+            revokedSnapshot.requesterInstallationId,
+            revokedSnapshot.challengeId,
+            revokedSnapshot.challengeNonceSha256,
+            issuedAt * 1000
+        ))
+    }
+
+    @Test
+    fun missingTrustReceiptIsExplicitlyUnknownAndNotFresh() {
+        assertEquals(DeviceTrustFreshness.UNKNOWN, DeviceTrustPolicy.freshness(null, 10_000L))
+    }
+
+    @Test
     fun offlineCommandAuthorizationUsesMonotonicReceiptTimeAndDoesNotDependOnWallClock() {
         val result = DeviceTrustPolicy.authorizeHighRiskCommand(
             credential = credential(),
