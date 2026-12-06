@@ -1,0 +1,64 @@
+# Phase 08 Addendum — LAN Revocation Distribution and Durable Room Replay
+
+**Branch:** `feat/ocde-phase-08-lan-revocation-room-replay`  
+**Base:** Phase 08 merged to `main`  
+**Database:** Room v6 → v7 (additive)
+
+## Scope
+
+This addendum completes the two Phase 08 gaps: same-store issuer-signed trust/revocation snapshot delivery over the local network, and durable replay/idempotency state in Room.
+
+The LAN channel is restricted to authorization metadata and signed trust snapshots. It is not a cloud relay and does not carry inventory, product, sales, customer, payment, receipt, or transaction data.
+
+## LAN transport
+
+- A foreground-only coordinator starts with the production POS lifecycle and stops on `ON_STOP`. Demo mode never advertises a terminal or opens the LAN listener.
+- Android NSD/DNS-SD advertises a non-sensitive service type and protocol purpose. DNS-SD is only a locator; service names, addresses, ports, and TXT attributes never establish trust.
+- Devices use mutually authenticated TLS 1.2/1.3. Both sides present the enrolled P-256 Android Keystore certificate. The peer certificate SPKI SHA-256 fingerprint must match a device entry in the same-store issuer-signed trust snapshot.
+- TLS transport pinning has a bounded 24-hour monotonic anchor so a terminal whose five-minute command trust lease is stale can still receive a new revocation snapshot. This transport-only pin does not authorize stock commands.
+- The transport-only roster pin deliberately accepts a previously enrolled `APPROVED`, `SUSPENDED`, or `REVOKED` peer for the purpose of receiving trust refreshes. The message policy still allows a snapshot relay only from the previous Inventory Authority or an explicitly issuer-approved successor during authority handover. Revoked/suspended peers cannot become a trusted command sender.
+- The sender is the issuer-confirmed Inventory Authority. It sends a bounded length-prefixed JSON frame containing protocol version, scope, sender/recipient identity, sender fingerprint, authority ID/epoch, sequence, nonce, snapshot JTI/idempotency key, payload hash, expiry and the signed JWS.
+- Frames are limited to 64 KiB. Connection, accept and read operations are time-bounded; inbound concurrent TLS sessions are capped. On supported older Android releases, the Wi-Fi multicast lock is acquired only for the foreground NSD lifecycle and released on stop.
+- An ACK is emitted only after Room commits the trust snapshot, inbox receipt and sequence cursor in one transaction. An ACK-loss retry returns the original stored result.
+- Same-store authority handover is supported only when the issuer-signed incoming snapshot explicitly advances the authority epoch and promotes the pre-approved successor. There is no peer auto-election.
+
+## Room v7
+
+Migration `MIGRATION_6_7` is additive. It creates:
+
+| Table | Purpose |
+|---|---|
+| `device_trust_snapshots` | Last issuer-signed snapshot and monotonic receipt per merchant/store |
+| `device_command_sequences` | Outbound/inbound monotonic sequence cursor per device pair and authority epoch |
+| `device_command_inbox` | Durable message, nonce, sequence, idempotency hash and original result receipt |
+
+The inbox adds unique indexes for sender/recipient/epoch/sequence, sender/idempotency key, and sender/nonce. Sequence cursor rows survive inbox cleanup and database restart. Inbox result receipts are retained for 90 days; message expiry controls first delivery, not the lifetime of a previously committed idempotency result.
+
+## Durable replay semantics
+
+1. Validate merchant/store, sender/installation, sender key fingerprint, recipient Inventory Authority, authority epoch, message type, sequence, nonce, idempotency key, payload SHA-256 and expiry.
+2. Look up a prior idempotency receipt. If the request hash matches, return its stored result without invoking the business callback again. A different request hash for the same idempotency key is an idempotency conflict.
+3. Reject a reused nonce or a sequence that is not greater than the durable per-peer cursor.
+4. Run the typed command application callback and write its result receipt plus sequence cursor in the same Room transaction. If the callback fails, the transaction rolls back.
+5. Send the transport ACK only after the transaction returns.
+
+The trust-snapshot LAN message uses this durable inbox directly. The generic `acceptIncomingCommand` API provides the same atomic semantics for a typed stock-command handler. The current LAN wire transport intentionally handles `TRUST_SNAPSHOT` only; a stock-command message schema and its domain-specific Room application handler must be introduced together before claiming inventory command replication end to end.
+
+## Android compatibility and lifecycle
+
+- The existing target SDK remains 36; no target SDK upgrade is made in this addendum.
+- For target SDK 36, local network access remains available under the existing `INTERNET` permission. Android 17/API 37+ requires a separate local-network permission strategy if/when target SDK is raised.
+- DNS-SD multicast reception on Android 12 and Android 13 before T-extension 7 uses a scoped foreground multicast lock. Newer supported extension levels rely on system-managed foreground multicast reception.
+- The coordinator selects a Wi-Fi network with an IPv4 link address, binds the listener to that address, and uses that same network's socket factory for outbound peer connections.
+- Wall-clock time is used only for Room audit timestamps. Trust freshness and relay-anchor ageing use `SystemClock.elapsedRealtime()`; a reboot resets the monotonic anchor and fails closed until a new HTTPS issuer snapshot is obtained.
+
+## Verification added
+
+- Room v6→v7 migration assertions verify the new tables and unique indexes while existing POS rows remain intact.
+- Room instrumentation covers durable snapshot/inbox/sequence persistence across a database close/reopen, duplicate ACK after ACK loss, idempotent command retry, nonce replay, sequence replay, and changed-payload idempotency conflict.
+- Android instrumentation covers real Android Keystore P-256 mutual-TLS handshake between enrolled identities and rejects an unregistered peer certificate.
+- Unit tests cover same-store Authority relay, Owner-authorized authority handover, status-revocation transport reachability, and the separation between the 24-hour trust-refresh transport anchor and five-minute high-risk authorization lease.
+
+## Deployment gate
+
+No production migration is applied and no production key or merchant data is touched by this branch. CI, Cloudflare D1 migration, Preview issuer configuration, and physical multi-terminal testing must all pass before the extension is merged. Room schema v7 JSON must be generated by Room KSP in CI; it must not be fabricated manually.
