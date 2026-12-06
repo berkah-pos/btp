@@ -126,9 +126,18 @@ class DeviceEnrollmentManager(context: Context) {
             saveServerState(status, state)
             when (state) {
                 "APPROVED" -> acquireCredential(identity)
-                "PENDING_APPROVAL" -> saveMessage("Pendaftaran masih menunggu persetujuan Owner.")
-                "REJECTED" -> saveMessage("Owner menolak pendaftaran ini. Gunakan undangan baru untuk identitas terminal baru.")
-                "REVOKED" -> saveMessage("Akses terminal telah dicabut Owner. Buat identitas terminal baru sebelum mendaftar kembali.")
+                "PENDING_APPROVAL" -> {
+                    clearCredential()
+                    saveMessage("Pendaftaran masih menunggu persetujuan Owner.")
+                }
+                "REJECTED" -> {
+                    clearCredential()
+                    saveMessage("Owner menolak pendaftaran ini. Gunakan undangan baru untuk identitas terminal baru.")
+                }
+                "REVOKED" -> {
+                    clearCredential()
+                    saveMessage("Akses terminal telah dicabut Owner. Credential lokal dihapus; buat identitas baru sebelum mendaftar kembali.")
+                }
                 else -> saveMessage("Status terminal: $state")
             }
             readSnapshot()
@@ -213,6 +222,13 @@ class DeviceEnrollmentManager(context: Context) {
         val installationId = preferences.getString(KEY_INSTALLATION_ID, null) ?: return null
         val alias = preferences.getString(KEY_KEY_ALIAS, null) ?: return null
         return EnrollmentIdentity(deviceId, installationId, alias)
+    }
+
+    private fun clearCredential() {
+        preferences.edit()
+            .remove(KEY_CREDENTIAL)
+            .remove(KEY_TRUST_BUNDLE)
+            .apply()
     }
 
     private fun clearIdentityAndCredential() {

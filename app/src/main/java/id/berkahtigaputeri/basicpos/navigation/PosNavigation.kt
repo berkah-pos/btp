@@ -95,7 +95,7 @@ fun PosNavigation() {
         }
     } else {
         key(demoMode) {
-            PosNavigationContent(application, demoMode == true)
+            PosNavigationContent(application, demoMode == true, deviceEnrollmentManager)
         }
     }
 }
@@ -103,7 +103,8 @@ fun PosNavigation() {
 @Composable
 private fun PosNavigationContent(
     application: BerkahPosApplication,
-    isDemoMode: Boolean
+    isDemoMode: Boolean,
+    deviceEnrollmentManager: DeviceEnrollmentManager
 ) {
     val runtime = application.container.runtime(isDemoMode)
     val isDarkTheme by application.appearancePreferences.isDarkTheme.collectAsState(initial = false)
@@ -180,8 +181,7 @@ private fun PosNavigationContent(
                 val dashboardViewModel: DashboardViewModel = viewModel(
                     factory = DashboardViewModel.Factory(
                         runtime.posRepository,
-                        runtime.preferencesRepository,
-                        deviceEnrollmentManager
+                        runtime.preferencesRepository
                     )
                 )
                 DashboardScreen(
@@ -239,7 +239,8 @@ private fun PosNavigationContent(
                     factory = SettingsViewModel.Factory(
                         runtime.posRepository,
                         runtime.backupService,
-                        runtime.preferencesRepository
+                        runtime.preferencesRepository,
+                        deviceEnrollmentManager
                     )
                 )
                 SettingsScreen(
