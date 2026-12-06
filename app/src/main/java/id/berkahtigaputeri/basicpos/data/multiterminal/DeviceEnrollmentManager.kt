@@ -45,7 +45,9 @@ data class LocalTransportIdentity(
     val keyFingerprintBase64Url: String,
     val trustSnapshotJws: String,
     val trustSnapshot: DeviceTrustSnapshot,
-    val receivedElapsedRealtimeMillis: Long
+    val receivedElapsedRealtimeMillis: Long,
+    /** True only when this terminal's current issuer credential authorizes Authority relay. */
+    val canRelayTrustSnapshots: Boolean = false
 )
 
 /** HTTPS enrollment client. Operational POS/stock data is never sent to this control plane. */
@@ -552,6 +554,26 @@ class DeviceEnrollmentManager(
         ) return@withContext null
         val signedJws = preferences.getString(KEY_TRUST_SNAPSHOT, null)
             ?: return@withContext null
+        val relayDecision = if (
+            selfEntry.role == "INVENTORY_AUTHORITY" &&
+            receipt.snapshot.authorityDeviceId == identity.deviceId &&
+            selfEntry.authorityEpoch == receipt.snapshot.authorityEpoch
+        ) {
+            DeviceTrustPolicy.authorizeHighRiskCommand(
+                credential = readCachedCredential(),
+                receipt = receipt,
+                expectedMerchantId = receipt.snapshot.merchantId,
+                expectedStoreId = receipt.snapshot.storeId,
+                expectedDeviceId = identity.deviceId,
+                expectedInstallationId = identity.installationId,
+                expectedRole = "INVENTORY_AUTHORITY",
+                expectedKeyFingerprint = fingerprint,
+                requiredCapability = "ACCEPT_STOCK_COMMANDS",
+                nowElapsedRealtimeMillis = SystemClock.elapsedRealtime()
+            )
+        } else {
+            DeviceTrustDecision.WRONG_ROLE
+        }
         LocalTransportIdentity(
             deviceId = identity.deviceId,
             installationId = identity.installationId,
@@ -563,7 +585,8 @@ class DeviceEnrollmentManager(
             keyFingerprintBase64Url = fingerprint,
             trustSnapshotJws = signedJws,
             trustSnapshot = receipt.snapshot,
-            receivedElapsedRealtimeMillis = receipt.receivedElapsedRealtimeMillis
+            receivedElapsedRealtimeMillis = receipt.receivedElapsedRealtimeMillis,
+            canRelayTrustSnapshots = relayDecision == DeviceTrustDecision.ALLOW
         )
     }
 
