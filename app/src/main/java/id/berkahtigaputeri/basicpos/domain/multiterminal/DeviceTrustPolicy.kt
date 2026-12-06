@@ -299,7 +299,10 @@ object DeviceTrustPolicy {
                 it.installationId == peerInstallationId &&
                 it.keyFingerprint == peerFingerprint
         } ?: return false
-        return peer.status == "APPROVED" &&
+        // This pin is used only by the TLS trust-refresh endpoint. A revoked or
+        // suspended terminal must still receive the signed status update that tells it
+        // about the revocation. High-risk command authorization remains APPROVED-only.
+        return peer.status in setOf("APPROVED", "SUSPENDED", "REVOKED") &&
             peer.authorityEpoch == receipt.snapshot.authorityEpoch
     }
 
