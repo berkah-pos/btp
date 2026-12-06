@@ -71,6 +71,7 @@ class DeviceCommandReplayRepository(
         val previous = dao.getTrustSnapshot(snapshot.merchantId, snapshot.storeId)
         if (previous != null) {
             if (snapshot.authorityEpoch < previous.authorityEpoch ||
+                snapshot.revocationVersion < previous.trustVersion ||
                 snapshot.trustVersion < previous.trustVersion ||
                 snapshot.issuedAtEpochSeconds < previous.issuedAtEpochSeconds
             ) return@withTransaction false
@@ -131,6 +132,7 @@ class DeviceCommandReplayRepository(
             return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
         }
         if (snapshot.authorityEpoch < previous.authorityEpoch ||
+            snapshot.revocationVersion < previous.trustVersion ||
             snapshot.trustVersion < previous.trustVersion ||
             snapshot.issuedAtEpochSeconds < previous.issuedAtEpochSeconds ||
             snapshot.expiresAtEpochSeconds <= nowEpochSeconds
