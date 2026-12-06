@@ -125,7 +125,7 @@ class DeviceTrustPolicyTest {
             reasonCode = "OWNER_REVOKED_TERMINAL",
             revocationVersion = 11,
             authorityEpoch = 7,
-            credentialAuthorityEpoch = replica.authorityEpoch,
+            credentialAuthorityEpoch = replica.authorityEpoch - 1,
             issuedAtEpochSeconds = issuedAt,
             effectiveAtEpochSeconds = issuedAt - 1,
             issuerKeyId = "issuer-test-1"
