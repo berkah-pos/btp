@@ -43,7 +43,8 @@ data class LocalTransportIdentity(
     val publicKeySpkiBase64Url: String,
     val keyFingerprintBase64Url: String,
     val trustSnapshotJws: String,
-    val trustSnapshot: DeviceTrustSnapshot
+    val trustSnapshot: DeviceTrustSnapshot,
+    val receivedElapsedRealtimeMillis: Long
 )
 
 /** HTTPS enrollment client. Operational POS/stock data is never sent to this control plane. */
@@ -473,29 +474,40 @@ class DeviceEnrollmentManager(
     }
 
     suspend fun localTransportIdentity(): LocalTransportIdentity? = withContext(Dispatchers.IO) {
+        if (BuildConfig.OCDE_ISSUER_PUBLIC_JWK.isBlank()) return@withContext null
+        restoreDurableTrustSnapshot()
         if (preferences.getString(KEY_STATUS, "") != "APPROVED") return@withContext null
         val identity = readIdentity() ?: return@withContext null
-        val credential = readCachedCredential() ?: return@withContext null
         val receipt = readTrustReceipt() ?: return@withContext null
         val publicKey = keyStore.getExisting(identity.keyAlias)
         val fingerprint = sha256Base64Url(decodeBase64Url(publicKey.publicKeySpkiBase64Url))
-        if (credential.deviceId != identity.deviceId ||
-            credential.installationId != identity.installationId ||
-            credential.keyFingerprint != fingerprint ||
-            credential.merchantId != receipt.snapshot.merchantId ||
-            credential.storeId != receipt.snapshot.storeId
+        val selfEntry = receipt.snapshot.entries.singleOrNull {
+            it.deviceId == identity.deviceId && it.installationId == identity.installationId
+        } ?: return@withContext null
+        if (selfEntry.status != "APPROVED" ||
+            selfEntry.keyFingerprint != fingerprint ||
+            !DeviceTrustPolicy.isTrustedTransportPeer(
+                receipt = receipt,
+                peerDeviceId = identity.deviceId,
+                peerInstallationId = identity.installationId,
+                peerFingerprint = fingerprint,
+                nowElapsedRealtimeMillis = SystemClock.elapsedRealtime()
+            )
         ) return@withContext null
+        val signedJws = preferences.getString(KEY_TRUST_SNAPSHOT, null)
+            ?: return@withContext null
         LocalTransportIdentity(
             deviceId = identity.deviceId,
             installationId = identity.installationId,
             merchantId = receipt.snapshot.merchantId,
             storeId = receipt.snapshot.storeId,
-            role = credential.role,
+            role = selfEntry.role,
             keyAlias = identity.keyAlias,
             publicKeySpkiBase64Url = publicKey.publicKeySpkiBase64Url,
             keyFingerprintBase64Url = fingerprint,
-            trustSnapshotJws = preferences.getString(KEY_TRUST_SNAPSHOT, null) ?: return@withContext null,
-            trustSnapshot = receipt.snapshot
+            trustSnapshotJws = signedJws,
+            trustSnapshot = receipt.snapshot,
+            receivedElapsedRealtimeMillis = receipt.receivedElapsedRealtimeMillis
         )
     }
 
@@ -565,13 +577,49 @@ class DeviceEnrollmentManager(
             nowEpochSeconds = nowEpochSeconds,
             nowEpochMillis = System.currentTimeMillis()
         )
-        if (result.decision == DurableReplayDecision.ACCEPTED) {
-            preferences.edit()
-                .putString(KEY_TRUST_SNAPSHOT, signedJws)
-                .putLong(KEY_TRUST_RECEIVED_ELAPSED, accepted.receivedElapsedRealtimeMillis)
-                .apply()
+        when (result.decision) {
+            DurableReplayDecision.ACCEPTED -> {
+                persistRelayedState(incoming, signedJws, accepted.receivedElapsedRealtimeMillis)
+            }
+            DurableReplayDecision.DUPLICATE -> {
+                restoreDurableTrustSnapshot()
+            }
+            else -> Unit
         }
         result
+    }
+
+    private fun persistRelayedState(
+        snapshot: DeviceTrustSnapshot,
+        signedJws: String,
+        receivedElapsedRealtimeMillis: Long
+    ) {
+        val self = runCatching { readIdentity() }.getOrNull() ?: return
+        val entry = snapshot.entries.singleOrNull {
+            it.deviceId == self.deviceId && it.installationId == self.installationId
+        }
+        preferences.edit()
+            .putString(KEY_TRUST_SNAPSHOT, signedJws)
+            .putLong(KEY_TRUST_RECEIVED_ELAPSED, receivedElapsedRealtimeMillis)
+            .apply()
+        if (entry == null || entry.status != "APPROVED") {
+            clearCredential()
+            val status = entry?.status ?: "REVOKED"
+            preferences.edit()
+                .putString(KEY_STATUS, status)
+                .putString(KEY_MESSAGE, "Status terminal berubah melalui trust snapshot issuer: $status.")
+                .apply()
+            return
+        }
+        val priorRole = preferences.getString(KEY_ROLE, "").orEmpty()
+        preferences.edit()
+            .putString(KEY_ROLE, entry.role)
+            .putLong(KEY_AUTHORITY_EPOCH, entry.authorityEpoch)
+            .apply()
+        if (priorRole != entry.role) {
+            clearCredential()
+            saveMessage("Role terminal berubah melalui handover Owner. Credential baru wajib diverifikasi sebelum menerima perintah stok.")
+        }
     }
 
     private fun cachedCredentialMatches(
