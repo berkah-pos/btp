@@ -2,8 +2,14 @@ package id.berkahtigaputeri.basicpos.data.multiterminal
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
 import android.util.Base64
 import id.berkahtigaputeri.basicpos.BuildConfig
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCredentialClaims
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustDecision
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustPolicy
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustReceipt
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -11,15 +17,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.AlgorithmParameters
-import java.security.KeyFactory
 import java.security.MessageDigest
-import java.security.Signature
-import java.security.spec.ECGenParameterSpec
-import java.security.spec.ECParameterSpec
-import java.security.spec.ECPoint
-import java.security.spec.ECPublicKeySpec
-import java.math.BigInteger
 import java.util.UUID
 
 data class DeviceEnrollmentSnapshot(
@@ -29,7 +27,9 @@ data class DeviceEnrollmentSnapshot(
     val role: String = "",
     val merchantId: String = "",
     val storeId: String = "",
-    val credentialActive: Boolean = false
+    val credentialActive: Boolean = false,
+    val trustFreshness: String = "MISSING",
+    val trustVersion: Long = 0
 )
 
 /** HTTPS enrollment client. Operational POS/stock data is never sent to this control plane. */
@@ -39,15 +39,39 @@ class DeviceEnrollmentManager(context: Context) {
     private val keyStore = AndroidKeystoreDeviceKeyStore()
     private val identityMetadataStore = DeviceIdentityMetadataStore(context.applicationContext)
 
-    fun readSnapshot(): DeviceEnrollmentSnapshot = DeviceEnrollmentSnapshot(
-        status = preferences.getString(KEY_STATUS, "UNENROLLED") ?: "UNENROLLED",
-        message = preferences.getString(KEY_MESSAGE, "Terminal belum didaftarkan.") ?: "",
-        displayLabel = preferences.getString(KEY_LABEL, "") ?: "",
-        role = preferences.getString(KEY_ROLE, "") ?: "",
-        merchantId = preferences.getString(KEY_MERCHANT_ID, "") ?: "",
-        storeId = preferences.getString(KEY_STORE_ID, "") ?: "",
-        credentialActive = !preferences.getString(KEY_CREDENTIAL, null).isNullOrBlank()
-    )
+    fun readSnapshot(): DeviceEnrollmentSnapshot {
+        val status = preferences.getString(KEY_STATUS, "UNENROLLED") ?: "UNENROLLED"
+        val merchantId = preferences.getString(KEY_MERCHANT_ID, "").orEmpty()
+        val storeId = preferences.getString(KEY_STORE_ID, "").orEmpty()
+        val role = preferences.getString(KEY_ROLE, "").orEmpty()
+        val credential = readCachedCredential()
+        val receipt = readTrustReceipt()
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val freshness = DeviceTrustPolicy.freshness(receipt, nowElapsed)
+        val decision = DeviceTrustPolicy.authorizeHighRiskCommand(
+            credential = credential,
+            receipt = receipt,
+            expectedMerchantId = merchantId,
+            expectedStoreId = storeId,
+            expectedDeviceId = credential?.deviceId.orEmpty(),
+            expectedInstallationId = credential?.installationId.orEmpty(),
+            expectedRole = role,
+            expectedKeyFingerprint = credential?.keyFingerprint.orEmpty(),
+            requiredCapability = "READ_STOCK_PROJECTION",
+            nowElapsedRealtimeMillis = nowElapsed
+        )
+        return DeviceEnrollmentSnapshot(
+            status = status,
+            message = preferences.getString(KEY_MESSAGE, "Terminal belum didaftarkan.") ?: "",
+            displayLabel = preferences.getString(KEY_LABEL, "") ?: "",
+            role = role,
+            merchantId = merchantId,
+            storeId = storeId,
+            credentialActive = decision == DeviceTrustDecision.ALLOW,
+            trustFreshness = freshness.name,
+            trustVersion = receipt?.snapshot?.trustVersion ?: 0
+        )
+    }
 
     /** Validates the persisted key binding before an enrolled identity is trusted. */
     suspend fun validateInstallationKey(): DeviceEnrollmentSnapshot = withContext(Dispatchers.IO) {
@@ -145,13 +169,14 @@ class DeviceEnrollmentManager(context: Context) {
             )
             val challengeId = challenge.getString("challengeId")
             val nonce = challenge.getString("nonce")
+            val challengeIssuedAt = challenge.getLong("issuedAtEpochMillis")
             val proof = keyStore.sign(
                 identity.keyAlias,
                 EnrollmentProofMessages.status(
                     identity.deviceId, identity.installationId, challengeId, nonce
                 ).toByteArray(Charsets.UTF_8)
             )
-            val status = post(
+            val statusPayload = post(
                 "device/enrollment/status",
                 JSONObject()
                     .put("deviceId", identity.deviceId)
@@ -160,13 +185,53 @@ class DeviceEnrollmentManager(context: Context) {
                     .put("nonce", nonce)
                     .put("signatureDerBase64Url", encodeBase64Url(proof))
             )
-            val state = status.optString("status", "RETRY_REQUIRED")
-            saveServerState(status, state)
+            val state = statusPayload.optString("status", "RETRY_REQUIRED")
+            saveServerState(statusPayload, state)
+
+            if (BuildConfig.OCDE_ISSUER_PUBLIC_JWK.isNotBlank()) {
+                val snapshotJws = statusPayload.optString("trustSnapshotJws", "")
+                if (snapshotJws.isBlank()) {
+                    clearCredential()
+                    clearTrustSnapshot()
+                    throw IllegalStateException(
+                        "Control plane tidak mengirim trust snapshot bertanda tangan; otorisasi offline ditutup."
+                    )
+                }
+                val snapshot = DeviceSignedTokenVerifier.verifyTrustSnapshot(
+                    jws = snapshotJws,
+                    issuerPublicJwk = BuildConfig.OCDE_ISSUER_PUBLIC_JWK,
+                    expectedKeyId = BuildConfig.OCDE_ISSUER_KEY_ID,
+                    expectedMerchantId = statusPayload.getString("merchantId"),
+                    expectedStoreId = statusPayload.getString("storeId"),
+                    expectedDeviceId = identity.deviceId,
+                    expectedInstallationId = identity.installationId,
+                    expectedChallengeId = challengeId,
+                    expectedNonce = nonce,
+                    challengeIssuedAtEpochMillis = challengeIssuedAt
+                )
+                if (snapshot == null) {
+                    clearCredential()
+                    clearTrustSnapshot()
+                    throw IllegalStateException(
+                        "Trust snapshot tidak valid, nonce tidak cocok, atau issuer bukan kunci yang dipin."
+                    )
+                }
+                persistOnlineTrustSnapshot(snapshot, snapshotJws)
+            } else {
+                clearTrustSnapshot()
+                clearCredential()
+                saveMessage("Public key issuer belum dipin pada build ini; terminal tidak dipercaya untuk operasi multi-terminal.")
+            }
+
             when (state) {
                 "APPROVED" -> acquireCredential(identity)
                 "PENDING_APPROVAL" -> {
                     clearCredential()
                     saveMessage("Pendaftaran masih menunggu persetujuan Owner.")
+                }
+                "SUSPENDED" -> {
+                    clearCredential()
+                    saveMessage("Akses terminal ditangguhkan Owner. Snapshot revocation tersimpan; operasi berisiko ditolak.")
                 }
                 "REJECTED" -> {
                     clearCredential()
@@ -190,8 +255,9 @@ class DeviceEnrollmentManager(context: Context) {
 
     private suspend fun acquireCredential(identity: EnrollmentIdentity) {
         if (BuildConfig.OCDE_ISSUER_PUBLIC_JWK.isBlank()) {
+            clearCredential()
             saveMessage(
-                "Owner telah menyetujui perangkat. APK ini belum memiliki public key issuer OCDE yang dipin; credential belum dianggap aktif."
+                "Owner telah menyetujui perangkat, tetapi public key issuer OCDE belum dipin; credential tidak akan diaktifkan."
             )
             return
         }
@@ -201,6 +267,7 @@ class DeviceEnrollmentManager(context: Context) {
         )
         val challengeId = challenge.getString("challengeId")
         val nonce = challenge.getString("nonce")
+        val challengeIssuedAt = challenge.getLong("issuedAtEpochMillis")
         val proof = keyStore.sign(
             identity.keyAlias,
             EnrollmentProofMessages.credential(identity.deviceId, challengeId, nonce)
@@ -215,27 +282,140 @@ class DeviceEnrollmentManager(context: Context) {
                 .put("nonce", nonce)
                 .put("signatureDerBase64Url", encodeBase64Url(proof))
         )
-        val credential = response.getString("credentialJws")
+        val credentialJws = response.getString("credentialJws")
         val publicKey = keyStore.getExisting(identity.keyAlias)
         val keyFingerprint = sha256Base64Url(decodeBase64Url(publicKey.publicKeySpkiBase64Url))
-        val verified = DeviceCredentialVerifier.verify(
-            jws = credential,
+        val merchantId = preferences.getString(KEY_MERCHANT_ID, "").orEmpty()
+        val storeId = preferences.getString(KEY_STORE_ID, "").orEmpty()
+        val role = preferences.getString(KEY_ROLE, "").orEmpty()
+        val authorityEpoch = preferences.getLong(KEY_AUTHORITY_EPOCH, -1L)
+        require(authorityEpoch >= 0L) { "Authority epoch belum tersedia dari control plane." }
+        val credential = DeviceSignedTokenVerifier.verifyCredential(
+            jws = credentialJws,
             issuerPublicJwk = BuildConfig.OCDE_ISSUER_PUBLIC_JWK,
             expectedKeyId = BuildConfig.OCDE_ISSUER_KEY_ID,
             expectedDeviceId = identity.deviceId,
             expectedInstallationId = identity.installationId,
             expectedKeyFingerprint = keyFingerprint,
-            expectedMerchantId = preferences.getString(KEY_MERCHANT_ID, "").orEmpty(),
-            expectedStoreId = preferences.getString(KEY_STORE_ID, "").orEmpty(),
-            expectedRole = preferences.getString(KEY_ROLE, "").orEmpty()
+            expectedMerchantId = merchantId,
+            expectedStoreId = storeId,
+            expectedRole = role,
+            expectedAuthorityEpoch = authorityEpoch,
+            expectedChallengeId = challengeId,
+            expectedNonce = nonce,
+            challengeIssuedAtEpochMillis = challengeIssuedAt
+        ) ?: throw IllegalStateException(
+            "Credential issuer, signature, serial, validity, role, capabilities, scope, or Keystore binding is invalid."
         )
-        check(verified) {
-            "Credential issuer, tanda tangan, atau pengikatan kunci tidak cocok. Credential tidak disimpan."
+        require(response.getString("credentialSerial") == credential.serial)
+        require(response.getLong("credentialVersion") == credential.credentialVersion)
+
+        val snapshotJws = response.optString("trustSnapshotJws", "")
+        require(snapshotJws.isNotBlank()) { "Control plane tidak mengirim trust snapshot setelah rotasi credential." }
+        val snapshot = DeviceSignedTokenVerifier.verifyTrustSnapshot(
+            jws = snapshotJws,
+            issuerPublicJwk = BuildConfig.OCDE_ISSUER_PUBLIC_JWK,
+            expectedKeyId = BuildConfig.OCDE_ISSUER_KEY_ID,
+            expectedMerchantId = merchantId,
+            expectedStoreId = storeId,
+            expectedDeviceId = identity.deviceId,
+            expectedInstallationId = identity.installationId,
+            expectedChallengeId = challengeId,
+            expectedNonce = nonce,
+            challengeIssuedAtEpochMillis = challengeIssuedAt
+        ) ?: throw IllegalStateException("Trust snapshot credential tidak dapat diverifikasi.")
+        val receipt = persistOnlineTrustSnapshot(snapshot, snapshotJws)
+        val decision = DeviceTrustPolicy.authorizeHighRiskCommand(
+            credential = credential,
+            receipt = receipt,
+            expectedMerchantId = merchantId,
+            expectedStoreId = storeId,
+            expectedDeviceId = identity.deviceId,
+            expectedInstallationId = identity.installationId,
+            expectedRole = role,
+            expectedKeyFingerprint = keyFingerprint,
+            requiredCapability = if (role == "INVENTORY_AUTHORITY") "WRITE_CANONICAL_STOCK" else "SUBMIT_STOCK_COMMAND",
+            nowElapsedRealtimeMillis = SystemClock.elapsedRealtime()
+        )
+        check(decision == DeviceTrustDecision.ALLOW) {
+            "Credential ditolak oleh signed trust snapshot: $decision"
         }
         preferences.edit()
-            .putString(KEY_CREDENTIAL, credential)
-            .putString(KEY_TRUST_BUNDLE, response.optJSONArray("trustBundle")?.toString().orEmpty())
-            .putString(KEY_MESSAGE, "Owner menyetujui terminal dan credential bertanda tangan telah diverifikasi.")
+            .putString(KEY_CREDENTIAL, credentialJws)
+            .remove(KEY_TRUST_BUNDLE)
+            .putString(KEY_MESSAGE, "Credential ES256 diverifikasi. Serial " + credential.serial.take(8) +
+                "…; trust version " + snapshot.trustVersion + ".")
+            .apply()
+    }
+
+    private fun readCachedCredential(): DeviceCredentialClaims? {
+        if (BuildConfig.OCDE_ISSUER_PUBLIC_JWK.isBlank()) return null
+        val jws = preferences.getString(KEY_CREDENTIAL, null) ?: return null
+        return DeviceSignedTokenVerifier.verifyCachedCredential(
+            jws = jws,
+            issuerPublicJwk = BuildConfig.OCDE_ISSUER_PUBLIC_JWK,
+            expectedKeyId = BuildConfig.OCDE_ISSUER_KEY_ID
+        )
+    }
+
+    private fun readTrustReceipt(): DeviceTrustReceipt? {
+        if (BuildConfig.OCDE_ISSUER_PUBLIC_JWK.isBlank()) return null
+        val jws = preferences.getString(KEY_TRUST_SNAPSHOT, null) ?: return null
+        val snapshot = DeviceSignedTokenVerifier.verifyCachedTrustSnapshot(
+            jws = jws,
+            issuerPublicJwk = BuildConfig.OCDE_ISSUER_PUBLIC_JWK,
+            expectedKeyId = BuildConfig.OCDE_ISSUER_KEY_ID
+        ) ?: return null
+        val receivedAt = preferences.getLong(KEY_TRUST_RECEIVED_ELAPSED, -1L)
+        if (receivedAt < 0) return null
+        return DeviceTrustReceipt(snapshot, receivedAt)
+    }
+
+    private fun persistOnlineTrustSnapshot(
+        snapshot: DeviceTrustSnapshot,
+        signedJws: String
+    ): DeviceTrustReceipt {
+        val current = readTrustReceipt()
+        val receivedAt = SystemClock.elapsedRealtime()
+        val receipt = DeviceTrustPolicy.applyOnlineSnapshot(current, snapshot, receivedAt)
+            ?: throw IllegalStateException("Trust version atau authority epoch mengalami rollback.")
+        preferences.edit()
+            .putString(KEY_TRUST_SNAPSHOT, signedJws)
+            .putLong(KEY_TRUST_RECEIVED_ELAPSED, receipt.receivedElapsedRealtimeMillis)
+            .remove(KEY_TRUST_BUNDLE)
+            .apply()
+        return receipt
+    }
+
+    /**
+     * Entry point for a future LAN adapter. The JWS remains issuer-signed; the sender must be
+     * the Inventory Authority in the currently fresh same-store trust snapshot.
+     */
+    fun acceptRelayedTrustSnapshot(senderDeviceId: String, signedJws: String): Boolean {
+        if (BuildConfig.OCDE_ISSUER_PUBLIC_JWK.isBlank()) return false
+        val incoming = DeviceSignedTokenVerifier.verifyCachedTrustSnapshot(
+            jws = signedJws,
+            issuerPublicJwk = BuildConfig.OCDE_ISSUER_PUBLIC_JWK,
+            expectedKeyId = BuildConfig.OCDE_ISSUER_KEY_ID
+        ) ?: return false
+        val accepted = DeviceTrustPolicy.acceptRelayedSnapshot(
+            current = readTrustReceipt(),
+            incoming = incoming,
+            senderDeviceId = senderDeviceId,
+            nowElapsedRealtimeMillis = SystemClock.elapsedRealtime()
+        ) ?: return false
+        preferences.edit()
+            .putString(KEY_TRUST_SNAPSHOT, signedJws)
+            .putLong(KEY_TRUST_RECEIVED_ELAPSED, accepted.receivedElapsedRealtimeMillis)
+            .apply()
+        return true
+    }
+
+    private fun clearTrustSnapshot() {
+        preferences.edit()
+            .remove(KEY_TRUST_SNAPSHOT)
+            .remove(KEY_TRUST_RECEIVED_ELAPSED)
+            .remove(KEY_TRUST_BUNDLE)
             .apply()
     }
 
@@ -366,6 +546,7 @@ class DeviceEnrollmentManager(context: Context) {
         preferences.edit()
             .remove(KEY_DEVICE_ID).remove(KEY_INSTALLATION_ID).remove(KEY_KEY_ALIAS)
             .remove(KEY_CREDENTIAL).remove(KEY_TRUST_BUNDLE)
+            .remove(KEY_TRUST_SNAPSHOT).remove(KEY_TRUST_RECEIVED_ELAPSED).remove(KEY_AUTHORITY_EPOCH)
             .remove(KEY_LABEL).remove(KEY_ROLE).remove(KEY_MERCHANT_ID).remove(KEY_STORE_ID)
             .putString(KEY_STATUS, "UNENROLLED")
             .apply()
@@ -378,6 +559,7 @@ class DeviceEnrollmentManager(context: Context) {
             .putString(KEY_ROLE, payload.optString("role", preferences.getString(KEY_ROLE, "").orEmpty()))
             .putString(KEY_MERCHANT_ID, payload.optString("merchantId", preferences.getString(KEY_MERCHANT_ID, "").orEmpty()))
             .putString(KEY_STORE_ID, payload.optString("storeId", preferences.getString(KEY_STORE_ID, "").orEmpty()))
+            .putLong(KEY_AUTHORITY_EPOCH, payload.optLong("authorityEpoch", preferences.getLong(KEY_AUTHORITY_EPOCH, -1L)))
             .apply()
     }
 
@@ -396,6 +578,7 @@ class DeviceEnrollmentManager(context: Context) {
             apiError?.state == "EXPIRED" -> "EXPIRED"
             apiError?.state == "REJECTED" -> "REJECTED"
             apiError?.state == "REVOKED" -> "REVOKED"
+            apiError?.state == "SUSPENDED" -> "SUSPENDED"
             preserveApproved && readSnapshot().status == "APPROVED" -> "APPROVED"
             else -> "RETRY_REQUIRED"
         }
@@ -474,7 +657,10 @@ class DeviceEnrollmentManager(context: Context) {
         private const val KEY_MERCHANT_ID = "merchant_id"
         private const val KEY_STORE_ID = "store_id"
         private const val KEY_CREDENTIAL = "credential_jws"
-        private const val KEY_TRUST_BUNDLE = "trust_bundle"
+        private const val KEY_TRUST_BUNDLE = "trust_bundle_legacy"
+        private const val KEY_TRUST_SNAPSHOT = "trust_snapshot_jws"
+        private const val KEY_TRUST_RECEIVED_ELAPSED = "trust_received_elapsed_realtime"
+        private const val KEY_AUTHORITY_EPOCH = "authority_epoch"
 
         private fun encodeBase64Url(value: ByteArray): String =
             Base64.encodeToString(value, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
@@ -487,78 +673,5 @@ class DeviceEnrollmentManager(context: Context) {
 
         private fun sha256Base64Url(value: ByteArray): String =
             encodeBase64Url(MessageDigest.getInstance("SHA-256").digest(value))
-    }
-}
-
-private object DeviceCredentialVerifier {
-    fun verify(
-        jws: String,
-        issuerPublicJwk: String,
-        expectedKeyId: String,
-        expectedDeviceId: String,
-        expectedInstallationId: String,
-        expectedKeyFingerprint: String,
-        expectedMerchantId: String,
-        expectedStoreId: String,
-        expectedRole: String
-    ): Boolean = runCatching {
-        val segments = jws.split('.')
-        require(segments.size == 3)
-        val header = JSONObject(String(decode(segments[0]), Charsets.UTF_8))
-        val claims = JSONObject(String(decode(segments[1]), Charsets.UTF_8))
-        require(header.getString("alg") == "ES256")
-        require(header.getString("typ") == "JWT")
-        require(header.getString("kid") == expectedKeyId)
-
-        val jwk = JSONObject(issuerPublicJwk)
-        require(jwk.getString("kty") == "EC" && jwk.getString("crv") == "P-256")
-        require(!jwk.has("d")) { "Public JWK tidak boleh memuat private component." }
-        val point = ECPoint(
-            BigInteger(1, decode(jwk.getString("x"))),
-            BigInteger(1, decode(jwk.getString("y")))
-        )
-        val parameters = AlgorithmParameters.getInstance("EC").apply {
-            init(ECGenParameterSpec("secp256r1"))
-        }.getParameterSpec(ECParameterSpec::class.java)
-        val publicKey = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(point, parameters))
-        val input = segments[0] + "." + segments[1]
-        val verifier = Signature.getInstance("SHA256withECDSA").apply {
-            initVerify(publicKey)
-            update(input.toByteArray(Charsets.US_ASCII))
-        }
-        require(verifier.verify(rawSignatureToDer(decode(segments[2]))))
-
-        val now = System.currentTimeMillis() / 1000
-        val issuedAt = claims.getLong("iat")
-        val expiresAt = claims.getLong("exp")
-        require(claims.getString("iss") == "https://berkahtigaputeri.co.id")
-        require(claims.getString("sub") == expectedDeviceId)
-        require(claims.getString("installation_id") == expectedInstallationId)
-        require(claims.getString("merchant_id") == expectedMerchantId)
-        require(claims.getString("store_id") == expectedStoreId)
-        require(claims.getString("device_role") == expectedRole)
-        require(claims.getString("device_key_sha256") == expectedKeyFingerprint)
-        require(claims.getInt("protocol_version") == 1)
-        require(issuedAt <= now + 120 && expiresAt > now && expiresAt - issuedAt <= 31L * 24 * 60 * 60)
-        true
-    }.getOrDefault(false)
-
-    private fun decode(value: String): ByteArray =
-        Base64.decode(value, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-
-    private fun rawSignatureToDer(raw: ByteArray): ByteArray {
-        require(raw.size == 64)
-        fun integerPart(source: ByteArray): ByteArray {
-            var offset = 0
-            while (offset < source.lastIndex && source[offset] == 0.toByte()) offset++
-            val value = source.copyOfRange(offset, source.size)
-            val prefix = if ((value[0].toInt() and 0x80) != 0) byteArrayOf(0) else byteArrayOf()
-            val body = prefix + value
-            return byteArrayOf(0x02, body.size.toByte()) + body
-        }
-        val r = integerPart(raw.copyOfRange(0, 32))
-        val s = integerPart(raw.copyOfRange(32, 64))
-        val content = r + s
-        return byteArrayOf(0x30, content.size.toByte()) + content
     }
 }
