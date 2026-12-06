@@ -150,7 +150,7 @@ class DeviceSignedTokenVerifierTest {
         assertNull(verifyCredential(forged, issuer))
         assertNull(verifyCredential(token, issuer, store = "foreign-store"))
         assertNull(verifyCredential(token, issuer, role = "INVENTORY_AUTHORITY"))
-        assertNull(verifyCredential(token, issuer, key = "forged-key"))
+        assertNull(verifyCredential(token, issuer, key = "b".repeat(64)))
         assertNull(verifyCredential(token, issuer, device = "other-device"))
         assertNull(verifyCredential(token + "x", issuer))
     }
@@ -255,7 +255,7 @@ class DeviceSignedTokenVerifierTest {
     @Test
     fun cachedCredentialRejectsPrivateIssuerKeyAndMalformedFingerprint() {
         val issuer = issuer()
-        val token = signJws(issuer, "JWT", credentialClaims(key = "b".repeat(64)))
+        val token = signJws(issuer, "JWT", credentialClaims(key = "bad-fingerprint"))
         assertNull(DeviceSignedTokenVerifier.verifyCachedCredential(
             token, issuer.publicJwk, "issuer-test-1"
         ))
