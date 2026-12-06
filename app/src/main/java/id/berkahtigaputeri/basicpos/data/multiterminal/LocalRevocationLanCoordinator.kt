@@ -1,0 +1,669 @@
+package id.berkahtigaputeri.basicpos.data.multiterminal
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NsdManager
+import android.net.NsdServiceInfo
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Base64
+import android.util.Log
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustPolicy
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustReceipt
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.SocketTimeoutException
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.Principal
+import java.security.SecureRandom
+import java.security.interfaces.ECPublicKey
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import javax.net.ssl.KeyManager
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLEngine
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLServerSocket
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.X509ExtendedKeyManager
+import javax.net.ssl.X509KeyManager
+import javax.net.ssl.X509TrustManager
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+/**
+ * Foreground-only same-Wi-Fi trust snapshot distribution.
+ *
+ * NSD is a locator only. Every connection is mutually authenticated with the terminal's
+ * Android-Keystore P-256 key and pinned against the last issuer-signed same-store roster.
+ * The website remains the issuer; this component cannot create or extend a trust snapshot.
+ */
+class LocalRevocationLanCoordinator(
+    context: Context,
+    private val enrollmentManager: DeviceEnrollmentManager,
+    private val replayRepository: DeviceCommandReplayRepository
+) : AutoCloseable {
+    private val appContext = context.applicationContext
+    private val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
+    private val nsd = appContext.getSystemService(NsdManager::class.java)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val networkMutex = Mutex()
+    private val resolvedPeers = ConcurrentHashMap<String, NsdServiceInfo>()
+    private val lastSentSnapshotByPeer = ConcurrentHashMap<String, String>()
+    private val stateLock = Any()
+
+    @Volatile private var started = false
+    @Volatile private var currentIdentity: LocalTransportIdentity? = null
+    @Volatile private var currentNetworkKey: String? = null
+    @Volatile private var serverSocket: SSLServerSocket? = null
+    @Volatile private var acceptJob: Job? = null
+    @Volatile private var pollJob: Job? = null
+    @Volatile private var registrationListener: NsdManager.RegistrationListener? = null
+    @Volatile private var discoveryListener: NsdManager.DiscoveryListener? = null
+    @Volatile private var actualServiceName: String? = null
+
+    private val serviceName = "BerkahPOS-LAN-" + UUID.randomUUID().toString().take(8)
+
+    /** Called by the visible POS screen lifecycle only; this is not a background service. */
+    fun start() {
+        synchronized(stateLock) {
+            if (started) return
+            started = true
+        }
+        scope.launch {
+            try {
+                enrollmentManager.restoreDurableTrustSnapshot()
+                runCatching { enrollmentManager.refreshStatus() }
+                refreshIdentityAndNetwork()
+                pollJob = launch {
+                    while (isActive && started) {
+                        delay(POLL_INTERVAL_MILLIS)
+                        try {
+                            enrollmentManager.refreshStatus()
+                            refreshIdentityAndNetwork()
+                            broadcastLatestSnapshot()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            Log.w(TAG, "Foreground trust refresh failed; current lease remains fail-closed.", error)
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Local trust distribution could not start.", error)
+            }
+        }
+    }
+
+    fun stop() {
+        synchronized(stateLock) {
+            if (!started) return
+            started = false
+        }
+        pollJob?.cancel()
+        pollJob = null
+        scope.launch {
+            stopNetworkServices()
+            currentIdentity = null
+        }
+    }
+
+    override fun close() {
+        stop()
+        scope.cancel()
+    }
+
+    private suspend fun refreshIdentityAndNetwork() {
+        val identity = enrollmentManager.localTransportIdentity()
+        currentIdentity = identity
+        if (identity == null) {
+            stopNetworkServices()
+            return
+        }
+        val binding = activeWifiBinding()
+        if (binding == null) {
+            stopNetworkServices()
+            return
+        }
+        if (serverSocket == null || currentNetworkKey != binding.networkKey) {
+            networkMutex.withLock {
+                if (serverSocket == null || currentNetworkKey != binding.networkKey) {
+                    stopNetworkServicesLocked()
+                    startNetworkServicesLocked(binding, identity)
+                }
+            }
+        }
+    }
+
+    private suspend fun broadcastLatestSnapshot() {
+        val identity = currentIdentity ?: return
+        if (identity.role != "INVENTORY_AUTHORITY") return
+        if (!isFreshForCommand(identity)) return
+        val services = resolvedPeers.values.toList()
+        for (service in services) {
+            if (!started) return
+            runCatching { pushSnapshotToPeer(service, identity) }
+                .onFailure { Log.w(TAG, "A trusted LAN peer did not accept the current snapshot.", it) }
+        }
+    }
+
+    private fun isFreshForCommand(identity: LocalTransportIdentity): Boolean =
+        DeviceTrustPolicy.freshness(
+            DeviceTrustReceipt(identity.trustSnapshot, identity.receivedElapsedRealtimeMillis),
+            SystemClock.elapsedRealtime()
+        ) == id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustFreshness.FRESH
+
+    private data class WifiBinding(
+        val network: Network,
+        val address: InetAddress,
+        val networkKey: String
+    )
+
+    @SuppressLint("MissingPermission")
+    private fun activeWifiBinding(): WifiBinding? {
+        val network = connectivity.activeNetwork ?: return null
+        val capabilities = connectivity.getNetworkCapabilities(network) ?: return null
+        if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null
+        val properties = connectivity.getLinkProperties(network) ?: return null
+        val address = properties.linkAddresses
+            .map { it.address }
+            .filterIsInstance<Inet4Address>()
+            .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+            ?: return null
+        return WifiBinding(
+            network = network,
+            address = address,
+            networkKey = network.toString() + "|" + address.hostAddress
+        )
+    }
+
+    private suspend fun startNetworkServicesLocked(
+        binding: WifiBinding,
+        identity: LocalTransportIdentity
+    ) {
+        val sslContext = createSslContext(identity)
+        val server = sslContext.serverSocketFactory.createServerSocket() as SSLServerSocket
+        server.reuseAddress = true
+        server.needClientAuth = true
+        server.enabledProtocols = supportedTlsProtocols(server.supportedProtocols)
+        server.bind(InetSocketAddress(binding.address, 0), SERVER_BACKLOG)
+        server.soTimeout = ACCEPT_POLL_TIMEOUT_MS
+        serverSocket = server
+        currentNetworkKey = binding.networkKey
+
+        acceptJob = scope.launch {
+            while (isActive && started && serverSocket === server) {
+                try {
+                    val accepted = server.accept() as SSLSocket
+                    launch { handleInboundConnection(accepted) }
+                } catch (_: SocketTimeoutException) {
+                    // Re-check lifecycle and socket identity after a bounded accept wait.
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    if (started && serverSocket === server) {
+                        Log.w(TAG, "Local TLS listener encountered a connection error.", error)
+                    }
+                    break
+                }
+            }
+        }
+
+        withContext(Dispatchers.Main.immediate) {
+            registerService(server.localPort)
+            startDiscovery()
+        }
+        Log.i(TAG, "Foreground LAN trust listener ready on Wi-Fi.")
+    }
+
+    private suspend fun stopNetworkServices() {
+        networkMutex.withLock { stopNetworkServicesLocked() }
+    }
+
+    private suspend fun stopNetworkServicesLocked() {
+        val oldServer = serverSocket
+        serverSocket = null
+        currentNetworkKey = null
+        acceptJob?.cancel()
+        acceptJob = null
+        runCatching { oldServer?.close() }
+        withContext(Dispatchers.Main.immediate) {
+            discoveryListener?.let { listener ->
+                runCatching { nsd.stopServiceDiscovery(listener) }
+            }
+            discoveryListener = null
+            registrationListener?.let { listener ->
+                runCatching { nsd.unregisterService(listener) }
+            }
+            registrationListener = null
+            actualServiceName = null
+        }
+        resolvedPeers.clear()
+        lastSentSnapshotByPeer.clear()
+    }
+
+    private fun registerService(port: Int) {
+        if (registrationListener != null) return
+        val info = NsdServiceInfo().apply {
+            serviceName = this@LocalRevocationLanCoordinator.serviceName
+            serviceType = SERVICE_TYPE
+            this.port = port
+            setAttribute("v", PROTOCOL_VERSION.toString())
+            setAttribute("purpose", "trust-refresh")
+        }
+        val listener = object : NsdManager.RegistrationListener {
+            override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {
+                actualServiceName = serviceInfo.serviceName
+            }
+
+            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                registrationListener = null
+                Log.w(TAG, "Local DNS-SD registration failed: $errorCode")
+            }
+
+            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {
+                registrationListener = null
+            }
+
+            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                Log.w(TAG, "Local DNS-SD unregistration failed: $errorCode")
+            }
+        }
+        registrationListener = listener
+        nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
+    }
+
+    private fun startDiscovery() {
+        if (discoveryListener != null) return
+        val listener = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(serviceType: String) = Unit
+
+            override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                if (serviceInfo.serviceType != SERVICE_TYPE ||
+                    serviceInfo.serviceName == actualServiceName
+                ) return
+                runCatching {
+                    nsd.resolveService(serviceInfo, object : NsdManager.ResolveListener {
+                        override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
+                            Log.w(TAG, "A LAN service locator could not be resolved: $errorCode")
+                        }
+
+                        override fun onServiceResolved(info: NsdServiceInfo) {
+                            val host = info.host
+                            if (host != null && info.port in 1..65535) {
+                                resolvedPeers[info.serviceName] = info
+                                val identity = currentIdentity
+                                if (identity?.role == "INVENTORY_AUTHORITY") {
+                                    scope.launch {
+                                        runCatching { pushSnapshotToPeer(info, identity) }
+                                            .onFailure { Log.w(TAG, "Newly discovered peer did not accept the trust snapshot.", it) }
+                                    }
+                                }
+                            }
+                        }
+                    })
+                }.onFailure { Log.w(TAG, "DNS-SD peer resolution was rejected.", it) }
+            }
+
+            override fun onServiceLost(serviceInfo: NsdServiceInfo) {
+                resolvedPeers.remove(serviceInfo.serviceName)
+            }
+
+            override fun onDiscoveryStopped(serviceType: String) = Unit
+
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                discoveryListener = null
+                Log.w(TAG, "Local DNS-SD discovery could not start: $errorCode")
+            }
+
+            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
+                Log.w(TAG, "Local DNS-SD discovery could not stop cleanly: $errorCode")
+            }
+        }
+        discoveryListener = listener
+        nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+    }
+
+    private suspend fun pushSnapshotToPeer(
+        service: NsdServiceInfo,
+        identity: LocalTransportIdentity
+    ) {
+        if (!started || identity.role != "INVENTORY_AUTHORITY" || !isFreshForCommand(identity)) return
+        val network = connectivity.activeNetwork ?: return
+        val capabilities = connectivity.getNetworkCapabilities(network) ?: return
+        if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return
+        val host = service.host ?: return
+        val peerPort = service.port.takeIf { it in 1..65535 } ?: return
+        val sslContext = createSslContext(identity)
+        val rawSocket = network.socketFactory.createSocket()
+        rawSocket.connect(InetSocketAddress(host, peerPort), CONNECT_TIMEOUT_MS)
+        val sslSocket = sslContext.socketFactory.createSocket(
+            rawSocket,
+            host.hostAddress ?: host.hostName,
+            peerPort,
+            true
+        ) as SSLSocket
+        sslSocket.use { socket ->
+            socket.soTimeout = READ_TIMEOUT_MS
+            socket.enabledProtocols = supportedTlsProtocols(socket.supportedProtocols)
+            socket.startHandshake()
+            val peer = identifyPeer(identity, socket.session.peerCertificates)
+                ?: throw SecurityException("TLS peer certificate is not in the signed same-store roster.")
+            if (peer.status != "APPROVED" || peer.role != "POS_REPLICA" ||
+                peer.deviceId == identity.deviceId
+            ) return
+
+            val trustedNow = trustedServerNow(identity)
+            val expiry = minOf(
+                identity.trustSnapshot.expiresAtEpochSeconds,
+                trustedNow + MAX_MESSAGE_VALIDITY_SECONDS
+            )
+            if (expiry <= trustedNow) return
+
+            val sequence = replayRepository.allocateOutboundSequence(
+                merchantId = identity.merchantId,
+                storeId = identity.storeId,
+                localDeviceId = identity.deviceId,
+                peerDeviceId = peer.deviceId,
+                authorityEpoch = identity.trustSnapshot.authorityEpoch,
+                nowEpochMillis = System.currentTimeMillis()
+            )
+            val nonce = UUID.randomUUID().toString().replace("-", "")
+            val messageId = UUID.randomUUID().toString()
+            val jws = identity.trustSnapshotJws
+            val requestHash = sha256Hex(jws)
+            val frame = JSONObject()
+                .put("messageId", messageId)
+                .put("type", "TRUST_SNAPSHOT")
+                .put("protocolVersion", PROTOCOL_VERSION)
+                .put("merchantId", identity.merchantId)
+                .put("storeId", identity.storeId)
+                .put("senderDeviceId", identity.deviceId)
+                .put("senderInstallationId", identity.installationId)
+                .put("senderKeyFingerprint", identity.keyFingerprintBase64Url)
+                .put("recipientDeviceId", peer.deviceId)
+                .put("authorityEpoch", identity.trustSnapshot.authorityEpoch)
+                .put("sequenceNumber", sequence)
+                .put("nonce", nonce)
+                .put("idempotencyKey", identity.trustSnapshot.snapshotId)
+                .put("requestSha256", requestHash)
+                .put("expiresAtEpochSeconds", expiry)
+                .put("trustSnapshotJws", jws)
+            writeFrame(socket, frame.toString())
+            val ack = JSONObject(readFrame(socket))
+            if (!ack.optBoolean("ok", false) ||
+                ack.optString("messageId") != messageId ||
+                ack.optString("snapshotId") != identity.trustSnapshot.snapshotId
+            ) throw SecurityException("LAN peer did not durably acknowledge the trust snapshot.")
+            lastSentSnapshotByPeer[peer.deviceId] = identity.trustSnapshot.snapshotId
+        }
+    }
+
+    private suspend fun handleInboundConnection(socket: SSLSocket) {
+        socket.use { secureSocket ->
+            try {
+                secureSocket.soTimeout = READ_TIMEOUT_MS
+                secureSocket.enabledProtocols = supportedTlsProtocols(secureSocket.supportedProtocols)
+                secureSocket.startHandshake()
+                val identity = currentIdentity ?: throw SecurityException("Local terminal identity is unavailable.")
+                val peer = identifyPeer(identity, secureSocket.session.peerCertificates)
+                    ?: throw SecurityException("TLS peer certificate is not in the signed same-store roster.")
+                val frame = JSONObject(readFrame(secureSocket))
+                val messageId = frame.getString("messageId")
+                val snapshotJws = frame.getString("trustSnapshotJws")
+                val senderId = frame.getString("senderDeviceId")
+                val senderInstallationId = frame.getString("senderInstallationId")
+                val senderFingerprint = frame.getString("senderKeyFingerprint")
+                val recipientId = frame.getString("recipientDeviceId")
+                require(frame.getString("type") == "TRUST_SNAPSHOT")
+                require(frame.getInt("protocolVersion") == PROTOCOL_VERSION)
+                require(frame.getString("merchantId") == identity.merchantId)
+                require(frame.getString("storeId") == identity.storeId)
+                require(senderId == peer.deviceId)
+                require(senderInstallationId == peer.installationId)
+                require(senderFingerprint == peer.keyFingerprint)
+                require(recipientId == identity.deviceId)
+                require(frame.getString("idempotencyKey").isNotBlank())
+                require(frame.getString("requestSha256") == sha256Hex(snapshotJws))
+                val result = enrollmentManager.acceptRelayedTrustSnapshot(
+                    senderDeviceId = senderId,
+                    senderInstallationId = senderInstallationId,
+                    senderKeyFingerprint = senderFingerprint,
+                    signedJws = snapshotJws,
+                    messageId = messageId,
+                    sequenceNumber = frame.getLong("sequenceNumber"),
+                    nonce = frame.getString("nonce"),
+                    expiresAtEpochSeconds = frame.getLong("expiresAtEpochSeconds")
+                )
+                val accepted = result.decision in setOf(
+                    DurableReplayDecision.ACCEPTED,
+                    DurableReplayDecision.DUPLICATE
+                )
+                val ack = JSONObject()
+                    .put("ok", accepted)
+                    .put("messageId", messageId)
+                    .put("resultCode", result.storedResultCode ?: result.decision.name)
+                    .put("snapshotId", frame.getString("idempotencyKey"))
+                writeFrame(secureSocket, ack.toString())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "A LAN trust message was rejected before durable acknowledgement.", error)
+                runCatching {
+                    writeFrame(
+                        secureSocket,
+                        JSONObject().put("ok", false).put("error", "TRUST_MESSAGE_REJECTED").toString()
+                    )
+                }
+            }
+        }
+    }
+
+    private fun identifyPeer(
+        identity: LocalTransportIdentity,
+        certificates: Array<java.security.cert.Certificate>
+    ): id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustEntry? {
+        val leaf = certificates.firstOrNull() as? X509Certificate ?: return null
+        val publicKey = leaf.publicKey
+        if (publicKey !is ECPublicKey || publicKey.params.curve.field.fieldSize != 256) return null
+        val fingerprint = sha256Base64Url(publicKey.encoded)
+        val peer = identity.trustSnapshot.entries.singleOrNull {
+            it.keyFingerprint == fingerprint && it.deviceId != identity.deviceId
+        } ?: return null
+        val receipt = DeviceTrustReceipt(identity.trustSnapshot, identity.receivedElapsedRealtimeMillis)
+        return peer.takeIf {
+            DeviceTrustPolicy.isTrustedTransportPeer(
+                receipt = receipt,
+                peerDeviceId = it.deviceId,
+                peerInstallationId = it.installationId,
+                peerFingerprint = fingerprint,
+                nowElapsedRealtimeMillis = SystemClock.elapsedRealtime()
+            )
+        }
+    }
+
+    private fun createSslContext(identity: LocalTransportIdentity): SSLContext {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        require(keyStore.containsAlias(identity.keyAlias)) {
+            "Registered terminal key alias is missing from Android Keystore."
+        }
+        val keyManagerFactory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
+        keyManagerFactory.init(keyStore, null)
+        val delegate = keyManagerFactory.keyManagers.filterIsInstance<X509KeyManager>().firstOrNull()
+            ?: throw IllegalStateException("Android Keystore did not provide an X.509 key manager.")
+        val keyManager = SingleAliasKeyManager(delegate, identity.keyAlias)
+        val trustManager = PeerRosterTrustManager { currentIdentity }
+        return SSLContext.getInstance("TLS").apply {
+            init(
+                arrayOf<KeyManager>(keyManager),
+                arrayOf(trustManager),
+                SecureRandom()
+            )
+        }
+    }
+
+    private inner class PeerRosterTrustManager(
+        private val identityProvider: () -> LocalTransportIdentity?
+    ) : X509TrustManager {
+        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
+            verifyPinnedPeer(chain)
+
+        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) =
+            verifyPinnedPeer(chain)
+
+        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+
+        private fun verifyPinnedPeer(chain: Array<X509Certificate>) {
+            if (chain.isEmpty()) throw CertificateException("Peer certificate chain is empty.")
+            val leaf = chain[0]
+            val publicKey = leaf.publicKey
+            if (publicKey !is ECPublicKey || publicKey.params.curve.field.fieldSize != 256) {
+                throw CertificateException("Peer key is not P-256 EC.")
+            }
+            val fingerprint = sha256Base64Url(publicKey.encoded)
+            val identity = identityProvider()
+                ?: throw CertificateException("Local trust roster is unavailable.")
+            val entry = identity.trustSnapshot.entries.singleOrNull {
+                it.keyFingerprint == fingerprint && it.deviceId != identity.deviceId
+            } ?: throw CertificateException("Peer key fingerprint is not trusted.")
+            val receipt = DeviceTrustReceipt(identity.trustSnapshot, identity.receivedElapsedRealtimeMillis)
+            if (!DeviceTrustPolicy.isTrustedTransportPeer(
+                    receipt,
+                    entry.deviceId,
+                    entry.installationId,
+                    fingerprint,
+                    SystemClock.elapsedRealtime()
+                )
+            ) {
+                throw CertificateException("Peer is not in the current bounded same-store trust anchor.")
+            }
+        }
+    }
+
+    private class SingleAliasKeyManager(
+        private val delegate: X509KeyManager,
+        private val alias: String
+    ) : X509ExtendedKeyManager() {
+        override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?): Array<String>? =
+            if (available(keyType)) arrayOf(alias) else null
+
+        override fun chooseClientAlias(
+            keyType: Array<out String>?,
+            issuers: Array<out Principal>?,
+            socket: Socket?
+        ): String? = if (keyType?.any(::available) == true) alias else null
+
+        override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?): Array<String>? =
+            if (available(keyType)) arrayOf(alias) else null
+
+        override fun chooseServerAlias(
+            keyType: String?,
+            issuers: Array<out Principal>?,
+            socket: Socket?
+        ): String? = if (available(keyType)) alias else null
+
+        override fun chooseEngineClientAlias(
+            keyType: Array<out String>?,
+            issuers: Array<out Principal>?,
+            engine: SSLEngine?
+        ): String? = if (keyType?.any(::available) == true) alias else null
+
+        override fun chooseEngineServerAlias(
+            keyType: String?,
+            issuers: Array<out Principal>?,
+            engine: SSLEngine?
+        ): String? = if (available(keyType)) alias else null
+
+        override fun getCertificateChain(alias: String?): Array<X509Certificate>? =
+            if (alias == this.alias) delegate.getCertificateChain(alias) else null
+
+        override fun getPrivateKey(alias: String?) =
+            if (alias == this.alias) delegate.getPrivateKey(alias) else null
+
+        private fun available(keyType: String?): Boolean =
+            !keyType.isNullOrBlank() &&
+                (keyType.contains("EC", ignoreCase = true) || keyType.contains("ECDSA", ignoreCase = true)) &&
+                delegate.getCertificateChain(alias)?.isNotEmpty() == true &&
+                delegate.getPrivateKey(alias) != null
+    }
+
+    private fun supportedTlsProtocols(supported: Array<String>): Array<String> {
+        val result = listOf("TLSv1.3", "TLSv1.2").filter { it in supported }
+        if (result.isEmpty()) throw IllegalStateException("No supported TLS protocol is available.")
+        return result.toTypedArray()
+    }
+
+    private fun trustedServerNow(identity: LocalTransportIdentity): Long =
+        identity.trustSnapshot.issuedAtEpochSeconds +
+            ((SystemClock.elapsedRealtime() - identity.receivedElapsedRealtimeMillis).coerceAtLeast(0L) / 1000L)
+
+    private fun writeFrame(socket: Socket, value: String) {
+        val bytes = value.toByteArray(Charsets.UTF_8)
+        require(bytes.size in 1..MAX_FRAME_BYTES) { "LAN frame exceeds the protocol limit." }
+        DataOutputStream(socket.getOutputStream()).apply {
+            writeInt(bytes.size)
+            write(bytes)
+            flush()
+        }
+    }
+
+    private fun readFrame(socket: Socket): String {
+        val input = DataInputStream(socket.getInputStream())
+        val size = input.readInt()
+        if (size !in 1..MAX_FRAME_BYTES) throw SecurityException("LAN frame length is invalid.")
+        val bytes = ByteArray(size)
+        input.readFully(bytes)
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    private fun sha256Hex(value: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    private fun sha256Base64Url(value: ByteArray): String =
+        Base64.encodeToString(
+            MessageDigest.getInstance("SHA-256").digest(value),
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        )
+
+    companion object {
+        private const val TAG = "BerkahPosLAN"
+        private const val SERVICE_TYPE = "_berkahpos._tcp."
+        private const val PROTOCOL_VERSION = 1
+        private const val SERVER_BACKLOG = 8
+        private const val ACCEPT_POLL_TIMEOUT_MS = 1_000
+        private const val CONNECT_TIMEOUT_MS = 3_000
+        private const val READ_TIMEOUT_MS = 4_000
+        private const val MAX_FRAME_BYTES = 64 * 1024
+        private const val MAX_MESSAGE_VALIDITY_SECONDS = 120L
+        private const val POLL_INTERVAL_MILLIS = 60_000L
+    }
+}
