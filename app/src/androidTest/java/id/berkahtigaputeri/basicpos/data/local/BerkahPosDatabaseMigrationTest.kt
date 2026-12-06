@@ -38,6 +38,16 @@ class BerkahPosDatabaseMigrationTest {
         try {
             val migrated = room.openHelper.writableDatabase
 
+            assertEquals(7, migrated.version)
+            assertTrue("Room v7 must create the durable trust snapshot table.", tableExists(migrated, "device_trust_snapshots"))
+            assertTrue("Room v7 must create the durable command sequence table.", tableExists(migrated, "device_command_sequences"))
+            assertTrue("Room v7 must create the durable command inbox table.", tableExists(migrated, "device_command_inbox"))
+            assertTrue(
+                "Room v7 must enforce unique per-peer sequence numbers.",
+                "index_device_command_inbox_merchantId_storeId_senderDeviceId_recipientDeviceId_authorityEpoch_sequenceNumber" in
+                    indexNames(migrated, "device_command_inbox")
+            )
+
             val sale = migrated.query(
                 "SELECT transactionNumber, totalRupiah, storeNameSnapshot " +
                     "FROM sales_transactions WHERE id = 30"
@@ -252,13 +262,14 @@ class BerkahPosDatabaseMigrationTest {
             .addMigrations(
                 BerkahPosDatabase.MIGRATION_3_4,
                 BerkahPosDatabase.MIGRATION_4_5,
-                BerkahPosDatabase.MIGRATION_5_6
+                BerkahPosDatabase.MIGRATION_5_6,
+                BerkahPosDatabase.MIGRATION_6_7
             )
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = room.openHelper.writableDatabase
-            assertEquals(6, migrated.version)
+            assertEquals(7, migrated.version)
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM sales_transactions"))
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM transaction_items"))
             assertEquals(25_000L, scalarLong(
@@ -432,7 +443,7 @@ class BerkahPosDatabaseMigrationTest {
             .build()
         try {
             val migrated = migratedRoom.openHelper.writableDatabase
-            assertEquals(6, migrated.version)
+            assertEquals(7, migrated.version)
             val dao = migratedRoom.posDao()
             val retainedProduct = dao.getProductById(productId)
             assertEquals(4_000L, retainedProduct?.inventoryValueRupiah)
@@ -461,7 +472,8 @@ class BerkahPosDatabaseMigrationTest {
                 BerkahPosDatabase.MIGRATION_2_3,
                 BerkahPosDatabase.MIGRATION_3_4,
                 BerkahPosDatabase.MIGRATION_4_5,
-                BerkahPosDatabase.MIGRATION_5_6
+                BerkahPosDatabase.MIGRATION_5_6,
+                BerkahPosDatabase.MIGRATION_6_7
             )
             .allowMainThreadQueries()
             .build()
