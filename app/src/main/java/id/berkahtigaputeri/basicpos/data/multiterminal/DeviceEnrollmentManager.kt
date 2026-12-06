@@ -492,7 +492,7 @@ class DeviceEnrollmentManager(
             replayRepository.loadTrustSnapshot(merchantId, storeId)
         } catch (error: Exception) {
             clearCachedTrustAndCredential()
-            Log.e(TAG, "Durable trust snapshot could not be read from Room; cached authorization was cleared.", error)
+            Log.e("DeviceEnrollmentManager", "Durable trust snapshot could not be read from Room; cached authorization was cleared.", error)
             return@withContext false
         }
         if (stored == null) {
