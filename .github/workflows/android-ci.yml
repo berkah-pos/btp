@@ -708,7 +708,7 @@ jobs:
   # the PR build succeeds. It never executes code from the downloaded artifact.
   commit-room-v7-schema:
     name: Commit authentic Room v7 schema for Phase 08
-    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/ocde-phase-08-lan-revocation-room-replay' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/ocde-phase-08-lan-revocation-room-replay' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository }}
     needs: quality
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -756,8 +756,10 @@ jobs:
           # The job-level pull_request condition already requires github.event.pull_request.head.repo.full_name
           # to equal github.repository. The workflow-run API may omit head.repo in its pull_requests projection,
           # so do not treat an absent projection field as evidence of a fork.
-          if base.get("ref") != "main" or base.get("repo", {}).get("full_name") != os.environ["GITHUB_REPOSITORY"]:
-              raise SystemExit("Room v7 PR base repository/branch mismatch")
+          # The workflow-run API exposes a partial pull_requests projection; repository ownership and
+          # target-branch checks are enforced from the original pull_request event in the job condition.
+          if base.get("ref") != "main":
+              raise SystemExit("Room v7 PR base branch mismatch")
           name = f"berkah-pos-debug-{run['run_number']}"
           matches = [a for a in artifacts if a.get("name") == name]
           if len(matches) != 1:
