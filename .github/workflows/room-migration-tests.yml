@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/ocde-phase-08-2-owner-approved-issuance-rotation
+      - feat/ocde-phase-08-3-signed-revocation-lan
     paths:
       - "app/src/main/java/id/berkahtigaputeri/basicpos/data/multiterminal/**"
       - "app/src/androidTest/**"
@@ -11,6 +12,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/ocde-phase-08-2-owner-approved-issuance-rotation
     paths:
       - "app/src/main/java/id/berkahtigaputeri/basicpos/data/multiterminal/**"
       - "app/src/main/java/id/berkahtigaputeri/basicpos/data/local/**"
