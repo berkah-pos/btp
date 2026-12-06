@@ -377,7 +377,8 @@ class LocalRevocationLanCoordinator(
             val peer = identifyPeer(identity, socket.session.peerCertificates)
                 ?: throw SecurityException("TLS peer certificate is not in the signed same-store roster.")
             if (peer.status != "APPROVED" || peer.role != "POS_REPLICA" ||
-                peer.deviceId == identity.deviceId
+                peer.deviceId == identity.deviceId ||
+                lastSentSnapshotByPeer[peer.deviceId] == identity.trustSnapshot.snapshotId
             ) return
 
             val trustedNow = trustedServerNow(identity)
@@ -450,6 +451,7 @@ class LocalRevocationLanCoordinator(
                 require(senderInstallationId == peer.installationId)
                 require(senderFingerprint == peer.keyFingerprint)
                 require(recipientId == identity.deviceId)
+                require(messageId.matches(Regex("[A-Fa-f0-9-]{36}")))
                 require(frame.getString("idempotencyKey").isNotBlank())
                 require(frame.getString("requestSha256") == sha256Hex(snapshotJws))
                 val result = enrollmentManager.acceptRelayedTrustSnapshot(
@@ -457,6 +459,8 @@ class LocalRevocationLanCoordinator(
                     senderInstallationId = senderInstallationId,
                     senderKeyFingerprint = senderFingerprint,
                     signedJws = snapshotJws,
+                    expectedSnapshotId = frame.getString("idempotencyKey"),
+                    expectedAuthorityEpoch = frame.getLong("authorityEpoch"),
                     messageId = messageId,
                     sequenceNumber = frame.getLong("sequenceNumber"),
                     nonce = frame.getString("nonce"),
