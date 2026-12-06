@@ -1,6 +1,5 @@
 package id.berkahtigaputeri.basicpos.data.multiterminal
 
-import android.util.Base64
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustPolicy
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustReceipt
 import java.net.Socket
@@ -65,7 +64,7 @@ internal object DeviceLanTlsContextFactory {
             if (publicKey !is ECPublicKey || publicKey.params.curve.field.fieldSize != 256) {
                 throw CertificateException("Peer key is not P-256 EC.")
             }
-            val fingerprint = sha256Base64Url(publicKey.encoded)
+            val fingerprint = sha256Hex(publicKey.encoded)
             val identity = identityProvider()
                 ?: throw CertificateException("Local trust roster is unavailable.")
             val entry = identity.trustSnapshot.entries.singleOrNull {
@@ -135,9 +134,7 @@ internal object DeviceLanTlsContextFactory {
                 delegate.getPrivateKey(alias) != null
     }
 
-    private fun sha256Base64Url(value: ByteArray): String =
-        Base64.encodeToString(
-            MessageDigest.getInstance("SHA-256").digest(value),
-            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
-        )
+    private fun sha256Hex(value: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(value)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }
