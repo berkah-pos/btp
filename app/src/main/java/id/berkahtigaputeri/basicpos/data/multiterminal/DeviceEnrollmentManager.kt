@@ -748,13 +748,8 @@ class DeviceEnrollmentManager(context: Context) {
         private fun encodeBase64Url(value: ByteArray): String =
             Base64.encodeToString(value, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
 
-        private fun decodeBase64Url(value: String): ByteArray =
-            Base64.decode(value, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-
         private fun sha256Base64Url(value: String): String =
             encodeBase64Url(MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)))
 
-        private fun sha256Base64Url(value: ByteArray): String =
-            encodeBase64Url(MessageDigest.getInstance("SHA-256").digest(value))
     }
 }
