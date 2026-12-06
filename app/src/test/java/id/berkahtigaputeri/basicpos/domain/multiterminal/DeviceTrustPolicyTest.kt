@@ -37,6 +37,7 @@ class DeviceTrustPolicyTest {
     ) = DeviceTrustSnapshot(
         issuer = DeviceTrustPolicy.EXPECTED_ISSUER,
         audience = DeviceTrustPolicy.SNAPSHOT_AUDIENCE,
+        snapshotId = "trust-snapshot-${version}-${epoch}",
         merchantId = "merchant-0001",
         storeId = "store-000001",
         requesterDeviceId = replica.deviceId,
@@ -215,19 +216,19 @@ class DeviceTrustPolicyTest {
         val newer = snapshot(version = 13, entries = listOf(authority, replica))
         val current = receipt(prior, 20_000L)
         assertNotNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, newer, authority.deviceId, 20_100L
+            current, newer, authority.deviceId, authority.installationId, authority.keyFingerprint, 20_100L
         ))
         assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, newer, replica.deviceId, 20_100L
+            current, newer, replica.deviceId, replica.installationId, replica.keyFingerprint, 20_100L
         ))
         assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, newer, "unknown-device", 20_100L
+            current, newer, "unknown-device", "unknown-installation", "unknown-fingerprint", 20_100L
         ))
         assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, newer.copy(storeId = "foreign-store"), authority.deviceId, 20_100L
+            current, newer.copy(storeId = "foreign-store"), authority.deviceId, authority.installationId, authority.keyFingerprint, 20_100L
         ))
         assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, prior.copy(trustVersion = 11), authority.deviceId, 20_100L
+            current, prior.copy(trustVersion = 11, snapshotId = "older-snapshot"), authority.deviceId, authority.installationId, authority.keyFingerprint, 20_100L
         ))
     }
 
