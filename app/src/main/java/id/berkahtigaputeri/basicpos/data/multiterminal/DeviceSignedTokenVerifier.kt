@@ -3,6 +3,7 @@ package id.berkahtigaputeri.basicpos.data.multiterminal
 import android.util.Base64
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCredentialClaims
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustEntry
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceRevocationStatement
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustPolicy
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustSnapshot
 import org.json.JSONObject
@@ -173,6 +174,68 @@ internal object DeviceSignedTokenVerifier {
                 )
             }
         }
+        val revocationVersion = claims.getLong("revocation_version")
+        require(revocationVersion >= 0)
+        require(revocationVersion == claims.getLong("trust_version"))
+        val statementsJson = claims.getJSONArray("revocation_statements")
+        require(statementsJson.length() <= 128)
+        val revocationStatements = buildList {
+            for (index in 0 until statementsJson.length()) {
+                val statementJws = statementsJson.getString(index)
+                val statementClaims = verifiedClaims(
+                    statementJws,
+                    issuerPublicJwk,
+                    expectedKeyId,
+                    "ocde-revocation-statement+jwt"
+                )
+                val statementHeader = JSONObject(
+                    String(decode(statementJws.substringBefore('.')), Charsets.UTF_8)
+                )
+                val statementStatus = statementClaims.getString("revocation_status")
+                val statementReason = statementClaims.getString("reason_code")
+                val effectiveAt = statementClaims.getLong("effective_at")
+                val issuedAt = statementClaims.getLong("iat")
+                val statement = DeviceRevocationStatement(
+                    issuer = statementClaims.getString("iss"),
+                    audience = statementClaims.getString("aud"),
+                    statementId = statementClaims.getString("jti"),
+                    merchantId = statementClaims.getString("merchant_id"),
+                    storeId = statementClaims.getString("store_id"),
+                    deviceId = statementClaims.getString("device_id"),
+                    installationId = statementClaims.getString("installation_id"),
+                    credentialSerial = statementClaims.getString("credential_serial"),
+                    deviceKeyFingerprint = statementClaims.getString("device_key_sha256"),
+                    status = statementStatus,
+                    reasonCode = statementReason,
+                    revocationVersion = statementClaims.getLong("revocation_version"),
+                    authorityEpoch = statementClaims.getLong("authority_epoch"),
+                    credentialAuthorityEpoch = statementClaims.getLong("credential_authority_epoch"),
+                    issuedAtEpochSeconds = issuedAt,
+                    effectiveAtEpochSeconds = effectiveAt,
+                    issuerKeyId = statementHeader.getString("kid")
+                )
+                require(statement.issuer == DeviceTrustPolicy.EXPECTED_ISSUER)
+                require(statement.audience == DeviceTrustPolicy.REVOCATION_AUDIENCE)
+                require(statement.statementId.isNotBlank())
+                require(statement.deviceId.isNotBlank() && statement.installationId.isNotBlank())
+                require(serialPattern.matches(statement.credentialSerial))
+                require(statement.deviceKeyFingerprint.matches(Regex("[A-Za-z0-9_-]{43}")))
+                require(statement.status in setOf("SUSPENDED", "REVOKED"))
+                require(statement.reasonCode == if (statement.status == "REVOKED") {
+                    "OWNER_REVOKED_TERMINAL"
+                } else {
+                    "OWNER_SUSPENDED_TERMINAL"
+                })
+                require(statement.revocationVersion in 1..revocationVersion)
+                require(statement.credentialAuthorityEpoch >= 0)
+                require(statement.issuedAtEpochSeconds == claims.getLong("iat"))
+                require(statement.effectiveAtEpochSeconds <= statement.issuedAtEpochSeconds)
+                require(statementClaims.getLong("nbf") == effectiveAt)
+                require(!statementClaims.has("exp"))
+                require(statementClaims.getInt("protocol_version") == 1)
+                add(statement)
+            }
+        }
         val snapshot = DeviceTrustSnapshot(
             issuer = claims.getString("iss"),
             audience = claims.getString("aud"),
@@ -189,7 +252,9 @@ internal object DeviceSignedTokenVerifier {
             issuedAtEpochSeconds = claims.getLong("iat"),
             notBeforeEpochSeconds = claims.getLong("nbf"),
             expiresAtEpochSeconds = claims.getLong("exp"),
-            entries = entries
+            entries = entries,
+            revocationVersion = revocationVersion,
+            revocationStatements = revocationStatements
         )
         require(claims.getString("aud") == DeviceTrustPolicy.SNAPSHOT_AUDIENCE)
         require(claims.getInt("protocol_version") == 1)
