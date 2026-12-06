@@ -348,6 +348,37 @@ class DeviceEnrollmentManager(context: Context) {
             .apply()
     }
 
+    /**
+     * Must be called by any future local stock-command path immediately before applying a
+     * high-risk command. This deliberately re-reads the Keystore public key to bind the
+     * signed credential to the live installation identity.
+     */
+    suspend fun authorizeHighRiskCommand(requiredCapability: String): DeviceTrustDecision =
+        withContext(Dispatchers.IO) {
+            try {
+                val identity = readIdentity() ?: return@withContext DeviceTrustDecision.CREDENTIAL_MISSING
+                val publicKey = keyStore.getExisting(identity.keyAlias)
+                val fingerprint = sha256Base64Url(decodeBase64Url(publicKey.publicKeySpkiBase64Url))
+                DeviceTrustPolicy.authorizeHighRiskCommand(
+                    credential = readCachedCredential(),
+                    receipt = readTrustReceipt(),
+                    expectedMerchantId = preferences.getString(KEY_MERCHANT_ID, "").orEmpty(),
+                    expectedStoreId = preferences.getString(KEY_STORE_ID, "").orEmpty(),
+                    expectedDeviceId = identity.deviceId,
+                    expectedInstallationId = identity.installationId,
+                    expectedRole = preferences.getString(KEY_ROLE, "").orEmpty(),
+                    expectedKeyFingerprint = fingerprint,
+                    requiredCapability = requiredCapability,
+                    nowElapsedRealtimeMillis = SystemClock.elapsedRealtime()
+                )
+            } catch (error: DeviceKeyException) {
+                stateForDeviceKeyError(error, preserveApproved = true)
+                DeviceTrustDecision.INVALID_TRUST_STATE
+            } catch (_: Exception) {
+                DeviceTrustDecision.INVALID_TRUST_STATE
+            }
+        }
+
     private fun readCachedCredential(): DeviceCredentialClaims? {
         if (BuildConfig.OCDE_ISSUER_PUBLIC_JWK.isBlank()) return null
         val jws = preferences.getString(KEY_CREDENTIAL, null) ?: return null
