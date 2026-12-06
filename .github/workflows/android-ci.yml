@@ -442,7 +442,7 @@ jobs:
                   artifacts.add((*coord, item.get("name")))
           if len(components) != 629 or len(coords) != 629 or len(artifacts) != 1045:
               raise SystemExit(f"Unexpected inventory: {len(coords)} components, {len(artifacts)} artifacts")
-          
+
           schema = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
           database = schema.get("database", {})
           if database.get("version") != 3:
@@ -722,7 +722,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: true
-      
+
       - name: Commit authentic Room v7 schema from verified KSP artifact
         env:
           GH_TOKEN: ${{ github.token }}
@@ -732,7 +732,7 @@ jobs:
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/current-run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/current-artifacts.json"
-      
+
           python3 - "$RUNNER_TEMP/current-run.json" "$RUNNER_TEMP/current-artifacts.json" > "$RUNNER_TEMP/room-v7-artifact.tsv" <<'PY'
           import json, os, re, sys
           run = json.loads(open(sys.argv[1], encoding="utf-8").read())
@@ -758,11 +758,11 @@ jobs:
               raise SystemExit("Debug artifact provenance mismatch")
           print(f"{artifact['id']}\t{digest}")
           PY
-      
+
           ARTIFACT_ID="$(cut -f1 "$RUNNER_TEMP/room-v7-artifact.tsv")"
           ARTIFACT_DIGEST="$(cut -f2 "$RUNNER_TEMP/room-v7-artifact.tsv")"
           test -n "$ARTIFACT_ID" && test -n "$ARTIFACT_DIGEST"
-      
+
           HEADERS="$RUNNER_TEMP/room-v7-artifact.headers"
           ARCHIVE="$RUNNER_TEMP/room-v7-artifact.zip"
           curl --fail --silent --show-error --dump-header "$HEADERS" --output /dev/null \
@@ -778,7 +778,7 @@ jobs:
           unzip -tqq "$ARCHIVE"
           mkdir -p "$RUNNER_TEMP/room-v7-artifact"
           unzip -q "$ARCHIVE" -d "$RUNNER_TEMP/room-v7-artifact"
-      
+
           SCHEMA="$RUNNER_TEMP/room-v7-artifact/app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/7.json"
           test -s "$SCHEMA"
           python3 - "$SCHEMA" <<'PY'
@@ -839,7 +839,7 @@ jobs:
               raise SystemExit("Room v7 peer sequence lookup index is missing")
           print(f"Verified authentic KSP Room v7 schema {database['identityHash']} with {len(entities)} entities and replay indexes.")
           PY
-      
+
           git fetch origin "+refs/heads/$TARGET_BRANCH:refs/remotes/origin/$TARGET_BRANCH"
           CURRENT_BRANCH_SHA="$(git rev-parse "refs/remotes/origin/$TARGET_BRANCH")"
           if [[ "$CURRENT_BRANCH_SHA" != "$EXPECTED_HEAD_SHA" ]]; then
@@ -848,7 +848,7 @@ jobs:
           fi
           git reset --hard "$CURRENT_BRANCH_SHA"
           install -D "$SCHEMA" app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/7.json
-      
+
           python3 - <<'PY'
           from pathlib import Path
           path = Path("app/schemas/README.md")
@@ -861,7 +861,7 @@ jobs:
               content = content.replace(line6, line6 + "\n" + line7)
           content = content.replace("Room runtime is now version **6**.", "Room runtime is now version **7**.")
           migration = """## Migration 6 → 7
-      
+
           - Adds the issuer-signed same-store trust snapshot table.
           - Adds durable per-peer/per-authority-epoch sequence cursors.
           - Adds command inbox receipts with unique sequence, nonce and idempotency indexes.
@@ -875,7 +875,7 @@ jobs:
               content = content.replace(marker, migration + "\n" + marker)
           path.write_text(content, encoding="utf-8")
           PY
-      
+
           git add -- \
             app/schemas/README.md \
             app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/7.json
