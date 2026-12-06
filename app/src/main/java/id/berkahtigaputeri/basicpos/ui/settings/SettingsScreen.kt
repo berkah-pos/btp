@@ -531,7 +531,7 @@ fun SettingsScreen(
                 ) {
                     Text(
                         """Kebijakan Privasi BERKAH POS
-Versi 1.0 — terakhir diperbarui 29 November 2026.
+Versi 1.1 — terakhir diperbarui 6 Desember 2026.
 
 Pengelola aplikasi
 Berkah Tiga Puteri adalah pemilik dan pengelola aplikasi BERKAH POS.
@@ -541,19 +541,19 @@ Website: https://berkahtigaputeri.co.id/.
 Kebijakan lengkap: https://berkahtigaputeri.co.id/kebijakan-privasi/.
 
 Data yang disimpan
-Aplikasi dapat menyimpan nama toko, nama pemilik toko, alamat dan nomor telepon toko, catatan struk, kategori, produk, SKU, harga, stok, transaksi, rincian item, serta preferensi ambang stok rendah. Data disimpan secara lokal melalui SQLite/Room dan Preferences DataStore.
+Data usaha seperti profil toko, kategori, produk, harga, stok, transaksi, pembelian, QRIS, biaya dan laporan disimpan lokal melalui SQLite/Room dan Preferences DataStore.
 
-Pengiriman data
-Fungsi POS inti tidak memerlukan akun, sinkronisasi, atau server. Pada source/build yang diperiksa, aplikasi tidak mendeklarasikan izin INTERNET dan tidak menyertakan SDK iklan, analitik, Firebase, atau pelaporan crash pihak ketiga. Data POS lokal tidak dikirimkan ke server Berkah Tiga Puteri.
+Pendaftaran terminal
+Izin INTERNET digunakan khusus untuk HTTPS pendaftaran terminal dan pemeriksaan status/credential melalui control plane Owner. Metadata yang dikirim meliputi token undangan sekali-pakai, device ID, installation ID, label/peran terminal, public key/fingerprint, challenge/nonce, tanda tangan bukti kepemilikan, serta permintaan status/credential. Private key tetap di Android Keystore. Control plane tidak menerima data penjualan, produk, stok, pelanggan, transaksi, pembayaran atau hasil analitik. Owner approval diperlukan sebelum credential aktif diberikan.
 
 Backup dan berbagi
-Backup JSON dibuat melalui pemilih file Android dan dapat memuat profil toko, kategori, produk, stok, transaksi, rincian struk, dan ambang stok rendah. File backup tidak dienkripsi oleh aplikasi; pengguna bertanggung jawab atas lokasi penyimpanan dan aksesnya. Berbagi struk hanya dilakukan setelah pengguna memilih aplikasi penerima.
+Backup JSON dibuat melalui pemilih file Android. File backup tidak dienkripsi oleh aplikasi dan tidak diunggah ke control plane. Berbagi struk hanya dilakukan setelah pengguna memilih aplikasi penerima.
 
 Retensi dan penghapusan
-Data lokal tetap tersimpan sampai pengguna mengubah atau menghapusnya, menghapus data aplikasi melalui pengaturan Android, atau menghapus aplikasi. File backup yang diekspor harus dihapus sendiri oleh pengguna bila tidak lagi diperlukan.
+Data operasional tetap lokal sampai pengguna mengubah/menghapusnya atau menghapus data aplikasi. Metadata enrollment, status perangkat, credential dan audit disimpan pada control plane selama diperlukan untuk pengelolaan kepercayaan perangkat; Owner dapat mencabut perangkat.
 
 Hak dan kontak
-Pertanyaan privasi atau permintaan terkait informasi yang dikirimkan secara sukarela kepada pengelola dapat disampaikan melalui admin@berkahtigaputeri.co.id. Pengelola tidak dapat mengakses atau menghapus data POS lokal dari jarak jauh.
+Pertanyaan privasi atau permintaan terkait metadata enrollment dapat disampaikan melalui admin@berkahtigaputeri.co.id. Pengelola tidak dapat membaca data POS lokal dari jarak jauh.
 
 Jangan mengirim file backup atau data pelanggan melalui email kecuali benar-benar diperlukan dan Anda memahami isi file tersebut."""
                     )

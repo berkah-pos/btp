@@ -50,7 +50,7 @@ The seeded history intentionally exceeds the current engine readiness thresholds
 - Product velocity and stock coverage: 28 complete days, with sales evidence on at least three distinct dates for eligible estimates.
 - Same-weekday anomaly comparison: at least eight historical observations and a modified Z-score threshold strictly greater than 3.5.
 
-The current engine remains deterministic and on-device. Demo mode does not introduce a trained ML model, generative AI service, backend, INTERNET permission, cloud sync, Firebase, analytics or telemetry.
+The current engine remains deterministic and on-device. Demo mode does not introduce a trained ML model, generative AI service, cloud sync, Firebase, analytics or telemetry. The application-level INTERNET permission added for Phase 06 is used only by the separate Owner-controlled enrollment flow; demo mode sends no synthetic sales, stock or transaction data to the control plane.
 
 The forecast is an estimate. Stock coverage is conditional on the synthetic stock and sales inputs. Anomaly candidates are statistical signals that require human review.
 

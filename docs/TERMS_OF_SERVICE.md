@@ -11,7 +11,7 @@ Harap membaca ketentuan ini sebelum menggunakan aplikasi BERKAH POS. Dengan meng
 
 BERKAH POS dikelola oleh Berkah Tiga Puteri (“Pengelola”). Ketentuan ini berlaku untuk versi Android yang saat ini menyediakan fungsi Point of Sale lokal, termasuk pengelolaan produk dan stok, pencatatan transaksi, pembayaran, struk, dan analisis penjualan pada perangkat.
 
-Versi aplikasi saat ini dapat digunakan tanpa akun dan tanpa layanan backend. Ketentuan ini tidak membentuk perjanjian langganan atau pembelian layanan. Informasi mengenai layanan SaaS atau layanan online di masa mendatang bersifat informatif dan tidak mengaktifkan langganan, pembayaran, sinkronisasi, atau pemrosesan data pada server. Ketentuan khusus akan disediakan sebelum layanan tersebut digunakan.
+Fungsi POS dan data usaha tetap berjalan lokal tanpa akun pengguna toko. Pendaftaran terminal melalui control plane Owner menggunakan HTTPS untuk metadata identitas dan otorisasi perangkat, bukan untuk menyimpan atau menyinkronkan data operasional. Ketentuan ini tidak membentuk perjanjian langganan atau pembelian layanan. Layanan SaaS operasional di masa mendatang memerlukan ketentuan khusus sebelum digunakan.
 
 ## 2. Tanggung jawab pengguna
 

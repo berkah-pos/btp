@@ -26,9 +26,14 @@ Pengguna dapat memasukkan data operasional usaha, termasuk nama toko, nama pemil
 
 ## 4. Pengiriman dan pembagian data
 
-Fungsi POS inti pada versi Android saat ini tidak memerlukan akun, sinkronisasi, atau server aplikasi. Pada source dan konfigurasi build yang diperiksa, aplikasi tidak mendeklarasikan izin Android `INTERNET` dan tidak menyertakan SDK iklan, analitik, Firebase, atau pelaporan crash pihak ketiga.
+Fungsi POS inti dan analisis penjualan tetap offline-first. Izin Android `INTERNET` digunakan khusus untuk HTTPS pendaftaran terminal dan pemeriksaan status/credential melalui control plane OCDE ketika pengguna memindai QR Owner atau meminta pemeriksaan status. Izin ini tidak digunakan untuk mengirim data penjualan, produk, stok, pembelian, pelanggan, struk, QRIS, biaya, laba, atau hasil analitik.
 
-Aplikasi tidak mengirim data POS lokal ke server Berkah Tiga Puteri. Jika pengguna memilih fitur berbagi struk, konten struk diteruskan ke aplikasi penerima yang dipilih pengguna. Aplikasi penerima dan penyedia layanannya memiliki kebijakan privasi sendiri. Pengelola hanya menerima informasi yang secara sukarela dikirimkan pengguna melalui email atau kanal komunikasi lain.
+Data enrollment yang dikirim meliputi token undangan acak sekali-pakai yang berlaku 10 menit, device ID, installation ID, label/peran terminal, public key dan fingerprint P-256, challenge/nonce berumur pendek, tanda tangan bukti kepemilikan private key, serta permintaan status dan credential. Private key tidak diekspor dari Android Keystore.
+
+Control plane hanya menyimpan metadata administrasi: akun/sesi admin, merchant/store ID dan label, identitas instalasi/perangkat, public key/fingerprint, status persetujuan/pencabutan, hash invitation dan nonce, credential bertanda tangan, serta audit administratif. Control plane tidak menyimpan data operasional POS. Komunikasi inventori terminal tetap dirancang berlangsung langsung pada Wi-Fi toko, bukan melalui server website.
+
+Jika pengguna memilih fitur berbagi struk, konten struk diteruskan ke aplikasi penerima yang dipilih pengguna. Aplikasi penerima dan penyedia layanannya memiliki kebijakan privasi sendiri.
+
 
 ## 5. Backup dan pemulihan
 
@@ -36,11 +41,13 @@ Pengguna dapat mengekspor dan memulihkan backup JSON melalui pemilih file Androi
 
 ## 6. Retensi dan penghapusan
 
-Data POS tetap berada di perangkat sampai diubah atau dihapus oleh pengguna, data aplikasi dihapus melalui pengaturan Android, atau aplikasi dihapus dari perangkat. File backup yang diekspor tetap berada di lokasi yang dipilih pengguna dan harus dihapus secara terpisah oleh pengguna. Pengelola tidak dapat menghapus data lokal dari jarak jauh karena data tersebut tidak dikirimkan ke server pengelola.
+Data POS tetap berada di perangkat sampai diubah atau dihapus oleh pengguna, data aplikasi dihapus melalui pengaturan Android, atau aplikasi dihapus. File backup yang diekspor tetap berada di lokasi yang dipilih pengguna dan harus dihapus terpisah. Metadata enrollment, credential dan audit administratif disimpan selama diperlukan untuk pengelolaan kepercayaan perangkat; Owner dapat mencabut status perangkat. Undangan dan challenge/nonce berumur pendek. Penghapusan data lokal tidak otomatis menghapus catatan administratif enrollment.
+
 
 ## 7. Keamanan
 
-Pengelola membatasi pemrosesan data aplikasi pada penyimpanan lokal sebagaimana dijelaskan di atas. Pengguna tetap perlu mengamankan perangkat dan file backup karena backup JSON tidak dienkripsi oleh aplikasi. Tidak ada metode penyimpanan atau transmisi yang dapat dijanjikan bebas dari seluruh risiko.
+Private key terminal berada di Android Keystore; control plane hanya menerima public key dan bukti tanda tangan. Sesi admin menggunakan cookie aman, token opaque yang disimpan sebagai hash, verifikasi Origin/CSRF, dan pemeriksaan Owner di server. Owner approval diwajibkan sebelum credential aktif diterbitkan. Pengguna tetap perlu mengamankan perangkat dan file backup karena backup JSON tidak dienkripsi oleh aplikasi. Tidak ada metode penyimpanan atau transmisi yang bebas dari seluruh risiko.
+
 
 ## 8. Privasi anak
 

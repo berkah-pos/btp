@@ -62,14 +62,14 @@ Google Play's current organization onboarding requires the organization identity
 Google states that D-U-N-S registration is free and can take up to 30 days. Start this identity work early. Read [required organization account information](https://support.google.com/googleplay/android-developer/answer/13628312) and [organization identity verification](https://support.google.com/android-developer-console/answer/16641416).
 
 ## Keamanan dan privasi
-- [x] Inspeksi merged release manifest: tidak ada INTERNET atau permission sensitif; satu app-defined signature permission.
+- [ ] Inspeksi merged release manifest Phase 06: INTERNET hanya untuk HTTPS enrollment/status/credential; pastikan tidak ada endpoint operasional atau cleartext traffic.
 - [x] Inspeksi `releaseRuntimeClasspath`: tidak teridentifikasi SDK ads, analytics, Firebase, crash-reporting, atau HTTP client.
 - [x] Automatic Android backup dinonaktifkan dan aturan backup/extraction mengecualikan data aplikasi.
 - [x] Prepare Privacy Policy Bahasa Indonesia with owner identity and official contact: https://berkahtigaputeri.co.id/kebijakan-privasi/.
 - [ ] Deploy the website and verify that the Privacy Policy URL is publicly accessible over HTTPS without login.
 - [ ] Confirm the legal registered organization name and address against registration and D-U-N-S records; do not substitute a store's address.
 - [x] Configure privacy/support email `admin@berkahtigaputeri.co.id` and public phone `+6288298980621`; verify delivery, monitoring, and OTP as applicable.
-- [ ] Isi Data Safety sesuai perilaku aktual, termasuk ekspor JSON dan pembagian struk yang dimulai pengguna.
+- [ ] Isi Data Safety sesuai perilaku aktual, termasuk metadata enrollment yang dikirim melalui HTTPS, ekspor JSON dan pembagian struk yang dimulai pengguna.
 - [ ] Isi deklarasi Ads setelah pemeriksaan final atas in-app promotion dan binary.
 - [ ] Verifikasi perilaku backup/restore dan transfer file pada perangkat/API yang didukung.
 
