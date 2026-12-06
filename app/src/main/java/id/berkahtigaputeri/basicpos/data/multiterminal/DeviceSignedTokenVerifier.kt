@@ -310,7 +310,8 @@ internal object DeviceSignedTokenVerifier : DeviceCredentialVerifier {
 
     private fun validateJsonNoDuplicateKeys(source: String) {
         val reader = JsonReader(StringReader(source)).apply { isLenient = false }
-        fun readValue() {
+        fun readValue(depth: Int = 0) {
+            require(depth <= 16) { "JSON nesting is too deep." }
             when (reader.peek()) {
                 JsonToken.BEGIN_OBJECT -> {
                     reader.beginObject()
@@ -318,13 +319,13 @@ internal object DeviceSignedTokenVerifier : DeviceCredentialVerifier {
                     while (reader.hasNext()) {
                         val name = reader.nextName()
                         require(names.add(name)) { "Duplicate JSON property." }
-                        readValue()
+                        readValue(depth + 1)
                     }
                     reader.endObject()
                 }
                 JsonToken.BEGIN_ARRAY -> {
                     reader.beginArray()
-                    while (reader.hasNext()) readValue()
+                    while (reader.hasNext()) readValue(depth + 1)
                     reader.endArray()
                 }
                 JsonToken.STRING -> reader.nextString()
