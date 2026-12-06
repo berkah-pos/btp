@@ -66,7 +66,7 @@ data class DeviceCommandSequenceEntity(
             value = ["merchantId", "storeId", "senderDeviceId", "nonce"],
             unique = true
         ),
-        Index(value = ["receivedAtEpochMillis"])
+        Index(value = ["expiresAtEpochSeconds"])
     ]
 )
 data class DeviceCommandInboxEntity(
