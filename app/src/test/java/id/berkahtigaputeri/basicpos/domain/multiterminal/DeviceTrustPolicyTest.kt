@@ -315,6 +315,13 @@ class DeviceTrustPolicyTest {
         val current = receipt(snapshot(version = 12, epoch = 7))
         assertNull(DeviceTrustPolicy.applyOnlineSnapshot(current, snapshot(version = 11), 20_000L))
         assertNull(DeviceTrustPolicy.applyOnlineSnapshot(current, snapshot(version = 13, epoch = 6), 20_000L))
+        assertNull(
+            DeviceTrustPolicy.applyOnlineSnapshot(
+                current,
+                snapshot(version = 13).copy(revocationVersion = 11),
+                20_000L
+            )
+        )
         assertNotNull(DeviceTrustPolicy.applyOnlineSnapshot(current, snapshot(version = 13), 20_000L))
     }
 
