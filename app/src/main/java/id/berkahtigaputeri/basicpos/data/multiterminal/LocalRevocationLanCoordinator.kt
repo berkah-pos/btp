@@ -464,70 +464,70 @@ class LocalRevocationLanCoordinator(
         rawSocket.use { raw ->
             raw.connect(InetSocketAddress(host, peerPort), CONNECT_TIMEOUT_MS)
             val sslSocket = sslContext.socketFactory.createSocket(
-            raw,
-            host.hostAddress ?: host.hostName,
-            peerPort,
-            true
-        ) as SSLSocket
-        sslSocket.use { socket ->
-            socket.soTimeout = READ_TIMEOUT_MS
-            socket.enabledProtocols = supportedTlsProtocols(socket.supportedProtocols)
-            socket.startHandshake()
-            val peer = identifyPeer(identity, socket.session.peerCertificates)
-                ?: throw SecurityException("TLS peer certificate is not in the signed same-store roster.")
-            if (peer.status !in setOf("APPROVED", "SUSPENDED", "REVOKED") ||
-                peer.role !in setOf("POS_REPLICA", "INVENTORY_AUTHORITY") ||
-                peer.deviceId == identity.deviceId ||
-                lastSentSnapshotByPeer[peer.deviceId] == identity.trustSnapshot.snapshotId
-            ) return
-
-            val trustedNow = trustedServerNow(identity)
-            val expiry = minOf(
-                identity.trustSnapshot.expiresAtEpochSeconds,
-                trustedNow + MAX_MESSAGE_VALIDITY_SECONDS
-            )
-            if (expiry <= trustedNow) return
-
-            val sequence = replayRepository.allocateOutboundSequence(
-                merchantId = identity.merchantId,
-                storeId = identity.storeId,
-                localDeviceId = identity.deviceId,
-                peerDeviceId = peer.deviceId,
-                authorityEpoch = identity.trustSnapshot.authorityEpoch,
-                nowEpochMillis = System.currentTimeMillis()
-            )
-            val nonce = UUID.randomUUID().toString().replace("-", "")
-            val messageId = UUID.randomUUID().toString()
-            val jws = identity.trustSnapshotJws
-            val requestHash = sha256Hex(jws)
-            val frame = JSONObject()
-                .put("messageId", messageId)
-                .put("type", "TRUST_SNAPSHOT")
-                .put("protocolVersion", PROTOCOL_VERSION)
-                .put("payloadVersion", PAYLOAD_VERSION)
-                .put("merchantId", identity.merchantId)
-                .put("storeId", identity.storeId)
-                .put("senderDeviceId", identity.deviceId)
-                .put("senderInstallationId", identity.installationId)
-                .put("senderKeyFingerprint", identity.keyFingerprintBase64Url)
-                .put("recipientDeviceId", peer.deviceId)
-                .put("authorityDeviceId", identity.trustSnapshot.authorityDeviceId)
-                .put("authorityEpoch", identity.trustSnapshot.authorityEpoch)
-                .put("snapshotIssuedAtEpochSeconds", identity.trustSnapshot.issuedAtEpochSeconds)
-                .put("sequenceNumber", sequence)
-                .put("nonce", nonce)
-                .put("idempotencyKey", identity.trustSnapshot.snapshotId)
-                .put("requestSha256", requestHash)
-                .put("expiresAtEpochSeconds", expiry)
-                .put("trustSnapshotJws", jws)
-            writeFrame(socket, frame.toString())
-            val ack = JSONObject(readFrame(socket))
-            if (!ack.optBoolean("ok", false) ||
-                ack.optString("messageId") != messageId ||
-                ack.optString("snapshotId") != identity.trustSnapshot.snapshotId
-            ) throw SecurityException("LAN peer did not durably acknowledge the trust snapshot.")
-            lastSentSnapshotByPeer[peer.deviceId] = identity.trustSnapshot.snapshotId
-        }
+                raw,
+                host.hostAddress ?: host.hostName,
+                peerPort,
+                true
+            ) as SSLSocket
+            sslSocket.use { socket ->
+                socket.soTimeout = READ_TIMEOUT_MS
+                socket.enabledProtocols = supportedTlsProtocols(socket.supportedProtocols)
+                socket.startHandshake()
+                val peer = identifyPeer(identity, socket.session.peerCertificates)
+                    ?: throw SecurityException("TLS peer certificate is not in the signed same-store roster.")
+                if (peer.status !in setOf("APPROVED", "SUSPENDED", "REVOKED") ||
+                    peer.role !in setOf("POS_REPLICA", "INVENTORY_AUTHORITY") ||
+                    peer.deviceId == identity.deviceId ||
+                    lastSentSnapshotByPeer[peer.deviceId] == identity.trustSnapshot.snapshotId
+                ) return
+    
+                val trustedNow = trustedServerNow(identity)
+                val expiry = minOf(
+                    identity.trustSnapshot.expiresAtEpochSeconds,
+                    trustedNow + MAX_MESSAGE_VALIDITY_SECONDS
+                )
+                if (expiry <= trustedNow) return
+    
+                val sequence = replayRepository.allocateOutboundSequence(
+                    merchantId = identity.merchantId,
+                    storeId = identity.storeId,
+                    localDeviceId = identity.deviceId,
+                    peerDeviceId = peer.deviceId,
+                    authorityEpoch = identity.trustSnapshot.authorityEpoch,
+                    nowEpochMillis = System.currentTimeMillis()
+                )
+                val nonce = UUID.randomUUID().toString().replace("-", "")
+                val messageId = UUID.randomUUID().toString()
+                val jws = identity.trustSnapshotJws
+                val requestHash = sha256Hex(jws)
+                val frame = JSONObject()
+                    .put("messageId", messageId)
+                    .put("type", "TRUST_SNAPSHOT")
+                    .put("protocolVersion", PROTOCOL_VERSION)
+                    .put("payloadVersion", PAYLOAD_VERSION)
+                    .put("merchantId", identity.merchantId)
+                    .put("storeId", identity.storeId)
+                    .put("senderDeviceId", identity.deviceId)
+                    .put("senderInstallationId", identity.installationId)
+                    .put("senderKeyFingerprint", identity.keyFingerprintBase64Url)
+                    .put("recipientDeviceId", peer.deviceId)
+                    .put("authorityDeviceId", identity.trustSnapshot.authorityDeviceId)
+                    .put("authorityEpoch", identity.trustSnapshot.authorityEpoch)
+                    .put("snapshotIssuedAtEpochSeconds", identity.trustSnapshot.issuedAtEpochSeconds)
+                    .put("sequenceNumber", sequence)
+                    .put("nonce", nonce)
+                    .put("idempotencyKey", identity.trustSnapshot.snapshotId)
+                    .put("requestSha256", requestHash)
+                    .put("expiresAtEpochSeconds", expiry)
+                    .put("trustSnapshotJws", jws)
+                writeFrame(socket, frame.toString())
+                val ack = JSONObject(readFrame(socket))
+                if (!ack.optBoolean("ok", false) ||
+                    ack.optString("messageId") != messageId ||
+                    ack.optString("snapshotId") != identity.trustSnapshot.snapshotId
+                ) throw SecurityException("LAN peer did not durably acknowledge the trust snapshot.")
+                lastSentSnapshotByPeer[peer.deviceId] = identity.trustSnapshot.snapshotId
+            }
         }
     }
 
