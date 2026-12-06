@@ -37,6 +37,7 @@ class DeviceEnrollmentManager(context: Context) {
     private val preferences: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
     private val keyStore = AndroidKeystoreDeviceKeyStore()
+    private val identityMetadataStore = DeviceIdentityMetadataStore(context.applicationContext)
 
     fun readSnapshot(): DeviceEnrollmentSnapshot = DeviceEnrollmentSnapshot(
         status = preferences.getString(KEY_STATUS, "UNENROLLED") ?: "UNENROLLED",
@@ -48,18 +49,49 @@ class DeviceEnrollmentManager(context: Context) {
         credentialActive = !preferences.getString(KEY_CREDENTIAL, null).isNullOrBlank()
     )
 
+    /** Validates the persisted key binding before an enrolled identity is trusted. */
+    suspend fun validateInstallationKey(): DeviceEnrollmentSnapshot = withContext(Dispatchers.IO) {
+        try {
+            val identity = readIdentity()
+            if (identity == null && hasEnrollmentBinding()) {
+                markKeyLost()
+            } else {
+                readSnapshot()
+            }
+        } catch (error: DeviceKeyException) {
+            stateForDeviceKeyError(error, preserveApproved = true)
+        } catch (error: Exception) {
+            setMessage(
+                "RETRY_REQUIRED",
+                "Metadata identitas perangkat belum dapat dibaca. Periksa penyimpanan perangkat lalu coba kembali."
+            )
+        }
+    }
+
+    /** Explicit recovery clears enrollment metadata only; POS Room data is not touched. */
+    suspend fun recoverLostIdentity(): DeviceEnrollmentSnapshot = withContext(Dispatchers.IO) {
+        require(readSnapshot().status == "KEY_LOST") {
+            "Pemulihan identitas hanya tersedia setelah kehilangan kunci terdeteksi."
+        }
+        clearIdentityAndCredential()
+        setMessage(
+            "UNENROLLED",
+            "Identitas terminal lama telah direset. Data produk dan transaksi POS tetap utuh. Pindai QR undangan Owner untuk mendaftar kembali."
+        )
+    }
+
     suspend fun redeemInvitation(qrPayload: String): DeviceEnrollmentSnapshot = withContext(Dispatchers.IO) {
         try {
             val invitationToken = EnrollmentQrPayloadParser.invitationToken(qrPayload)
             val previous = readSnapshot()
-            require(previous.status !in setOf("PENDING_APPROVAL", "APPROVED")) {
-                "Terminal ini sudah terdaftar. Periksa statusnya sebelum menggunakan undangan lain."
+            require(previous.status !in setOf("PENDING_APPROVAL", "APPROVED", "SUSPENDED", "KEY_LOST")) {
+                "Terminal ini sudah terdaftar atau memerlukan pemulihan identitas. Periksa statusnya sebelum menggunakan undangan lain."
             }
             if (previous.status in setOf("REJECTED", "REVOKED")) clearIdentityAndCredential()
 
             // Generate the installation P-256 key before requesting the server enrollment nonce.
             val identity = ensureIdentityAndKey()
-            val publicKey = keyStore.getOrCreate(identity.keyAlias)
+            val publicKey = keyStore.getExisting(identity.keyAlias)
             val tokenHash = sha256Base64Url(invitationToken)
             val challenge = post(
                 "device/enrollment/challenge",
@@ -90,6 +122,8 @@ class DeviceEnrollmentManager(context: Context) {
             readSnapshot()
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (error: DeviceKeyException) {
+            stateForDeviceKeyError(error)
         } catch (error: Exception) {
             stateForError(error)
         }
@@ -98,7 +132,11 @@ class DeviceEnrollmentManager(context: Context) {
     suspend fun refreshStatus(): DeviceEnrollmentSnapshot = withContext(Dispatchers.IO) {
         try {
             val identity = readIdentity()
-                ?: return@withContext setMessage("UNENROLLED", "Terminal belum memiliki identitas pendaftaran.")
+                ?: return@withContext if (hasEnrollmentBinding()) {
+                    markKeyLost()
+                } else {
+                    setMessage("UNENROLLED", "Terminal belum memiliki identitas pendaftaran.")
+                }
             val challenge = post(
                 "device/enrollment/status-challenge",
                 JSONObject()
@@ -143,6 +181,8 @@ class DeviceEnrollmentManager(context: Context) {
             readSnapshot()
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (error: DeviceKeyException) {
+            stateForDeviceKeyError(error, preserveApproved = true)
         } catch (error: Exception) {
             stateForError(error, preserveApproved = true)
         }
@@ -176,7 +216,7 @@ class DeviceEnrollmentManager(context: Context) {
                 .put("signatureDerBase64Url", encodeBase64Url(proof))
         )
         val credential = response.getString("credentialJws")
-        val publicKey = keyStore.getOrCreate(identity.keyAlias)
+        val publicKey = keyStore.getExisting(identity.keyAlias)
         val keyFingerprint = sha256Base64Url(decodeBase64Url(publicKey.publicKeySpkiBase64Url))
         val verified = DeviceCredentialVerifier.verify(
             jws = credential,
@@ -199,29 +239,115 @@ class DeviceEnrollmentManager(context: Context) {
             .apply()
     }
 
-    private fun ensureIdentityAndKey(): EnrollmentIdentity {
+    private suspend fun ensureIdentityAndKey(): EnrollmentIdentity {
         val existing = readIdentity()
-        if (existing != null) {
-            keyStore.getOrCreate(existing.keyAlias)
-            return existing
+        if (existing != null) return existing
+        if (hasEnrollmentBinding()) {
+            throw DeviceKeyException(
+                DeviceKeyFailureReason.KEY_MISSING,
+                "Identitas terminal terdaftar tidak lagi memiliki metadata kunci."
+            )
         }
+
         val deviceId = UUID.randomUUID().toString().replace("-", "")
         val installationId = UUID.randomUUID().toString().replace("-", "")
         val alias = "berkahpos-$deviceId"
-        keyStore.getOrCreate(alias)
-        preferences.edit()
-            .putString(KEY_DEVICE_ID, deviceId)
-            .putString(KEY_INSTALLATION_ID, installationId)
-            .putString(KEY_KEY_ALIAS, alias)
-            .apply()
+        val publicKey = keyStore.create(alias)
+        val metadata = DeviceIdentityMetadata.from(deviceId, installationId, publicKey)
+        try {
+            identityMetadataStore.save(metadata)
+        } catch (error: Exception) {
+            runCatching { keyStore.delete(alias) }
+            throw error
+        }
         return EnrollmentIdentity(deviceId, installationId, alias)
     }
 
-    private fun readIdentity(): EnrollmentIdentity? {
-        val deviceId = preferences.getString(KEY_DEVICE_ID, null) ?: return null
-        val installationId = preferences.getString(KEY_INSTALLATION_ID, null) ?: return null
-        val alias = preferences.getString(KEY_KEY_ALIAS, null) ?: return null
-        return EnrollmentIdentity(deviceId, installationId, alias)
+    /**
+     * Reads DataStore metadata and verifies it against the live Keystore public key.
+     * Legacy SharedPreferences identity fields are migrated only if the original key exists.
+     */
+    private suspend fun readIdentity(): EnrollmentIdentity? {
+        val stored = identityMetadataStore.read()
+        if (stored != null) {
+            val publicKey = keyStore.getExisting(stored.keyAlias)
+            if (!stored.matches(publicKey)) {
+                throw DeviceKeyException(
+                    DeviceKeyFailureReason.KEY_MISMATCH,
+                    "Public key Android Keystore tidak cocok dengan metadata identitas instalasi."
+                )
+            }
+            return EnrollmentIdentity(stored.deviceId, stored.installationId, stored.keyAlias)
+        }
+
+        val legacyDeviceId = preferences.getString(KEY_DEVICE_ID, null)
+        val legacyInstallationId = preferences.getString(KEY_INSTALLATION_ID, null)
+        val legacyAlias = preferences.getString(KEY_KEY_ALIAS, null)
+        val legacyValues = listOf(legacyDeviceId, legacyInstallationId, legacyAlias)
+        if (legacyValues.all { it.isNullOrBlank() }) return null
+        if (legacyValues.any { it.isNullOrBlank() }) {
+            throw DeviceKeyException(
+                DeviceKeyFailureReason.METADATA_CORRUPTED,
+                "Metadata identitas terminal versi lama tidak lengkap."
+            )
+        }
+
+        val publicKey = keyStore.getExisting(legacyAlias!!)
+        val metadata = try {
+            DeviceIdentityMetadata.from(legacyDeviceId!!, legacyInstallationId!!, publicKey)
+        } catch (error: Exception) {
+            throw DeviceKeyException(
+                DeviceKeyFailureReason.METADATA_CORRUPTED,
+                "Metadata identitas terminal versi lama tidak valid.",
+                error
+            )
+        }
+        identityMetadataStore.save(metadata)
+        preferences.edit()
+            .remove(KEY_DEVICE_ID)
+            .remove(KEY_INSTALLATION_ID)
+            .remove(KEY_KEY_ALIAS)
+            .apply()
+        return EnrollmentIdentity(legacyDeviceId, legacyInstallationId, legacyAlias)
+    }
+
+    private fun hasEnrollmentBinding(): Boolean {
+        val snapshot = readSnapshot()
+        return snapshot.status in setOf("PENDING_APPROVAL", "APPROVED", "SUSPENDED") ||
+            snapshot.credentialActive
+    }
+
+    private fun stateForDeviceKeyError(
+        error: DeviceKeyException,
+        preserveApproved: Boolean = false
+    ): DeviceEnrollmentSnapshot = when (error.reason) {
+        DeviceKeyFailureReason.KEY_MISSING,
+        DeviceKeyFailureReason.KEY_INVALIDATED,
+        DeviceKeyFailureReason.KEY_MISMATCH,
+        DeviceKeyFailureReason.METADATA_CORRUPTED -> markKeyLost(error)
+        else -> {
+            val state = if (preserveApproved && readSnapshot().status == "APPROVED") {
+                "APPROVED"
+            } else {
+                "RETRY_REQUIRED"
+            }
+            setMessage(state, error.message)
+        }
+    }
+
+    private fun markKeyLost(error: DeviceKeyException? = null): DeviceEnrollmentSnapshot {
+        clearCredential()
+        val detail = when (error?.reason) {
+            DeviceKeyFailureReason.KEY_INVALIDATED -> "Kunci keamanan perangkat sudah tidak berlaku."
+            DeviceKeyFailureReason.KEY_MISMATCH -> "Public key tidak cocok dengan identitas instalasi tersimpan."
+            DeviceKeyFailureReason.KEY_MISSING -> "Kunci privat instalasi tidak ditemukan."
+            DeviceKeyFailureReason.METADATA_CORRUPTED -> "Metadata identitas instalasi tidak lengkap atau rusak."
+            else -> "Kunci identitas instalasi tidak dapat diverifikasi."
+        }
+        return setMessage(
+            "KEY_LOST",
+            "$detail Terminal harus didaftarkan ulang. Data POS lokal tidak dihapus."
+        )
     }
 
     private fun clearCredential() {
@@ -231,15 +357,11 @@ class DeviceEnrollmentManager(context: Context) {
             .apply()
     }
 
-    private fun clearIdentityAndCredential() {
-        val alias = preferences.getString(KEY_KEY_ALIAS, null)
-        if (alias != null) {
-            runCatching {
-                java.security.KeyStore.getInstance("AndroidKeyStore").apply {
-                    load(null)
-                    deleteEntry(alias)
-                }
-            }
+    private suspend fun clearIdentityAndCredential() {
+        val storedAlias = identityMetadataStore.clearAndReturnAlias()
+        val legacyAlias = preferences.getString(KEY_KEY_ALIAS, null)
+        listOfNotNull(storedAlias, legacyAlias).distinct().forEach { alias ->
+            runCatching { keyStore.delete(alias) }
         }
         preferences.edit()
             .remove(KEY_DEVICE_ID).remove(KEY_INSTALLATION_ID).remove(KEY_KEY_ALIAS)

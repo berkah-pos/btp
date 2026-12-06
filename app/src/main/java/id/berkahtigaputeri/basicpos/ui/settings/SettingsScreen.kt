@@ -71,6 +71,7 @@ fun SettingsScreen(
     val enrollmentSnapshot by viewModel.enrollmentSnapshot.collectAsState()
     val enrollmentBusy by viewModel.isEnrollmentBusy.collectAsState()
     var showEnrollmentScanner by remember { mutableStateOf(false) }
+    var showIdentityRecoveryConfirmation by remember { mutableStateOf(false) }
 
     var showRestoreConfirmation by remember { mutableStateOf(false) }
     var showDemoResetConfirmation by remember { mutableStateOf(false) }
@@ -101,6 +102,10 @@ fun SettingsScreen(
     var lowStockThresholdText by remember { mutableStateOf("5") }
     var thresholdValidationMessage by remember { mutableStateOf<String?>(null) }
     var legalDocument by remember { mutableStateOf<LegalDocument?>(null) }
+
+    LaunchedEffect(isDemoMode) {
+        if (!isDemoMode) viewModel.validateEnrollmentIdentity()
+    }
 
     LaunchedEffect(lowStockThreshold) {
         lowStockThresholdText = lowStockThreshold.toString()
@@ -151,6 +156,15 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (enrollmentSnapshot.status == "KEY_LOST") {
+                            OutlinedButton(
+                                onClick = { showIdentityRecoveryConfirmation = true },
+                                enabled = !enrollmentBusy,
+                                modifier = Modifier.fillMaxWidth().testTag("settings.enrollment.recover")
+                            ) {
+                                Text("Siapkan pendaftaran ulang")
+                            }
+                        }
                         if (enrollmentSnapshot.displayLabel.isNotBlank()) {
                             Text(
                                 "${enrollmentSnapshot.displayLabel} · ${enrollmentSnapshot.role} · Toko ${enrollmentSnapshot.storeId}",
@@ -160,7 +174,7 @@ fun SettingsScreen(
                         Button(
                             onClick = { showEnrollmentScanner = true },
                             enabled = !enrollmentBusy &&
-                                enrollmentSnapshot.status !in setOf("PENDING_APPROVAL", "APPROVED"),
+                                enrollmentSnapshot.status !in setOf("PENDING_APPROVAL", "APPROVED", "SUSPENDED", "KEY_LOST"),
                             modifier = Modifier.fillMaxWidth().testTag("settings.enrollment.scan")
                         ) { Text("Pindai QR undangan Owner") }
                         OutlinedButton(
@@ -184,6 +198,32 @@ fun SettingsScreen(
                         viewModel.redeemEnrollmentInvitation(payload)
                     },
                     onDismiss = { showEnrollmentScanner = false }
+                )
+            }
+            if (showIdentityRecoveryConfirmation) {
+                AlertDialog(
+                    onDismissRequest = { showIdentityRecoveryConfirmation = false },
+                    title = { Text("Reset identitas terminal?") },
+                    text = {
+                        Text(
+                            "Identitas dan credential pendaftaran perangkat yang lama akan dihapus dari instalasi ini. " +
+                                "Data produk, stok, transaksi, QRIS, dan database POS tidak dihapus. " +
+                                "Setelah reset, pindai QR undangan Owner untuk mendaftar dengan kunci baru."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showIdentityRecoveryConfirmation = false
+                                viewModel.recoverLostDeviceIdentity()
+                            }
+                        ) { Text("Reset identitas") }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = { showIdentityRecoveryConfirmation = false }
+                        ) { Text("Batal") }
+                    }
                 )
             }
 

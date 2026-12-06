@@ -40,6 +40,38 @@ class SettingsViewModel(
     private val mutableEnrollmentBusy = MutableStateFlow(false)
     val isEnrollmentBusy: StateFlow<Boolean> = mutableEnrollmentBusy.asStateFlow()
 
+    fun validateEnrollmentIdentity() {
+        if (mutableEnrollmentBusy.value) return
+        viewModelScope.launch {
+            mutableEnrollmentBusy.value = true
+            try {
+                mutableEnrollmentSnapshot.value = deviceEnrollmentManager.validateInstallationKey()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableMessage.value = error.message ?: "Identitas terminal belum dapat diverifikasi."
+            } finally {
+                mutableEnrollmentBusy.value = false
+            }
+        }
+    }
+
+    fun recoverLostDeviceIdentity() {
+        if (mutableEnrollmentBusy.value) return
+        viewModelScope.launch {
+            mutableEnrollmentBusy.value = true
+            try {
+                mutableEnrollmentSnapshot.value = deviceEnrollmentManager.recoverLostIdentity()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableMessage.value = error.message ?: "Identitas terminal belum dapat direset."
+            } finally {
+                mutableEnrollmentBusy.value = false
+            }
+        }
+    }
+
     fun redeemEnrollmentInvitation(qrPayload: String) {
         if (mutableEnrollmentBusy.value) return
         viewModelScope.launch {
