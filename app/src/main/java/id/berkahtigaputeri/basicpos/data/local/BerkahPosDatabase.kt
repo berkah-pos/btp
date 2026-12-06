@@ -354,8 +354,8 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                         "ON device_command_inbox(merchantId, storeId, senderDeviceId, nonce)"
                 )
                 database.execSQL(
-                    "CREATE INDEX IF NOT EXISTS index_device_command_inbox_receivedAtEpochMillis " +
-                        "ON device_command_inbox(receivedAtEpochMillis)"
+                    "CREATE INDEX IF NOT EXISTS index_device_command_inbox_expiresAtEpochSeconds " +
+                        "ON device_command_inbox(expiresAtEpochSeconds)"
                 )
             }
         }
