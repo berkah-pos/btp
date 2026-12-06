@@ -97,6 +97,24 @@ class InventoryAuthorityPolicyTest {
     }
 
     @Test
+    fun rejectsAuthorityWithDifferentMerchantOrStoreScope() {
+        val wrongStoreAuthority = authorityX.copy(storeId = StoreId("store-x-other"))
+        val wrongMerchantAuthority = authorityX.copy(merchantId = MerchantId("merchant-y-0001"))
+        assertEquals(
+            AuthorityRejection.STORE_MISMATCH,
+            InventoryAuthorityPolicy.authorize(
+                wrongStoreAuthority, replicaX, assignmentX, command(), nowEpochMillis = 950_000L
+            )
+        )
+        assertEquals(
+            AuthorityRejection.MERCHANT_MISMATCH,
+            InventoryAuthorityPolicy.authorize(
+                wrongMerchantAuthority, replicaX, assignmentX, command(), nowEpochMillis = 950_000L
+            )
+        )
+    }
+
+    @Test
     fun rejectsUnapprovedOrRevokedTerminal() {
         val revokedReplica = replicaX.copy(enrollmentStatus = EnrollmentStatus.REVOKED)
         assertEquals(
