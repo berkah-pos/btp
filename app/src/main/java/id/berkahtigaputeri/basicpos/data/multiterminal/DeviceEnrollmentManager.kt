@@ -59,7 +59,7 @@ class DeviceEnrollmentManager(context: Context) {
                 readSnapshot()
             }
         } catch (error: DeviceKeyException) {
-            markKeyLost(error)
+            stateForDeviceKeyError(error, preserveApproved = true)
         } catch (error: Exception) {
             setMessage(
                 "RETRY_REQUIRED",
@@ -123,7 +123,7 @@ class DeviceEnrollmentManager(context: Context) {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: DeviceKeyException) {
-            markKeyLost(error)
+            stateForDeviceKeyError(error)
         } catch (error: Exception) {
             stateForError(error)
         }
@@ -182,7 +182,7 @@ class DeviceEnrollmentManager(context: Context) {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: DeviceKeyException) {
-            markKeyLost(error)
+            stateForDeviceKeyError(error, preserveApproved = true)
         } catch (error: Exception) {
             stateForError(error, preserveApproved = true)
         }
@@ -315,6 +315,24 @@ class DeviceEnrollmentManager(context: Context) {
         val snapshot = readSnapshot()
         return snapshot.status in setOf("PENDING_APPROVAL", "APPROVED", "SUSPENDED") ||
             snapshot.credentialActive
+    }
+
+    private fun stateForDeviceKeyError(
+        error: DeviceKeyException,
+        preserveApproved: Boolean = false
+    ): DeviceEnrollmentSnapshot = when (error.reason) {
+        DeviceKeyFailureReason.KEY_MISSING,
+        DeviceKeyFailureReason.KEY_INVALIDATED,
+        DeviceKeyFailureReason.KEY_MISMATCH,
+        DeviceKeyFailureReason.METADATA_CORRUPTED -> markKeyLost(error)
+        else -> {
+            val state = if (preserveApproved && readSnapshot().status == "APPROVED") {
+                "APPROVED"
+            } else {
+                "RETRY_REQUIRED"
+            }
+            setMessage(state, error.message)
+        }
     }
 
     private fun markKeyLost(error: DeviceKeyException? = null): DeviceEnrollmentSnapshot {
