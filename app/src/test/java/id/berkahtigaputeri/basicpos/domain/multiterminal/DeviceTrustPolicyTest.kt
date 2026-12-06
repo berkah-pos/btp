@@ -444,12 +444,27 @@ class DeviceTrustPolicyTest {
             40_000L + DeviceTrustPolicy.MAX_RELAY_ANCHOR_AGE_MILLIS + 1
         ))
 
-        val revokedSnapshot = snapshot(entries = listOf(authority, replica.copy(status = "REVOKED")))
+        val revokedSnapshot = snapshot(
+            entries = listOf(authority, replica.copy(status = "REVOKED", authorityEpoch = 6))
+        )
         val revokedReceipt = receipt(revokedSnapshot, 50_000L)
-        assertTrue(DeviceTrustPolicy.isTrustedTransportPeer(
-            revokedReceipt, replica.deviceId, replica.installationId,
-            replica.keyFingerprint, 50_100L
-        ))
+        assertTrue(
+            "A revoked terminal from the previous authority epoch must remain reachable for trust refresh.",
+            DeviceTrustPolicy.isTrustedTransportPeer(
+                revokedReceipt, replica.deviceId, replica.installationId,
+                replica.keyFingerprint, 50_100L
+            )
+        )
+        val staleApprovedSnapshot = snapshot(
+            entries = listOf(authority, replica.copy(authorityEpoch = 6))
+        )
+        assertFalse(
+            "An approved peer from an older authority epoch must not pass the transport pin.",
+            DeviceTrustPolicy.isTrustedTransportPeer(
+                receipt(staleApprovedSnapshot, 50_000L),
+                replica.deviceId, replica.installationId, replica.keyFingerprint, 50_100L
+            )
+        )
         assertEquals(
             DeviceTrustDecision.DEVICE_REVOKED,
             DeviceTrustPolicy.authorizeHighRiskCommand(
