@@ -133,6 +133,26 @@ internal object DeviceSignedTokenVerifier {
         expectedNonce: String,
         challengeIssuedAtEpochMillis: Long
     ): DeviceTrustSnapshot? = runCatching {
+        val snapshot = verifyCachedTrustSnapshot(jws, issuerPublicJwk, expectedKeyId)
+            ?: throw IllegalArgumentException("Trust snapshot signature or profile is invalid.")
+        require(DeviceTrustPolicy.validateOnlineSnapshot(
+            snapshot = snapshot,
+            expectedMerchantId = expectedMerchantId,
+            expectedStoreId = expectedStoreId,
+            expectedDeviceId = expectedDeviceId,
+            expectedInstallationId = expectedInstallationId,
+            expectedChallengeId = expectedChallengeId,
+            expectedNonceSha256 = sha256Base64Url(expectedNonce),
+            challengeIssuedAtEpochMillis = challengeIssuedAtEpochMillis
+        ))
+        snapshot
+    }.getOrNull()
+
+    fun verifyCachedTrustSnapshot(
+        jws: String,
+        issuerPublicJwk: String,
+        expectedKeyId: String
+    ): DeviceTrustSnapshot? = runCatching {
         val claims = verifiedClaims(jws, issuerPublicJwk, expectedKeyId, "ocde-trust-snapshot+jwt")
         val entriesJson = claims.getJSONArray("devices")
         require(entriesJson.length() <= 128)
@@ -174,13 +194,13 @@ internal object DeviceSignedTokenVerifier {
         require(claims.getInt("protocol_version") == 1)
         require(DeviceTrustPolicy.validateOnlineSnapshot(
             snapshot = snapshot,
-            expectedMerchantId = expectedMerchantId,
-            expectedStoreId = expectedStoreId,
-            expectedDeviceId = expectedDeviceId,
-            expectedInstallationId = expectedInstallationId,
-            expectedChallengeId = expectedChallengeId,
-            expectedNonceSha256 = sha256Base64Url(expectedNonce),
-            challengeIssuedAtEpochMillis = challengeIssuedAtEpochMillis
+            expectedMerchantId = snapshot.merchantId,
+            expectedStoreId = snapshot.storeId,
+            expectedDeviceId = snapshot.requesterDeviceId,
+            expectedInstallationId = snapshot.requesterInstallationId,
+            expectedChallengeId = snapshot.challengeId,
+            expectedNonceSha256 = snapshot.challengeNonceSha256,
+            challengeIssuedAtEpochMillis = snapshot.issuedAtEpochSeconds * 1000
         ))
         snapshot
     }.getOrNull()
