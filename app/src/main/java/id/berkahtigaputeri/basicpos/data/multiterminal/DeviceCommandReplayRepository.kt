@@ -213,11 +213,28 @@ class DeviceCommandReplayRepository(
             metadata.messageId.isBlank() || metadata.idempotencyKey.isBlank()
         ) return@withTransaction DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
 
+        val sender = snapshot.entries.singleOrNull {
+            it.deviceId == envelope.senderDeviceId &&
+                it.installationId == envelope.senderInstallationId
+        }
+        val recipient = snapshot.entries.singleOrNull {
+            it.deviceId == metadata.recipientDeviceId
+        }
+        if (sender == null || recipient == null ||
+            sender.status != "APPROVED" ||
+            sender.role != "POS_REPLICA" ||
+            sender.keyFingerprint != metadata.senderKeyFingerprint ||
+            sender.authorityEpoch != snapshot.authorityEpoch ||
+            recipient.status != "APPROVED" ||
+            recipient.role != "INVENTORY_AUTHORITY" ||
+            snapshot.authorityDeviceId != metadata.recipientDeviceId
+        ) return@withTransaction DurableReplayResult(DurableReplayDecision.WRONG_SCOPE)
+
         val existing = dao.findByIdempotencyKey(
             envelope.merchantId, envelope.storeId, envelope.senderDeviceId, metadata.idempotencyKey
         )
         if (existing != null) {
-            return@withTransaction if (existing.requestSha256 == metadata.requestSha256) {
+            return@withTransaction if (existing.requestSha256.equals(metadata.requestSha256, ignoreCase = true)) {
                 DurableReplayResult(
                     DurableReplayDecision.DUPLICATE,
                     existing.resultCode,
@@ -236,23 +253,6 @@ class DeviceCommandReplayRepository(
         if (dao.findByNonce(envelope.merchantId, envelope.storeId, envelope.senderDeviceId, envelope.nonce) != null) {
             return@withTransaction DurableReplayResult(DurableReplayDecision.REPLAYED_NONCE)
         }
-
-        val sender = snapshot.entries.singleOrNull {
-            it.deviceId == envelope.senderDeviceId &&
-                it.installationId == envelope.senderInstallationId
-        }
-        val recipient = snapshot.entries.singleOrNull {
-            it.deviceId == metadata.recipientDeviceId
-        }
-        if (sender == null || recipient == null ||
-            sender.status != "APPROVED" ||
-            sender.role != "POS_REPLICA" ||
-            sender.keyFingerprint != metadata.senderKeyFingerprint ||
-            sender.authorityEpoch != snapshot.authorityEpoch ||
-            recipient.status != "APPROVED" ||
-            recipient.role != "INVENTORY_AUTHORITY" ||
-            snapshot.authorityDeviceId != metadata.recipientDeviceId
-        ) return@withTransaction DurableReplayResult(DurableReplayDecision.WRONG_SCOPE)
 
         val cursor = dao.getSequence(
             envelope.merchantId, envelope.storeId,
