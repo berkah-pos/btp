@@ -197,6 +197,20 @@ class DeviceCommandReplayRepositoryTest {
                 assertEquals("COMMITTED", duplicate.storedResultCode)
                 assertEquals("{\"canonicalSequence\":1}", duplicate.storedResultPayload)
                 assertEquals(1, applied.get())
+
+                val lateRetry = repository.acceptIncomingCommand(
+                    envelope = envelope,
+                    metadata = metadata,
+                    snapshot = trust,
+                    nowEpochSeconds = now + 91,
+                    nowEpochMillis = 1_800_000_091_000L
+                ) {
+                    applied.incrementAndGet()
+                    DurableCommandResult("SHOULD_NOT_RUN_AFTER_EXPIRY", "{}")
+                }
+                assertEquals(DurableReplayDecision.DUPLICATE, lateRetry.decision)
+                assertEquals("COMMITTED", lateRetry.storedResultCode)
+                assertEquals(1, applied.get())
             } finally {
                 database.close()
             }
