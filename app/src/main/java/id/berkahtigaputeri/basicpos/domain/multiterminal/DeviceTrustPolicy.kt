@@ -205,7 +205,8 @@ object DeviceTrustPolicy {
             if (current.snapshot.merchantId != incoming.merchantId ||
                 current.snapshot.storeId != incoming.storeId ||
                 incoming.trustVersion < current.snapshot.trustVersion ||
-                incoming.authorityEpoch < current.snapshot.authorityEpoch
+                incoming.authorityEpoch < current.snapshot.authorityEpoch ||
+                incoming.issuedAtEpochSeconds < current.snapshot.issuedAtEpochSeconds
             ) return null
         }
         return DeviceTrustReceipt(incoming, receivedElapsedRealtimeMillis)
