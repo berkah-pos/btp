@@ -31,7 +31,11 @@ val supportPhone = "+6288298980621"
 val officialWebsiteUrl = "https://berkahtigaputeri.co.id/"
 val privacyPolicyUrl = "https://berkahtigaputeri.co.id/kebijakan-privasi/"
 val ocdeIssuerPublicJwk = providers.gradleProperty("btpOcdeIssuerPublicJwk").orElse("").get().trim()
-val ocdeIssuerKeyId = providers.gradleProperty("btpOcdeIssuerKeyId").orElse("ocde-issuer-1").get().trim()
+val ocdeIssuerKeyId = providers.gradleProperty("btpOcdeIssuerKeyId")
+    .orNull
+    ?.trim()
+    ?.takeIf(String::isNotBlank)
+    ?: "ocde-issuer-1"
 
 require(applicationIdValue.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) {
     "btpApplicationId must be a valid multi-segment Android application ID."

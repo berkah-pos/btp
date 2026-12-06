@@ -136,51 +136,6 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("Tampilan aplikasi", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Pilih tampilan yang paling nyaman. Pilihan disimpan di perangkat dan berlaku untuk seluruh menu BERKAH POS.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (isDarkTheme) {
-                            OutlinedButton(
-                                onClick = { onDarkThemeChange(false) },
-                                modifier = Modifier.weight(1f).testTag("settings.theme.light")
-                            ) { Text("☀ Terang") }
-                            Button(
-                                onClick = { onDarkThemeChange(true) },
-                                modifier = Modifier.weight(1f).testTag("settings.theme.dark")
-                            ) { Text("☾ Gelap") }
-                        } else {
-                            Button(
-                                onClick = { onDarkThemeChange(false) },
-                                modifier = Modifier.weight(1f).testTag("settings.theme.light")
-                            ) { Text("☀ Terang") }
-                            OutlinedButton(
-                                onClick = { onDarkThemeChange(true) },
-                                modifier = Modifier.weight(1f).testTag("settings.theme.dark")
-                            ) { Text("☾ Gelap") }
-                        }
-                    }
-                    Text(
-                        if (isDarkTheme) "Tema aktif: Dark Premium" else "Tema aktif: Light Premium",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
             if (!isDemoMode) {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -247,6 +202,11 @@ fun SettingsScreen(
                 )
             }
 
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text("Mode demonstrasi AI Insight", style = MaterialTheme.typography.titleMedium)
                     Text(
                         if (isDemoMode) {
