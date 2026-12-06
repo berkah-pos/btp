@@ -10,6 +10,7 @@ import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCommandReplayEnve
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCommandReplayPolicy
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCommandReplayState
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustSnapshot
+import java.security.MessageDigest
 
 enum class DurableReplayDecision {
     ACCEPTED,
@@ -96,6 +97,14 @@ class DeviceCommandReplayRepository(
             return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
         }
         if (!validSnapshotProfile(snapshot) ||
+            envelope.messageType != "TRUST_SNAPSHOT" ||
+            envelope.senderDeviceId != snapshot.requesterDeviceId ||
+            envelope.senderInstallationId != snapshot.requesterInstallationId ||
+            envelope.idempotencyKey != snapshot.snapshotId ||
+            !envelope.requestSha256.equals(sha256Hex(signedJws), ignoreCase = true) ||
+            envelope.sequenceNumber <= 0L ||
+            !envelope.nonce.matches(Regex("[A-Za-z0-9_-]{22,64}")) ||
+            receivedElapsedRealtimeMillis < 0L ||
             snapshot.authorityEpoch < previous.authorityEpoch ||
             snapshot.trustVersion < previous.trustVersion ||
             snapshot.issuedAtEpochSeconds <= previous.issuedAtEpochSeconds ||
@@ -262,8 +271,44 @@ class DeviceCommandReplayRepository(
         )
     }
 
+
+    /** Allocate a durable outbound sequence before constructing a signed LAN envelope. */
+    suspend fun allocateOutboundSequence(
+        merchantId: String,
+        storeId: String,
+        localDeviceId: String,
+        peerDeviceId: String,
+        authorityEpoch: Long,
+        nowEpochMillis: Long
+    ): Long = database.withTransaction {
+        require(merchantId.isNotBlank() && storeId.isNotBlank())
+        require(localDeviceId.isNotBlank() && peerDeviceId.isNotBlank())
+        require(localDeviceId != peerDeviceId && authorityEpoch >= 0L)
+        val current = dao.getSequence(
+            merchantId, storeId, localDeviceId, peerDeviceId, authorityEpoch
+        )?.lastSequence ?: 0L
+        val next = Math.addExact(current, 1L)
+        dao.putSequence(
+            DeviceCommandSequenceEntity(
+                merchantId = merchantId,
+                storeId = storeId,
+                localDeviceId = localDeviceId,
+                peerDeviceId = peerDeviceId,
+                authorityEpoch = authorityEpoch,
+                lastSequence = next,
+                updatedAtEpochMillis = nowEpochMillis
+            )
+        )
+        next
+    }
+
     suspend fun pruneExpiredInbox(nowEpochSeconds: Long): Int =
         dao.deleteExpiredInbox(nowEpochSeconds)
+
+    private fun sha256Hex(value: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     private fun validSnapshotProfile(snapshot: DeviceTrustSnapshot): Boolean =
         snapshot.merchantId.isNotBlank() &&
