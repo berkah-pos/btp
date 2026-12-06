@@ -78,7 +78,7 @@ class DeviceSignedTokenVerifierTest {
         .put("iss", DeviceTrustPolicy.EXPECTED_ISSUER)
         .put("aud", DeviceTrustPolicy.SNAPSHOT_AUDIENCE)
         .put("sub", deviceId)
-        .put("jti", "trust-snapshot-serial")
+        .put("jti", "trust-snapshot-serial-000001")
         .put("merchant_id", merchantId)
         .put("store_id", storeId)
         .put("requester_installation_id", installationId)
