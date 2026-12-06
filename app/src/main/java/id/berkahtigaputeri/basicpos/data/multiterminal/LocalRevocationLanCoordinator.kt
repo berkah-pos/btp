@@ -319,8 +319,6 @@ class LocalRevocationLanCoordinator(
                 return
             }
             Log.i(TAG, "Foreground LAN trust listener ready on Wi-Fi.")
-        }
-
         } catch (error: Throwable) {
             withContext(NonCancellable) {
                 stopNetworkServicesLocked()
