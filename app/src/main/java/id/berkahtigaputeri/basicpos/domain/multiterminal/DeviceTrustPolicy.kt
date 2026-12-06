@@ -300,10 +300,16 @@ object DeviceTrustPolicy {
                 it.keyFingerprint == peerFingerprint
         } ?: return false
         // This pin is used only by the TLS trust-refresh endpoint. A revoked or
-        // suspended terminal must still receive the signed status update that tells it
-        // about the revocation. High-risk command authorization remains APPROVED-only.
-        return peer.status in setOf("APPROVED", "SUSPENDED", "REVOKED") &&
-            peer.authorityEpoch == receipt.snapshot.authorityEpoch
+        // suspended terminal may still hold its pre-handover epoch because the issuer
+        // advances approved rows on authority reassignment, not revoked rows. Retain the
+        // same-store installation/key pin so the terminal can receive its status update.
+        // An APPROVED peer must match the current epoch. High-risk command authorization
+        // separately requires APPROVED status and the exact current authority epoch.
+        when (peer.status) {
+            "APPROVED" -> peer.authorityEpoch == receipt.snapshot.authorityEpoch
+            "SUSPENDED", "REVOKED" -> true
+            else -> false
+        }
     }
 
     fun freshness(
