@@ -831,6 +831,9 @@ class DeviceEnrollmentManager(
     suspend fun authorizeHighRiskCommand(requiredCapability: String): DeviceTrustDecision =
         withContext(Dispatchers.IO) {
             try {
+                if (!restoreDurableTrustSnapshot()) {
+                    return@withContext DeviceTrustDecision.TRUST_SNAPSHOT_MISSING
+                }
                 val identity = readIdentity() ?: return@withContext DeviceTrustDecision.CREDENTIAL_MISSING
                 val publicKey = keyStore.getExisting(identity.keyAlias)
                 val fingerprint = publicKey.fingerprintSha256Hex
@@ -951,7 +954,8 @@ class DeviceEnrollmentManager(
             snapshot.issuedAtEpochSeconds != stored.issuedAtEpochSeconds ||
             snapshot.notBeforeEpochSeconds != stored.notBeforeEpochSeconds ||
             snapshot.expiresAtEpochSeconds != stored.expiresAtEpochSeconds ||
-            stored.receivedElapsedRealtimeMillis < 0L
+            stored.receivedElapsedRealtimeMillis < 0L ||
+            stored.receivedAtEpochMillis < 1L
         ) {
             clearCachedTrustAndCredential()
             return@withContext false
