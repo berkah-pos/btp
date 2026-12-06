@@ -72,7 +72,7 @@ class DeviceCommandReplayRepository(
         if (previous != null) {
             if (snapshot.authorityEpoch < previous.authorityEpoch ||
                 snapshot.trustVersion < previous.trustVersion ||
-                snapshot.issuedAtEpochSeconds <= previous.issuedAtEpochSeconds
+                snapshot.issuedAtEpochSeconds < previous.issuedAtEpochSeconds
             ) return@withTransaction false
             if (snapshot.snapshotId == previous.snapshotId) {
                 return@withTransaction previous.signedJws == signedJws
