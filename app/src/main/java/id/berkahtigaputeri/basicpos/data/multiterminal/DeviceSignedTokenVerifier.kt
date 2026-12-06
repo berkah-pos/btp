@@ -227,7 +227,7 @@ internal object DeviceSignedTokenVerifier {
                     "OWNER_SUSPENDED_TERMINAL"
                 })
                 require(statement.revocationVersion in 1..revocationVersion)
-                require(statement.credentialAuthorityEpoch >= 0)
+                require(statement.credentialAuthorityEpoch in 0L..statement.authorityEpoch)
                 require(statement.issuedAtEpochSeconds == claims.getLong("iat"))
                 require(statement.effectiveAtEpochSeconds <= statement.issuedAtEpochSeconds)
                 require(statementClaims.getLong("nbf") == effectiveAt)
