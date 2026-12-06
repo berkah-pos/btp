@@ -487,7 +487,13 @@ class DeviceEnrollmentManager(
             clearCachedTrustAndCredential()
             return@withContext false
         }
-        val stored = replayRepository.loadTrustSnapshot(merchantId, storeId)
+        val stored = try {
+            replayRepository.loadTrustSnapshot(merchantId, storeId)
+        } catch (error: Exception) {
+            clearCachedTrustAndCredential()
+            Log.e(TAG, "Durable trust snapshot could not be read from Room; cached authorization was cleared.", error)
+            return@withContext false
+        }
         if (stored == null) {
             clearCachedTrustAndCredential()
             return@withContext false
