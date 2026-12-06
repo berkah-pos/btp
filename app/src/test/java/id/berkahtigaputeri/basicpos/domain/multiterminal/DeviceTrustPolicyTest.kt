@@ -15,8 +15,8 @@ class DeviceTrustPolicyTest {
         status = "APPROVED",
         role = "INVENTORY_AUTHORITY",
         authorityEpoch = 7,
-        keyFingerprint = "authority-key-fingerprint",
-        credentialSerial = "authority-serial-000000000000",
+        keyFingerprint = "b".repeat(64),
+        credentialSerial = "a".repeat(32),
         credentialVersion = 1
     )
     private val replica = DeviceTrustEntry(
@@ -25,8 +25,8 @@ class DeviceTrustPolicyTest {
         status = "APPROVED",
         role = "POS_REPLICA",
         authorityEpoch = 7,
-        keyFingerprint = "replica-key-fingerprint",
-        credentialSerial = "replica-serial-00000000000",
+        keyFingerprint = "c".repeat(64),
+        credentialSerial = "b".repeat(32),
         credentialVersion = 3
     )
     private fun snapshot(
@@ -49,7 +49,8 @@ class DeviceTrustPolicyTest {
         issuedAtEpochSeconds = issuedAt,
         notBeforeEpochSeconds = issuedAt,
         expiresAtEpochSeconds = issuedAt + 300,
-        entries = entries
+        entries = entries,
+        snapshotId = "abcdef12-3456-7890-abcd-ef1234567890"
     )
     private fun credential(
         capabilities: Set<String> = setOf("READ_CATALOG", "READ_STOCK_PROJECTION", "SUBMIT_STOCK_COMMAND"),
