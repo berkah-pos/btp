@@ -893,10 +893,10 @@ jobs:
           else:
               if marker not in content:
                   raise SystemExit("Room v6 README marker not found; refusing to rewrite schema history.")
-              content = content.replace(marker, marker + "\\n" + entry)
+              content = content.replace(marker, marker + chr(10) + entry)
           content = content.replace("Room runtime is now version **6**.", "Room runtime is now version **7**.")
           if "## Migration 6 → 7" not in content:
-              content += "\\n\\n## Migration 6 → 7\\n\\nMigration additive menambahkan tabel device_trust_snapshots, device_command_sequences, dan device_command_inbox untuk cache trust bertanda tangan, cursor sequence, idempotency, dan replay protection. Seluruh tabel POS lama dipertahankan tanpa destructive fallback. Instrumentation test memverifikasi migrasi v6→v7 dan retensi data transaksi/stok.\\n"
+              content += chr(10) * 2 + "## Migration 6 → 7" + chr(10) + chr(10) + "Migration additive menambahkan tabel device_trust_snapshots, device_command_sequences, dan device_command_inbox untuk cache trust bertanda tangan, cursor sequence, idempotency, dan replay protection. Seluruh tabel POS lama dipertahankan tanpa destructive fallback. Instrumentation test memverifikasi migrasi v6→v7 dan retensi data transaksi/stok." + chr(10)
           path.write_text(content, encoding="utf-8")
           PY
 
