@@ -88,6 +88,22 @@ class SettingsViewModel(
         }
     }
 
+    fun requestDeviceKeyRotation() {
+        if (mutableEnrollmentBusy.value) return
+        viewModelScope.launch {
+            mutableEnrollmentBusy.value = true
+            try {
+                mutableEnrollmentSnapshot.value = deviceEnrollmentManager.requestDeviceKeyRotation()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableMessage.value = error.message ?: "Permintaan rotasi kunci gagal."
+            } finally {
+                mutableEnrollmentBusy.value = false
+            }
+        }
+    }
+
     fun refreshEnrollmentStatus() {
         if (mutableEnrollmentBusy.value) return
         viewModelScope.launch {
