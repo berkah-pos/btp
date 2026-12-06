@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -224,7 +225,7 @@ class DeviceEnrollmentManager(context: Context) {
             }
 
             when (state) {
-                "APPROVED" -> acquireCredential(identity)
+                "APPROVED" -> ensureCredential(identity)
                 "PENDING_APPROVAL" -> {
                     clearCredential()
                     saveMessage("Pendaftaran masih menunggu persetujuan Owner.")
@@ -253,6 +254,52 @@ class DeviceEnrollmentManager(context: Context) {
         }
     }
 
+    /**
+     * Avoid minting a new serial on every status refresh. Renew only when the existing
+     * credential is no longer authorized by the latest signed roster or enters its
+     * bounded 24-hour renewal window.
+     */
+    private suspend fun ensureCredential(identity: EnrollmentIdentity) {
+        val cached = readCachedCredential()
+        val receipt = readTrustReceipt()
+        val publicKey = keyStore.getExisting(identity.keyAlias)
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val merchantId = preferences.getString(KEY_MERCHANT_ID, "").orEmpty()
+        val storeId = preferences.getString(KEY_STORE_ID, "").orEmpty()
+        val role = preferences.getString(KEY_ROLE, "").orEmpty()
+        val decision = DeviceTrustPolicy.authorizeHighRiskCommand(
+            credential = cached,
+            receipt = receipt,
+            expectedMerchantId = merchantId,
+            expectedStoreId = storeId,
+            expectedDeviceId = identity.deviceId,
+            expectedInstallationId = identity.installationId,
+            expectedRole = role,
+            expectedKeyFingerprint = publicKey.fingerprintSha256Hex,
+            requiredCapability = "READ_STOCK_PROJECTION",
+            nowElapsedRealtimeMillis = nowElapsed
+        )
+        val renewalDue = if (cached == null || receipt == null) {
+            true
+        } else {
+            val ageMillis = nowElapsed - receipt.receivedElapsedRealtimeMillis
+            if (ageMillis < 0L) {
+                true
+            } else {
+                val trustedServerNow = receipt.snapshot.issuedAtEpochSeconds + ageMillis / 1000
+                cached.expiresAtEpochSeconds <= trustedServerNow + CREDENTIAL_RENEWAL_WINDOW_SECONDS
+            }
+        }
+        if (decision == DeviceTrustDecision.ALLOW && !renewalDue) {
+            saveMessage(
+                "Credential aktif. Renewal dijadwalkan dalam 24 jam sebelum kedaluwarsa; " +
+                    "serial aktif tidak dirotasi pada refresh status biasa."
+            )
+            return
+        }
+        acquireCredential(identity)
+    }
+
     private suspend fun acquireCredential(identity: EnrollmentIdentity) {
         if (BuildConfig.OCDE_ISSUER_PUBLIC_JWK.isBlank()) {
             clearCredential()
@@ -273,18 +320,22 @@ class DeviceEnrollmentManager(context: Context) {
             EnrollmentProofMessages.credential(identity.deviceId, challengeId, nonce)
                 .toByteArray(Charsets.UTF_8)
         )
-        val response = post(
-            "device/credential",
-            JSONObject()
-                .put("deviceId", identity.deviceId)
-                .put("installationId", identity.installationId)
-                .put("challengeId", challengeId)
-                .put("nonce", nonce)
-                .put("signatureDerBase64Url", encodeBase64Url(proof))
-        )
+        val credentialRequest = JSONObject()
+            .put("deviceId", identity.deviceId)
+            .put("installationId", identity.installationId)
+            .put("challengeId", challengeId)
+            .put("nonce", nonce)
+            .put("signatureDerBase64Url", encodeBase64Url(proof))
+        // A timed-out response may follow a successful server commit. Retry the identical
+        // challenge/proof once; the control plane returns the same current signed credential.
+        val response = try {
+            post("device/credential", credentialRequest)
+        } catch (error: IOException) {
+            post("device/credential", credentialRequest)
+        }
         val credentialJws = response.getString("credentialJws")
         val publicKey = keyStore.getExisting(identity.keyAlias)
-        val keyFingerprint = sha256Base64Url(decodeBase64Url(publicKey.publicKeySpkiBase64Url))
+        val keyFingerprint = publicKey.fingerprintSha256Hex
         val merchantId = preferences.getString(KEY_MERCHANT_ID, "").orEmpty()
         val storeId = preferences.getString(KEY_STORE_ID, "").orEmpty()
         val role = preferences.getString(KEY_ROLE, "").orEmpty()
@@ -309,6 +360,7 @@ class DeviceEnrollmentManager(context: Context) {
         )
         require(response.getString("credentialSerial") == credential.serial)
         require(response.getLong("credentialVersion") == credential.credentialVersion)
+        require(response.getString("deviceKeySha256") == keyFingerprint)
 
         val snapshotJws = response.optString("trustSnapshotJws", "")
         require(snapshotJws.isNotBlank()) { "Control plane tidak mengirim trust snapshot setelah rotasi credential." }
@@ -358,7 +410,7 @@ class DeviceEnrollmentManager(context: Context) {
             try {
                 val identity = readIdentity() ?: return@withContext DeviceTrustDecision.CREDENTIAL_MISSING
                 val publicKey = keyStore.getExisting(identity.keyAlias)
-                val fingerprint = sha256Base64Url(decodeBase64Url(publicKey.publicKeySpkiBase64Url))
+                val fingerprint = publicKey.fingerprintSha256Hex
                 DeviceTrustPolicy.authorizeHighRiskCommand(
                     credential = readCachedCredential(),
                     receipt = readTrustReceipt(),
@@ -678,6 +730,7 @@ class DeviceEnrollmentManager(context: Context) {
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 15_000
         private const val MAX_RESPONSE_BYTES = 64 * 1024
+        private const val CREDENTIAL_RENEWAL_WINDOW_SECONDS = 24 * 60 * 60L
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_INSTALLATION_ID = "installation_id"
         private const val KEY_KEY_ALIAS = "key_alias"
