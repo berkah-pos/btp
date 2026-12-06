@@ -91,11 +91,6 @@ class DeviceCommandReplayRepository(
         nowEpochSeconds: Long,
         nowEpochMillis: Long
     ): DurableReplayResult = database.withTransaction {
-        val previous = dao.getTrustSnapshot(snapshot.merchantId, snapshot.storeId)
-            ?: return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
-        if (previous.snapshotId != priorSnapshotId) {
-            return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
-        }
         if (!validSnapshotProfile(snapshot) ||
             envelope.messageType != "TRUST_SNAPSHOT" ||
             envelope.senderDeviceId != snapshot.requesterDeviceId ||
@@ -105,14 +100,13 @@ class DeviceCommandReplayRepository(
             envelope.sequenceNumber <= 0L ||
             !envelope.nonce.matches(Regex("[A-Za-z0-9_-]{22,64}")) ||
             receivedElapsedRealtimeMillis < 0L ||
-            snapshot.authorityEpoch < previous.authorityEpoch ||
-            snapshot.trustVersion < previous.trustVersion ||
-            snapshot.issuedAtEpochSeconds <= previous.issuedAtEpochSeconds ||
-            snapshot.expiresAtEpochSeconds <= nowEpochSeconds ||
             envelope.expiresAtEpochSeconds <= nowEpochSeconds ||
             envelope.expiresAtEpochSeconds - nowEpochSeconds > DeviceCommandReplayPolicy.MAX_COMMAND_VALIDITY_SECONDS
         ) return@withTransaction DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
 
+        // Check the immutable idempotency receipt before comparing the current snapshot ID.
+        // This makes an ACK-loss retransmission return its original result after the first
+        // delivery has already advanced the stored snapshot.
         val existingIdempotency = dao.findByIdempotencyKey(
             merchantId = snapshot.merchantId,
             storeId = snapshot.storeId,
@@ -130,6 +124,17 @@ class DeviceCommandReplayRepository(
                 DurableReplayResult(DurableReplayDecision.IDEMPOTENCY_CONFLICT)
             }
         }
+
+        val previous = dao.getTrustSnapshot(snapshot.merchantId, snapshot.storeId)
+            ?: return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
+        if (previous.snapshotId != priorSnapshotId) {
+            return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
+        }
+        if (snapshot.authorityEpoch < previous.authorityEpoch ||
+            snapshot.trustVersion < previous.trustVersion ||
+            snapshot.issuedAtEpochSeconds <= previous.issuedAtEpochSeconds ||
+            snapshot.expiresAtEpochSeconds <= nowEpochSeconds
+        ) return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
 
         if (dao.findByNonce(snapshot.merchantId, snapshot.storeId, envelope.senderDeviceId, envelope.nonce) != null) {
             return@withTransaction DurableReplayResult(DurableReplayDecision.REPLAYED_NONCE)
