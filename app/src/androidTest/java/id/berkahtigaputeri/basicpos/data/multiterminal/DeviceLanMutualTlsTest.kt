@@ -52,35 +52,45 @@ class DeviceLanMutualTlsTest {
             server.soTimeout = SOCKET_TIMEOUT_MILLIS
 
             val serverTask = executor.submit<String> {
-                (server.accept() as SSLSocket).use { peer ->
-                    peer.soTimeout = SOCKET_TIMEOUT_MILLIS
-                    peer.enabledProtocols = enabledProtocols(peer.supportedProtocols)
-                    peer.startHandshake()
-                    val peerCertificate = peer.session.peerCertificates.first()
-                    val fingerprint = sha256Base64Url(peerCertificate.publicKey.encoded)
-                    assertEquals(replica.keyFingerprintBase64Url, fingerprint)
-                    peer.outputStream.write(0x5a)
-                    peer.outputStream.flush()
-                    "AUTHENTICATED"
+                try {
+                    (server.accept() as SSLSocket).use { peer ->
+                        peer.soTimeout = SOCKET_TIMEOUT_MILLIS
+                        peer.enabledProtocols = enabledProtocols(peer.supportedProtocols)
+                        peer.startHandshake()
+                        val peerCertificate = peer.session.peerCertificates.first()
+                        val fingerprint = sha256Base64Url(peerCertificate.publicKey.encoded)
+                        assertEquals(replica.keyFingerprintBase64Url, fingerprint)
+                        peer.outputStream.write(0x5a)
+                        peer.outputStream.flush()
+                        "AUTHENTICATED"
+                    }
+                } catch (error: Exception) {
+                    "SERVER_FAILURE: " + error.javaClass.simpleName + ": " + error.message
                 }
             }
 
-            (serverContext(replica).socketFactory.createSocket() as SSLSocket).use { client ->
-                client.connect(
-                    InetSocketAddress(InetAddress.getLoopbackAddress(), server.localPort),
-                    SOCKET_TIMEOUT_MILLIS
-                )
-                client.soTimeout = SOCKET_TIMEOUT_MILLIS
-                client.enabledProtocols = enabledProtocols(client.supportedProtocols)
-                client.startHandshake()
-                val serverFingerprint = sha256Base64Url(
-                    client.session.peerCertificates.first().publicKey.encoded
-                )
-                assertEquals(authority.keyFingerprintBase64Url, serverFingerprint)
-                assertEquals(0x5a, client.inputStream.read())
-            }
+            val clientFailure = runCatching {
+                (serverContext(replica).socketFactory.createSocket() as SSLSocket).use { client ->
+                    client.connect(
+                        InetSocketAddress(InetAddress.getLoopbackAddress(), server.localPort),
+                        SOCKET_TIMEOUT_MILLIS
+                    )
+                    client.soTimeout = SOCKET_TIMEOUT_MILLIS
+                    client.enabledProtocols = enabledProtocols(client.supportedProtocols)
+                    client.startHandshake()
+                    val serverFingerprint = sha256Base64Url(
+                        client.session.peerCertificates.first().publicKey.encoded
+                    )
+                    assertEquals(authority.keyFingerprintBase64Url, serverFingerprint)
+                    assertEquals(0x5a, client.inputStream.read())
+                }
+            }.exceptionOrNull()
 
-            assertEquals("AUTHENTICATED", serverTask.get(SOCKET_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS))
+            val serverResult = runCatching {
+                serverTask.get(SOCKET_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
+            }.getOrElse { failure -> "SERVER_FAILURE: " + failure.javaClass.simpleName + ": " + failure.message }
+            assertEquals("Server-side mTLS diagnostic: " + serverResult, "AUTHENTICATED", serverResult)
+            assertEquals("Client-side mTLS diagnostic", null, clientFailure)
         } finally {
             runCatching { server.close() }
             executor.shutdownNow()
