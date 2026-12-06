@@ -220,10 +220,12 @@ class DeviceSignedTokenVerifierTest {
         val unknownClaim = credentialClaims().put("unexpected", "not-supported")
         assertNull(verifyCredential(signJws(issuer, "JWT", unknownClaim), issuer))
 
-        val duplicateIss = credentialClaims().toString().replace(
-            "\"iss\":\"https://berkahtigaputeri.co.id\",",
-            "\"iss\":\"https://berkahtigaputeri.co.id\",\"iss\":\"https://berkahtigaputeri.co.id\","
+        val issuerEntry = "\"iss\":"
+        val duplicateIss = credentialClaims().toString().replaceFirst(
+            issuerEntry,
+            issuerEntry + "\"" + DeviceTrustPolicy.EXPECTED_ISSUER + "\",\"iss\":"
         )
+        assertEquals(2, Regex("\"iss\":").findAll(duplicateIss).count())
         assertNull(verifyCredential(signJwsRawPayload(issuer, "JWT", duplicateIss), issuer))
 
         val unsupportedCapability = credentialClaims().put(
