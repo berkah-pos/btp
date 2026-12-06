@@ -137,6 +137,11 @@ class DeviceTrustPolicyTest {
             DeviceTrustFreshness.EXPIRED,
             DeviceTrustPolicy.freshness(receipt(alreadyExpired), 13_000L)
         )
+        val notYetValid = snapshot().copy(notBeforeEpochSeconds = issuedAt + 30)
+        assertEquals(
+            DeviceTrustFreshness.NOT_YET_VALID,
+            DeviceTrustPolicy.freshness(receipt(notYetValid), 10_000L)
+        )
         assertEquals(
             DeviceTrustDecision.TRUST_SNAPSHOT_STALE,
             DeviceTrustPolicy.authorizeHighRiskCommand(
