@@ -233,6 +233,23 @@ class DeviceCommandReplayRepository(
             return@withTransaction DurableReplayResult(DurableReplayDecision.REPLAYED_NONCE)
         }
 
+        val sender = snapshot.entries.singleOrNull {
+            it.deviceId == envelope.senderDeviceId &&
+                it.installationId == envelope.senderInstallationId
+        }
+        val recipient = snapshot.entries.singleOrNull {
+            it.deviceId == metadata.recipientDeviceId
+        }
+        if (sender == null || recipient == null ||
+            sender.status != "APPROVED" ||
+            sender.role != "POS_REPLICA" ||
+            sender.keyFingerprint != metadata.senderKeyFingerprint ||
+            sender.authorityEpoch != snapshot.authorityEpoch ||
+            recipient.status != "APPROVED" ||
+            recipient.role != "INVENTORY_AUTHORITY" ||
+            snapshot.authorityDeviceId != metadata.recipientDeviceId
+        ) return@withTransaction DurableReplayResult(DurableReplayDecision.WRONG_SCOPE)
+
         val cursor = dao.getSequence(
             envelope.merchantId, envelope.storeId,
             metadata.recipientDeviceId, metadata.senderDeviceId, envelope.authorityEpoch
@@ -246,6 +263,8 @@ class DeviceCommandReplayRepository(
         }
 
         val outcome = applyCommand()
+        require(outcome.resultCode.length in 1..64)
+        require(outcome.resultPayload.length <= MAX_RESULT_PAYLOAD_CHARS)
         val inserted = dao.insertInbox(
             metadata.toInboxEntity(
                 merchantId = envelope.merchantId,
@@ -307,8 +326,16 @@ class DeviceCommandReplayRepository(
         next
     }
 
-    suspend fun pruneExpiredInbox(nowEpochSeconds: Long): Int =
-        dao.deleteExpiredInbox(nowEpochSeconds)
+    /**
+     * Message expiry blocks first-time acceptance; it does not erase a previously committed
+     * outcome. Keep idempotency/nonce receipts for 90 days so late retries still receive the
+     * original result. Per-peer sequence cursors remain permanent for the authority epoch.
+     */
+    suspend fun pruneExpiredInbox(nowEpochSeconds: Long): Int {
+        val retentionSeconds = 90L * 24L * 60L * 60L
+        val cutoffEpochMillis = (nowEpochSeconds - retentionSeconds).coerceAtLeast(0L) * 1000L
+        return dao.deleteRetainedInboxBefore(cutoffEpochMillis)
+    }
 
     private fun sha256Hex(value: String): String =
         MessageDigest.getInstance("SHA-256")
@@ -369,4 +396,7 @@ class DeviceCommandReplayRepository(
     )
 
 
+    private companion object {
+        const val MAX_RESULT_PAYLOAD_CHARS = 8 * 1024
+    }
 }
