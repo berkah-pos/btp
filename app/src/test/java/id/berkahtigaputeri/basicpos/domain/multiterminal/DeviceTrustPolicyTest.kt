@@ -233,19 +233,23 @@ class DeviceTrustPolicyTest {
         val newer = snapshot(version = 13, entries = listOf(authority, replica))
         val current = receipt(prior, 20_000L)
         assertNotNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, newer, authority.deviceId, 20_100L
+            current, newer, authority.deviceId, authority.installationId,
+            authority.keyFingerprint, 20_100L
         ))
         assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, newer, replica.deviceId, 20_100L
+            current, newer, replica.deviceId, replica.installationId,
+            replica.keyFingerprint, 20_100L
         ))
         assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, newer, "unknown-device", 20_100L
+            current, newer, "unknown-device", "unknown-install", "d".repeat(64), 20_100L
         ))
         assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, newer.copy(storeId = "foreign-store"), authority.deviceId, 20_100L
+            current, newer.copy(storeId = "foreign-store"), authority.deviceId,
+            authority.installationId, authority.keyFingerprint, 20_100L
         ))
         assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, prior.copy(trustVersion = 11), authority.deviceId, 20_100L
+            current, prior.copy(trustVersion = 11), authority.deviceId,
+            authority.installationId, authority.keyFingerprint, 20_100L
         ))
     }
 
@@ -355,18 +359,22 @@ class DeviceTrustPolicyTest {
             expiresAtEpochSeconds = trustedNow + 300
         )
         assertNotNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, freshRelay, authority.deviceId, elapsed
+            current, freshRelay, authority.deviceId, authority.installationId,
+            authority.keyFingerprint, elapsed
         ))
         val expiredRelay = freshRelay.copy(expiresAtEpochSeconds = trustedNow + 1)
         assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, expiredRelay, authority.deviceId, elapsed + 2_000
+            current, expiredRelay, authority.deviceId, authority.installationId,
+            authority.keyFingerprint, elapsed + 2_000
         ))
         assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, freshRelay, authority.deviceId,
+            current, freshRelay, authority.deviceId, authority.installationId,
+            authority.keyFingerprint,
             20_000L + DeviceTrustPolicy.MAX_RELAY_ANCHOR_AGE_MILLIS + 1
         ))
         assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, freshRelay, authority.deviceId, 1_000L
+            current, freshRelay, authority.deviceId, authority.installationId,
+            authority.keyFingerprint, 1_000L
         ))
     }
 
