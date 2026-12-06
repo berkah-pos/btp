@@ -28,7 +28,7 @@ class DeviceSignedTokenVerifierTest {
     private val merchantId = "merchant-0001"
     private val storeId = "store-000001"
     private val fingerprint = "replica-key-fingerprint"
-    private val serial = "credential-serial-00000000000"
+    private val serial = "credential-serial-00000000000000"
 
     private fun issuer(): Issuer {
         val generator = KeyPairGenerator.getInstance("EC")
@@ -163,7 +163,7 @@ class DeviceSignedTokenVerifierTest {
             challengeId, nonce, now * 1000
         )
         assertNotNull(verified)
-        assertEquals(12, verified?.trustVersion)
+        assertEquals(12L, verified?.trustVersion)
         assertNull(DeviceSignedTokenVerifier.verifyTrustSnapshot(
             token, issuer.publicJwk, "issuer-test-1",
             merchantId, storeId, deviceId, installationId,
