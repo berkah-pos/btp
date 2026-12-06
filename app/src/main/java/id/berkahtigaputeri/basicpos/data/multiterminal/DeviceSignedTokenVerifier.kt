@@ -24,7 +24,7 @@ import java.security.spec.ECPublicKeySpec
  * This is not X.509 or TLS client authentication; it is a scoped ES256 JWS protocol.
  */
 internal object DeviceSignedTokenVerifier : DeviceCredentialVerifier {
-    private const val MAX_TOKEN_LENGTH = 64 * 1024
+    private const val MAX_TOKEN_LENGTH = 256 * 1024
     private val serialPattern = Regex("[A-Za-z0-9_-]{32,64}")
     private val opaqueIdPattern = Regex("[A-Za-z0-9_-]{8,128}")
 
