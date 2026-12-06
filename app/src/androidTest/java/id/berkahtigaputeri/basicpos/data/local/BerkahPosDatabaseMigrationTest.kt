@@ -438,7 +438,10 @@ class BerkahPosDatabaseMigrationTest {
         }
 
         val migratedRoom = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
-            .addMigrations(BerkahPosDatabase.MIGRATION_5_6)
+            .addMigrations(
+                BerkahPosDatabase.MIGRATION_5_6,
+                BerkahPosDatabase.MIGRATION_6_7
+            )
             .allowMainThreadQueries()
             .build()
         try {
