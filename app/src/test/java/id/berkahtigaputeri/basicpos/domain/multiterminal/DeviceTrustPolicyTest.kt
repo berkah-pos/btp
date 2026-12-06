@@ -230,7 +230,10 @@ class DeviceTrustPolicyTest {
     @Test
     fun onlyCurrentInventoryAuthorityCanRelayNewerSameStoreSnapshot() {
         val prior = snapshot()
-        val newer = snapshot(version = 13, entries = listOf(authority, replica))
+        val newer = snapshot(version = 13, entries = listOf(authority, replica)).copy(
+            requesterDeviceId = authority.deviceId,
+            requesterInstallationId = authority.installationId
+        )
         val current = receipt(prior, 20_000L)
         assertNotNull(DeviceTrustPolicy.acceptRelayedSnapshot(
             current, newer, authority.deviceId, authority.installationId,
@@ -353,13 +356,30 @@ class DeviceTrustPolicyTest {
             ),
             30_100L
         ))
+        assertNull(DeviceTrustPolicy.applyOnlineSnapshot(
+            previouslyApproved,
+            correctlyVersionedRevocation.copy(
+                entries = listOf(authority, firstRevocation.copy(
+                    installationId = "different-installation"
+                ))
+            ),
+            30_100L
+        ))
 
+        val authorityRelayed = newer.copy(
+            requesterDeviceId = authority.deviceId,
+            requesterInstallationId = authority.installationId
+        )
         assertNotNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, newer, authority.deviceId, authority.installationId,
+            current, authorityRelayed, authority.deviceId, authority.installationId,
             authority.keyFingerprint, 20_100L
         ))
         assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, newer.copy(entries = listOf(authority)),
+            current, authorityRelayed.copy(entries = listOf(authority)),
+            authority.deviceId, authority.installationId, authority.keyFingerprint, 20_100L
+        ))
+        assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current, newer,
             authority.deviceId, authority.installationId, authority.keyFingerprint, 20_100L
         ))
     }
@@ -451,6 +471,8 @@ class DeviceTrustPolicyTest {
         val elapsed = 20_000L + 6 * 60 * 1000L
         val trustedNow = prior.issuedAtEpochSeconds + 360
         val freshRelay = prior.copy(
+            requesterDeviceId = authority.deviceId,
+            requesterInstallationId = authority.installationId,
             trustVersion = 13,
             issuedAtEpochSeconds = trustedNow,
             notBeforeEpochSeconds = trustedNow,

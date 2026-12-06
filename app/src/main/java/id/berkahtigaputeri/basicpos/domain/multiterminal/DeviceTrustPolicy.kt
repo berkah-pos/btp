@@ -248,6 +248,7 @@ object DeviceTrustPolicy {
             if (next.status != "REVOKED") continue
             val prior = previousById[next.deviceId]
             if (prior?.status != "REVOKED") {
+                if (prior != null && prior.installationId != next.installationId) return false
                 val revocationVersion = next.revocationVersion ?: return false
                 if (incoming.trustVersion <= previous.trustVersion ||
                     revocationVersion <= previous.trustVersion ||
@@ -283,6 +284,12 @@ object DeviceTrustPolicy {
         if (elapsedSinceSync > MAX_RELAY_ANCHOR_AGE_MILLIS) return null
 
         val prior = current.snapshot
+        // The issuer-signed snapshot must have been issued to the same device that
+        // presents its pinned certificate as the relay. A peer cannot forward a
+        // different terminal's control-plane response under its own LAN identity.
+        if (incoming.requesterDeviceId != senderDeviceId ||
+            incoming.requesterInstallationId != senderInstallationId
+        ) return null
         if (incoming.issuer != EXPECTED_ISSUER ||
             incoming.audience != SNAPSHOT_AUDIENCE ||
             incoming.merchantId != prior.merchantId ||
