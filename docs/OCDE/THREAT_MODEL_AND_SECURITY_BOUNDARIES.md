@@ -139,7 +139,7 @@ The following invariants are mandatory:
 
 ## 5. Trust boundaries and data-flow diagram
 
-\`\`\`mermaid
+```mermaid
 flowchart LR
     OWNER["Human Owner / Admin"]
     BROWSER["Owner browser<br/>HTTPS session + CSRF"]
@@ -177,7 +177,7 @@ flowchart LR
     Y_B -.-> NSD
 
     X_A -.->|"same LAN does not authorize X↔Y"| Y_A
-\`\`\`
+```
 
 ### 5.1 Boundary descriptions
 
@@ -355,7 +355,7 @@ Phase 02 exit requires every High/Critical scenario to have a defined prevention
 
 ## 12. Mandatory execution report
 
-\`\`\`text
+```text
 BERKAH POS OCDE — PHASE 02 REPORT
 Phase: 02 — Threat Model And Security Boundaries
 Status: PASS WITH NON-BLOCKING WARNINGS
@@ -385,4 +385,4 @@ Known limitations/blockers:
 - D1/secrets/admin bootstrap and deployed security integration tests remain unverified.
 - Atomic approval/handover, credential revocation propagation, challenge replay and API/UI route contract require follow-up.
 Phase 03 permitted: YES — implementation only; production activation remains blocked.
-\`\`\`
+```
