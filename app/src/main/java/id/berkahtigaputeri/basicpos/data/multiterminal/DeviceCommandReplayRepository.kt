@@ -132,7 +132,7 @@ class DeviceCommandReplayRepository(
         }
         if (snapshot.authorityEpoch < previous.authorityEpoch ||
             snapshot.trustVersion < previous.trustVersion ||
-            snapshot.issuedAtEpochSeconds <= previous.issuedAtEpochSeconds ||
+            snapshot.issuedAtEpochSeconds < previous.issuedAtEpochSeconds ||
             snapshot.expiresAtEpochSeconds <= nowEpochSeconds
         ) return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
 
