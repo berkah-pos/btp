@@ -25,8 +25,7 @@ class DeviceDomainSerializationTest {
             300L
         )
 
-    @Test
-    fun typedIdentityLifecycleAndRosterRoundTrip() {
+    private fun roster(): StoreDeviceRoster {
         val authorityId = DeviceId("device-x-a-0001")
         val replicaId = DeviceId("device-x-b-0001")
         val authority = TerminalIdentity(
@@ -39,9 +38,6 @@ class DeviceDomainSerializationTest {
             "Terminal B", TerminalRole.POS_REPLICA, EnrollmentStatus.APPROVED,
             CertificateId("certificate-x-b-01")
         )
-        val assignments = StoreAuthorityAssignment(
-            merchant, store, authorityId, AuthorityEpoch(8L)
-        )
         val grants = (listOf(authority, replica)).flatMap { identity ->
             DeviceCapabilityPolicy.requiredCapabilities(identity.role).mapIndexed { index, capability ->
                 DeviceCapabilityGrant(
@@ -50,28 +46,72 @@ class DeviceDomainSerializationTest {
                 )
             }
         }
-        val roster = StoreDeviceRoster.create(
-            merchant, store, assignments, listOf(authority, replica),
-            listOf(lifecycle(authorityId), lifecycle(replicaId)), grants
-        )
-
-        assertEquals(authority, DeviceDomainCodec.fromRecord(DeviceDomainCodec.toRecord(authority)))
-        assertEquals(
-            assignments,
-            DeviceDomainCodec.fromRecord(DeviceDomainCodec.toRecord(assignments))
-        )
-        assertEquals(
-            roster.devices,
-            DeviceDomainCodec.fromRecord(DeviceDomainCodec.toRecord(roster)).devices
-        )
-        assertEquals(
-            roster.capabilityGrants,
-            DeviceDomainCodec.fromRecord(DeviceDomainCodec.toRecord(roster)).capabilityGrants
+        return StoreDeviceRoster.create(
+            merchant, store,
+            StoreAuthorityAssignment(merchant, store, authorityId, AuthorityEpoch(8L)),
+            listOf(authority, replica),
+            listOf(lifecycle(authorityId), lifecycle(replicaId)),
+            grants
         )
     }
 
     @Test
-    fun rejectsUnsupportedSchemaAndUnknownEnumValues() {
+    fun typedIdentityLifecycleAndRosterRecordRoundTrip() {
+        val original = roster()
+        val authority = original.devices.first()
+        assertEquals(authority, DeviceDomainCodec.fromRecord(DeviceDomainCodec.toRecord(authority)))
+        assertEquals(
+            original.authorityAssignment,
+            DeviceDomainCodec.fromRecord(DeviceDomainCodec.toRecord(original.authorityAssignment))
+        )
+        val restored = DeviceDomainCodec.fromRecord(DeviceDomainCodec.toRecord(original))
+        assertEquals(original.devices, restored.devices)
+        assertEquals(original.capabilityGrants, restored.capabilityGrants)
+        assertEquals(
+            original.lifecycleStates.map { it.history },
+            restored.lifecycleStates.map { it.history }
+        )
+    }
+
+    @Test
+    fun binaryCodecRoundTripsAggregateAndRejectsTruncationOrTrailingBytes() {
+        val original = roster()
+        val encoded = DeviceDomainBinaryCodec.encode(original)
+        val restored = DeviceDomainBinaryCodec.decode(encoded)
+
+        assertEquals(original.merchantId, restored.merchantId)
+        assertEquals(original.storeId, restored.storeId)
+        assertEquals(original.authorityAssignment, restored.authorityAssignment)
+        assertEquals(original.devices, restored.devices)
+        assertEquals(original.capabilityGrants, restored.capabilityGrants)
+        assertEquals(
+            original.lifecycleStates.map { it.history },
+            restored.lifecycleStates.map { it.history }
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            DeviceDomainBinaryCodec.decode(encoded.copyOf(encoded.size - 1))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            DeviceDomainBinaryCodec.decode(encoded + byteArrayOf(0))
+        }
+    }
+
+    @Test
+    fun binaryCodecRejectsUnknownFormatVersionAndCorruptHeader() {
+        val encoded = DeviceDomainBinaryCodec.encode(roster())
+        val unknownVersion = encoded.copyOf().also { it[7] = 2 }
+        val badMagic = encoded.copyOf().also { it[0] = 0 }
+        assertThrows(IllegalArgumentException::class.java) {
+            DeviceDomainBinaryCodec.decode(unknownVersion)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            DeviceDomainBinaryCodec.decode(badMagic)
+        }
+    }
+
+    @Test
+    fun recordCodecRejectsUnsupportedSchemaAndUnknownEnumValues() {
         val identityRecord = TerminalIdentityRecord(
             schemaVersion = 7,
             merchantId = merchant.value,
@@ -95,7 +135,7 @@ class DeviceDomainSerializationTest {
     }
 
     @Test
-    fun rejectsCorruptLifecycleAuditDuringDeserialization() {
+    fun recordCodecRejectsCorruptLifecycleAuditDuringDeserialization() {
         val state = lifecycle(DeviceId("device-x-a-0001"))
         val valid = DeviceDomainCodec.toRecord(state)
         val corrupt = valid.copy(

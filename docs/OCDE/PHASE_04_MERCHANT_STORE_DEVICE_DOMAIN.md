@@ -1,6 +1,6 @@
 # Phase 04 — Merchant, Store and Device Domain
 
-**Scope:** Android domain model, lifecycle transition policy, capability policy, primitive serialization records, validation tests, Room schema proposal and data dictionary.
+**Scope:** Android domain model, lifecycle transition policy, capability policy, local serialization, validation tests, Room schema proposal and data dictionary.
 
 ## 1. Boundary preserved
 
@@ -67,22 +67,15 @@ The aggregate appends immutable audit records, rejects duplicate event IDs and r
 
 Every approved role needs its complete minimum grant set. A grant is scoped to merchant, store, device and capability. Revocation retains the original grant identity, a revocation event ID and a timestamp. Non-approved devices cannot have active grants.
 
-StoreDeviceRoster represents one active store snapshot and rejects:
-- zero or more than one approved Inventory Authority;
-- assignment scope or authority-device mismatch;
-- devices from another merchant/store;
-- duplicate device, installation or credential references;
-- missing/mismatched lifecycle aggregates;
-- cross-scope, duplicate, disallowed or active grants for non-approved devices;
-- replica attempts to receive canonical-write or authority-command-acceptance grants.
+StoreDeviceRoster represents one active store snapshot and rejects zero or multiple approved Inventory Authorities, assignment scope/authority mismatch, devices from another merchant/store, duplicate device/installation/credential references, missing or mismatched lifecycle aggregates, cross-scope/duplicate/disallowed grants, active grants for non-approved devices and role-escalating capabilities.
 
 This aggregate enforces domain invariants for validation and testing. A later persistence phase must repeat critical checks inside a single database transaction and bind stock commands to authenticated keys, credential claims and the current authority epoch. A domain object alone is not a network security boundary.
 
 ## 5. Serialization contract
 
-DeviceDomainCodec maps domain objects to versioned primitive-only records and validates them during rehydration. Records contain strings, numeric timestamps/epochs, enum names and typed lists. Unknown schema versions, unknown enum names, malformed identifiers and corrupt lifecycle histories are rejected.
+DeviceDomainCodec maps domain objects to versioned primitive-only records and validates them during rehydration. DeviceDomainBinaryCodec provides actual bounded local encode/decode for a StoreDeviceRoster using Java standard-library data streams. The binary record has a BTPD magic header, explicit version, deterministic field order, collection bounds and a 4 MiB encoded-size limit. Decode rejects truncated input, unknown format versions, trailing bytes, unsupported enum/schema values and invalid lifecycle/roster state.
 
-No JSON or serialization runtime dependency is added. These DTOs establish the serialization boundary; canonical wire bytes, JSON framing, signatures, limits and cross-language vectors remain protocol-layer work. They must not be inferred from data-class property order.
+This binary representation is for local persistence only. It is not a LAN wire protocol and must not be used as a cryptographic canonicalization format. Protocol framing, canonical wire bytes, signatures, credential binding, replay controls and cross-language vectors remain separate work. No JSON/serialization runtime dependency is added.
 
 ## 6. Proposed Room schema — not applied
 
@@ -155,10 +148,10 @@ Do not put stock quantities, product/catalog content, sales transactions, checko
 
 ## 8. Test and execution evidence
 
-New unit tests cover typed IDs and epoch overflow, legal/illegal lifecycle transitions, immutable audit history and corrupt-chain rejection, authority uniqueness, multiple replicas, merchant/store isolation, duplicate identities, role capability enforcement, grant revocation and DTO round trips.
+Unit tests cover typed IDs and epoch overflow, legal/illegal lifecycle transitions, immutable audit history and corrupt-chain rejection, authority uniqueness, multiple replicas, merchant/store isolation, duplicate identities, role capability enforcement, grant revocation, record round trips, binary serialization round trips and corrupt-input rejection.
 
-The test source is committed as part of the Phase 04 change. A test is considered passed only after the Android CI run for this feature branch completes successfully. Local Gradle execution is not claimed where a working repository checkout/toolchain is unavailable.
+The test source is included in this Phase 04 pull request. The Android CI result for the final PR head is the authoritative build/test evidence. Local Gradle execution was unavailable in this environment and is not claimed.
 
 ## 9. Phase boundary
 
-Phase 04 includes domain code, deterministic validation, tests and a schema/data-dictionary proposal only. No Room migration or runtime enrollment/transport feature is activated. Phase 05 is not started by this phase.
+Phase 04 includes domain code, deterministic validation, local serialization, tests and a schema/data-dictionary proposal only. No Room migration or runtime enrollment/transport feature is activated. Phase 05 is not started by this phase.

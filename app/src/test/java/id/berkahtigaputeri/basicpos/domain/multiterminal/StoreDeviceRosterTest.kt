@@ -79,14 +79,14 @@ class StoreDeviceRosterTest {
 
     private fun roster(
         devices: List<Fixture>,
-        grants: List<DeviceCapabilityGrant> = devices.flatMap(::grants),
+        capabilityGrants: List<DeviceCapabilityGrant> = devices.flatMap { grants(it) },
         authority: DeviceId = DeviceId("device-x-authority")
     ) = StoreDeviceRoster.create(
         merchant, store,
         StoreAuthorityAssignment(merchant, store, authority, AuthorityEpoch(1L)),
         devices.map { it.identity },
         devices.map { it.lifecycle },
-        grants
+        capabilityGrants
     )
 
     @Test
@@ -199,9 +199,7 @@ class StoreDeviceRosterTest {
             )
         }
         val revoked = grants(approvedReplica).mapIndexed { index, grant ->
-            grant.revoke(
-                EventId("revoke-replica-" + index), 400L
-            )
+            grant.revoke(EventId("revoke-replica-" + index), 400L)
         }
         val safe = roster(
             listOf(authority, suspendedReplica),

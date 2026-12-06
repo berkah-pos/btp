@@ -50,17 +50,17 @@ data class DeviceCapabilityGrant(
 }
 
 object DeviceCapabilityPolicy {
-    private val authorityCapabilities = setOf(
+    private val authorityCapabilities = Collections.unmodifiableSet(linkedSetOf(
         DeviceCapability.READ_CATALOG,
         DeviceCapability.READ_STOCK_PROJECTION,
         DeviceCapability.WRITE_CANONICAL_STOCK,
         DeviceCapability.ACCEPT_STOCK_COMMANDS
-    )
-    private val replicaCapabilities = setOf(
+    ))
+    private val replicaCapabilities = Collections.unmodifiableSet(linkedSetOf(
         DeviceCapability.READ_CATALOG,
         DeviceCapability.READ_STOCK_PROJECTION,
         DeviceCapability.SUBMIT_STOCK_COMMAND
-    )
+    ))
 
     fun requiredCapabilities(role: TerminalRole): Set<DeviceCapability> =
         when (role) {
@@ -88,10 +88,6 @@ object DeviceCapabilityPolicy {
     }
 }
 
-/**
- * Immutable validated snapshot of devices registered to one active store.
- * Exactly one approved authority is mandatory; replicas remain read-only for canonical stock.
- */
 class StoreDeviceRoster private constructor(
     val merchantId: MerchantId,
     val storeId: StoreId,
