@@ -163,7 +163,7 @@ object DeviceTrustPolicy {
                 incoming.trustVersion < current.snapshot.trustVersion ||
                 incoming.authorityEpoch < current.snapshot.authorityEpoch ||
                 (incoming.snapshotId != current.snapshot.snapshotId &&
-                    incoming.issuedAtEpochSeconds <= current.snapshot.issuedAtEpochSeconds)
+                    incoming.issuedAtEpochSeconds < current.snapshot.issuedAtEpochSeconds)
             ) return null
         }
         return DeviceTrustReceipt(incoming, receivedElapsedRealtimeMillis)
@@ -209,7 +209,7 @@ object DeviceTrustPolicy {
                 incoming.issuedAtEpochSeconds == prior.issuedAtEpochSeconds &&
                 incoming.trustVersion == prior.trustVersion &&
                 incoming.authorityEpoch == prior.authorityEpoch
-        if ((!exactSnapshotReplay && incoming.issuedAtEpochSeconds <= prior.issuedAtEpochSeconds) ||
+        if ((!exactSnapshotReplay && incoming.issuedAtEpochSeconds < prior.issuedAtEpochSeconds) ||
             incoming.issuedAtEpochSeconds > trustedServerNow + 60 ||
             incoming.notBeforeEpochSeconds > trustedServerNow + 60 ||
             incoming.expiresAtEpochSeconds <= trustedServerNow ||
