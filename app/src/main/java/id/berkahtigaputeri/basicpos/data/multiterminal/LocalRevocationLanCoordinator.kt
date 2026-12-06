@@ -215,7 +215,7 @@ class LocalRevocationLanCoordinator(
     private suspend fun broadcastLatestSnapshot() {
         if (!started) return
         val identity = currentIdentity ?: return
-        if (identity.role != "INVENTORY_AUTHORITY") return
+        if (identity.role != "INVENTORY_AUTHORITY" || !identity.canRelayTrustSnapshots) return
         if (!isFreshForCommand(identity)) return
         val services = resolvedPeers.values.toList()
         for (service in services) {
@@ -461,6 +461,7 @@ class LocalRevocationLanCoordinator(
         identity: LocalTransportIdentity
     ) {
         if (!started || identity.role != "INVENTORY_AUTHORITY" ||
+            !identity.canRelayTrustSnapshots ||
             identity.trustSnapshot.authorityDeviceId != identity.deviceId ||
             !isFreshForCommand(identity)
         ) return
