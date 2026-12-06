@@ -30,8 +30,18 @@ class DeviceLanMutualTlsTest {
     fun enrolledP256PeersCompleteMutualTlsAndExchangeAnAck() {
         val authorityKey = createKey("authority")
         val replicaKey = createKey("replica")
-        val authority = createIdentity(authorityKey, replicaKey, isAuthority = true)
-        val replica = createIdentity(replicaKey, authorityKey, isAuthority = false)
+        val authority = createIdentity(
+            localKey = authorityKey,
+            authorityKey = authorityKey,
+            replicaKey = replicaKey,
+            isAuthority = true
+        )
+        val replica = createIdentity(
+            localKey = replicaKey,
+            authorityKey = authorityKey,
+            replicaKey = replicaKey,
+            isAuthority = false
+        )
         val executor = Executors.newSingleThreadExecutor()
         val server = serverContext(authority).serverSocketFactory
             .createServerSocket() as SSLServerSocket
@@ -84,8 +94,19 @@ class DeviceLanMutualTlsTest {
         val authorityKey = createKey("authority")
         val replicaKey = createKey("replica")
         val unregisteredKey = createKey("unregistered")
-        val authority = createIdentity(authorityKey, replicaKey, isAuthority = true)
-        val unregistered = createIdentity(unregisteredKey, authorityKey, isAuthority = false)
+        val authority = createIdentity(
+            localKey = authorityKey,
+            authorityKey = authorityKey,
+            replicaKey = replicaKey,
+            isAuthority = true
+        )
+        val unregistered = createIdentity(
+            localKey = unregisteredKey,
+            authorityKey = authorityKey,
+            replicaKey = replicaKey,
+            isAuthority = false,
+            isUnregistered = true
+        )
         val executor = Executors.newSingleThreadExecutor()
         val server = serverContext(authority).serverSocketFactory
             .createServerSocket() as SSLServerSocket
@@ -150,9 +171,11 @@ class DeviceLanMutualTlsTest {
     }
 
     private fun createIdentity(
-        key: TestKey,
-        other: TestKey,
-        isAuthority: Boolean
+        localKey: TestKey,
+        authorityKey: TestKey,
+        replicaKey: TestKey,
+        isAuthority: Boolean,
+        isUnregistered: Boolean = false
     ): LocalTransportIdentity {
         val authorityId = "device-authority-0001"
         val replicaId = "device-replica-0001"
@@ -164,7 +187,7 @@ class DeviceLanMutualTlsTest {
             status = "APPROVED",
             role = "INVENTORY_AUTHORITY",
             authorityEpoch = 5,
-            keyFingerprint = if (isAuthority) key.keyFingerprintBase64Url else other.keyFingerprintBase64Url,
+            keyFingerprint = authorityKey.keyFingerprintBase64Url,
             credentialSerial = "authority-credential-serial-0001",
             credentialVersion = 1
         )
@@ -174,11 +197,21 @@ class DeviceLanMutualTlsTest {
             status = "APPROVED",
             role = "POS_REPLICA",
             authorityEpoch = 5,
-            keyFingerprint = if (isAuthority) other.keyFingerprintBase64Url else key.keyFingerprintBase64Url,
+            keyFingerprint = replicaKey.keyFingerprintBase64Url,
             credentialSerial = "replica-credential-serial-000001",
             credentialVersion = 1
         )
-        val self = if (isAuthority) authority else replica
+        val deviceId = when {
+            isAuthority -> authorityId
+            isUnregistered -> "device-unregistered-0001"
+            else -> replicaId
+        }
+        val installationId = when {
+            isAuthority -> authorityInstall
+            isUnregistered -> "install-unregistered-001"
+            else -> replicaInstall
+        }
+        val role = if (isAuthority) "INVENTORY_AUTHORITY" else "POS_REPLICA"
         val now = System.currentTimeMillis() / 1000
         val snapshot = DeviceTrustSnapshot(
             issuer = DeviceTrustPolicy.EXPECTED_ISSUER,
@@ -186,8 +219,8 @@ class DeviceLanMutualTlsTest {
             snapshotId = "tls-snapshot-" + UUID.randomUUID(),
             merchantId = "merchant-tls-test",
             storeId = "store-tls-test",
-            requesterDeviceId = self.deviceId,
-            requesterInstallationId = self.installationId,
+            requesterDeviceId = deviceId,
+            requesterInstallationId = installationId,
             challengeId = "challenge-tls-test",
             challengeNonceSha256 = "nonce-hash-tls-test",
             authorityDeviceId = authorityId,
@@ -199,14 +232,14 @@ class DeviceLanMutualTlsTest {
             entries = listOf(authority, replica)
         )
         return LocalTransportIdentity(
-            deviceId = self.deviceId,
-            installationId = self.installationId,
+            deviceId = deviceId,
+            installationId = installationId,
             merchantId = "merchant-tls-test",
             storeId = "store-tls-test",
-            role = self.role,
-            keyAlias = key.alias,
-            publicKeySpkiBase64Url = key.publicKeySpkiBase64Url,
-            keyFingerprintBase64Url = key.keyFingerprintBase64Url,
+            role = role,
+            keyAlias = localKey.alias,
+            publicKeySpkiBase64Url = localKey.publicKeySpkiBase64Url,
+            keyFingerprintBase64Url = localKey.keyFingerprintBase64Url,
             trustSnapshotJws = "test-jws-not-used-by-tls-context",
             trustSnapshot = snapshot,
             receivedElapsedRealtimeMillis = SystemClock.elapsedRealtime()
