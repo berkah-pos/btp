@@ -206,10 +206,56 @@ object DeviceTrustPolicy {
                 current.snapshot.storeId != incoming.storeId ||
                 incoming.trustVersion < current.snapshot.trustVersion ||
                 incoming.authorityEpoch < current.snapshot.authorityEpoch ||
-                incoming.issuedAtEpochSeconds < current.snapshot.issuedAtEpochSeconds
+                incoming.issuedAtEpochSeconds < current.snapshot.issuedAtEpochSeconds ||
+                !preservesRevocationTombstones(current.snapshot, incoming)
             ) return null
         }
         return DeviceTrustReceipt(incoming, receivedElapsedRealtimeMillis)
+    }
+
+    /**
+     * A signed higher-version snapshot may add revocations, but it cannot erase or
+     * rewrite a revocation already accepted by this installation. The control-plane
+     * database enforces the same invariant; this is the receiving-device anti-rollback
+     * boundary, independent of relay trust or current network availability.
+     */
+    private fun preservesRevocationTombstones(
+        previous: DeviceTrustSnapshot,
+        incoming: DeviceTrustSnapshot
+    ): Boolean {
+        val previousById = previous.entries.associateBy { it.deviceId }
+        val incomingById = incoming.entries.associateBy { it.deviceId }
+
+        for ((deviceId, prior) in previousById) {
+            val next = incomingById[deviceId]
+            if (prior.status == "REVOKED") {
+                if (next == null ||
+                    next.installationId != prior.installationId ||
+                    next.status != "REVOKED" ||
+                    next.role != prior.role ||
+                    next.authorityEpoch != prior.authorityEpoch ||
+                    next.keyFingerprint != prior.keyFingerprint ||
+                    next.credentialSerial != prior.credentialSerial ||
+                    next.credentialVersion != prior.credentialVersion ||
+                    next.revocationReasonCode != prior.revocationReasonCode ||
+                    next.revocationVersion != prior.revocationVersion ||
+                    next.revocationEffectiveAtEpochSeconds != prior.revocationEffectiveAtEpochSeconds
+                ) return false
+            }
+        }
+
+        for (next in incoming.entries) {
+            if (next.status != "REVOKED") continue
+            val prior = previousById[next.deviceId]
+            if (prior?.status != "REVOKED") {
+                val revocationVersion = next.revocationVersion ?: return false
+                if (incoming.trustVersion <= previous.trustVersion ||
+                    revocationVersion <= previous.trustVersion ||
+                    revocationVersion > incoming.trustVersion
+                ) return false
+            }
+        }
+        return true
     }
 
     /**
@@ -243,7 +289,8 @@ object DeviceTrustPolicy {
             incoming.storeId != prior.storeId ||
             incoming.snapshotId.isBlank() ||
             incoming.trustVersion < prior.trustVersion ||
-            incoming.authorityEpoch < prior.authorityEpoch
+            incoming.authorityEpoch < prior.authorityEpoch ||
+            !preservesRevocationTombstones(prior, incoming)
         ) return null
 
         val trustedServerNow = prior.issuedAtEpochSeconds + elapsedSinceSync / 1000

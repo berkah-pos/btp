@@ -267,6 +267,104 @@ class DeviceTrustPolicyTest {
     }
 
     @Test
+    fun signedSnapshotsCannotRemoveOrRewriteAcceptedRevocationTombstones() {
+        val revokedReplica = replica.copy(
+            status = "REVOKED",
+            revocationReasonCode = "DEVICE_LOST",
+            revocationVersion = 13L,
+            revocationEffectiveAtEpochSeconds = issuedAt + 1L
+        )
+        val prior = snapshot(version = 13, entries = listOf(authority, revokedReplica))
+        val current = receipt(prior, 20_000L)
+        val nextIssuedAt = issuedAt + 1L
+        val newer = snapshot(
+            version = 14,
+            entries = listOf(authority, revokedReplica)
+        ).copy(
+            issuedAtEpochSeconds = nextIssuedAt,
+            notBeforeEpochSeconds = nextIssuedAt,
+            expiresAtEpochSeconds = nextIssuedAt + 300L,
+            snapshotId = "fedcba98-7654-3210-fedc-ba9876543210"
+        )
+
+        assertNotNull(DeviceTrustPolicy.applyOnlineSnapshot(current, newer, 20_100L))
+        assertNull(DeviceTrustPolicy.applyOnlineSnapshot(
+            current, newer.copy(entries = listOf(authority)), 20_100L
+        ))
+        assertNull(DeviceTrustPolicy.applyOnlineSnapshot(
+            current,
+            newer.copy(entries = listOf(authority, revokedReplica.copy(status = "APPROVED",
+                revocationReasonCode = null, revocationVersion = null,
+                revocationEffectiveAtEpochSeconds = null))),
+            20_100L
+        ))
+        assertNull(DeviceTrustPolicy.applyOnlineSnapshot(
+            current,
+            newer.copy(entries = listOf(authority, revokedReplica.copy(
+                revocationReasonCode = "OWNER_REVOKED_TERMINAL"
+            ))),
+            20_100L
+        ))
+        assertNull(DeviceTrustPolicy.applyOnlineSnapshot(
+            current,
+            newer.copy(entries = listOf(authority, revokedReplica.copy(
+                revocationVersion = 14L
+            ))),
+            20_100L
+        ))
+        assertNull(DeviceTrustPolicy.applyOnlineSnapshot(
+            current,
+            newer.copy(entries = listOf(authority, revokedReplica.copy(
+                credentialSerial = "c".repeat(32)
+            ))),
+            20_100L
+        ))
+        assertNull(DeviceTrustPolicy.applyOnlineSnapshot(
+            current,
+            newer.copy(entries = listOf(authority, revokedReplica.copy(
+                keyFingerprint = "d".repeat(64)
+            ))),
+            20_100L
+        ))
+
+        val previouslyApproved = receipt(snapshot(version = 12), 30_000L)
+        val firstRevocation = replica.copy(
+            status = "REVOKED",
+            revocationReasonCode = "DEVICE_LOST",
+            revocationVersion = 13L,
+            revocationEffectiveAtEpochSeconds = nextIssuedAt
+        )
+        val correctlyVersionedRevocation = snapshot(
+            version = 13,
+            entries = listOf(authority, firstRevocation)
+        ).copy(
+            issuedAtEpochSeconds = nextIssuedAt,
+            notBeforeEpochSeconds = nextIssuedAt,
+            expiresAtEpochSeconds = nextIssuedAt + 300L
+        )
+        assertNotNull(DeviceTrustPolicy.applyOnlineSnapshot(
+            previouslyApproved, correctlyVersionedRevocation, 30_100L
+        ))
+        assertNull(DeviceTrustPolicy.applyOnlineSnapshot(
+            previouslyApproved,
+            correctlyVersionedRevocation.copy(
+                trustVersion = 12L,
+                entries = listOf(authority, firstRevocation.copy(revocationVersion = 12L))
+            ),
+            30_100L
+        ))
+
+        assertNotNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current, newer, authority.deviceId, authority.installationId,
+            authority.keyFingerprint, 20_100L
+        ))
+        assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current, newer.copy(entries = listOf(authority)),
+            authority.deviceId, authority.installationId, authority.keyFingerprint, 20_100L
+        ))
+    }
+
+    @Test
     fun commandReplayGuardRequiresSameStoreEpochMonotonicSequenceAndSingleUseNonce() {
         val trust = snapshot()
         val first = DeviceCommandReplayEnvelope(
