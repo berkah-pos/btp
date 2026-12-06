@@ -1,0 +1,314 @@
+package id.berkahtigaputeri.basicpos.domain.multiterminal
+
+enum class DeviceTrustFreshness {
+    FRESH,
+    MISSING,
+    STALE,
+    EXPIRED,
+    CLOCK_RESET
+}
+
+data class DeviceTrustEntry(
+    val deviceId: String,
+    val installationId: String,
+    val status: String,
+    val role: String,
+    val authorityEpoch: Long,
+    val keyFingerprint: String,
+    val credentialSerial: String?,
+    val credentialVersion: Long
+)
+
+data class DeviceTrustSnapshot(
+    val issuer: String,
+    val audience: String,
+    val merchantId: String,
+    val storeId: String,
+    val requesterDeviceId: String,
+    val requesterInstallationId: String,
+    val challengeId: String,
+    val challengeNonceSha256: String,
+    val authorityDeviceId: String?,
+    val authorityEpoch: Long,
+    val trustVersion: Long,
+    val issuedAtEpochSeconds: Long,
+    val notBeforeEpochSeconds: Long,
+    val expiresAtEpochSeconds: Long,
+    val entries: List<DeviceTrustEntry>
+)
+
+data class DeviceTrustReceipt(
+    val snapshot: DeviceTrustSnapshot,
+    val receivedElapsedRealtimeMillis: Long,
+    val relayedByDeviceId: String? = null
+)
+
+data class DeviceCredentialClaims(
+    val issuer: String,
+    val audience: String,
+    val deviceId: String,
+    val serial: String,
+    val merchantId: String,
+    val storeId: String,
+    val installationId: String,
+    val role: String,
+    val capabilities: Set<String>,
+    val authorityEpoch: Long,
+    val keyFingerprint: String,
+    val credentialVersion: Long,
+    val issuedAtEpochSeconds: Long,
+    val notBeforeEpochSeconds: Long,
+    val expiresAtEpochSeconds: Long
+)
+
+enum class DeviceTrustDecision {
+    ALLOW,
+    CREDENTIAL_MISSING,
+    TRUST_SNAPSHOT_MISSING,
+    TRUST_SNAPSHOT_STALE,
+    TRUST_SNAPSHOT_EXPIRED,
+    DEVICE_REVOKED,
+    DEVICE_SUSPENDED,
+    DEVICE_NOT_APPROVED,
+    WRONG_MERCHANT,
+    WRONG_STORE,
+    WRONG_INSTALLATION,
+    WRONG_ROLE,
+    WRONG_KEY,
+    WRONG_AUTHORITY_EPOCH,
+    CREDENTIAL_ROTATED,
+    CREDENTIAL_EXPIRED,
+    CAPABILITY_DENIED,
+    INVALID_TRUST_STATE
+}
+
+/**
+ * Offline authorization rules for same-store commands.
+ *
+ * The signed trust snapshot's issuer time is anchored to Android elapsedRealtime at receipt.
+ * Wall-clock time is intentionally not consulted: users and network time updates can move it
+ * backwards or forwards. A reboot resets elapsedRealtime and therefore forces a fresh online
+ * snapshot before any high-risk command is accepted.
+ */
+object DeviceTrustPolicy {
+    const val MAX_SNAPSHOT_AGE_MILLIS = 5 * 60 * 1000L
+    const val MAX_SNAPSHOT_LIFETIME_SECONDS = 5 * 60L
+    const val MAX_CREDENTIAL_LIFETIME_SECONDS = 7 * 24 * 60 * 60L
+    const val EXPECTED_ISSUER = "https://berkahtigaputeri.co.id"
+    const val CREDENTIAL_AUDIENCE = "berkah-pos-device-peer"
+    const val SNAPSHOT_AUDIENCE = "berkah-pos-trust-snapshot"
+
+    fun validateOnlineSnapshot(
+        snapshot: DeviceTrustSnapshot,
+        expectedMerchantId: String,
+        expectedStoreId: String,
+        expectedDeviceId: String,
+        expectedInstallationId: String,
+        expectedChallengeId: String,
+        expectedNonceSha256: String,
+        challengeIssuedAtEpochMillis: Long
+    ): Boolean {
+        val serverSeconds = challengeIssuedAtEpochMillis / 1000
+        if (snapshot.issuer != EXPECTED_ISSUER ||
+            snapshot.audience != SNAPSHOT_AUDIENCE ||
+            snapshot.merchantId != expectedMerchantId ||
+            snapshot.storeId != expectedStoreId ||
+            snapshot.requesterDeviceId != expectedDeviceId ||
+            snapshot.requesterInstallationId != expectedInstallationId ||
+            snapshot.challengeId != expectedChallengeId ||
+            snapshot.challengeNonceSha256 != expectedNonceSha256 ||
+            snapshot.issuedAtEpochSeconds !in (serverSeconds - 120)..(serverSeconds + 120) ||
+            snapshot.notBeforeEpochSeconds > serverSeconds + 120 ||
+            snapshot.expiresAtEpochSeconds <= serverSeconds ||
+            snapshot.expiresAtEpochSeconds <= snapshot.issuedAtEpochSeconds ||
+            snapshot.expiresAtEpochSeconds - snapshot.issuedAtEpochSeconds > MAX_SNAPSHOT_LIFETIME_SECONDS ||
+            snapshot.trustVersion < 0 || snapshot.authorityEpoch < 0 ||
+            snapshot.entries.size > 128
+        ) return false
+
+        if (snapshot.entries.map { it.deviceId }.toSet().size != snapshot.entries.size) return false
+        if (snapshot.entries.any {
+                it.deviceId.isBlank() || it.installationId.isBlank() ||
+                    it.keyFingerprint.isBlank() || it.authorityEpoch < 0 ||
+                    it.credentialVersion < 0 ||
+                    it.status !in setOf("APPROVED", "SUSPENDED", "REVOKED") ||
+                    it.role !in setOf("INVENTORY_AUTHORITY", "POS_REPLICA")
+            }) return false
+
+        val activeAuthorities = snapshot.entries.filter {
+            it.status == "APPROVED" && it.role == "INVENTORY_AUTHORITY"
+        }
+        return if (snapshot.authorityDeviceId == null) {
+            activeAuthorities.isEmpty()
+        } else {
+            activeAuthorities.size == 1 &&
+                activeAuthorities.single().deviceId == snapshot.authorityDeviceId &&
+                activeAuthorities.single().authorityEpoch == snapshot.authorityEpoch
+        }
+    }
+
+    fun applyOnlineSnapshot(
+        current: DeviceTrustReceipt?,
+        incoming: DeviceTrustSnapshot,
+        receivedElapsedRealtimeMillis: Long
+    ): DeviceTrustReceipt? {
+        if (receivedElapsedRealtimeMillis < 0) return null
+        if (current != null) {
+            if (current.snapshot.merchantId != incoming.merchantId ||
+                current.snapshot.storeId != incoming.storeId ||
+                incoming.trustVersion < current.snapshot.trustVersion ||
+                incoming.authorityEpoch < current.snapshot.authorityEpoch
+            ) return null
+        }
+        return DeviceTrustReceipt(incoming, receivedElapsedRealtimeMillis)
+    }
+
+    /**
+     * A LAN relay is trusted only when the sender is the Inventory Authority from the
+     * currently fresh issuer-signed snapshot. A replica or unknown peer cannot refresh trust.
+     */
+    fun acceptRelayedSnapshot(
+        current: DeviceTrustReceipt?,
+        incoming: DeviceTrustSnapshot,
+        senderDeviceId: String,
+        nowElapsedRealtimeMillis: Long
+    ): DeviceTrustReceipt? {
+        if (current == null || senderDeviceId.isBlank()) return null
+        if (freshness(current, nowElapsedRealtimeMillis) != DeviceTrustFreshness.FRESH) return null
+        val prior = current.snapshot
+        if (incoming.issuer != EXPECTED_ISSUER ||
+            incoming.audience != SNAPSHOT_AUDIENCE ||
+            incoming.merchantId != prior.merchantId ||
+            incoming.storeId != prior.storeId ||
+            incoming.trustVersion <= prior.trustVersion ||
+            incoming.authorityEpoch < prior.authorityEpoch
+        ) return null
+        val authority = prior.entries.singleOrNull { it.deviceId == senderDeviceId }
+            ?: return null
+        if (prior.authorityDeviceId != senderDeviceId ||
+            authority.status != "APPROVED" ||
+            authority.role != "INVENTORY_AUTHORITY" ||
+            authority.authorityEpoch != prior.authorityEpoch
+        ) return null
+        val elapsedSinceSync = nowElapsedRealtimeMillis - current.receivedElapsedRealtimeMillis
+        if (elapsedSinceSync < 0) return null
+        val trustedServerNow = prior.issuedAtEpochSeconds + elapsedSinceSync / 1000
+        if (incoming.issuedAtEpochSeconds > trustedServerNow + 60 ||
+            incoming.expiresAtEpochSeconds <= trustedServerNow ||
+            incoming.expiresAtEpochSeconds - incoming.issuedAtEpochSeconds > MAX_SNAPSHOT_LIFETIME_SECONDS
+        ) return null
+        if (incoming.entries.map { it.deviceId }.toSet().size != incoming.entries.size) return null
+        val nextAuthority = incoming.entries.filter {
+            it.status == "APPROVED" && it.role == "INVENTORY_AUTHORITY"
+        }
+        if (incoming.authorityDeviceId == null && nextAuthority.isNotEmpty()) return null
+        if (incoming.authorityDeviceId != null &&
+            (nextAuthority.size != 1 ||
+                nextAuthority.single().deviceId != incoming.authorityDeviceId ||
+                nextAuthority.single().authorityEpoch != incoming.authorityEpoch)
+        ) return null
+        return DeviceTrustReceipt(incoming, nowElapsedRealtimeMillis, senderDeviceId)
+    }
+
+    fun freshness(
+        receipt: DeviceTrustReceipt?,
+        nowElapsedRealtimeMillis: Long
+    ): DeviceTrustFreshness {
+        if (receipt == null) return DeviceTrustFreshness.MISSING
+        if (nowElapsedRealtimeMillis < receipt.receivedElapsedRealtimeMillis) {
+            return DeviceTrustFreshness.CLOCK_RESET
+        }
+        val age = nowElapsedRealtimeMillis - receipt.receivedElapsedRealtimeMillis
+        if (age > MAX_SNAPSHOT_AGE_MILLIS) return DeviceTrustFreshness.STALE
+        val effectiveServerNow = receipt.snapshot.issuedAtEpochSeconds + age / 1000
+        if (effectiveServerNow >= receipt.snapshot.expiresAtEpochSeconds) {
+            return DeviceTrustFreshness.EXPIRED
+        }
+        return DeviceTrustFreshness.FRESH
+    }
+
+    fun authorizeHighRiskCommand(
+        credential: DeviceCredentialClaims?,
+        receipt: DeviceTrustReceipt?,
+        expectedMerchantId: String,
+        expectedStoreId: String,
+        expectedDeviceId: String,
+        expectedInstallationId: String,
+        expectedRole: String,
+        expectedKeyFingerprint: String,
+        requiredCapability: String,
+        nowElapsedRealtimeMillis: Long
+    ): DeviceTrustDecision {
+        if (credential == null) return DeviceTrustDecision.CREDENTIAL_MISSING
+        if (receipt == null) return DeviceTrustDecision.TRUST_SNAPSHOT_MISSING
+        when (freshness(receipt, nowElapsedRealtimeMillis)) {
+            DeviceTrustFreshness.MISSING -> return DeviceTrustDecision.TRUST_SNAPSHOT_MISSING
+            DeviceTrustFreshness.STALE, DeviceTrustFreshness.CLOCK_RESET ->
+                return DeviceTrustDecision.TRUST_SNAPSHOT_STALE
+            DeviceTrustFreshness.EXPIRED -> return DeviceTrustDecision.TRUST_SNAPSHOT_EXPIRED
+            DeviceTrustFreshness.FRESH -> Unit
+        }
+        val snapshot = receipt.snapshot
+        if (snapshot.merchantId != expectedMerchantId || credential.merchantId != expectedMerchantId) {
+            return DeviceTrustDecision.WRONG_MERCHANT
+        }
+        if (snapshot.storeId != expectedStoreId || credential.storeId != expectedStoreId) {
+            return DeviceTrustDecision.WRONG_STORE
+        }
+        if (credential.issuer != EXPECTED_ISSUER || credential.audience != CREDENTIAL_AUDIENCE ||
+            credential.deviceId != expectedDeviceId || snapshot.requesterDeviceId.isBlank()) {
+            return DeviceTrustDecision.INVALID_TRUST_STATE
+        }
+        if (credential.installationId != expectedInstallationId) {
+            return DeviceTrustDecision.WRONG_INSTALLATION
+        }
+        if (credential.role != expectedRole) return DeviceTrustDecision.WRONG_ROLE
+        if (credential.keyFingerprint != expectedKeyFingerprint) return DeviceTrustDecision.WRONG_KEY
+        if (credential.capabilities.isEmpty() || requiredCapability !in credential.capabilities) {
+            return DeviceTrustDecision.CAPABILITY_DENIED
+        }
+        val ageSeconds = (nowElapsedRealtimeMillis - receipt.receivedElapsedRealtimeMillis) / 1000
+        val trustedServerNow = snapshot.issuedAtEpochSeconds + ageSeconds
+        if (credential.expiresAtEpochSeconds <= trustedServerNow ||
+            credential.notBeforeEpochSeconds > trustedServerNow + 120 ||
+            credential.expiresAtEpochSeconds <= credential.issuedAtEpochSeconds ||
+            credential.expiresAtEpochSeconds - credential.issuedAtEpochSeconds > MAX_CREDENTIAL_LIFETIME_SECONDS
+        ) return DeviceTrustDecision.CREDENTIAL_EXPIRED
+        val entry = snapshot.entries.singleOrNull {
+            it.deviceId == expectedDeviceId && it.installationId == expectedInstallationId
+        } ?: return DeviceTrustDecision.DEVICE_NOT_APPROVED
+        when (entry.status) {
+            "REVOKED" -> return DeviceTrustDecision.DEVICE_REVOKED
+            "SUSPENDED" -> return DeviceTrustDecision.DEVICE_SUSPENDED
+            "APPROVED" -> Unit
+            else -> return DeviceTrustDecision.DEVICE_NOT_APPROVED
+        }
+        if (entry.role != credential.role) return DeviceTrustDecision.WRONG_ROLE
+        if (entry.keyFingerprint != credential.keyFingerprint) return DeviceTrustDecision.WRONG_KEY
+        if (entry.authorityEpoch != credential.authorityEpoch ||
+            snapshot.authorityEpoch != credential.authorityEpoch
+        ) return DeviceTrustDecision.WRONG_AUTHORITY_EPOCH
+        if (entry.credentialSerial != credential.serial ||
+            entry.credentialVersion != credential.credentialVersion
+        ) return DeviceTrustDecision.CREDENTIAL_ROTATED
+        return DeviceTrustDecision.ALLOW
+    }
+
+    fun isTrustedPeer(
+        receipt: DeviceTrustReceipt?,
+        peerDeviceId: String,
+        peerInstallationId: String,
+        peerRole: String,
+        peerFingerprint: String,
+        nowElapsedRealtimeMillis: Long
+    ): Boolean {
+        if (freshness(receipt, nowElapsedRealtimeMillis) != DeviceTrustFreshness.FRESH) return false
+        val peer = receipt!!.snapshot.entries.singleOrNull {
+            it.deviceId == peerDeviceId && it.installationId == peerInstallationId
+        } ?: return false
+        return peer.status == "APPROVED" &&
+            peer.role == peerRole &&
+            peer.keyFingerprint == peerFingerprint &&
+            peer.authorityEpoch == receipt.snapshot.authorityEpoch
+    }
+}
