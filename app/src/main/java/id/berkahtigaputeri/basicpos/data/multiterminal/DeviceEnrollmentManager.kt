@@ -334,14 +334,18 @@ class DeviceEnrollmentManager(context: Context) {
             ).also { issuanceJournal.save(it) }
         }
 
-        var pending = issuanceJournal.read()
-        if (pending != null &&
-            (pending.deviceId != identity.deviceId || pending.installationId != identity.installationId)
+        val storedIssuance = issuanceJournal.read()
+        var pending = if (storedIssuance == null) {
+            createPendingIssuance()
+        } else if (
+            storedIssuance.deviceId == identity.deviceId &&
+            storedIssuance.installationId == identity.installationId
         ) {
+            storedIssuance
+        } else {
             issuanceJournal.clear()
-            pending = null
+            createPendingIssuance()
         }
-        if (pending == null) pending = createPendingIssuance()
 
         fun requestFor(value: PendingCredentialIssuance) = JSONObject()
             .put("deviceId", value.deviceId)
