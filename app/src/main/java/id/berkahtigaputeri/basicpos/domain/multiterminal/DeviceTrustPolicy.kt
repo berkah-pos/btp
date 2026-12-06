@@ -212,52 +212,146 @@ object DeviceTrustPolicy {
     }
 
     /**
-     * A LAN relay is trusted only when the sender is the Inventory Authority from the
-     * currently fresh issuer-signed snapshot. A replica or unknown peer cannot refresh trust.
+     * DNS-SD only provides a locator. This policy authenticates the relay against a previously
+     * issuer-signed roster and the live certificate fingerprint established by the TLS layer.
+     *
+     * A currently trusted Authority may renew an unchanged trust version with a new issuer JTI.
+     * During Owner-authorized handover, either the previously trusted Authority may relay the
+     * signed epoch transition, or the pre-approved successor may relay it after its new epoch
+     * is explicitly present in the incoming issuer-signed snapshot.
      */
     fun acceptRelayedSnapshot(
         current: DeviceTrustReceipt?,
         incoming: DeviceTrustSnapshot,
         senderDeviceId: String,
+        senderInstallationId: String,
+        senderKeyFingerprint: String,
         nowElapsedRealtimeMillis: Long
     ): DeviceTrustReceipt? {
-        if (current == null || senderDeviceId.isBlank()) return null
+        if (current == null || senderDeviceId.isBlank() ||
+            senderInstallationId.isBlank() || senderKeyFingerprint.isBlank()
+        ) return null
         if (nowElapsedRealtimeMillis < current.receivedElapsedRealtimeMillis) return null
         val elapsedSinceSync = nowElapsedRealtimeMillis - current.receivedElapsedRealtimeMillis
-        // An Authority may refresh peers after their five-minute command cache window. The
-        // prior issuer time anchor is usable for relay admission for at most 24 hours per boot.
         if (elapsedSinceSync > MAX_RELAY_ANCHOR_AGE_MILLIS) return null
+
         val prior = current.snapshot
         if (incoming.issuer != EXPECTED_ISSUER ||
             incoming.audience != SNAPSHOT_AUDIENCE ||
             incoming.merchantId != prior.merchantId ||
             incoming.storeId != prior.storeId ||
-            incoming.trustVersion <= prior.trustVersion ||
+            incoming.snapshotId.isBlank() ||
+            incoming.trustVersion < prior.trustVersion ||
             incoming.authorityEpoch < prior.authorityEpoch
         ) return null
-        val authority = prior.entries.singleOrNull { it.deviceId == senderDeviceId }
-            ?: return null
-        if (prior.authorityDeviceId != senderDeviceId ||
-            authority.status != "APPROVED" ||
-            authority.role != "INVENTORY_AUTHORITY" ||
-            authority.authorityEpoch != prior.authorityEpoch
-        ) return null
+
         val trustedServerNow = prior.issuedAtEpochSeconds + elapsedSinceSync / 1000
-        if (incoming.issuedAtEpochSeconds > trustedServerNow + 60 ||
+        val exactSnapshotReplay =
+            incoming.snapshotId == prior.snapshotId &&
+                incoming.issuedAtEpochSeconds == prior.issuedAtEpochSeconds &&
+                incoming.trustVersion == prior.trustVersion &&
+                incoming.authorityEpoch == prior.authorityEpoch
+        if ((!exactSnapshotReplay && incoming.issuedAtEpochSeconds < prior.issuedAtEpochSeconds) ||
+            incoming.issuedAtEpochSeconds > trustedServerNow + 60 ||
+            incoming.notBeforeEpochSeconds > trustedServerNow + 60 ||
             incoming.expiresAtEpochSeconds <= trustedServerNow ||
-            incoming.expiresAtEpochSeconds - incoming.issuedAtEpochSeconds > MAX_SNAPSHOT_LIFETIME_SECONDS
+            incoming.expiresAtEpochSeconds <= incoming.issuedAtEpochSeconds ||
+            incoming.expiresAtEpochSeconds - incoming.issuedAtEpochSeconds > MAX_SNAPSHOT_LIFETIME_SECONDS ||
+            incoming.entries.size > 128 ||
+            incoming.entries.map { it.deviceId }.toSet().size != incoming.entries.size
         ) return null
-        if (incoming.entries.map { it.deviceId }.toSet().size != incoming.entries.size) return null
-        val nextAuthority = incoming.entries.filter {
-            it.status == "APPROVED" && it.role == "INVENTORY_AUTHORITY"
+
+        val priorSender = prior.entries.singleOrNull {
+            it.deviceId == senderDeviceId &&
+                it.installationId == senderInstallationId &&
+                it.keyFingerprint == senderKeyFingerprint
+        } ?: return null
+        if (priorSender.status != "APPROVED") return null
+
+        val senderWasAuthority =
+            prior.authorityDeviceId == senderDeviceId &&
+                priorSender.role == "INVENTORY_AUTHORITY" &&
+                priorSender.authorityEpoch == prior.authorityEpoch
+
+        val incomingAuthority = incoming.entries.singleOrNull {
+            it.status == "APPROVED" &&
+                it.role == "INVENTORY_AUTHORITY" &&
+                it.deviceId == incoming.authorityDeviceId
         }
-        if (incoming.authorityDeviceId == null && nextAuthority.isNotEmpty()) return null
-        if (incoming.authorityDeviceId != null &&
-            (nextAuthority.size != 1 ||
-                nextAuthority.single().deviceId != incoming.authorityDeviceId ||
-                nextAuthority.single().authorityEpoch != incoming.authorityEpoch)
+        if (incoming.authorityDeviceId == null) {
+            if (incomingAuthority != null) return null
+        } else if (incomingAuthority == null ||
+            incomingAuthority.authorityEpoch != incoming.authorityEpoch
+        ) {
+            return null
+        }
+
+        val senderIsApprovedSuccessor =
+            priorSender.role == "POS_REPLICA" &&
+                incoming.authorityEpoch > prior.authorityEpoch &&
+                incoming.authorityDeviceId == senderDeviceId &&
+                incoming.requesterDeviceId == senderDeviceId &&
+                incoming.requesterInstallationId == senderInstallationId &&
+                incoming.entries.any {
+                    it.deviceId == senderDeviceId &&
+                        it.installationId == senderInstallationId &&
+                        it.keyFingerprint == senderKeyFingerprint &&
+                        it.status == "APPROVED" &&
+                        it.role == "INVENTORY_AUTHORITY" &&
+                        it.authorityEpoch == incoming.authorityEpoch
+                }
+
+        val priorAuthorityRelayingOwnerHandover =
+            senderWasAuthority &&
+                incoming.authorityEpoch > prior.authorityEpoch &&
+                incoming.requesterDeviceId == senderDeviceId &&
+                incoming.requesterInstallationId == senderInstallationId
+
+        val sameAuthorityRenewal =
+            senderWasAuthority &&
+                incoming.authorityEpoch == prior.authorityEpoch &&
+                incoming.authorityDeviceId == prior.authorityDeviceId &&
+                incoming.trustVersion >= prior.trustVersion
+
+        if (!sameAuthorityRenewal && !senderIsApprovedSuccessor &&
+            !priorAuthorityRelayingOwnerHandover
         ) return null
+
         return DeviceTrustReceipt(incoming, nowElapsedRealtimeMillis, senderDeviceId)
+    }
+
+    /**
+     * Used only to authenticate an already enrolled peer's TLS certificate for trust-refresh
+     * traffic. This 24-hour anchor does not authorize stock commands; those still require the
+     * separate five-minute fresh snapshot in authorizeHighRiskCommand().
+     */
+    fun isTrustedTransportPeer(
+        receipt: DeviceTrustReceipt?,
+        peerDeviceId: String,
+        peerInstallationId: String,
+        peerFingerprint: String,
+        nowElapsedRealtimeMillis: Long
+    ): Boolean {
+        if (receipt == null || nowElapsedRealtimeMillis < receipt.receivedElapsedRealtimeMillis) return false
+        if (nowElapsedRealtimeMillis - receipt.receivedElapsedRealtimeMillis > MAX_RELAY_ANCHOR_AGE_MILLIS) {
+            return false
+        }
+        val peer = receipt.snapshot.entries.singleOrNull {
+            it.deviceId == peerDeviceId &&
+                it.installationId == peerInstallationId &&
+                it.keyFingerprint == peerFingerprint
+        } ?: return false
+        // This pin is used only by the TLS trust-refresh endpoint. A revoked or
+        // suspended terminal may still hold its pre-handover epoch because the issuer
+        // advances approved rows on authority reassignment, not revoked rows. Retain the
+        // same-store installation/key pin so the terminal can receive its status update.
+        // An APPROVED peer must match the current epoch. High-risk command authorization
+        // separately requires APPROVED status and the exact current authority epoch.
+        return when (peer.status) {
+            "APPROVED" -> peer.authorityEpoch == receipt.snapshot.authorityEpoch
+            "SUSPENDED", "REVOKED" -> true
+            else -> false
+        }
     }
 
     fun freshness(
