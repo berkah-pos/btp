@@ -8,6 +8,7 @@ import id.berkahtigaputeri.basicpos.data.demo.DemoModeController
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.multiterminal.DeviceCommandReplayRepository
 import id.berkahtigaputeri.basicpos.data.multiterminal.DeviceEnrollmentManager
+import id.berkahtigaputeri.basicpos.data.multiterminal.LocalRevocationLanCoordinator
 import id.berkahtigaputeri.basicpos.data.preferences.AppearancePreferencesRepository
 import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
@@ -33,6 +34,9 @@ open class BerkahPosApplication : Application() {
     lateinit var deviceEnrollmentManager: DeviceEnrollmentManager
         private set
 
+    lateinit var localRevocationLanCoordinator: LocalRevocationLanCoordinator
+        private set
+
     override fun onCreate() {
         super.onCreate()
         appearancePreferences = AppearancePreferencesRepository(applicationContext)
@@ -55,6 +59,11 @@ open class BerkahPosApplication : Application() {
         deviceCommandReplayRepository = DeviceCommandReplayRepository(database)
         deviceEnrollmentManager = DeviceEnrollmentManager(
             context = applicationContext,
+            replayRepository = deviceCommandReplayRepository
+        )
+        localRevocationLanCoordinator = LocalRevocationLanCoordinator(
+            context = applicationContext,
+            enrollmentManager = deviceEnrollmentManager,
             replayRepository = deviceCommandReplayRepository
         )
 
