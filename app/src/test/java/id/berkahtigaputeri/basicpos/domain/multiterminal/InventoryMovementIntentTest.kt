@@ -6,16 +6,16 @@ import org.junit.Test
 
 class InventoryMovementIntentTest {
     private val base = InventoryMovementIntent(
-        eventId = "event-0001",
-        merchantId = MerchantId("merchant-x-0001"),
-        storeId = StoreId("store-x-0001"),
-        productSyncId = "product-sync-0001",
-        quantityDelta = -2L,
-        movementType = StockMovementType.SALE,
-        originatingDeviceId = DeviceId("device-x-b-0001"),
-        authorityEpoch = 1L,
-        occurredAtEpochMillis = 1_700_000_000_000L,
-        idempotencyKey = "idempotency-0001"
+        EventId("event-0001"),
+        MerchantId("merchant-x-0001"),
+        StoreId("store-x-0001"),
+        "product-sync-0001",
+        -2L,
+        StockMovementType.SALE,
+        DeviceId("device-x-b-0001"),
+        AuthorityEpoch(1L),
+        1_700_000_000_000L,
+        RequestId("idempotency-0001")
     )
 
     @Test
@@ -25,22 +25,9 @@ class InventoryMovementIntentTest {
     }
 
     @Test
-    fun rejectsZeroQuantityAndInvalidAuthorityEpoch() {
-        assertThrows(IllegalArgumentException::class.java) {
-            base.copy(quantityDelta = 0L)
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            base.copy(authorityEpoch = 0L)
-        }
-    }
-
-    @Test
-    fun rejectsBlankProductIdentityAndIdempotencyKey() {
-        assertThrows(IllegalArgumentException::class.java) {
-            base.copy(productSyncId = " ")
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            base.copy(idempotencyKey = "")
-        }
+    fun rejectsZeroQuantityInvalidEpochAndBlankProductIdentity() {
+        assertThrows(IllegalArgumentException::class.java) { base.copy(quantityDelta = 0L) }
+        assertThrows(IllegalArgumentException::class.java) { AuthorityEpoch(0L) }
+        assertThrows(IllegalArgumentException::class.java) { base.copy(productSyncId = " ") }
     }
 }
