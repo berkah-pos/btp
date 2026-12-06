@@ -882,21 +882,43 @@ jobs:
           if not re.fullmatch(r"[0-9a-f]{32}", identity_hash):
               raise SystemExit("Room v7 KSP schema identity hash is malformed; refusing to update README.")
           content = path.read_text(encoding="utf-8")
-          marker = "- Version 6: id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/6.json — authentic KSP export from Phase 5 Android CI. Identity hash: 02f68a4418fcb2277ea0db9800353d04."
-          version_prefix = "- Version 7: id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/7.json"
-          entry = f"{version_prefix} — authentic KSP export from Android CI for Part 08.3. Identity hash: {identity_hash}; includes durable issuer-signed trust snapshots and replay-protection tables."
-          version_lines = [line for line in content.splitlines() if line.startswith(version_prefix)]
-          if len(version_lines) > 1:
+          lines = content.splitlines()
+          v6_prefix = "- Version 6:"
+          v7_prefix = "- Version 7:"
+          v6_lines = [index for index, line in enumerate(lines) if line.startswith(v6_prefix)]
+          v7_lines = [index for index, line in enumerate(lines) if line.startswith(v7_prefix)]
+          if len(v6_lines) != 1:
+              raise SystemExit(f"Expected exactly one Room v6 README entry, found {len(v6_lines)}.")
+          if len(v7_lines) > 1:
               raise SystemExit("Duplicate Room v7 README entries found; refusing to rewrite schema history.")
-          if version_lines:
-              content = content.replace(version_lines[0], entry)
+          entry = (
+              "- Version 7: `id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/7.json` — "
+              "authentic KSP export from Android CI for Part 08.3. "
+              f"Identity hash: `{identity_hash}`; includes durable issuer-signed trust snapshots, "
+              "replay protection, and boot-count cache freshness."
+          )
+          if v7_lines:
+              lines[v7_lines[0]] = entry
           else:
-              if marker not in content:
-                  raise SystemExit("Room v6 README marker not found; refusing to rewrite schema history.")
-              content = content.replace(marker, marker + chr(10) + entry)
-          content = content.replace("Room runtime is now version **6**.", "Room runtime is now version **7**.")
+              lines.insert(v6_lines[0] + 1, entry)
+          content = "\n".join(lines) + "\n"
+          old_runtime = "Room runtime is now version **6**."
+          new_runtime = "Room runtime is now version **7**."
+          if old_runtime in content:
+              content = content.replace(old_runtime, new_runtime, 1)
+          elif new_runtime not in content:
+              raise SystemExit("Room runtime status is neither v6 nor the expected v7 state.")
           if "## Migration 6 → 7" not in content:
-              content += chr(10) * 2 + "## Migration 6 → 7" + chr(10) + chr(10) + "Migration additive menambahkan tabel device_trust_snapshots, device_command_sequences, dan device_command_inbox untuk cache trust bertanda tangan, cursor sequence, idempotency, dan replay protection. Seluruh tabel POS lama dipertahankan tanpa destructive fallback. Instrumentation test memverifikasi migrasi v6→v7 dan retensi data transaksi/stok." + chr(10)
+              content += (
+                  "\n\n## Migration 6 → 7\n\n"
+                  "Migration additive menambahkan tabel device_trust_snapshots, device_command_sequences, "
+                  "dan device_command_inbox untuk cache trust bertanda tangan, cursor sequence, idempotency, "
+                  "dan replay protection. device_trust_snapshots juga menyimpan Android BOOT_COUNT untuk "
+                  "mendeteksi reboot: JWS lama dipertahankan sebagai transport-only recovery anchor, "
+                  "sedangkan operasi berisiko tetap ditolak sampai snapshot HTTPS baru mengikat ulang freshness. "
+                  "Seluruh tabel POS lama dipertahankan tanpa destructive fallback. Instrumentation test "
+                  "memverifikasi migrasi v6→v7 dan retensi data POS.\n"
+              )
           path.write_text(content, encoding="utf-8")
           PY
 
