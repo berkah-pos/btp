@@ -364,4 +364,140 @@ class DeviceTrustPolicyTest {
             current, freshRelay, authority.deviceId, 1_000L
         ))
     }
+
+    @Test
+    fun approvedReplicaCanRelayIssuerSignedAuthorityHandoverOnlyWhenExplicitlyPromoted() {
+        val prior = snapshot(version = 12, epoch = 7)
+        val current = receipt(prior, 30_000L)
+        val promotedAuthority = replica.copy(
+            role = "INVENTORY_AUTHORITY",
+            authorityEpoch = 8,
+            credentialSerial = "promoted-authority-serial",
+            credentialVersion = 4
+        )
+        val handedOver = prior.copy(
+            snapshotId = "authority-handover-snapshot",
+            requesterDeviceId = replica.deviceId,
+            requesterInstallationId = replica.installationId,
+            authorityDeviceId = replica.deviceId,
+            authorityEpoch = 8,
+            trustVersion = 13,
+            issuedAtEpochSeconds = issuedAt + 1,
+            notBeforeEpochSeconds = issuedAt + 1,
+            expiresAtEpochSeconds = issuedAt + 301,
+            entries = listOf(
+                authority.copy(status = "REVOKED", authorityEpoch = 8),
+                promotedAuthority
+            )
+        )
+        assertNotNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current,
+            handedOver,
+            replica.deviceId,
+            replica.installationId,
+            replica.keyFingerprint,
+            30_100L
+        ))
+        assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current,
+            handedOver.copy(authorityDeviceId = authority.deviceId),
+            replica.deviceId,
+            replica.installationId,
+            replica.keyFingerprint,
+            30_100L
+        ))
+        val oldAuthorityRelaysHandover = handedOver.copy(
+            requesterDeviceId = authority.deviceId,
+            requesterInstallationId = authority.installationId
+        )
+        assertNotNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current,
+            oldAuthorityRelaysHandover,
+            authority.deviceId,
+            authority.installationId,
+            authority.keyFingerprint,
+            30_100L
+        ))
+    }
+
+    @Test
+    fun transportPinMayRefreshStaleTrustButNeverChangesHighRiskFreshness() {
+        val current = receipt(snapshot(), 40_000L)
+        val staleForCommands = 40_000L + DeviceTrustPolicy.MAX_SNAPSHOT_AGE_MILLIS + 1
+        assertTrue(DeviceTrustPolicy.isTrustedTransportPeer(
+            current,
+            replica.deviceId,
+            replica.installationId,
+            replica.keyFingerprint,
+            staleForCommands
+        ))
+        assertFalse(DeviceTrustPolicy.isTrustedTransportPeer(
+            current,
+            replica.deviceId,
+            replica.installationId,
+            "other-key",
+            staleForCommands
+        ))
+        assertFalse(DeviceTrustPolicy.isTrustedTransportPeer(
+            current,
+            "unknown-device",
+            "unknown-installation",
+            "unknown-key",
+            staleForCommands
+        ))
+        assertEquals(DeviceTrustFreshness.STALE, DeviceTrustPolicy.freshness(current, staleForCommands))
+        assertFalse(DeviceTrustPolicy.isTrustedTransportPeer(
+            current,
+            replica.deviceId,
+            replica.installationId,
+            replica.keyFingerprint,
+            40_000L + DeviceTrustPolicy.MAX_RELAY_ANCHOR_AGE_MILLIS + 1
+        ))
+
+        val revokedSnapshot = snapshot(
+            entries = listOf(authority, replica.copy(status = "REVOKED", authorityEpoch = 6))
+        )
+        val revokedReceipt = receipt(revokedSnapshot, 50_000L)
+        assertTrue(
+            "A revoked terminal from the previous authority epoch must remain reachable for trust refresh.",
+            DeviceTrustPolicy.isTrustedTransportPeer(
+                revokedReceipt, replica.deviceId, replica.installationId,
+                replica.keyFingerprint, 50_100L
+            )
+        )
+        val staleApprovedSnapshot = snapshot(
+            entries = listOf(authority, replica.copy(authorityEpoch = 6))
+        )
+        assertFalse(
+            "An approved peer from an older authority epoch must not pass the transport pin.",
+            DeviceTrustPolicy.isTrustedTransportPeer(
+                receipt(staleApprovedSnapshot, 50_000L),
+                replica.deviceId, replica.installationId, replica.keyFingerprint, 50_100L
+            )
+        )
+        assertEquals(
+            DeviceTrustDecision.DEVICE_REVOKED,
+            DeviceTrustPolicy.authorizeHighRiskCommand(
+                credential(), revokedReceipt, "merchant-0001", "store-000001",
+                replica.deviceId, replica.installationId, "POS_REPLICA",
+                replica.keyFingerprint, "SUBMIT_STOCK_COMMAND", 50_100L
+            )
+        )
+
+        val suspendedSnapshot = snapshot(entries = listOf(authority, replica.copy(status = "SUSPENDED")))
+        val suspendedReceipt = receipt(suspendedSnapshot, 60_000L)
+        assertTrue(DeviceTrustPolicy.isTrustedTransportPeer(
+            suspendedReceipt, replica.deviceId, replica.installationId,
+            replica.keyFingerprint, 60_100L
+        ))
+        assertEquals(
+            DeviceTrustDecision.DEVICE_SUSPENDED,
+            DeviceTrustPolicy.authorizeHighRiskCommand(
+                credential(), suspendedReceipt, "merchant-0001", "store-000001",
+                replica.deviceId, replica.installationId, "POS_REPLICA",
+                replica.keyFingerprint, "SUBMIT_STOCK_COMMAND", 60_100L
+            )
+        )
+    }
+
 }
