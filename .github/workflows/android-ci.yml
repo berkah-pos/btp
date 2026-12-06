@@ -753,8 +753,9 @@ jobs:
           base = pull_request.get("base", {})
           if source.get("sha") != os.environ["EXPECTED_HEAD_SHA"] or source.get("ref") != os.environ["TARGET_BRANCH"]:
               raise SystemExit("Room v7 artifact does not belong to the exact PR source head")
-          if source.get("repo", {}).get("full_name") != os.environ["GITHUB_REPOSITORY"]:
-              raise SystemExit("Room v7 source PR is not from the same repository")
+          # The job-level pull_request condition already requires github.event.pull_request.head.repo.full_name
+          # to equal github.repository. The workflow-run API may omit head.repo in its pull_requests projection,
+          # so do not treat an absent projection field as evidence of a fork.
           if base.get("ref") != "main" or base.get("repo", {}).get("full_name") != os.environ["GITHUB_REPOSITORY"]:
               raise SystemExit("Room v7 PR base repository/branch mismatch")
           name = f"berkah-pos-debug-{run['run_number']}"
