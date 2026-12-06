@@ -305,7 +305,7 @@ object DeviceTrustPolicy {
         // same-store installation/key pin so the terminal can receive its status update.
         // An APPROVED peer must match the current epoch. High-risk command authorization
         // separately requires APPROVED status and the exact current authority epoch.
-        when (peer.status) {
+        return when (peer.status) {
             "APPROVED" -> peer.authorityEpoch == receipt.snapshot.authorityEpoch
             "SUSPENDED", "REVOKED" -> true
             else -> false
