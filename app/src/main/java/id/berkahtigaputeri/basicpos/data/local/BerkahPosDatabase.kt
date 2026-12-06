@@ -300,6 +300,7 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                         notBeforeEpochSeconds INTEGER NOT NULL,
                         expiresAtEpochSeconds INTEGER NOT NULL,
                         receivedElapsedRealtimeMillis INTEGER NOT NULL,
+                        receivedAtEpochMillis INTEGER NOT NULL,
                         relaySenderDeviceId TEXT,
                         PRIMARY KEY(merchantId, storeId)
                     )
