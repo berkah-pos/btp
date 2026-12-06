@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - feat/ocde-phase-08-2-owner-approved-issuance-rotation
     paths:
       - "app/**"
       - "gradle/**"
