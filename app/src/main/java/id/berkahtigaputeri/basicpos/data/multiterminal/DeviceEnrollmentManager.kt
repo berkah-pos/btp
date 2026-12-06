@@ -334,7 +334,8 @@ class DeviceEnrollmentManager(context: Context) {
     }
 
     private suspend fun submitKeyRotationRequest(
-        initial: PendingDeviceKeyRotation
+        initial: PendingDeviceKeyRotation,
+        allowChallengeRefresh: Boolean = true
     ): PendingDeviceKeyRotation {
         var rotation = initial
         if (!rotation.hasRequestProof()) {
@@ -383,9 +384,26 @@ class DeviceEnrollmentManager(context: Context) {
             .put("oldSignatureDerBase64Url", rotation.requestOldSignatureDerBase64Url)
             .put("newSignatureDerBase64Url", rotation.requestNewSignatureDerBase64Url)
         try {
-            post("device/key-rotation/request", body)
-        } catch (error: IOException) {
-            post("device/key-rotation/request", body)
+            try {
+                post("device/key-rotation/request", body)
+            } catch (error: IOException) {
+                // Keep the exact same nonce and dual proof after a lost response.
+                post("device/key-rotation/request", body)
+            }
+        } catch (error: EnrollmentApiException) {
+            if (error.state != "ROTATION_CHALLENGE_EXPIRED" || !allowChallengeRefresh) throw error
+            // The server never consumed the expired proof. Reuse the same rotation ID and
+            // replacement Keystore key, but fetch a new nonce and produce fresh dual proofs.
+            rotation = rotation.copy(
+                stage = "KEY_GENERATED",
+                requestNonce = null,
+                requestIssuedAtEpochMillis = null,
+                requestExpiresAtEpochMillis = null,
+                requestOldSignatureDerBase64Url = null,
+                requestNewSignatureDerBase64Url = null
+            )
+            rotationJournal.save(rotation)
+            return submitKeyRotationRequest(rotation, allowChallengeRefresh = false)
         }
         return rotation
     }
