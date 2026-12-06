@@ -569,7 +569,7 @@ class DeviceEnrollmentManager(
             nowElapsedRealtimeMillis = SystemClock.elapsedRealtime()
         ) ?: return@withContext DurableReplayResult(DurableReplayDecision.STALE_TRUST)
 
-        val nowEpochSeconds = incoming.issuedAtEpochSeconds +
+        val nowEpochSeconds = current.snapshot.issuedAtEpochSeconds +
             ((SystemClock.elapsedRealtime() - current.receivedElapsedRealtimeMillis).coerceAtLeast(0L) / 1000L)
         val envelope = DurableMessageEnvelope(
             messageId = messageId,
