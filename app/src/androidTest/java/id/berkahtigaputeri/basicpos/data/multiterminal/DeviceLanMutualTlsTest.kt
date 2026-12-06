@@ -57,30 +57,48 @@ class DeviceLanMutualTlsTest {
                     peer.enabledProtocols = enabledProtocols(peer.supportedProtocols)
                     peer.startHandshake()
                     val peerCertificate = peer.session.peerCertificates.first()
-                    val fingerprint = sha256Base64Url(peerCertificate.publicKey.encoded)
-                    assertEquals(replica.keyFingerprintBase64Url, fingerprint)
+                    val fingerprint = sha256Hex(peerCertificate.publicKey.encoded)
+                    assertEquals(replica.keyFingerprintSha256Hex, fingerprint)
                     peer.outputStream.write(0x5a)
                     peer.outputStream.flush()
                     "AUTHENTICATED"
                 }
             }
 
-            (serverContext(replica).socketFactory.createSocket() as SSLSocket).use { client ->
-                client.connect(
-                    InetSocketAddress(InetAddress.getLoopbackAddress(), server.localPort),
-                    SOCKET_TIMEOUT_MILLIS
-                )
-                client.soTimeout = SOCKET_TIMEOUT_MILLIS
-                client.enabledProtocols = enabledProtocols(client.supportedProtocols)
-                client.startHandshake()
-                val serverFingerprint = sha256Base64Url(
-                    client.session.peerCertificates.first().publicKey.encoded
-                )
-                assertEquals(authority.keyFingerprintBase64Url, serverFingerprint)
-                assertEquals(0x5a, client.inputStream.read())
+            var clientFailure: Throwable? = null
+            try {
+                (serverContext(replica).socketFactory.createSocket() as SSLSocket).use { client ->
+                    client.connect(
+                        InetSocketAddress(InetAddress.getLoopbackAddress(), server.localPort),
+                        SOCKET_TIMEOUT_MILLIS
+                    )
+                    client.soTimeout = SOCKET_TIMEOUT_MILLIS
+                    client.enabledProtocols = enabledProtocols(client.supportedProtocols)
+                    client.startHandshake()
+                    val serverFingerprint = sha256Hex(
+                        client.session.peerCertificates.first().publicKey.encoded
+                    )
+                    assertEquals(authority.keyFingerprintSha256Hex, serverFingerprint)
+                    assertEquals(0x5a, client.inputStream.read())
+                }
+            } catch (error: Throwable) {
+                clientFailure = error
             }
+            val serverResult = runCatching {
+                serverTask.get(SOCKET_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
+            }
+            if (clientFailure != null || serverResult.isFailure) {
+                val diagnostic = AssertionError(
+                    "Mutual-TLS handshake failed. Client and server failures are attached as suppressed exceptions."
+                )
+                clientFailure?.let(diagnostic::addSuppressed)
+                serverResult.exceptionOrNull()?.let { serverError ->
+                    diagnostic.addSuppressed(serverError.cause ?: serverError)
+                }
+                throw diagnostic
+            }
+            assertEquals("AUTHENTICATED", serverResult.getOrThrow())
 
-            assertEquals("AUTHENTICATED", serverTask.get(SOCKET_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS))
         } finally {
             runCatching { server.close() }
             executor.shutdownNow()
@@ -152,7 +170,7 @@ class DeviceLanMutualTlsTest {
 
     private data class TestKey(
         val alias: String,
-        val keyFingerprintBase64Url: String,
+        val keyFingerprintSha256Hex: String,
         val publicKeySpkiBase64Url: String
     )
 
@@ -165,7 +183,7 @@ class DeviceLanMutualTlsTest {
         )
         return TestKey(
             alias,
-            sha256Base64Url(spki),
+            sha256Hex(spki),
             publicKey.publicKeySpkiBase64Url
         )
     }
@@ -187,8 +205,8 @@ class DeviceLanMutualTlsTest {
             status = "APPROVED",
             role = "INVENTORY_AUTHORITY",
             authorityEpoch = 5,
-            keyFingerprint = authorityKey.keyFingerprintBase64Url,
-            credentialSerial = "authority-credential-serial-0001",
+            keyFingerprint = authorityKey.keyFingerprintSha256Hex,
+            credentialSerial = "a".repeat(32),
             credentialVersion = 1
         )
         val replica = DeviceTrustEntry(
@@ -197,8 +215,8 @@ class DeviceLanMutualTlsTest {
             status = "APPROVED",
             role = "POS_REPLICA",
             authorityEpoch = 5,
-            keyFingerprint = replicaKey.keyFingerprintBase64Url,
-            credentialSerial = "replica-credential-serial-000001",
+            keyFingerprint = replicaKey.keyFingerprintSha256Hex,
+            credentialSerial = "b".repeat(32),
             credentialVersion = 1
         )
         val deviceId = when {
@@ -216,7 +234,7 @@ class DeviceLanMutualTlsTest {
         val snapshot = DeviceTrustSnapshot(
             issuer = DeviceTrustPolicy.EXPECTED_ISSUER,
             audience = DeviceTrustPolicy.SNAPSHOT_AUDIENCE,
-            snapshotId = "tls-snapshot-" + UUID.randomUUID(),
+            snapshotId = UUID.randomUUID().toString(),
             merchantId = "merchant-tls-test",
             storeId = "store-tls-test",
             requesterDeviceId = deviceId,
@@ -239,7 +257,7 @@ class DeviceLanMutualTlsTest {
             role = role,
             keyAlias = localKey.alias,
             publicKeySpkiBase64Url = localKey.publicKeySpkiBase64Url,
-            keyFingerprintBase64Url = localKey.keyFingerprintBase64Url,
+            keyFingerprintSha256Hex = localKey.keyFingerprintSha256Hex,
             trustSnapshotJws = "test-jws-not-used-by-tls-context",
             trustSnapshot = snapshot,
             receivedElapsedRealtimeMillis = SystemClock.elapsedRealtime()
@@ -256,11 +274,9 @@ class DeviceLanMutualTlsTest {
     private fun enabledProtocols(supported: Array<String>): Array<String> =
         listOf("TLSv1.3", "TLSv1.2").filter { it in supported }.toTypedArray()
 
-    private fun sha256Base64Url(value: ByteArray): String =
-        Base64.encodeToString(
-            MessageDigest.getInstance("SHA-256").digest(value),
-            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
-        )
+    private fun sha256Hex(value: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(value)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     companion object {
         private const val SOCKET_TIMEOUT_MILLIS = 5_000
