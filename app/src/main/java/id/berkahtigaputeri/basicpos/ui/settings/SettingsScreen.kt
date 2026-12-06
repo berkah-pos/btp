@@ -71,6 +71,7 @@ fun SettingsScreen(
     val enrollmentSnapshot by viewModel.enrollmentSnapshot.collectAsState()
     val enrollmentBusy by viewModel.isEnrollmentBusy.collectAsState()
     var showEnrollmentScanner by remember { mutableStateOf(false) }
+    var showKeyRotationConfirmation by remember { mutableStateOf(false) }
     var showIdentityRecoveryConfirmation by remember { mutableStateOf(false) }
 
     var showRestoreConfirmation by remember { mutableStateOf(false) }
@@ -187,8 +188,46 @@ fun SettingsScreen(
                         ) {
                             if (enrollmentBusy) CircularProgressIndicator() else Text("Periksa status / credential")
                         }
+                        if (enrollmentSnapshot.status == "APPROVED") {
+                            Text(
+                                "Status rotasi kunci: ${enrollmentSnapshot.keyRotationStatus.ifBlank { "Tidak ada proses rotasi" }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedButton(
+                                onClick = { showKeyRotationConfirmation = true },
+                                enabled = !enrollmentBusy && enrollmentSnapshot.keyRotationStatus !in
+                                    setOf("PENDING_OWNER_APPROVAL", "OWNER_APPROVED", "PREPARED"),
+                                modifier = Modifier.fillMaxWidth().testTag("settings.enrollment.rotateKey")
+                            ) {
+                                Text("Rotasi kunci terminal")
+                            }
+                        }
                     }
                 }
+            }
+            if (showKeyRotationConfirmation) {
+                AlertDialog(
+                    onDismissRequest = { showKeyRotationConfirmation = false },
+                    title = { Text("Rotasi kunci terminal?") },
+                    text = {
+                        Text(
+                            "Aplikasi akan membuat pasangan kunci baru di Android Keystore. Kunci lama dan credential aktif tetap digunakan sampai Owner menyetujui rotasi dan server mengonfirmasi aktivasi. Jangan hapus data aplikasi selama proses berlangsung."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showKeyRotationConfirmation = false
+                                viewModel.requestDeviceKeyRotation()
+                            },
+                            enabled = !enrollmentBusy
+                        ) { Text("Ajukan rotasi") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showKeyRotationConfirmation = false }) { Text("Batal") }
+                    }
+                )
             }
             if (showEnrollmentScanner) {
                 BarcodeScannerDialog(
