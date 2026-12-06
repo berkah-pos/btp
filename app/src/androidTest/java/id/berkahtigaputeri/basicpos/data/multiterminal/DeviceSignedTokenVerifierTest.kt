@@ -211,6 +211,9 @@ class DeviceSignedTokenVerifierTest {
         val missing = credentialClaims().apply { remove("aud") }
         assertNull(verifyCredential(signJws(issuer, "JWT", missing), issuer))
 
+        val wrongIssuer = credentialClaims().put("iss", "https://untrusted.example")
+        assertNull(verifyCredential(signJws(issuer, "JWT", wrongIssuer), issuer))
+
         val wrongNumericType = credentialClaims().put("authority_epoch", "7")
         assertNull(verifyCredential(signJws(issuer, "JWT", wrongNumericType), issuer))
 
