@@ -161,13 +161,21 @@ class DeviceEnrollmentManager(context: Context) {
     suspend fun refreshStatus(): DeviceEnrollmentSnapshot = withContext(Dispatchers.IO) {
         try {
             val pendingAtStartup = rotationJournal.read()
-            if (pendingAtStartup?.hasActivationProof() == true) {
-                try {
-                    return@withContext completeApprovedKeyRotation(pendingAtStartup)
-                } catch (error: EnrollmentApiException) {
-                    if (error.state != "ROTATION_OWNER_APPROVAL_PENDING") throw error
-                    // Owner approval is not yet available. The existing key remains active;
-                    // continue with the old-key status exchange below.
+            if (pendingAtStartup != null) {
+                if (pendingAtStartup.hasActivationProof()) {
+                    try {
+                        return@withContext completeApprovedKeyRotation(pendingAtStartup)
+                    } catch (error: EnrollmentApiException) {
+                        if (error.state != "ROTATION_OWNER_APPROVAL_PENDING") throw error
+                        // Owner approval is not yet available. The existing key remains active;
+                        // continue with the old-key status exchange below.
+                    }
+                } else {
+                    // Resume the exact durable dual-key request before status polling. This
+                    // covers process death after local proof persistence but before the server
+                    // acknowledged request consumption. The endpoint is idempotent for the same
+                    // rotation ID, nonce and signatures.
+                    submitKeyRotationRequest(pendingAtStartup)
                 }
             }
             val identity = readIdentity()
