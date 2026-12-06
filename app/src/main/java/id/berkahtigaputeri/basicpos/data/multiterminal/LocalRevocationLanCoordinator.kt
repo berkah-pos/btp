@@ -43,7 +43,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -282,10 +281,17 @@ class LocalRevocationLanCoordinator(
             while (isActive && started && serverSocket === server) {
                 try {
                     val accepted = server.accept() as SSLSocket
-                    launch {
-                        inboundSemaphore.withPermit {
-                            handleInboundConnection(accepted)
+                    if (inboundSemaphore.tryAcquire()) {
+                        launch {
+                            try {
+                                handleInboundConnection(accepted)
+                            } finally {
+                                inboundSemaphore.release()
+                            }
                         }
+                    } else {
+                        // Do not queue unbounded coroutines or open sockets while saturated.
+                        runCatching { accepted.close() }
                     }
                 } catch (_: SocketTimeoutException) {
                     // Re-check lifecycle and socket identity after a bounded accept wait.
