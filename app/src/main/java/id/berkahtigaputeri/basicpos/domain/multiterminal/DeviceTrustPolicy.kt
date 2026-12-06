@@ -189,12 +189,14 @@ object DeviceTrustPolicy {
                     statement.merchantId == snapshot.merchantId &&
                     statement.storeId == snapshot.storeId &&
                     statement.status in setOf("SUSPENDED", "REVOKED") &&
-                    statement.reasonCode == if (statement.status == "REVOKED") {
-                        "OWNER_REVOKED_TERMINAL"
-                    } else {
-                        "OWNER_SUSPENDED_TERMINAL"
-                    } &&
-                    statement.revocationVersion in 1..snapshot.revocationVersion &&
+                    statement.reasonCode == (
+                        if (statement.status == "REVOKED") {
+                            "OWNER_REVOKED_TERMINAL"
+                        } else {
+                            "OWNER_SUSPENDED_TERMINAL"
+                        }
+                    ) &&
+                    statement.revocationVersion in 1L..snapshot.revocationVersion &&
                     statement.authorityEpoch == snapshot.authorityEpoch &&
                     statement.credentialAuthorityEpoch >= 0 &&
                     statement.issuedAtEpochSeconds == snapshot.issuedAtEpochSeconds &&
