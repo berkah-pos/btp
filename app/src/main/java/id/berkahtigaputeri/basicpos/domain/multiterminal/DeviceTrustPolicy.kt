@@ -161,7 +161,9 @@ object DeviceTrustPolicy {
             if (current.snapshot.merchantId != incoming.merchantId ||
                 current.snapshot.storeId != incoming.storeId ||
                 incoming.trustVersion < current.snapshot.trustVersion ||
-                incoming.authorityEpoch < current.snapshot.authorityEpoch
+                incoming.authorityEpoch < current.snapshot.authorityEpoch ||
+                (incoming.snapshotId != current.snapshot.snapshotId &&
+                    incoming.issuedAtEpochSeconds <= current.snapshot.issuedAtEpochSeconds)
             ) return null
         }
         return DeviceTrustReceipt(incoming, receivedElapsedRealtimeMillis)
@@ -197,13 +199,17 @@ object DeviceTrustPolicy {
             incoming.merchantId != prior.merchantId ||
             incoming.storeId != prior.storeId ||
             incoming.snapshotId.isBlank() ||
-            incoming.snapshotId == prior.snapshotId ||
             incoming.trustVersion < prior.trustVersion ||
             incoming.authorityEpoch < prior.authorityEpoch
         ) return null
 
         val trustedServerNow = prior.issuedAtEpochSeconds + elapsedSinceSync / 1000
-        if (incoming.issuedAtEpochSeconds <= prior.issuedAtEpochSeconds ||
+        val exactSnapshotReplay =
+            incoming.snapshotId == prior.snapshotId &&
+                incoming.issuedAtEpochSeconds == prior.issuedAtEpochSeconds &&
+                incoming.trustVersion == prior.trustVersion &&
+                incoming.authorityEpoch == prior.authorityEpoch
+        if ((!exactSnapshotReplay && incoming.issuedAtEpochSeconds <= prior.issuedAtEpochSeconds) ||
             incoming.issuedAtEpochSeconds > trustedServerNow + 60 ||
             incoming.notBeforeEpochSeconds > trustedServerNow + 60 ||
             incoming.expiresAtEpochSeconds <= trustedServerNow ||
