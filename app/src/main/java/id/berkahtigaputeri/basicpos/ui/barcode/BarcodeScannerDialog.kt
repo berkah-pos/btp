@@ -51,7 +51,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 @Composable
 fun BarcodeScannerDialog(
     onBarcodeDetected: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    qrOnly: Boolean = false
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -71,22 +72,31 @@ fun BarcodeScannerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Pindai barcode") },
+        title = { Text(if (qrOnly) "Pindai QR undangan terminal" else "Pindai barcode") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (hasCameraPermission) {
                     BarcodeCameraPreview(
                         lifecycleOwner = lifecycleOwner,
                         onBarcodeDetected = onBarcodeDetected,
-                        onError = { cameraError = it }
+                        onError = { cameraError = it },
+                        qrOnly = qrOnly
                     )
                     Text(
-                        "Arahkan barcode produk ke dalam bingkai. Pemindaian diproses langsung di perangkat.",
+                        if (qrOnly) {
+                            "Arahkan QR undangan resmi Owner ke dalam bingkai. Kunci perangkat dibuat di Android Keystore sebelum undangan dikirim."
+                        } else {
+                            "Arahkan barcode produk ke dalam bingkai. Pemindaian diproses langsung di perangkat."
+                        },
                         style = MaterialTheme.typography.bodySmall
                     )
                 } else {
                     Text(
-                        "Izinkan akses kamera untuk membaca barcode. Anda juga dapat memasukkan kode secara manual pada kolom Barcode.",
+                        if (qrOnly) {
+                            "Izinkan akses kamera untuk memindai QR undangan terminal."
+                        } else {
+                            "Izinkan akses kamera untuk membaca barcode. Anda juga dapat memasukkan kode secara manual pada kolom Barcode."
+                        },
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -112,7 +122,8 @@ fun BarcodeScannerDialog(
 private fun BarcodeCameraPreview(
     lifecycleOwner: LifecycleOwner,
     onBarcodeDetected: (String) -> Unit,
-    onError: (String) -> Unit
+    onError: (String) -> Unit,
+    qrOnly: Boolean
 ) {
     val context = LocalContext.current
     val previewView = remember {
@@ -131,15 +142,19 @@ private fun BarcodeCameraPreview(
         val reader = MultiFormatReader().apply {
             setHints(
                 mapOf(
-                    DecodeHintType.POSSIBLE_FORMATS to listOf(
-                        BarcodeFormat.EAN_13,
-                        BarcodeFormat.EAN_8,
-                        BarcodeFormat.UPC_A,
-                        BarcodeFormat.UPC_E,
-                        BarcodeFormat.CODE_128,
-                        BarcodeFormat.CODE_39,
-                        BarcodeFormat.ITF
-                    ),
+                    DecodeHintType.POSSIBLE_FORMATS to if (qrOnly) {
+                        listOf(BarcodeFormat.QR_CODE)
+                    } else {
+                        listOf(
+                            BarcodeFormat.EAN_13,
+                            BarcodeFormat.EAN_8,
+                            BarcodeFormat.UPC_A,
+                            BarcodeFormat.UPC_E,
+                            BarcodeFormat.CODE_128,
+                            BarcodeFormat.CODE_39,
+                            BarcodeFormat.ITF
+                        )
+                    },
                     DecodeHintType.TRY_HARDER to true
                 )
             )

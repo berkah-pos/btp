@@ -17,6 +17,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
@@ -31,6 +32,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import id.berkahtigaputeri.basicpos.BerkahPosApplication
+import id.berkahtigaputeri.basicpos.data.multiterminal.DeviceEnrollmentManager
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import id.berkahtigaputeri.basicpos.ui.cashier.CashierScreen
 import id.berkahtigaputeri.basicpos.ui.cashier.CashierViewModel
@@ -78,6 +80,9 @@ private val destinations = listOf(
 @Composable
 fun PosNavigation() {
     val application = LocalContext.current.applicationContext as BerkahPosApplication
+    val deviceEnrollmentManager = remember(application) {
+        DeviceEnrollmentManager(application.applicationContext)
+    }
     val demoMode by application.container.demoModeController.isDemoMode.collectAsState(
         initial = null as Boolean?
     )
@@ -91,7 +96,7 @@ fun PosNavigation() {
         }
     } else {
         key(demoMode) {
-            PosNavigationContent(application, demoMode == true)
+            PosNavigationContent(application, demoMode == true, deviceEnrollmentManager)
         }
     }
 }
@@ -99,7 +104,8 @@ fun PosNavigation() {
 @Composable
 private fun PosNavigationContent(
     application: BerkahPosApplication,
-    isDemoMode: Boolean
+    isDemoMode: Boolean,
+    deviceEnrollmentManager: DeviceEnrollmentManager
 ) {
     val runtime = application.container.runtime(isDemoMode)
     val isDarkTheme by application.appearancePreferences.isDarkTheme.collectAsState(initial = false)
@@ -234,7 +240,8 @@ private fun PosNavigationContent(
                     factory = SettingsViewModel.Factory(
                         runtime.posRepository,
                         runtime.backupService,
-                        runtime.preferencesRepository
+                        runtime.preferencesRepository,
+                        deviceEnrollmentManager
                     )
                 )
                 SettingsScreen(

@@ -30,6 +30,12 @@ val supportEmail = providers.gradleProperty("btpSupportEmail")
 val supportPhone = "+6288298980621"
 val officialWebsiteUrl = "https://berkahtigaputeri.co.id/"
 val privacyPolicyUrl = "https://berkahtigaputeri.co.id/kebijakan-privasi/"
+val ocdeIssuerPublicJwk = providers.gradleProperty("btpOcdeIssuerPublicJwk").orElse("").get().trim()
+val ocdeIssuerKeyId = providers.gradleProperty("btpOcdeIssuerKeyId")
+    .orNull
+    ?.trim()
+    ?.takeIf(String::isNotBlank)
+    ?: "ocde-issuer-1"
 
 require(applicationIdValue.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) {
     "btpApplicationId must be a valid multi-segment Android application ID."
@@ -39,6 +45,12 @@ require(saasUrl.isEmpty() || saasUrl.startsWith("https://", ignoreCase = true)) 
 }
 require(supportEmail.isEmpty() || (supportEmail.contains("@") && supportEmail.none(Char::isWhitespace))) {
     "btpSupportEmail must be a valid email address."
+}
+require(ocdeIssuerKeyId.matches(Regex("[A-Za-z0-9._-]{1,64}"))) {
+    "btpOcdeIssuerKeyId must be a valid key identifier."
+}
+require(ocdeIssuerPublicJwk.isEmpty() || ocdeIssuerPublicJwk.startsWith("{")) {
+    "btpOcdeIssuerPublicJwk must be a public EC JWK JSON object."
 }
 
 val uploadKeystorePath = providers.environmentVariable("ANDROID_UPLOAD_KEYSTORE_PATH").orNull
@@ -98,6 +110,9 @@ android {
         buildConfigField("String", "SUPPORT_PHONE", supportPhone.asBuildConfigLiteral())
         buildConfigField("String", "WEBSITE_URL", officialWebsiteUrl.asBuildConfigLiteral())
         buildConfigField("String", "PRIVACY_POLICY_URL", privacyPolicyUrl.asBuildConfigLiteral())
+        // Public verification key only; the matching private JWK stays in Cloudflare secrets.
+        buildConfigField("String", "OCDE_ISSUER_PUBLIC_JWK", ocdeIssuerPublicJwk.asBuildConfigLiteral())
+        buildConfigField("String", "OCDE_ISSUER_KEY_ID", ocdeIssuerKeyId.asBuildConfigLiteral())
     }
 
     buildFeatures {
