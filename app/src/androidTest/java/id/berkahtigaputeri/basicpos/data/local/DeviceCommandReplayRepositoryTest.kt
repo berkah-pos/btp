@@ -86,6 +86,7 @@ class DeviceCommandReplayRepositoryTest {
                     priorSnapshotId = previous.snapshotId,
                     envelope = envelope,
                     receivedElapsedRealtimeMillis = 60_000L,
+                    receivedBootCount = 8,
                     nowEpochSeconds = now + 31,
                     nowEpochMillis = 1_800_000_031_000L
                 )
@@ -98,6 +99,7 @@ class DeviceCommandReplayRepositoryTest {
                         priorSnapshotId = previous.snapshotId,
                         envelope = envelope,
                         receivedElapsedRealtimeMillis = 61_000L,
+                        receivedBootCount = 8,
                         nowEpochSeconds = now + 32,
                         nowEpochMillis = 1_800_000_032_000L
                     ).decision
