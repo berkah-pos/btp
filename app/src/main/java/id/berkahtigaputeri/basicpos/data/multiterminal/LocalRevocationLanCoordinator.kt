@@ -376,7 +376,8 @@ class LocalRevocationLanCoordinator(
             socket.startHandshake()
             val peer = identifyPeer(identity, socket.session.peerCertificates)
                 ?: throw SecurityException("TLS peer certificate is not in the signed same-store roster.")
-            if (peer.status != "APPROVED" || peer.role != "POS_REPLICA" ||
+            if (peer.status !in setOf("APPROVED", "SUSPENDED", "REVOKED") ||
+                peer.role != "POS_REPLICA" ||
                 peer.deviceId == identity.deviceId ||
                 lastSentSnapshotByPeer[peer.deviceId] == identity.trustSnapshot.snapshotId
             ) return
