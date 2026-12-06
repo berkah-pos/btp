@@ -526,6 +526,7 @@ class LocalRevocationLanCoordinator(
 
                 val frame = JSONObject(readFrame(socket))
                 require(frame.optString("type") == "TRUST_SNAPSHOT")
+                require(frame.getString("inResponseTo") == requestId)
                 val messageId = frame.getString("messageId")
                 val snapshotJws = frame.getString("trustSnapshotJws")
                 val senderId = frame.getString("senderDeviceId")
@@ -569,7 +570,11 @@ class LocalRevocationLanCoordinator(
                 writeFrame(socket, ack.toString())
                 if (!ok) throw SecurityException("Full trust snapshot rejected: " + accepted.decision + ".")
                 lastSnapshotRequestElapsedByPeer[peer.deviceId] = nowElapsed
-                currentIdentity = enrollmentManager.localTransportIdentity()
+                val refreshedIdentity = enrollmentManager.localTransportIdentity()
+                currentIdentity = refreshedIdentity
+                if (refreshedIdentity == null) {
+                    withContext(NonCancellable) { stopNetworkServices() }
+                }
             }
         }
     }
@@ -710,6 +715,7 @@ class LocalRevocationLanCoordinator(
                     val response = JSONObject()
                         .put("messageId", messageId)
                         .put("type", "TRUST_SNAPSHOT")
+                        .put("inResponseTo", frame.getString("messageId"))
                         .put("protocolVersion", PROTOCOL_VERSION)
                         .put("payloadVersion", PAYLOAD_VERSION)
                         .put("merchantId", identity.merchantId)
