@@ -210,9 +210,7 @@ class DeviceCommandReplayRepository(
             metadata.nonce.length !in 22..64 ||
             !metadata.nonce.matches(Regex("[A-Za-z0-9_-]+")) ||
             !metadata.requestSha256.matches(Regex("[A-Fa-f0-9]{64}")) ||
-            metadata.messageId.isBlank() || metadata.idempotencyKey.isBlank() ||
-            metadata.expiresAtEpochSeconds <= nowEpochSeconds ||
-            metadata.expiresAtEpochSeconds - nowEpochSeconds > DeviceCommandReplayPolicy.MAX_COMMAND_VALIDITY_SECONDS
+            metadata.messageId.isBlank() || metadata.idempotencyKey.isBlank()
         ) return@withTransaction DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
 
         val existing = dao.findByIdempotencyKey(
@@ -229,6 +227,12 @@ class DeviceCommandReplayRepository(
                 DurableReplayResult(DurableReplayDecision.IDEMPOTENCY_CONFLICT)
             }
         }
+        // A previously committed idempotency key returns its stored outcome even after
+        // the request's first-delivery expiry. No business callback is executed on this path.
+        if (metadata.expiresAtEpochSeconds <= nowEpochSeconds ||
+            metadata.expiresAtEpochSeconds - nowEpochSeconds > DeviceCommandReplayPolicy.MAX_COMMAND_VALIDITY_SECONDS
+        ) return@withTransaction DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
+
         if (dao.findByNonce(envelope.merchantId, envelope.storeId, envelope.senderDeviceId, envelope.nonce) != null) {
             return@withTransaction DurableReplayResult(DurableReplayDecision.REPLAYED_NONCE)
         }
