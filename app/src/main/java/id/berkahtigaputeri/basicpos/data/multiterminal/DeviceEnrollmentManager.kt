@@ -30,7 +30,8 @@ data class DeviceEnrollmentSnapshot(
     val storeId: String = "",
     val credentialActive: Boolean = false,
     val trustFreshness: String = "MISSING",
-    val trustVersion: Long = 0
+    val trustVersion: Long = 0,
+    val keyRotationStatus: String = ""
 )
 
 /** HTTPS enrollment client. Operational POS/stock data is never sent to this control plane. */
@@ -72,7 +73,8 @@ class DeviceEnrollmentManager(context: Context) {
             storeId = storeId,
             credentialActive = decision == DeviceTrustDecision.ALLOW,
             trustFreshness = freshness.name,
-            trustVersion = receipt?.snapshot?.trustVersion ?: 0
+            trustVersion = receipt?.snapshot?.trustVersion ?: 0,
+            keyRotationStatus = preferences.getString(KEY_ROTATION_STATUS, "").orEmpty()
         )
     }
 
@@ -313,6 +315,7 @@ class DeviceEnrollmentManager(context: Context) {
                 ).also { rotationJournal.save(it) }
             }
             val submitted = submitKeyRotationRequest(rotation)
+            preferences.edit().putString(KEY_ROTATION_STATUS, "PENDING_OWNER_APPROVAL").apply()
             setMessage(
                 "APPROVED",
                 if (submitted.stage == "REQUEST_PROVED") {
@@ -509,6 +512,7 @@ class DeviceEnrollmentManager(context: Context) {
             require(activated.getString("deviceKeySha256") == rotation.newIdentity.fingerprintSha256Hex)
 
             val snapshotJws = activated.getString("trustSnapshotJws")
+            val snapshotIssuedAt = activated.getLong("trustSnapshotIssuedAtEpochMillis")
             val snapshot = DeviceSignedTokenVerifier.verifyTrustSnapshot(
                 jws = snapshotJws,
                 issuerPublicJwk = BuildConfig.OCDE_ISSUER_PUBLIC_JWK,
@@ -519,7 +523,7 @@ class DeviceEnrollmentManager(context: Context) {
                 expectedInstallationId = rotation.newIdentity.installationId,
                 expectedChallengeId = rotation.rotationId,
                 expectedNonce = rotation.activationNonce.orEmpty(),
-                challengeIssuedAtEpochMillis = challengeIssuedAt
+                challengeIssuedAtEpochMillis = snapshotIssuedAt
             ) ?: throw IllegalStateException("Trust snapshot pasca-rotasi tidak valid.")
             val receipt = persistOnlineTrustSnapshot(snapshot, snapshotJws)
             val decision = DeviceTrustPolicy.authorizeHighRiskCommand(
@@ -1001,6 +1005,7 @@ class DeviceEnrollmentManager(context: Context) {
             .remove(KEY_CREDENTIAL).remove(KEY_TRUST_BUNDLE)
             .remove(KEY_TRUST_SNAPSHOT).remove(KEY_TRUST_RECEIVED_ELAPSED).remove(KEY_AUTHORITY_EPOCH)
             .remove(KEY_LABEL).remove(KEY_ROLE).remove(KEY_MERCHANT_ID).remove(KEY_STORE_ID)
+            .remove(KEY_ROTATION_STATUS)
             .putString(KEY_STATUS, "UNENROLLED")
             .apply()
     }
@@ -1013,6 +1018,7 @@ class DeviceEnrollmentManager(context: Context) {
             .putString(KEY_MERCHANT_ID, payload.optString("merchantId", preferences.getString(KEY_MERCHANT_ID, "").orEmpty()))
             .putString(KEY_STORE_ID, payload.optString("storeId", preferences.getString(KEY_STORE_ID, "").orEmpty()))
             .putLong(KEY_AUTHORITY_EPOCH, payload.optLong("authorityEpoch", preferences.getLong(KEY_AUTHORITY_EPOCH, -1L)))
+            .putString(KEY_ROTATION_STATUS, payload.optString("keyRotationStatus", preferences.getString(KEY_ROTATION_STATUS, "").orEmpty()))
             .apply()
     }
 
@@ -1114,6 +1120,7 @@ class DeviceEnrollmentManager(context: Context) {
         private const val KEY_TRUST_SNAPSHOT = "trust_snapshot_jws"
         private const val KEY_TRUST_RECEIVED_ELAPSED = "trust_received_elapsed_realtime"
         private const val KEY_AUTHORITY_EPOCH = "authority_epoch"
+        private const val KEY_ROTATION_STATUS = "key_rotation_status"
 
         private fun encodeBase64Url(value: ByteArray): String =
             Base64.encodeToString(value, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
