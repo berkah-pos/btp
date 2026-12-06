@@ -22,6 +22,18 @@ The LAN channel is restricted to authorization metadata and signed trust snapsho
 - An ACK is emitted only after Room commits the trust snapshot, inbox receipt and sequence cursor in one transaction. An ACK-loss retry returns the original stored result.
 - Same-store authority handover is supported only when the issuer-signed incoming snapshot explicitly advances the authority epoch and promotes the pre-approved successor. There is no peer auto-election.
 
+## Canonical signed revocation and offline cache (Part 08.3)
+
+The control plane emits a separately signed compact JWS for each currently suspended or revoked terminal and embeds those original statements in the issuer-signed trust snapshot as `revocation_statements[]`. The Inventory Authority transports the complete outer snapshot JWS unchanged; it has no signing path and cannot edit a statement. Each nested statement uses `typ=ocde-revocation-statement+jwt`, the issuer-controlled `kid`, and the `berkah-pos-revocation-statement` audience.
+
+A statement binds issuer, statement/audit ID, merchant/store, target device and installation, credential serial, public-key SHA-256 fingerprint, `SUSPENDED` or `REVOKED` state, fixed Owner reason code, monotonic revocation version, current authority epoch, original credential authority epoch, issue time and effective time. The fixed reasons are `OWNER_SUSPENDED_TERMINAL` and `OWNER_REVOKED_TERMINAL`; caller-provided reason text is not accepted. The statement is permanent (no independent expiry); the enclosing trust snapshot has a short issuer validity lease.
+
+The store's existing `trust_version` counter is the monotonic authorization/revocation high-watermark. The signed snapshot explicitly carries `revocation_version` and requires equality with `trust_version`; each statement carries the version captured by the Owner lifecycle event and cannot exceed the outer high-watermark. This reuses the existing D1 trust-version trigger and avoids a second counter that could diverge.
+
+Room v7 persists the complete original outer JWS, including the nested statements and signed issuer key ID, together with merchant/store scope, trust/revocation high-watermark, authority epoch, issuer issue/not-before/expiry times, and monotonic elapsed-realtime receipt. No destructive migration or plaintext revocation-only cache is used. Freshness is derived from the monotonic receipt and signed lease: no receipt is `UNKNOWN`, age beyond the five-minute threshold is `STALE`, issuer expiry is `EXPIRED`, otherwise it is `FRESH`. Clock reset and not-yet-valid state remain explicit fail-closed conditions. High-risk commands require a fresh cache and independently match the credential's serial, key fingerprint, role, store and authority epoch against the verified roster; a signed revoked/suspended entry remains in the durable JWS while offline.
+
+Android verifies every nested statement signature and pinned `kid` before Room persistence, then validates one-to-one correspondence with each inactive roster entry. Duplicate statement IDs/devices, wrong issuer/key/scope, mismatched serial or fingerprint, unsupported reason/status, impossible epoch, malformed timing, and version rollback are rejected. A missing, stale, expired or unknown cache cannot authorize privileged writes. An approved peer may relay only the original issuer JWS using the current same-store authority/handover rules already enforced by the relay policy.
+
 ## Room v7
 
 Migration `MIGRATION_6_7` is additive. It creates:
