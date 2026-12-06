@@ -656,6 +656,7 @@ flowchart LR
       BDOM["Domain use cases and replica policy"]
       BDB[("Independent local Room DB + future projection")]
       BNET["NSD + mTLS transport (future)"]
+      BENROLL["Enrollment client (not wired)"]
       BUI --> BDOM
       BDOM <--> BDB
       BDOM <--> BNET
@@ -672,7 +673,7 @@ flowchart LR
     end
 
     ASTRO -. "Human administration" .-> OWNER["Owner"]
-    API -. "HTTPS enrollment / trust metadata only; subject to permission gate" .-> ANDROID_B[""]
+    API -. "HTTPS enrollment / trust metadata only; permission-gated" .-> BENROLL
 ```
 
 The dashed control-plane relation is not active in Android today. No line from D1 to Room represents data replication. No operational stock/transaction path reaches the website.
