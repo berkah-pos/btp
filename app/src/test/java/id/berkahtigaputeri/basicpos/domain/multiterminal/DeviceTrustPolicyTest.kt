@@ -313,4 +313,32 @@ class DeviceTrustPolicyTest {
             ).decision
         )
     }
+
+    @Test
+    fun authorityRelayMustCarryANewUnexpiredIssuerSnapshotAndCannotSurviveBootOrLongAnchor() {
+        val prior = snapshot(version = 12)
+        val current = receipt(prior, 20_000L)
+        val elapsed = 20_000L + 6 * 60 * 1000L
+        val trustedNow = prior.issuedAtEpochSeconds + 360
+        val freshRelay = prior.copy(
+            trustVersion = 13,
+            issuedAtEpochSeconds = trustedNow,
+            notBeforeEpochSeconds = trustedNow,
+            expiresAtEpochSeconds = trustedNow + 300
+        )
+        assertNotNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current, freshRelay, authority.deviceId, elapsed
+        ))
+        val expiredRelay = freshRelay.copy(expiresAtEpochSeconds = trustedNow + 1)
+        assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current, expiredRelay, authority.deviceId, elapsed + 2_000
+        ))
+        assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current, freshRelay, authority.deviceId,
+            20_000L + DeviceTrustPolicy.MAX_RELAY_ANCHOR_AGE_MILLIS + 1
+        ))
+        assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current, freshRelay, authority.deviceId, 1_000L
+        ))
+    }
 }
