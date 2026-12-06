@@ -77,6 +77,7 @@ class LocalRevocationLanCoordinator(
     @Volatile private var currentDeviceId: String? = null
     @Volatile private var serverSocket: SSLServerSocket? = null
     @Volatile private var acceptJob: Job? = null
+    @Volatile private var startJob: Job? = null
     @Volatile private var pollJob: Job? = null
     @Volatile private var registrationListener: NsdManager.RegistrationListener? = null
     @Volatile private var discoveryListener: NsdManager.DiscoveryListener? = null
@@ -91,17 +92,38 @@ class LocalRevocationLanCoordinator(
             if (started) return
             started = true
         }
-        scope.launch {
+        startJob = scope.launch {
             try {
                 enrollmentManager.restoreDurableTrustSnapshot()
-                runCatching { enrollmentManager.refreshStatus() }
+                if (!started) return@launch
+                try {
+                    enrollmentManager.refreshStatus()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w(TAG, "Initial HTTPS trust refresh failed; using the bounded durable LAN anchor.", error)
+                }
+                if (!started) return@launch
                 refreshIdentityAndNetwork()
+                if (!started) return@launch
+                val identity = currentIdentity
+                if (identity != null) {
+                    val trustedNow = identity.trustSnapshot.issuedAtEpochSeconds +
+                        ((SystemClock.elapsedRealtime() - identity.receivedElapsedRealtimeMillis)
+                            .coerceAtLeast(0L) / 1000L)
+                    runCatching { replayRepository.pruneExpiredInbox(trustedNow) }
+                        .onFailure { Log.w(TAG, "Durable replay receipt cleanup failed; no receipts were removed.", it) }
+                }
+                if (!started) return@launch
                 pollJob = launch {
                     while (isActive && started) {
                         delay(POLL_INTERVAL_MILLIS)
+                        if (!started) break
                         try {
                             enrollmentManager.refreshStatus()
+                            if (!started) break
                             refreshIdentityAndNetwork()
+                            if (!started) break
                             broadcastLatestSnapshot()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -123,6 +145,8 @@ class LocalRevocationLanCoordinator(
             if (!started) return
             started = false
         }
+        startJob?.cancel()
+        startJob = null
         pollJob?.cancel()
         pollJob = null
         // Close the listener synchronously so no new LAN session is accepted after ON_STOP.
@@ -136,6 +160,8 @@ class LocalRevocationLanCoordinator(
 
     override fun close() {
         synchronized(stateLock) { started = false }
+        startJob?.cancel()
+        startJob = null
         pollJob?.cancel()
         pollJob = null
         runCatching { serverSocket?.close() }
@@ -148,32 +174,40 @@ class LocalRevocationLanCoordinator(
     }
 
     private suspend fun refreshIdentityAndNetwork() {
+        if (!started) return
         val identity = enrollmentManager.localTransportIdentity()
+        if (!started) return
         currentIdentity = identity
         if (identity == null) {
             stopNetworkServices()
             return
         }
         val binding = activeWifiBinding()
+        if (!started) return
         if (binding == null) {
             stopNetworkServices()
             return
         }
         val identityChanged =
             currentKeyAlias != identity.keyAlias || currentDeviceId != identity.deviceId
-        if (serverSocket == null || currentNetworkKey != binding.networkKey || identityChanged) {
+        val listenerUnavailable = serverSocket == null || serverSocket?.isClosed == true
+        if (listenerUnavailable || currentNetworkKey != binding.networkKey || identityChanged) {
             networkMutex.withLock {
-                if (serverSocket == null || currentNetworkKey != binding.networkKey ||
-                    currentKeyAlias != identity.keyAlias || currentDeviceId != identity.deviceId
+                if (!started) return@withLock
+                val stillUnavailable = serverSocket == null || serverSocket?.isClosed == true
+                if (stillUnavailable || currentNetworkKey != binding.networkKey ||
+                    currentKeyAlias != identity.keyAlias || currentDeviceId != identity.deviceId ||
+                    registrationListener == null || discoveryListener == null
                 ) {
                     stopNetworkServicesLocked()
-                    startNetworkServicesLocked(binding, identity)
+                    if (started) startNetworkServicesLocked(binding, identity)
                 }
             }
         }
     }
 
     private suspend fun broadcastLatestSnapshot() {
+        if (!started) return
         val identity = currentIdentity ?: return
         if (identity.role != "INVENTORY_AUTHORITY") return
         if (!isFreshForCommand(identity)) return
