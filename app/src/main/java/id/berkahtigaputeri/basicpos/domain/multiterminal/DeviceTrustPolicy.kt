@@ -5,6 +5,7 @@ enum class DeviceTrustFreshness {
     MISSING,
     STALE,
     EXPIRED,
+    NOT_YET_VALID,
     CLOCK_RESET
 }
 
@@ -67,6 +68,7 @@ enum class DeviceTrustDecision {
     TRUST_SNAPSHOT_MISSING,
     TRUST_SNAPSHOT_STALE,
     TRUST_SNAPSHOT_EXPIRED,
+    TRUST_SNAPSHOT_NOT_YET_VALID,
     DEVICE_REVOKED,
     DEVICE_SUSPENDED,
     DEVICE_NOT_APPROVED,
@@ -224,6 +226,9 @@ object DeviceTrustPolicy {
         val age = nowElapsedRealtimeMillis - receipt.receivedElapsedRealtimeMillis
         if (age > MAX_SNAPSHOT_AGE_MILLIS) return DeviceTrustFreshness.STALE
         val effectiveServerNow = receipt.snapshot.issuedAtEpochSeconds + age / 1000
+        if (effectiveServerNow < receipt.snapshot.notBeforeEpochSeconds) {
+            return DeviceTrustFreshness.NOT_YET_VALID
+        }
         if (effectiveServerNow >= receipt.snapshot.expiresAtEpochSeconds) {
             return DeviceTrustFreshness.EXPIRED
         }
@@ -249,6 +254,8 @@ object DeviceTrustPolicy {
             DeviceTrustFreshness.STALE, DeviceTrustFreshness.CLOCK_RESET ->
                 return DeviceTrustDecision.TRUST_SNAPSHOT_STALE
             DeviceTrustFreshness.EXPIRED -> return DeviceTrustDecision.TRUST_SNAPSHOT_EXPIRED
+            DeviceTrustFreshness.NOT_YET_VALID ->
+                return DeviceTrustDecision.TRUST_SNAPSHOT_NOT_YET_VALID
             DeviceTrustFreshness.FRESH -> Unit
         }
         val snapshot = receipt.snapshot
@@ -273,7 +280,7 @@ object DeviceTrustPolicy {
         val ageSeconds = (nowElapsedRealtimeMillis - receipt.receivedElapsedRealtimeMillis) / 1000
         val trustedServerNow = snapshot.issuedAtEpochSeconds + ageSeconds
         if (credential.expiresAtEpochSeconds <= trustedServerNow ||
-            credential.notBeforeEpochSeconds > trustedServerNow + 120 ||
+            credential.notBeforeEpochSeconds > trustedServerNow ||
             credential.expiresAtEpochSeconds <= credential.issuedAtEpochSeconds ||
             credential.expiresAtEpochSeconds - credential.issuedAtEpochSeconds > MAX_CREDENTIAL_LIFETIME_SECONDS
         ) return DeviceTrustDecision.CREDENTIAL_EXPIRED
