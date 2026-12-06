@@ -233,4 +233,84 @@ class DeviceTrustPolicyTest {
         assertNull(DeviceTrustPolicy.applyOnlineSnapshot(current, snapshot(version = 13, epoch = 6), 20_000L))
         assertNotNull(DeviceTrustPolicy.applyOnlineSnapshot(current, snapshot(version = 13), 20_000L))
     }
+
+    @Test
+    fun commandReplayGuardRequiresSameStoreEpochMonotonicSequenceAndSingleUseNonce() {
+        val trust = snapshot()
+        val first = DeviceCommandReplayEnvelope(
+            merchantId = "merchant-0001",
+            storeId = "store-000001",
+            senderDeviceId = replica.deviceId,
+            senderInstallationId = replica.installationId,
+            authorityEpoch = 7,
+            sequenceNumber = 1,
+            nonce = "abcdefghijklmnopqrstuv",
+            expiresAtEpochSeconds = issuedAt + 60
+        )
+        val accepted = DeviceCommandReplayPolicy.evaluate(
+            DeviceCommandReplayState(), first, trust, issuedAt + 1
+        )
+        assertEquals(DeviceCommandReplayDecision.ACCEPT, accepted.decision)
+        val next = accepted.nextState!!
+        assertEquals(
+            DeviceCommandReplayDecision.REPLAYED_NONCE,
+            DeviceCommandReplayPolicy.evaluate(next, first, trust, issuedAt + 2).decision
+        )
+        assertEquals(
+            DeviceCommandReplayDecision.INVALID_SEQUENCE,
+            DeviceCommandReplayPolicy.evaluate(
+                next,
+                first.copy(sequenceNumber = 1, nonce = "bcdefghijklmnopqrstuvw"),
+                trust,
+                issuedAt + 2
+            ).decision
+        )
+        assertEquals(
+            DeviceCommandReplayDecision.WRONG_AUTHORITY_EPOCH,
+            DeviceCommandReplayPolicy.evaluate(
+                next,
+                first.copy(sequenceNumber = 2, nonce = "cdefghijklmnopqrstuvwx", authorityEpoch = 6),
+                trust,
+                issuedAt + 2
+            ).decision
+        )
+        assertEquals(
+            DeviceCommandReplayDecision.EXPIRED,
+            DeviceCommandReplayPolicy.evaluate(
+                next,
+                first.copy(sequenceNumber = 2, nonce = "cdefghijklmnopqrstuvwx", expiresAtEpochSeconds = issuedAt + 2),
+                trust,
+                issuedAt + 2
+            ).decision
+        )
+    }
+
+    @Test
+    fun commandReplayGuardRejectsUnknownAndNonReplicaSenders() {
+        val trust = snapshot()
+        val unknown = DeviceCommandReplayEnvelope(
+            "merchant-0001", "store-000001", "unknown-device", "unknown-install",
+            7, 1, "abcdefghijklmnopqrstuv", issuedAt + 60
+        )
+        assertEquals(
+            DeviceCommandReplayDecision.WRONG_SENDER,
+            DeviceCommandReplayPolicy.evaluate(DeviceCommandReplayState(), unknown, trust, issuedAt + 1).decision
+        )
+        val authoritySnapshot = snapshot(entries = listOf(
+            authority,
+            replica.copy(role = "INVENTORY_AUTHORITY")
+        ))
+        val authorityAsCommandSender = unknown.copy(
+            senderDeviceId = replica.deviceId,
+            senderInstallationId = replica.installationId,
+            sequenceNumber = 1,
+            nonce = "bcdefghijklmnopqrstuvw"
+        )
+        assertEquals(
+            DeviceCommandReplayDecision.WRONG_SENDER,
+            DeviceCommandReplayPolicy.evaluate(
+                DeviceCommandReplayState(), authorityAsCommandSender, authoritySnapshot, issuedAt + 1
+            ).decision
+        )
+    }
 }
