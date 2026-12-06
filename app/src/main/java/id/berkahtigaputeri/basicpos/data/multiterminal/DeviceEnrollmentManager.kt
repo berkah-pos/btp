@@ -206,44 +206,51 @@ class DeviceEnrollmentManager(
             val state = statusPayload.optString("status", "RETRY_REQUIRED")
             saveServerState(statusPayload, state)
 
-            if (BuildConfig.OCDE_ISSUER_PUBLIC_JWK.isNotBlank()) {
-                val snapshotJws = statusPayload.optString("trustSnapshotJws", "")
-                if (snapshotJws.isBlank()) {
-                    clearCredential()
-                    clearTrustSnapshot()
-                    throw IllegalStateException(
-                        "Control plane tidak mengirim trust snapshot bertanda tangan; otorisasi offline ditutup."
+            val verifiedSnapshot: DeviceTrustSnapshot? =
+                if (BuildConfig.OCDE_ISSUER_PUBLIC_JWK.isNotBlank()) {
+                    val snapshotJws = statusPayload.optString("trustSnapshotJws", "")
+                    if (snapshotJws.isBlank()) {
+                        clearCredential()
+                        clearTrustSnapshot()
+                        throw IllegalStateException(
+                            "Control plane tidak mengirim trust snapshot bertanda tangan; otorisasi offline ditutup."
+                        )
+                    }
+                    val snapshot = DeviceSignedTokenVerifier.verifyTrustSnapshot(
+                        jws = snapshotJws,
+                        issuerPublicJwk = BuildConfig.OCDE_ISSUER_PUBLIC_JWK,
+                        expectedKeyId = BuildConfig.OCDE_ISSUER_KEY_ID,
+                        expectedMerchantId = statusPayload.getString("merchantId"),
+                        expectedStoreId = statusPayload.getString("storeId"),
+                        expectedDeviceId = identity.deviceId,
+                        expectedInstallationId = identity.installationId,
+                        expectedChallengeId = challengeId,
+                        expectedNonce = nonce,
+                        challengeIssuedAtEpochMillis = challengeIssuedAt
                     )
-                }
-                val snapshot = DeviceSignedTokenVerifier.verifyTrustSnapshot(
-                    jws = snapshotJws,
-                    issuerPublicJwk = BuildConfig.OCDE_ISSUER_PUBLIC_JWK,
-                    expectedKeyId = BuildConfig.OCDE_ISSUER_KEY_ID,
-                    expectedMerchantId = statusPayload.getString("merchantId"),
-                    expectedStoreId = statusPayload.getString("storeId"),
-                    expectedDeviceId = identity.deviceId,
-                    expectedInstallationId = identity.installationId,
-                    expectedChallengeId = challengeId,
-                    expectedNonce = nonce,
-                    challengeIssuedAtEpochMillis = challengeIssuedAt
-                )
-                if (snapshot == null) {
-                    clearCredential()
+                    if (snapshot == null) {
+                        clearCredential()
+                        clearTrustSnapshot()
+                        throw IllegalStateException(
+                            "Trust snapshot tidak valid, nonce tidak cocok, atau issuer bukan kunci yang dipin."
+                        )
+                    }
+                    persistOnlineTrustSnapshot(snapshot, snapshotJws)
+                    snapshot
+                } else {
                     clearTrustSnapshot()
-                    throw IllegalStateException(
-                        "Trust snapshot tidak valid, nonce tidak cocok, atau issuer bukan kunci yang dipin."
-                    )
+                    clearCredential()
+                    saveMessage("Public key issuer belum dipin pada build ini; terminal tidak dipercaya untuk operasi multi-terminal.")
+                    null
                 }
-                persistOnlineTrustSnapshot(snapshot, snapshotJws)
-            } else {
-                clearTrustSnapshot()
-                clearCredential()
-                saveMessage("Public key issuer belum dipin pada build ini; terminal tidak dipercaya untuk operasi multi-terminal.")
-            }
 
             when (state) {
                 "APPROVED" -> {
-                    if (!cachedCredentialMatches(snapshot, identity)) {
+                    val snapshot = verifiedSnapshot
+                    if (snapshot == null) {
+                        clearCredential()
+                        saveMessage("Credential tidak dapat diaktifkan tanpa trust snapshot issuer yang terverifikasi.")
+                    } else if (!cachedCredentialMatches(snapshot, identity)) {
                         acquireCredential(identity)
                     } else {
                         saveMessage(
