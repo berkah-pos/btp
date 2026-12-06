@@ -307,6 +307,12 @@ class DeviceEnrollmentManager(context: Context) {
                 "Rotasi kunci hanya tersedia untuk terminal dengan status APPROVED."
             }
             val existing = rotationJournal.read()
+            // A persisted activation proof must resume the activation transaction itself.
+            // Re-submitting it to the request endpoint would be rejected after server activation
+            // and could strand the client between the server-side key switch and local commit.
+            if (existing?.hasActivationProof() == true) {
+                return@withContext completeApprovedKeyRotation(existing)
+            }
             val rotation = if (existing != null) {
                 existing
             } else {
