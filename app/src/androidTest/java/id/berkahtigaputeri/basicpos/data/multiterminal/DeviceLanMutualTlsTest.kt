@@ -89,8 +89,12 @@ class DeviceLanMutualTlsTest {
             val serverResult = runCatching {
                 serverTask.get(SOCKET_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
             }.getOrElse { failure -> "SERVER_FAILURE: " + failure.javaClass.simpleName + ": " + failure.message }
+            assertEquals(
+                "Client-side mTLS diagnostic: ${clientFailure?.javaClass?.simpleName}: ${clientFailure?.message}",
+                null,
+                clientFailure
+            )
             assertEquals("Server-side mTLS diagnostic: " + serverResult, "AUTHENTICATED", serverResult)
-            assertEquals("Client-side mTLS diagnostic", null, clientFailure)
         } finally {
             runCatching { server.close() }
             executor.shutdownNow()
