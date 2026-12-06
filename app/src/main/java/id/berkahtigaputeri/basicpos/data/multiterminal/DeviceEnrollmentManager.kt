@@ -1387,7 +1387,7 @@ class DeviceEnrollmentManager(
         private const val PREFERENCES_NAME = "berkahpos_ocde_enrollment"
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 15_000
-        private const val MAX_RESPONSE_BYTES = 64 * 1024
+        private const val MAX_RESPONSE_BYTES = 256 * 1024
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_INSTALLATION_ID = "installation_id"
         private const val KEY_KEY_ALIAS = "key_alias"
