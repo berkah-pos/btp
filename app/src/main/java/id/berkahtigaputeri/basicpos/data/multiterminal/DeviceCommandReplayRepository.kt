@@ -1,0 +1,407 @@
+package id.berkahtigaputeri.basicpos.data.multiterminal
+
+import androidx.room.withTransaction
+import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
+import id.berkahtigaputeri.basicpos.data.local.dao.DeviceCommandDao
+import id.berkahtigaputeri.basicpos.data.local.entity.DeviceCommandInboxEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.DeviceCommandSequenceEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.DeviceTrustSnapshotEntity
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCommandReplayEnvelope
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCommandReplayPolicy
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCommandReplayState
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustSnapshot
+import java.security.MessageDigest
+
+enum class DurableReplayDecision {
+    ACCEPTED,
+    DUPLICATE,
+    REPLAYED_NONCE,
+    REPLAYED_SEQUENCE,
+    IDEMPOTENCY_CONFLICT,
+    STALE_TRUST,
+    WRONG_SCOPE,
+    INVALID_ENVELOPE
+}
+
+data class DurableReplayResult(
+    val decision: DurableReplayDecision,
+    val storedResultCode: String? = null,
+    val storedResultPayload: String? = null
+)
+
+data class DurableCommandResult(
+    val resultCode: String,
+    val resultPayload: String
+)
+
+data class DurableMessageEnvelope(
+    val messageId: String,
+    val idempotencyKey: String,
+    val requestSha256: String,
+    val messageType: String,
+    val senderDeviceId: String,
+    val senderInstallationId: String,
+    val senderKeyFingerprint: String,
+    val recipientDeviceId: String,
+    val sequenceNumber: Long,
+    val nonce: String,
+    val expiresAtEpochSeconds: Long
+)
+
+/**
+ * Room-backed trust/replay state. Callers verify the issuer JWS and live TLS peer identity
+ * before invoking relay acceptance. Snapshot, inbox receipt and sequence cursor are committed
+ * together before the transport sends its ACK.
+ */
+class DeviceCommandReplayRepository(
+    private val database: BerkahPosDatabase,
+    private val dao: DeviceCommandDao = database.deviceCommandDao()
+) {
+    suspend fun loadTrustSnapshot(
+        merchantId: String,
+        storeId: String
+    ): DeviceTrustSnapshotEntity? = dao.getTrustSnapshot(merchantId, storeId)
+
+    suspend fun persistOnlineTrustSnapshot(
+        snapshot: DeviceTrustSnapshot,
+        signedJws: String,
+        receivedElapsedRealtimeMillis: Long
+    ): Boolean = database.withTransaction {
+        if (receivedElapsedRealtimeMillis < 0L || !validSnapshotProfile(snapshot)) return@withTransaction false
+        val previous = dao.getTrustSnapshot(snapshot.merchantId, snapshot.storeId)
+        if (previous != null) {
+            if (snapshot.authorityEpoch < previous.authorityEpoch ||
+                snapshot.trustVersion < previous.trustVersion ||
+                snapshot.issuedAtEpochSeconds < previous.issuedAtEpochSeconds
+            ) return@withTransaction false
+            if (snapshot.snapshotId == previous.snapshotId) {
+                return@withTransaction previous.signedJws == signedJws
+            }
+        }
+        dao.putTrustSnapshot(snapshot.toEntity(signedJws, receivedElapsedRealtimeMillis, null))
+        true
+    }
+
+    suspend fun acceptRelayedTrustSnapshot(
+        snapshot: DeviceTrustSnapshot,
+        signedJws: String,
+        priorSnapshotId: String,
+        envelope: DurableMessageEnvelope,
+        receivedElapsedRealtimeMillis: Long,
+        nowEpochSeconds: Long,
+        nowEpochMillis: Long
+    ): DurableReplayResult = database.withTransaction {
+        if (!validSnapshotProfile(snapshot) ||
+            envelope.messageType != "TRUST_SNAPSHOT" ||
+            envelope.senderDeviceId != snapshot.requesterDeviceId ||
+            envelope.senderInstallationId != snapshot.requesterInstallationId ||
+            envelope.idempotencyKey != snapshot.snapshotId ||
+            !envelope.requestSha256.equals(sha256Hex(signedJws), ignoreCase = true) ||
+            envelope.sequenceNumber <= 0L ||
+            !envelope.nonce.matches(Regex("[A-Za-z0-9_-]{22,64}")) ||
+            receivedElapsedRealtimeMillis < 0L ||
+            envelope.expiresAtEpochSeconds <= nowEpochSeconds ||
+            envelope.expiresAtEpochSeconds - nowEpochSeconds > DeviceCommandReplayPolicy.MAX_COMMAND_VALIDITY_SECONDS
+        ) return@withTransaction DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
+
+        // Check the immutable idempotency receipt before comparing the current snapshot ID.
+        // This makes an ACK-loss retransmission return its original result after the first
+        // delivery has already advanced the stored snapshot.
+        val existingIdempotency = dao.findByIdempotencyKey(
+            merchantId = snapshot.merchantId,
+            storeId = snapshot.storeId,
+            senderDeviceId = envelope.senderDeviceId,
+            idempotencyKey = envelope.idempotencyKey
+        )
+        if (existingIdempotency != null) {
+            return@withTransaction if (existingIdempotency.requestSha256 == envelope.requestSha256) {
+                DurableReplayResult(
+                    DurableReplayDecision.DUPLICATE,
+                    existingIdempotency.resultCode,
+                    existingIdempotency.resultPayload
+                )
+            } else {
+                DurableReplayResult(DurableReplayDecision.IDEMPOTENCY_CONFLICT)
+            }
+        }
+
+        val previous = dao.getTrustSnapshot(snapshot.merchantId, snapshot.storeId)
+            ?: return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
+        if (previous.snapshotId != priorSnapshotId) {
+            return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
+        }
+        if (snapshot.authorityEpoch < previous.authorityEpoch ||
+            snapshot.trustVersion < previous.trustVersion ||
+            snapshot.issuedAtEpochSeconds < previous.issuedAtEpochSeconds ||
+            snapshot.expiresAtEpochSeconds <= nowEpochSeconds
+        ) return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
+
+        if (dao.findByNonce(snapshot.merchantId, snapshot.storeId, envelope.senderDeviceId, envelope.nonce) != null) {
+            return@withTransaction DurableReplayResult(DurableReplayDecision.REPLAYED_NONCE)
+        }
+
+        val cursor = dao.getSequence(
+            snapshot.merchantId,
+            snapshot.storeId,
+            envelope.recipientDeviceId,
+            envelope.senderDeviceId,
+            snapshot.authorityEpoch
+        )
+        if (envelope.sequenceNumber <= (cursor?.lastSequence ?: 0L)) {
+            return@withTransaction DurableReplayResult(DurableReplayDecision.REPLAYED_SEQUENCE)
+        }
+
+        val row = envelope.toInboxEntity(
+            merchantId = snapshot.merchantId,
+            storeId = snapshot.storeId,
+            authorityEpoch = snapshot.authorityEpoch,
+            receivedAtEpochMillis = nowEpochMillis,
+            resultCode = "TRUST_SNAPSHOT_APPLIED",
+            resultPayload = snapshot.snapshotId
+        )
+        if (dao.insertInbox(row) == -1L) {
+            return@withTransaction DurableReplayResult(DurableReplayDecision.REPLAYED_SEQUENCE)
+        }
+
+        dao.putSequence(
+            DeviceCommandSequenceEntity(
+                merchantId = snapshot.merchantId,
+                storeId = snapshot.storeId,
+                localDeviceId = envelope.recipientDeviceId,
+                peerDeviceId = envelope.senderDeviceId,
+                authorityEpoch = snapshot.authorityEpoch,
+                lastSequence = envelope.sequenceNumber,
+                updatedAtEpochMillis = nowEpochMillis
+            )
+        )
+        dao.putTrustSnapshot(
+            snapshot.toEntity(signedJws, receivedElapsedRealtimeMillis, envelope.senderDeviceId)
+        )
+        DurableReplayResult(
+            DurableReplayDecision.ACCEPTED,
+            "TRUST_SNAPSHOT_APPLIED",
+            snapshot.snapshotId
+        )
+    }
+
+    /**
+     * Generic durable command inbox API for future typed stock handlers. The business operation
+     * runs inside the same Room transaction as sequence, nonce, idempotency and outcome writes.
+     * Do not ACK before this method returns ACCEPTED or DUPLICATE.
+     */
+    suspend fun acceptIncomingCommand(
+        envelope: DeviceCommandReplayEnvelope,
+        metadata: DurableMessageEnvelope,
+        snapshot: DeviceTrustSnapshot,
+        nowEpochSeconds: Long,
+        nowEpochMillis: Long,
+        applyCommand: suspend () -> DurableCommandResult
+    ): DurableReplayResult = database.withTransaction {
+        if (envelope.merchantId != snapshot.merchantId ||
+            envelope.storeId != snapshot.storeId ||
+            envelope.sequenceNumber != metadata.sequenceNumber ||
+            envelope.nonce != metadata.nonce ||
+            envelope.senderDeviceId != metadata.senderDeviceId ||
+            envelope.senderInstallationId != metadata.senderInstallationId ||
+            envelope.expiresAtEpochSeconds != metadata.expiresAtEpochSeconds ||
+            envelope.authorityEpoch != snapshot.authorityEpoch ||
+            metadata.recipientDeviceId != snapshot.requesterDeviceId ||
+            metadata.senderDeviceId.isBlank() ||
+            metadata.nonce.length !in 22..64 ||
+            !metadata.nonce.matches(Regex("[A-Za-z0-9_-]+")) ||
+            !metadata.requestSha256.matches(Regex("[A-Fa-f0-9]{64}")) ||
+            metadata.messageId.isBlank() || metadata.idempotencyKey.isBlank()
+        ) return@withTransaction DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
+
+        val sender = snapshot.entries.singleOrNull {
+            it.deviceId == envelope.senderDeviceId &&
+                it.installationId == envelope.senderInstallationId
+        }
+        val recipient = snapshot.entries.singleOrNull {
+            it.deviceId == metadata.recipientDeviceId
+        }
+        if (sender == null || recipient == null ||
+            sender.status != "APPROVED" ||
+            sender.role != "POS_REPLICA" ||
+            sender.keyFingerprint != metadata.senderKeyFingerprint ||
+            sender.authorityEpoch != snapshot.authorityEpoch ||
+            recipient.status != "APPROVED" ||
+            recipient.role != "INVENTORY_AUTHORITY" ||
+            snapshot.authorityDeviceId != metadata.recipientDeviceId
+        ) return@withTransaction DurableReplayResult(DurableReplayDecision.WRONG_SCOPE)
+
+        val existing = dao.findByIdempotencyKey(
+            envelope.merchantId, envelope.storeId, envelope.senderDeviceId, metadata.idempotencyKey
+        )
+        if (existing != null) {
+            return@withTransaction if (existing.requestSha256.equals(metadata.requestSha256, ignoreCase = true)) {
+                DurableReplayResult(
+                    DurableReplayDecision.DUPLICATE,
+                    existing.resultCode,
+                    existing.resultPayload
+                )
+            } else {
+                DurableReplayResult(DurableReplayDecision.IDEMPOTENCY_CONFLICT)
+            }
+        }
+        // A previously committed idempotency key returns its stored outcome even after
+        // the request's first-delivery expiry. No business callback is executed on this path.
+        if (metadata.expiresAtEpochSeconds <= nowEpochSeconds ||
+            metadata.expiresAtEpochSeconds - nowEpochSeconds > DeviceCommandReplayPolicy.MAX_COMMAND_VALIDITY_SECONDS
+        ) return@withTransaction DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
+
+        if (dao.findByNonce(envelope.merchantId, envelope.storeId, envelope.senderDeviceId, envelope.nonce) != null) {
+            return@withTransaction DurableReplayResult(DurableReplayDecision.REPLAYED_NONCE)
+        }
+
+        val cursor = dao.getSequence(
+            envelope.merchantId, envelope.storeId,
+            metadata.recipientDeviceId, metadata.senderDeviceId, envelope.authorityEpoch
+        )
+        val state = DeviceCommandReplayState(
+            lastSequenceByDevice = mapOf(envelope.senderDeviceId to (cursor?.lastSequence ?: 0L))
+        )
+        val policy = DeviceCommandReplayPolicy.evaluate(state, envelope, snapshot, nowEpochSeconds)
+        if (policy.decision != id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCommandReplayDecision.ACCEPT) {
+            return@withTransaction DurableReplayResult(DurableReplayDecision.REPLAYED_SEQUENCE)
+        }
+
+        val outcome = applyCommand()
+        require(outcome.resultCode.length in 1..64)
+        require(outcome.resultPayload.length <= MAX_RESULT_PAYLOAD_CHARS)
+        val inserted = dao.insertInbox(
+            metadata.toInboxEntity(
+                merchantId = envelope.merchantId,
+                storeId = envelope.storeId,
+                authorityEpoch = envelope.authorityEpoch,
+                receivedAtEpochMillis = nowEpochMillis,
+                resultCode = outcome.resultCode,
+                resultPayload = outcome.resultPayload
+            )
+        )
+        if (inserted == -1L) return@withTransaction DurableReplayResult(DurableReplayDecision.REPLAYED_SEQUENCE)
+
+        dao.putSequence(
+            DeviceCommandSequenceEntity(
+                merchantId = envelope.merchantId,
+                storeId = envelope.storeId,
+                localDeviceId = metadata.recipientDeviceId,
+                peerDeviceId = envelope.senderDeviceId,
+                authorityEpoch = envelope.authorityEpoch,
+                lastSequence = envelope.sequenceNumber,
+                updatedAtEpochMillis = nowEpochMillis
+            )
+        )
+        DurableReplayResult(
+            DurableReplayDecision.ACCEPTED,
+            outcome.resultCode,
+            outcome.resultPayload
+        )
+    }
+
+
+    /** Allocate a durable outbound sequence before constructing a signed LAN envelope. */
+    suspend fun allocateOutboundSequence(
+        merchantId: String,
+        storeId: String,
+        localDeviceId: String,
+        peerDeviceId: String,
+        authorityEpoch: Long,
+        nowEpochMillis: Long
+    ): Long = database.withTransaction {
+        require(merchantId.isNotBlank() && storeId.isNotBlank())
+        require(localDeviceId.isNotBlank() && peerDeviceId.isNotBlank())
+        require(localDeviceId != peerDeviceId && authorityEpoch >= 0L)
+        val current = dao.getSequence(
+            merchantId, storeId, localDeviceId, peerDeviceId, authorityEpoch
+        )?.lastSequence ?: 0L
+        val next = Math.addExact(current, 1L)
+        dao.putSequence(
+            DeviceCommandSequenceEntity(
+                merchantId = merchantId,
+                storeId = storeId,
+                localDeviceId = localDeviceId,
+                peerDeviceId = peerDeviceId,
+                authorityEpoch = authorityEpoch,
+                lastSequence = next,
+                updatedAtEpochMillis = nowEpochMillis
+            )
+        )
+        next
+    }
+
+    /**
+     * Message expiry blocks first-time acceptance; it does not erase a previously committed
+     * outcome. Keep idempotency/nonce receipts for 90 days after the server-anchored envelope
+     * expiry. Wall-clock audit timestamps are deliberately not used for security retention.
+     * Per-peer sequence cursors remain permanent for the authority epoch.
+     */
+    suspend fun pruneExpiredInbox(nowEpochSeconds: Long): Int {
+        val retentionSeconds = 90L * 24L * 60L * 60L
+        val cutoffEpochSeconds = (nowEpochSeconds - retentionSeconds).coerceAtLeast(0L)
+        return dao.deleteRetainedInboxBefore(cutoffEpochSeconds)
+    }
+
+    private fun sha256Hex(value: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    private fun validSnapshotProfile(snapshot: DeviceTrustSnapshot): Boolean =
+        snapshot.merchantId.isNotBlank() &&
+            snapshot.storeId.isNotBlank() &&
+            snapshot.snapshotId.isNotBlank() &&
+            snapshot.trustVersion >= 0 &&
+            snapshot.authorityEpoch >= 0 &&
+            snapshot.entries.size <= 128
+
+    private fun DeviceTrustSnapshot.toEntity(
+        jws: String,
+        receivedElapsed: Long,
+        relaySender: String?
+    ) = DeviceTrustSnapshotEntity(
+        merchantId = merchantId,
+        storeId = storeId,
+        snapshotId = snapshotId,
+        signedJws = jws,
+        trustVersion = trustVersion,
+        authorityEpoch = authorityEpoch,
+        issuedAtEpochSeconds = issuedAtEpochSeconds,
+        notBeforeEpochSeconds = notBeforeEpochSeconds,
+        expiresAtEpochSeconds = expiresAtEpochSeconds,
+        receivedElapsedRealtimeMillis = receivedElapsed,
+        relaySenderDeviceId = relaySender
+    )
+
+    private fun DurableMessageEnvelope.toInboxEntity(
+        merchantId: String,
+        storeId: String,
+        authorityEpoch: Long,
+        receivedAtEpochMillis: Long,
+        resultCode: String,
+        resultPayload: String
+    ) = DeviceCommandInboxEntity(
+        messageId = messageId,
+        merchantId = merchantId,
+        storeId = storeId,
+        senderDeviceId = senderDeviceId,
+        senderInstallationId = senderInstallationId,
+        senderKeyFingerprint = senderKeyFingerprint,
+        recipientDeviceId = recipientDeviceId,
+        authorityEpoch = authorityEpoch,
+        sequenceNumber = sequenceNumber,
+        nonce = nonce,
+        idempotencyKey = idempotencyKey,
+        requestSha256 = requestSha256.lowercase(),
+        messageType = messageType,
+        resultCode = resultCode,
+        resultPayload = resultPayload,
+        receivedAtEpochMillis = receivedAtEpochMillis,
+        expiresAtEpochSeconds = expiresAtEpochSeconds
+    )
+
+
+    private companion object {
+        const val MAX_RESULT_PAYLOAD_CHARS = 8 * 1024
+    }
+}
