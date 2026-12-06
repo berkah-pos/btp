@@ -180,7 +180,7 @@ object DeviceTrustPolicy {
                         it.installationId == statement.installationId &&
                         it.credentialSerial == statement.credentialSerial &&
                         it.keyFingerprint == statement.deviceKeyFingerprint &&
-                        it.authorityEpoch == statement.credentialAuthorityEpoch &&
+                        statement.credentialAuthorityEpoch <= it.authorityEpoch &&
                         it.status == statement.status
                 }
                 statement.issuer == EXPECTED_ISSUER &&
@@ -198,7 +198,7 @@ object DeviceTrustPolicy {
                     ) &&
                     statement.revocationVersion in 1L..snapshot.revocationVersion &&
                     statement.authorityEpoch == snapshot.authorityEpoch &&
-                    statement.credentialAuthorityEpoch >= 0 &&
+                    statement.credentialAuthorityEpoch in 0L..statement.authorityEpoch &&
                     statement.issuedAtEpochSeconds == snapshot.issuedAtEpochSeconds &&
                     statement.effectiveAtEpochSeconds <= statement.issuedAtEpochSeconds &&
                     statement.issuerKeyId.isNotBlank() &&
