@@ -397,7 +397,7 @@ object DeviceCommandReplayPolicy {
         }
         val next = DeviceCommandReplayState(
             lastSequenceByDevice = state.lastSequenceByDevice + (envelope.senderDeviceId to envelope.sequenceNumber),
-            consumedNonces = (state.consumedNonces + envelope.nonce).takeLast(1024).toSet()
+            consumedNonces = (state.consumedNonces.toList().takeLast(1023) + envelope.nonce).toSet()
         )
         return DeviceCommandReplayResult(DeviceCommandReplayDecision.ACCEPT, next)
     }
