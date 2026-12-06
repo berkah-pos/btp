@@ -153,8 +153,12 @@ class LocalRevocationLanCoordinator(
         runCatching { serverSocket?.close() }
         acceptJob?.cancel()
         scope.launch {
-            stopNetworkServices()
-            currentIdentity = null
+            networkMutex.withLock {
+                if (!started) {
+                    stopNetworkServicesLocked()
+                    currentIdentity = null
+                }
+            }
         }
     }
 
@@ -167,8 +171,10 @@ class LocalRevocationLanCoordinator(
         runCatching { serverSocket?.close() }
         acceptJob?.cancel()
         scope.launch {
-            networkMutex.withLock { stopNetworkServicesLocked() }
-            currentIdentity = null
+            networkMutex.withLock {
+                stopNetworkServicesLocked()
+                currentIdentity = null
+            }
             scope.cancel()
         }
     }
@@ -295,8 +301,14 @@ class LocalRevocationLanCoordinator(
         }
 
         withContext(Dispatchers.Main.immediate) {
-            registerService(server.localPort)
-            startDiscovery()
+            if (started) {
+                registerService(server.localPort)
+                startDiscovery()
+            }
+        }
+        if (!started) {
+            stopNetworkServicesLocked()
+            return
         }
         Log.i(TAG, "Foreground LAN trust listener ready on Wi-Fi.")
     }
@@ -517,6 +529,7 @@ class LocalRevocationLanCoordinator(
                 secureSocket.soTimeout = READ_TIMEOUT_MS
                 secureSocket.enabledProtocols = supportedTlsProtocols(secureSocket.supportedProtocols)
                 secureSocket.startHandshake()
+                if (!started) return
                 val identity = currentIdentity ?: throw SecurityException("Local terminal identity is unavailable.")
                 val peer = identifyPeer(identity, secureSocket.session.peerCertificates)
                     ?: throw SecurityException("TLS peer certificate is not in the signed same-store roster.")
@@ -539,6 +552,7 @@ class LocalRevocationLanCoordinator(
                 require(messageId.matches(Regex("[A-Fa-f0-9-]{36}")))
                 require(frame.getString("idempotencyKey").isNotBlank())
                 require(frame.getString("requestSha256") == sha256Hex(snapshotJws))
+                if (!started) return
                 val result = enrollmentManager.acceptRelayedTrustSnapshot(
                     senderDeviceId = senderId,
                     senderInstallationId = senderInstallationId,
