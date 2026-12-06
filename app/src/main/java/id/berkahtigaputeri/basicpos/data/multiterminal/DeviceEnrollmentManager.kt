@@ -39,6 +39,7 @@ class DeviceEnrollmentManager(context: Context) {
         context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
     private val keyStore = AndroidKeystoreDeviceKeyStore()
     private val identityMetadataStore = DeviceIdentityMetadataStore(context.applicationContext)
+    private val issuanceJournal = CredentialIssuanceJournal(context.applicationContext)
 
     fun readSnapshot(): DeviceEnrollmentSnapshot {
         val status = preferences.getString(KEY_STATUS, "UNENROLLED") ?: "UNENROLLED"
@@ -308,31 +309,71 @@ class DeviceEnrollmentManager(context: Context) {
             )
             return
         }
-        val challenge = post(
-            "device/challenge",
-            JSONObject().put("deviceId", identity.deviceId).put("installationId", identity.installationId)
-        )
-        val challengeId = challenge.getString("challengeId")
-        val nonce = challenge.getString("nonce")
-        val challengeIssuedAt = challenge.getLong("issuedAtEpochMillis")
-        val proof = keyStore.sign(
-            identity.keyAlias,
-            EnrollmentProofMessages.credential(identity.deviceId, challengeId, nonce)
-                .toByteArray(Charsets.UTF_8)
-        )
-        val credentialRequest = JSONObject()
-            .put("deviceId", identity.deviceId)
-            .put("installationId", identity.installationId)
-            .put("challengeId", challengeId)
-            .put("nonce", nonce)
-            .put("signatureDerBase64Url", encodeBase64Url(proof))
-        // A timed-out response may follow a successful server commit. Retry the identical
-        // challenge/proof once; the control plane returns the same current signed credential.
-        val response = try {
-            post("device/credential", credentialRequest)
-        } catch (error: IOException) {
-            post("device/credential", credentialRequest)
+        suspend fun createPendingIssuance(): PendingCredentialIssuance {
+            val challenge = post(
+                "device/challenge",
+                JSONObject().put("deviceId", identity.deviceId).put("installationId", identity.installationId)
+            )
+            val challengeId = challenge.getString("challengeId")
+            val nonce = challenge.getString("nonce")
+            val issuedAt = challenge.getLong("issuedAtEpochMillis")
+            val expiresAt = challenge.getLong("expiresAtEpochMillis")
+            val proof = keyStore.sign(
+                identity.keyAlias,
+                EnrollmentProofMessages.credential(identity.deviceId, challengeId, nonce)
+                    .toByteArray(Charsets.UTF_8)
+            )
+            return PendingCredentialIssuance(
+                deviceId = identity.deviceId,
+                installationId = identity.installationId,
+                challengeId = challengeId,
+                nonce = nonce,
+                issuedAtEpochMillis = issuedAt,
+                expiresAtEpochMillis = expiresAt,
+                signatureDerBase64Url = encodeBase64Url(proof)
+            ).also { issuanceJournal.save(it) }
         }
+
+        var pending = issuanceJournal.read()
+        if (pending != null &&
+            (pending.deviceId != identity.deviceId || pending.installationId != identity.installationId)
+        ) {
+            issuanceJournal.clear()
+            pending = null
+        }
+        if (pending == null) pending = createPendingIssuance()
+
+        fun requestFor(value: PendingCredentialIssuance) = JSONObject()
+            .put("deviceId", value.deviceId)
+            .put("installationId", value.installationId)
+            .put("challengeId", value.challengeId)
+            .put("nonce", value.nonce)
+            .put("signatureDerBase64Url", value.signatureDerBase64Url)
+
+        suspend fun submit(value: PendingCredentialIssuance): JSONObject {
+            val request = requestFor(value)
+            return try {
+                post("device/credential", request)
+            } catch (error: IOException) {
+                // A timed-out response may follow a successful server commit. Keep the exact
+                // nonce and proof and retry the same idempotency key, never a new challenge.
+                post("device/credential", request)
+            }
+        }
+
+        // This record survives process death between server commit and local credential commit.
+        // A consumed challenge returns the exact current JWS even after its original 2-minute TTL.
+        val response = try {
+            submit(pending)
+        } catch (error: EnrollmentApiException) {
+            if (error.state !in setOf("CHALLENGE_EXPIRED", "ISSUANCE_RETRY_UNAVAILABLE")) throw error
+            issuanceJournal.clear()
+            pending = createPendingIssuance()
+            submit(pending)
+        }
+        val challengeId = pending.challengeId
+        val nonce = pending.nonce
+        val challengeIssuedAt = pending.issuedAtEpochMillis
         val credentialJws = response.getString("credentialJws")
         val publicKey = keyStore.getExisting(identity.keyAlias)
         val keyFingerprint = publicKey.fingerprintSha256Hex
@@ -392,12 +433,13 @@ class DeviceEnrollmentManager(context: Context) {
         check(decision == DeviceTrustDecision.ALLOW) {
             "Credential ditolak oleh signed trust snapshot: $decision"
         }
-        preferences.edit()
+        check(preferences.edit()
             .putString(KEY_CREDENTIAL, credentialJws)
             .remove(KEY_TRUST_BUNDLE)
             .putString(KEY_MESSAGE, "Credential ES256 diverifikasi. Serial " + credential.serial.take(8) +
                 "…; trust version " + snapshot.trustVersion + ".")
-            .apply()
+            .commit()) { "Credential terverifikasi tetapi belum dapat disimpan secara durable." }
+        issuanceJournal.clear()
     }
 
     /**
@@ -621,6 +663,7 @@ class DeviceEnrollmentManager(context: Context) {
     }
 
     private suspend fun clearIdentityAndCredential() {
+        issuanceJournal.clear()
         val storedAlias = identityMetadataStore.clearAndReturnAlias()
         val legacyAlias = preferences.getString(KEY_KEY_ALIAS, null)
         listOfNotNull(storedAlias, legacyAlias).distinct().forEach { alias ->
