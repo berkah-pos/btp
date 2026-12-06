@@ -22,6 +22,7 @@ data class DeviceTrustSnapshotEntity(
     val notBeforeEpochSeconds: Long,
     val expiresAtEpochSeconds: Long,
     val receivedElapsedRealtimeMillis: Long,
+    val receivedAtEpochMillis: Long,
     val relaySenderDeviceId: String?
 )
 
