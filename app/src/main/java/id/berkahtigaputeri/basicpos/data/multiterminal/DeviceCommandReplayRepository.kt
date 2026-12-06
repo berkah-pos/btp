@@ -65,9 +65,12 @@ class DeviceCommandReplayRepository(
     suspend fun persistOnlineTrustSnapshot(
         snapshot: DeviceTrustSnapshot,
         signedJws: String,
-        receivedElapsedRealtimeMillis: Long
+        receivedElapsedRealtimeMillis: Long,
+        receivedBootCount: Int
     ): Boolean = database.withTransaction {
-        if (receivedElapsedRealtimeMillis < 0L || !validSnapshotProfile(snapshot)) return@withTransaction false
+        if (receivedElapsedRealtimeMillis < 0L || receivedBootCount < 0 ||
+            !validSnapshotProfile(snapshot)
+        ) return@withTransaction false
         val previous = dao.getTrustSnapshot(snapshot.merchantId, snapshot.storeId)
         if (previous != null) {
             if (snapshot.authorityEpoch < previous.authorityEpoch ||
@@ -75,11 +78,17 @@ class DeviceCommandReplayRepository(
                 snapshot.issuedAtEpochSeconds < previous.issuedAtEpochSeconds
             ) return@withTransaction false
             if (snapshot.snapshotId == previous.snapshotId) {
-                return@withTransaction previous.signedJws == signedJws
+                if (previous.signedJws != signedJws) return@withTransaction false
+                dao.putTrustSnapshot(snapshot.toEntity(
+                    signedJws, receivedElapsedRealtimeMillis, System.currentTimeMillis(),
+                    null, receivedBootCount
+                ))
+                return@withTransaction true
             }
         }
         dao.putTrustSnapshot(snapshot.toEntity(
-            signedJws, receivedElapsedRealtimeMillis, System.currentTimeMillis(), null
+            signedJws, receivedElapsedRealtimeMillis, System.currentTimeMillis(), null,
+            receivedBootCount
         ))
         true
     }
@@ -90,6 +99,7 @@ class DeviceCommandReplayRepository(
         priorSnapshotId: String,
         envelope: DurableMessageEnvelope,
         receivedElapsedRealtimeMillis: Long,
+        receivedBootCount: Int,
         nowEpochSeconds: Long,
         nowEpochMillis: Long
     ): DurableReplayResult = database.withTransaction {
@@ -102,6 +112,7 @@ class DeviceCommandReplayRepository(
             envelope.sequenceNumber <= 0L ||
             !envelope.nonce.matches(Regex("[A-Za-z0-9_-]{22,64}")) ||
             receivedElapsedRealtimeMillis < 0L ||
+            receivedBootCount < -1 ||
             envelope.expiresAtEpochSeconds <= nowEpochSeconds ||
             envelope.expiresAtEpochSeconds - nowEpochSeconds > DeviceCommandReplayPolicy.MAX_COMMAND_VALIDITY_SECONDS
         ) return@withTransaction DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
@@ -177,7 +188,10 @@ class DeviceCommandReplayRepository(
             )
         )
         dao.putTrustSnapshot(
-            snapshot.toEntity(signedJws, receivedElapsedRealtimeMillis, nowEpochMillis, envelope.senderDeviceId)
+            snapshot.toEntity(
+                signedJws, receivedElapsedRealtimeMillis, nowEpochMillis,
+                envelope.senderDeviceId, receivedBootCount
+            )
         )
         DurableReplayResult(
             DurableReplayDecision.ACCEPTED,
@@ -361,7 +375,8 @@ class DeviceCommandReplayRepository(
         jws: String,
         receivedElapsed: Long,
         receivedAtEpochMillis: Long,
-        relaySender: String?
+        relaySender: String?,
+        receivedBootCount: Int
     ) = DeviceTrustSnapshotEntity(
         merchantId = merchantId,
         storeId = storeId,
@@ -373,6 +388,7 @@ class DeviceCommandReplayRepository(
         notBeforeEpochSeconds = notBeforeEpochSeconds,
         expiresAtEpochSeconds = expiresAtEpochSeconds,
         receivedElapsedRealtimeMillis = receivedElapsed,
+        receivedBootCount = receivedBootCount,
         receivedAtEpochMillis = receivedAtEpochMillis,
         relaySenderDeviceId = relaySender
     )

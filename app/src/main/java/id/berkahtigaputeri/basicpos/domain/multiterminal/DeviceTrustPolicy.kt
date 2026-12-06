@@ -100,6 +100,8 @@ object DeviceTrustPolicy {
     const val MAX_SNAPSHOT_AGE_MILLIS = 5 * 60 * 1000L
     const val MAX_SNAPSHOT_LIFETIME_SECONDS = 5 * 60L
     const val MAX_RELAY_ANCHOR_AGE_MILLIS = 24 * 60 * 60 * 1000L
+    /** Long.MAX_VALUE marks a verified snapshot retained for transport-only recovery after a reboot. */
+    const val RECOVERY_ONLY_RECEIPT_ELAPSED_MILLIS = Long.MAX_VALUE
     const val MAX_CREDENTIAL_LIFETIME_SECONDS = 7 * 24 * 60 * 60L
     const val CREDENTIAL_RENEWAL_WINDOW_SECONDS = 24 * 60 * 60L
     const val EXPECTED_ISSUER = "https://berkahtigaputeri.co.id"
@@ -279,9 +281,19 @@ object DeviceTrustPolicy {
         if (current == null || senderDeviceId.isBlank() ||
             senderInstallationId.isBlank() || senderKeyFingerprint.isBlank()
         ) return null
-        if (nowElapsedRealtimeMillis < current.receivedElapsedRealtimeMillis) return null
-        val elapsedSinceSync = nowElapsedRealtimeMillis - current.receivedElapsedRealtimeMillis
-        if (elapsedSinceSync > MAX_RELAY_ANCHOR_AGE_MILLIS) return null
+
+        // A reboot destroys the elapsedRealtime anchor. Preserve the issuer-signed roster
+        // as a recovery pin and accept only monotonic, same-store issuer-signed snapshots.
+        // Such recovery receipts remain STALE and can never authorize high-risk commands.
+        val recoveryOnly =
+            current.receivedElapsedRealtimeMillis == RECOVERY_ONLY_RECEIPT_ELAPSED_MILLIS
+        val elapsedSinceSync = if (recoveryOnly) {
+            0L
+        } else {
+            if (nowElapsedRealtimeMillis < current.receivedElapsedRealtimeMillis) return null
+            nowElapsedRealtimeMillis - current.receivedElapsedRealtimeMillis
+        }
+        if (!recoveryOnly && elapsedSinceSync > MAX_RELAY_ANCHOR_AGE_MILLIS) return null
 
         val prior = current.snapshot
         // The issuer-signed snapshot must have been issued to the same device that
@@ -306,12 +318,22 @@ object DeviceTrustPolicy {
                 incoming.issuedAtEpochSeconds == prior.issuedAtEpochSeconds &&
                 incoming.trustVersion == prior.trustVersion &&
                 incoming.authorityEpoch == prior.authorityEpoch
-        if ((!exactSnapshotReplay && incoming.issuedAtEpochSeconds < prior.issuedAtEpochSeconds) ||
-            incoming.issuedAtEpochSeconds > trustedServerNow + 60 ||
-            incoming.notBeforeEpochSeconds > trustedServerNow + 60 ||
-            incoming.expiresAtEpochSeconds <= trustedServerNow ||
+        val timeInvalid = if (recoveryOnly) {
+            // No trusted current-time anchor survives reboot. Validate the signed token's
+            // internal lifetime, but never turn this receipt into a fresh authorization lease.
             incoming.expiresAtEpochSeconds <= incoming.issuedAtEpochSeconds ||
-            incoming.expiresAtEpochSeconds - incoming.issuedAtEpochSeconds > MAX_SNAPSHOT_LIFETIME_SECONDS ||
+                incoming.expiresAtEpochSeconds - incoming.issuedAtEpochSeconds >
+                    MAX_SNAPSHOT_LIFETIME_SECONDS
+        } else {
+            incoming.issuedAtEpochSeconds > trustedServerNow + 60 ||
+                incoming.notBeforeEpochSeconds > trustedServerNow + 60 ||
+                incoming.expiresAtEpochSeconds <= trustedServerNow ||
+                incoming.expiresAtEpochSeconds <= incoming.issuedAtEpochSeconds ||
+                incoming.expiresAtEpochSeconds - incoming.issuedAtEpochSeconds >
+                    MAX_SNAPSHOT_LIFETIME_SECONDS
+        }
+        if ((!exactSnapshotReplay && incoming.issuedAtEpochSeconds < prior.issuedAtEpochSeconds) ||
+            timeInvalid ||
             incoming.entries.size > 128 ||
             incoming.entries.map { it.deviceId }.toSet().size != incoming.entries.size
         ) return null
@@ -372,7 +394,11 @@ object DeviceTrustPolicy {
             !priorAuthorityRelayingOwnerHandover
         ) return null
 
-        return DeviceTrustReceipt(incoming, nowElapsedRealtimeMillis, senderDeviceId)
+        return DeviceTrustReceipt(
+            incoming,
+            if (recoveryOnly) RECOVERY_ONLY_RECEIPT_ELAPSED_MILLIS else nowElapsedRealtimeMillis,
+            senderDeviceId
+        )
     }
 
     /**
@@ -387,21 +413,24 @@ object DeviceTrustPolicy {
         peerFingerprint: String,
         nowElapsedRealtimeMillis: Long
     ): Boolean {
-        if (receipt == null || nowElapsedRealtimeMillis < receipt.receivedElapsedRealtimeMillis) return false
-        if (nowElapsedRealtimeMillis - receipt.receivedElapsedRealtimeMillis > MAX_RELAY_ANCHOR_AGE_MILLIS) {
-            return false
+        if (receipt == null) return false
+        val recoveryOnly =
+            receipt.receivedElapsedRealtimeMillis == RECOVERY_ONLY_RECEIPT_ELAPSED_MILLIS
+        if (!recoveryOnly) {
+            if (nowElapsedRealtimeMillis < receipt.receivedElapsedRealtimeMillis) return false
+            if (nowElapsedRealtimeMillis - receipt.receivedElapsedRealtimeMillis >
+                MAX_RELAY_ANCHOR_AGE_MILLIS
+            ) return false
         }
         val peer = receipt.snapshot.entries.singleOrNull {
             it.deviceId == peerDeviceId &&
                 it.installationId == peerInstallationId &&
                 it.keyFingerprint == peerFingerprint
         } ?: return false
-        // This pin is used only by the TLS trust-refresh endpoint. A revoked or
-        // suspended terminal may still hold its pre-handover epoch because the issuer
-        // advances approved rows on authority reassignment, not revoked rows. Retain the
-        // same-store installation/key pin so the terminal can receive its status update.
-        // An APPROVED peer must match the current epoch. High-risk command authorization
-        // separately requires APPROVED status and the exact current authority epoch.
+        // A rebooted device may use its durable signed roster only to authenticate an
+        // already-known same-store peer for trust refresh. The recovery-only receipt
+        // never passes freshness() and cannot authorize privileged stock or trust writes.
+        // An APPROVED peer must still match the snapshot's authority epoch.
         return when (peer.status) {
             "APPROVED" -> peer.authorityEpoch == receipt.snapshot.authorityEpoch
             "SUSPENDED", "REVOKED" -> true

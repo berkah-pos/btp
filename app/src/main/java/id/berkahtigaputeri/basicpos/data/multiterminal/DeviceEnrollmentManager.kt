@@ -3,6 +3,7 @@ package id.berkahtigaputeri.basicpos.data.multiterminal
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Base64
 import android.util.Log
 import id.berkahtigaputeri.basicpos.BuildConfig
@@ -54,8 +55,9 @@ class DeviceEnrollmentManager(
     context: Context,
     private val replayRepository: DeviceCommandReplayRepository
 ) {
+    private val appContext = context.applicationContext
     private val preferences: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
     private val keyStore = AndroidKeystoreDeviceKeyStore()
     private val identityMetadataStore = DeviceIdentityMetadataStore(context.applicationContext)
     private val issuanceJournal = CredentialIssuanceJournal(context.applicationContext)
@@ -877,7 +879,17 @@ class DeviceEnrollmentManager(
         ) ?: return null
         val receivedAt = preferences.getLong(KEY_TRUST_RECEIVED_ELAPSED, -1L)
         if (receivedAt < 0) return null
-        return DeviceTrustReceipt(snapshot, receivedAt)
+        val receivedBootCount = preferences.getInt(KEY_TRUST_RECEIVED_BOOT_COUNT, -1)
+        val currentBootCount = currentBootCount()
+        val anchoredElapsed = if (receivedBootCount >= 0 && receivedBootCount == currentBootCount) {
+            receivedAt
+        } else {
+            // elapsedRealtime resets after a physical reboot. A mismatched or unavailable
+            // boot counter preserves the signed roster for recovery-only transport, while
+            // forcing freshness() to fail closed until an HTTPS snapshot re-anchors it.
+            DeviceTrustPolicy.RECOVERY_ONLY_RECEIPT_ELAPSED_MILLIS
+        }
+        return DeviceTrustReceipt(snapshot, anchoredElapsed)
     }
 
     private suspend fun persistOnlineTrustSnapshot(
@@ -885,11 +897,20 @@ class DeviceEnrollmentManager(
         signedJws: String
     ): DeviceTrustReceipt {
         val current = readTrustReceipt()
+        val receivedBootCount = currentBootCount()
+        if (receivedBootCount < 0) {
+            throw IllegalStateException("Boot counter is unavailable; trust freshness cannot be anchored safely.")
+        }
         val receivedAt = SystemClock.elapsedRealtime()
         val receipt = DeviceTrustPolicy.applyOnlineSnapshot(current, snapshot, receivedAt)
             ?: throw IllegalStateException("Trust version atau authority epoch mengalami rollback.")
         val persisted = try {
-            replayRepository.persistOnlineTrustSnapshot(snapshot, signedJws, receivedAt)
+            replayRepository.persistOnlineTrustSnapshot(
+                snapshot = snapshot,
+                signedJws = signedJws,
+                receivedElapsedRealtimeMillis = receivedAt,
+                receivedBootCount = receivedBootCount
+            )
         } catch (error: Exception) {
             clearCredential()
             clearTrustSnapshot()
@@ -908,6 +929,7 @@ class DeviceEnrollmentManager(
         preferences.edit()
             .putString(KEY_TRUST_SNAPSHOT, signedJws)
             .putLong(KEY_TRUST_RECEIVED_ELAPSED, receipt.receivedElapsedRealtimeMillis)
+            .putInt(KEY_TRUST_RECEIVED_BOOT_COUNT, receivedBootCount)
             .remove(KEY_TRUST_BUNDLE)
             .apply()
         return receipt
@@ -955,6 +977,7 @@ class DeviceEnrollmentManager(
             snapshot.notBeforeEpochSeconds != stored.notBeforeEpochSeconds ||
             snapshot.expiresAtEpochSeconds != stored.expiresAtEpochSeconds ||
             stored.receivedElapsedRealtimeMillis < 0L ||
+            stored.receivedBootCount < -1 ||
             stored.receivedAtEpochMillis < 1L
         ) {
             clearCachedTrustAndCredential()
@@ -963,6 +986,7 @@ class DeviceEnrollmentManager(
         preferences.edit()
             .putString(KEY_TRUST_SNAPSHOT, stored.signedJws)
             .putLong(KEY_TRUST_RECEIVED_ELAPSED, stored.receivedElapsedRealtimeMillis)
+            .putInt(KEY_TRUST_RECEIVED_BOOT_COUNT, stored.receivedBootCount)
             .apply()
         true
     }
@@ -1059,6 +1083,13 @@ class DeviceEnrollmentManager(
             senderKeyFingerprint = senderKeyFingerprint,
             nowElapsedRealtimeMillis = SystemClock.elapsedRealtime()
         ) ?: return@withContext DurableReplayResult(DurableReplayDecision.STALE_TRUST)
+        val receivedBootCount = if (
+            accepted.receivedElapsedRealtimeMillis ==
+            DeviceTrustPolicy.RECOVERY_ONLY_RECEIPT_ELAPSED_MILLIS
+        ) -1 else currentBootCount()
+        if (receivedBootCount < -1) {
+            return@withContext DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
+        }
 
         val nowEpochSeconds = current.snapshot.issuedAtEpochSeconds +
             ((SystemClock.elapsedRealtime() - current.receivedElapsedRealtimeMillis).coerceAtLeast(0L) / 1000L)
@@ -1081,12 +1112,15 @@ class DeviceEnrollmentManager(
             priorSnapshotId = current.snapshot.snapshotId,
             envelope = envelope,
             receivedElapsedRealtimeMillis = accepted.receivedElapsedRealtimeMillis,
+            receivedBootCount = receivedBootCount,
             nowEpochSeconds = nowEpochSeconds,
             nowEpochMillis = System.currentTimeMillis()
         )
         when (result.decision) {
             DurableReplayDecision.ACCEPTED -> {
-                persistRelayedState(incoming, signedJws, accepted.receivedElapsedRealtimeMillis)
+                persistRelayedState(
+                    incoming, signedJws, accepted.receivedElapsedRealtimeMillis, receivedBootCount
+                )
             }
             DurableReplayDecision.DUPLICATE -> {
                 restoreDurableTrustSnapshot()
@@ -1099,7 +1133,8 @@ class DeviceEnrollmentManager(
     private suspend fun persistRelayedState(
         snapshot: DeviceTrustSnapshot,
         signedJws: String,
-        receivedElapsedRealtimeMillis: Long
+        receivedElapsedRealtimeMillis: Long,
+        receivedBootCount: Int
     ) {
         val self = runCatching { readIdentity() }.getOrNull() ?: return
         val entry = snapshot.entries.singleOrNull {
@@ -1108,6 +1143,7 @@ class DeviceEnrollmentManager(
         preferences.edit()
             .putString(KEY_TRUST_SNAPSHOT, signedJws)
             .putLong(KEY_TRUST_RECEIVED_ELAPSED, receivedElapsedRealtimeMillis)
+            .putInt(KEY_TRUST_RECEIVED_BOOT_COUNT, receivedBootCount)
             .apply()
         if (entry == null || entry.status != "APPROVED") {
             clearCredential()
@@ -1153,6 +1189,7 @@ class DeviceEnrollmentManager(
         preferences.edit()
             .remove(KEY_TRUST_SNAPSHOT)
             .remove(KEY_TRUST_RECEIVED_ELAPSED)
+            .remove(KEY_TRUST_RECEIVED_BOOT_COUNT)
             .remove(KEY_TRUST_BUNDLE)
             .apply()
     }
@@ -1374,6 +1411,9 @@ class DeviceEnrollmentManager(
         }
     }
 
+    private fun currentBootCount(): Int =
+        Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
+
     private data class EnrollmentIdentity(val deviceId: String, val installationId: String, val keyAlias: String)
 
     private class EnrollmentApiException(
@@ -1401,6 +1441,7 @@ class DeviceEnrollmentManager(
         private const val KEY_TRUST_BUNDLE = "trust_bundle_legacy"
         private const val KEY_TRUST_SNAPSHOT = "trust_snapshot_jws"
         private const val KEY_TRUST_RECEIVED_ELAPSED = "trust_received_elapsed_realtime"
+        private const val KEY_TRUST_RECEIVED_BOOT_COUNT = "trust_received_boot_count"
         private const val KEY_AUTHORITY_EPOCH = "authority_epoch"
         private const val KEY_ROTATION_STATUS = "key_rotation_status"
 
