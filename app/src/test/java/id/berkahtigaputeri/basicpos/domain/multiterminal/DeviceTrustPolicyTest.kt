@@ -443,5 +443,35 @@ class DeviceTrustPolicyTest {
             replica.keyFingerprint,
             40_000L + DeviceTrustPolicy.MAX_RELAY_ANCHOR_AGE_MILLIS + 1
         ))
+
+        val revokedSnapshot = snapshot(entries = listOf(authority, replica.copy(status = "REVOKED")))
+        val revokedReceipt = receipt(revokedSnapshot, 50_000L)
+        assertTrue(DeviceTrustPolicy.isTrustedTransportPeer(
+            revokedReceipt, replica.deviceId, replica.installationId,
+            replica.keyFingerprint, 50_100L
+        ))
+        assertEquals(
+            DeviceTrustDecision.DEVICE_REVOKED,
+            DeviceTrustPolicy.authorizeHighRiskCommand(
+                credential(), revokedReceipt, "merchant-0001", "store-000001",
+                replica.deviceId, replica.installationId, "POS_REPLICA",
+                replica.keyFingerprint, "SUBMIT_STOCK_COMMAND", 50_100L
+            )
+        )
+
+        val suspendedSnapshot = snapshot(entries = listOf(authority, replica.copy(status = "SUSPENDED")))
+        val suspendedReceipt = receipt(suspendedSnapshot, 60_000L)
+        assertTrue(DeviceTrustPolicy.isTrustedTransportPeer(
+            suspendedReceipt, replica.deviceId, replica.installationId,
+            replica.keyFingerprint, 60_100L
+        ))
+        assertEquals(
+            DeviceTrustDecision.DEVICE_SUSPENDED,
+            DeviceTrustPolicy.authorizeHighRiskCommand(
+                credential(), suspendedReceipt, "merchant-0001", "store-000001",
+                replica.deviceId, replica.installationId, "POS_REPLICA",
+                replica.keyFingerprint, "SUBMIT_STOCK_COMMAND", 60_100L
+            )
+        )
     }
 }
