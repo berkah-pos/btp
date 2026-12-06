@@ -213,7 +213,11 @@ class DeviceTrustPolicyTest {
     @Test
     fun onlyCurrentInventoryAuthorityCanRelayNewerSameStoreSnapshot() {
         val prior = snapshot()
-        val newer = snapshot(version = 13, entries = listOf(authority, replica))
+        val newer = snapshot(version = 13, entries = listOf(authority, replica)).copy(
+            requesterDeviceId = authority.deviceId,
+            requesterInstallationId = authority.installationId,
+            issuedAtEpochSeconds = issuedAt + 1
+        )
         val current = receipt(prior, 20_000L)
         assertNotNull(DeviceTrustPolicy.acceptRelayedSnapshot(
             current, newer, authority.deviceId, authority.installationId, authority.keyFingerprint, 20_100L
@@ -327,24 +331,117 @@ class DeviceTrustPolicyTest {
         val elapsed = 20_000L + 6 * 60 * 1000L
         val trustedNow = prior.issuedAtEpochSeconds + 360
         val freshRelay = prior.copy(
-            trustVersion = 13,
+            snapshotId = "renewed-authority-snapshot",
+            requesterDeviceId = authority.deviceId,
+            requesterInstallationId = authority.installationId,
+            trustVersion = 12,
             issuedAtEpochSeconds = trustedNow,
             notBeforeEpochSeconds = trustedNow,
             expiresAtEpochSeconds = trustedNow + 300
         )
         assertNotNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, freshRelay, authority.deviceId, elapsed
+            current, freshRelay, authority.deviceId, authority.installationId, authority.keyFingerprint, elapsed
         ))
         val expiredRelay = freshRelay.copy(expiresAtEpochSeconds = trustedNow + 1)
         assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, expiredRelay, authority.deviceId, elapsed + 2_000
+            current, expiredRelay, authority.deviceId, authority.installationId, authority.keyFingerprint, elapsed + 2_000
         ))
         assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, freshRelay, authority.deviceId,
+            current, freshRelay, authority.deviceId, authority.installationId, authority.keyFingerprint,
             20_000L + DeviceTrustPolicy.MAX_RELAY_ANCHOR_AGE_MILLIS + 1
         ))
         assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
-            current, freshRelay, authority.deviceId, 1_000L
+            current, freshRelay, authority.deviceId, authority.installationId, authority.keyFingerprint, 1_000L
+        ))
+    }
+
+    @Test
+    fun approvedReplicaCanRelayIssuerSignedAuthorityHandoverOnlyWhenExplicitlyPromoted() {
+        val prior = snapshot(version = 12, epoch = 7)
+        val current = receipt(prior, 30_000L)
+        val promotedAuthority = replica.copy(
+            role = "INVENTORY_AUTHORITY",
+            authorityEpoch = 8,
+            credentialSerial = "promoted-authority-serial",
+            credentialVersion = 4
+        )
+        val handedOver = prior.copy(
+            snapshotId = "authority-handover-snapshot",
+            requesterDeviceId = replica.deviceId,
+            requesterInstallationId = replica.installationId,
+            authorityDeviceId = replica.deviceId,
+            authorityEpoch = 8,
+            trustVersion = 13,
+            issuedAtEpochSeconds = issuedAt + 1,
+            notBeforeEpochSeconds = issuedAt + 1,
+            expiresAtEpochSeconds = issuedAt + 301,
+            entries = listOf(
+                authority.copy(status = "REVOKED", authorityEpoch = 8),
+                promotedAuthority
+            )
+        )
+        assertNotNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current,
+            handedOver,
+            replica.deviceId,
+            replica.installationId,
+            replica.keyFingerprint,
+            30_100L
+        ))
+        assertNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current,
+            handedOver.copy(authorityDeviceId = authority.deviceId),
+            replica.deviceId,
+            replica.installationId,
+            replica.keyFingerprint,
+            30_100L
+        ))
+        val oldAuthorityRelaysHandover = handedOver.copy(
+            requesterDeviceId = authority.deviceId,
+            requesterInstallationId = authority.installationId
+        )
+        assertNotNull(DeviceTrustPolicy.acceptRelayedSnapshot(
+            current,
+            oldAuthorityRelaysHandover,
+            authority.deviceId,
+            authority.installationId,
+            authority.keyFingerprint,
+            30_100L
+        ))
+    }
+
+    @Test
+    fun transportPinMayRefreshStaleTrustButNeverChangesHighRiskFreshness() {
+        val current = receipt(snapshot(), 40_000L)
+        val staleForCommands = 40_000L + DeviceTrustPolicy.MAX_SNAPSHOT_AGE_MILLIS + 1
+        assertTrue(DeviceTrustPolicy.isTrustedTransportPeer(
+            current,
+            replica.deviceId,
+            replica.installationId,
+            replica.keyFingerprint,
+            staleForCommands
+        ))
+        assertFalse(DeviceTrustPolicy.isTrustedTransportPeer(
+            current,
+            replica.deviceId,
+            replica.installationId,
+            "other-key",
+            staleForCommands
+        ))
+        assertFalse(DeviceTrustPolicy.isTrustedTransportPeer(
+            current,
+            "unknown-device",
+            "unknown-installation",
+            "unknown-key",
+            staleForCommands
+        ))
+        assertEquals(DeviceTrustFreshness.STALE, DeviceTrustPolicy.freshness(current, staleForCommands))
+        assertFalse(DeviceTrustPolicy.isTrustedTransportPeer(
+            current,
+            replica.deviceId,
+            replica.installationId,
+            replica.keyFingerprint,
+            40_000L + DeviceTrustPolicy.MAX_RELAY_ANCHOR_AGE_MILLIS + 1
         ))
     }
 }
