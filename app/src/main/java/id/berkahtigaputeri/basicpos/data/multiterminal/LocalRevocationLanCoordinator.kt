@@ -67,6 +67,7 @@ class LocalRevocationLanCoordinator(
     private val inboundSemaphore = Semaphore(MAX_CONCURRENT_CONNECTIONS)
     private val resolvedPeers = ConcurrentHashMap<String, NsdServiceInfo>()
     private val lastSentSnapshotByPeer = ConcurrentHashMap<String, String>()
+    private val lastSnapshotRequestElapsedByPeer = ConcurrentHashMap<String, Long>()
     private val stateLock = Any()
 
     @Volatile private var started = false
@@ -353,6 +354,7 @@ class LocalRevocationLanCoordinator(
         }
         resolvedPeers.clear()
         lastSentSnapshotByPeer.clear()
+        lastSnapshotRequestElapsedByPeer.clear()
     }
 
     private fun acquireMulticastLockIfRequired() {
@@ -429,6 +431,13 @@ class LocalRevocationLanCoordinator(
                                         runCatching { pushSnapshotToPeer(info, identity) }
                                             .onFailure { Log.w(TAG, "Newly discovered peer did not accept the trust snapshot.", it) }
                                     }
+                                } else if (identity?.role == "POS_REPLICA" &&
+                                    identity.trustSnapshot.authorityDeviceId != null
+                                ) {
+                                    scope.launch {
+                                        runCatching { requestFullSnapshotFromPeer(info, identity) }
+                                            .onFailure { Log.w(TAG, "A full signed trust snapshot could not be requested from the same-store Authority.", it) }
+                                    }
                                 }
                             }
                         }
@@ -453,6 +462,116 @@ class LocalRevocationLanCoordinator(
         }
         discoveryListener = listener
         nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+    }
+
+    /**
+     * A replica requests a complete issuer-signed trust snapshot from its previously trusted
+     * Authority (or a pre-approved successor). The response is verified and replay-checked
+     * by acceptRelayedTrustSnapshot before Room can persist it.
+     */
+    private suspend fun requestFullSnapshotFromPeer(
+        service: NsdServiceInfo,
+        identity: LocalTransportIdentity
+    ) {
+        if (!started || identity.role != "POS_REPLICA") return
+        val host = service.host ?: return
+        val peerPort = service.port.takeIf { it in 1..65535 } ?: return
+        val network = activeWifiBinding()?.network ?: return
+        val sslContext = DeviceLanTlsContextFactory.create { currentIdentity }
+        val rawSocket = network.socketFactory.createSocket()
+        rawSocket.use { raw ->
+            raw.connect(InetSocketAddress(host, peerPort), CONNECT_TIMEOUT_MS)
+            val sslSocket = sslContext.socketFactory.createSocket(
+                raw,
+                host.hostAddress ?: host.hostName,
+                peerPort,
+                true
+            ) as SSLSocket
+            sslSocket.use { socket ->
+                socket.soTimeout = READ_TIMEOUT_MS
+                socket.enabledProtocols = supportedTlsProtocols(socket.supportedProtocols)
+                socket.startHandshake()
+                val peer = identifyPeer(identity, socket.session.peerCertificates)
+                    ?: throw SecurityException("Snapshot responder is not in the signed same-store roster.")
+                if (peer.status != "APPROVED" ||
+                    (peer.deviceId != identity.trustSnapshot.authorityDeviceId &&
+                        peer.role != "POS_REPLICA") ||
+                    peer.deviceId == identity.deviceId
+                ) return
+
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val lastRequest = lastSnapshotRequestElapsedByPeer[peer.deviceId]
+                if (lastRequest != null &&
+                    (nowElapsed < lastRequest || nowElapsed - lastRequest < SNAPSHOT_REQUEST_INTERVAL_MILLIS)
+                ) return
+
+                val requestId = UUID.randomUUID().toString()
+                val request = JSONObject()
+                    .put("type", "REQUEST_FULL_TRUST_SNAPSHOT")
+                    .put("messageId", requestId)
+                    .put("protocolVersion", PROTOCOL_VERSION)
+                    .put("payloadVersion", PAYLOAD_VERSION)
+                    .put("merchantId", identity.merchantId)
+                    .put("storeId", identity.storeId)
+                    .put("senderDeviceId", identity.deviceId)
+                    .put("senderInstallationId", identity.installationId)
+                    .put("senderKeyFingerprint", identity.keyFingerprintSha256Hex)
+                    .put("recipientDeviceId", peer.deviceId)
+                    .put("knownAuthorityDeviceId", identity.trustSnapshot.authorityDeviceId)
+                    .put("knownAuthorityEpoch", identity.trustSnapshot.authorityEpoch)
+                    .put("knownTrustVersion", identity.trustSnapshot.trustVersion)
+                    .put("knownSnapshotId", identity.trustSnapshot.snapshotId)
+                    .put("nonce", UUID.randomUUID().toString().replace("-", ""))
+                writeFrame(socket, request.toString())
+
+                val frame = JSONObject(readFrame(socket))
+                require(frame.optString("type") == "TRUST_SNAPSHOT")
+                val messageId = frame.getString("messageId")
+                val snapshotJws = frame.getString("trustSnapshotJws")
+                val senderId = frame.getString("senderDeviceId")
+                val senderInstallationId = frame.getString("senderInstallationId")
+                val senderFingerprint = frame.getString("senderKeyFingerprint")
+                require(frame.getInt("protocolVersion") == PROTOCOL_VERSION)
+                require(frame.getInt("payloadVersion") == PAYLOAD_VERSION)
+                require(frame.getString("merchantId") == identity.merchantId)
+                require(frame.getString("storeId") == identity.storeId)
+                require(senderId == peer.deviceId)
+                require(senderInstallationId == peer.installationId)
+                require(senderFingerprint == peer.keyFingerprint)
+                require(frame.getString("recipientDeviceId") == identity.deviceId)
+                require(messageId.matches(Regex("[A-Fa-f0-9-]{36}")))
+                require(frame.getString("idempotencyKey").isNotBlank())
+                require(frame.getString("requestSha256") == sha256Hex(snapshotJws))
+
+                val accepted = enrollmentManager.acceptRelayedTrustSnapshot(
+                    senderDeviceId = senderId,
+                    senderInstallationId = senderInstallationId,
+                    senderKeyFingerprint = senderFingerprint,
+                    signedJws = snapshotJws,
+                    expectedSnapshotId = frame.getString("idempotencyKey"),
+                    expectedAuthorityDeviceId = frame.getString("authorityDeviceId"),
+                    expectedAuthorityEpoch = frame.getLong("authorityEpoch"),
+                    expectedSnapshotIssuedAtEpochSeconds = frame.getLong("snapshotIssuedAtEpochSeconds"),
+                    messageId = messageId,
+                    sequenceNumber = frame.getLong("sequenceNumber"),
+                    nonce = frame.getString("nonce"),
+                    expiresAtEpochSeconds = frame.getLong("expiresAtEpochSeconds")
+                )
+                val ok = accepted.decision in setOf(
+                    DurableReplayDecision.ACCEPTED,
+                    DurableReplayDecision.DUPLICATE
+                )
+                val ack = JSONObject()
+                    .put("ok", ok)
+                    .put("messageId", messageId)
+                    .put("resultCode", accepted.storedResultCode ?: accepted.decision.name)
+                    .put("snapshotId", frame.getString("idempotencyKey"))
+                writeFrame(socket, ack.toString())
+                if (!ok) throw SecurityException("Full trust snapshot rejected: " + accepted.decision + ".")
+                lastSnapshotRequestElapsedByPeer[peer.deviceId] = nowElapsed
+                currentIdentity = enrollmentManager.localTransportIdentity()
+            }
+        }
     }
 
     private suspend fun pushSnapshotToPeer(
@@ -549,6 +668,74 @@ class LocalRevocationLanCoordinator(
                 val peer = identifyPeer(identity, secureSocket.session.peerCertificates)
                     ?: throw SecurityException("TLS peer certificate is not in the signed same-store roster.")
                 val frame = JSONObject(readFrame(secureSocket))
+                if (frame.optString("type") == "REQUEST_FULL_TRUST_SNAPSHOT") {
+                    require(identity.role == "INVENTORY_AUTHORITY")
+                    require(identity.trustSnapshot.authorityDeviceId == identity.deviceId)
+                    require(isFreshForCommand(identity))
+                    require(frame.getInt("protocolVersion") == PROTOCOL_VERSION)
+                    require(frame.getInt("payloadVersion") == PAYLOAD_VERSION)
+                    require(frame.getString("merchantId") == identity.merchantId)
+                    require(frame.getString("storeId") == identity.storeId)
+                    require(frame.getString("senderDeviceId") == peer.deviceId)
+                    require(frame.getString("senderInstallationId") == peer.installationId)
+                    require(frame.getString("senderKeyFingerprint") == peer.keyFingerprint)
+                    require(frame.getString("recipientDeviceId") == identity.deviceId)
+                    require(frame.getString("messageId").matches(Regex("[A-Fa-f0-9-]{36}")))
+                    require(frame.getString("nonce").matches(Regex("[a-f0-9]{32}")))
+                    require(peer.status == "APPROVED" && peer.role == "POS_REPLICA")
+                    require(frame.getLong("knownAuthorityEpoch") <= identity.trustSnapshot.authorityEpoch)
+                    require(frame.getLong("knownTrustVersion") <= identity.trustSnapshot.trustVersion)
+                    val priorRequest = lastSnapshotRequestElapsedByPeer[peer.deviceId]
+                    val requestNow = SystemClock.elapsedRealtime()
+                    require(priorRequest == null ||
+                        (requestNow >= priorRequest &&
+                            requestNow - priorRequest >= SNAPSHOT_REQUEST_INTERVAL_MILLIS)
+                    ) { "Snapshot request is rate limited." }
+                    val messageId = UUID.randomUUID().toString()
+                    val trustedNow = trustedServerNow(identity)
+                    val expiry = minOf(
+                        identity.trustSnapshot.expiresAtEpochSeconds,
+                        trustedNow + MAX_MESSAGE_VALIDITY_SECONDS
+                    )
+                    require(expiry > trustedNow)
+                    val sequence = replayRepository.allocateOutboundSequence(
+                        merchantId = identity.merchantId,
+                        storeId = identity.storeId,
+                        localDeviceId = identity.deviceId,
+                        peerDeviceId = peer.deviceId,
+                        authorityEpoch = identity.trustSnapshot.authorityEpoch,
+                        nowEpochMillis = System.currentTimeMillis()
+                    )
+                    val jws = identity.trustSnapshotJws
+                    val response = JSONObject()
+                        .put("messageId", messageId)
+                        .put("type", "TRUST_SNAPSHOT")
+                        .put("protocolVersion", PROTOCOL_VERSION)
+                        .put("payloadVersion", PAYLOAD_VERSION)
+                        .put("merchantId", identity.merchantId)
+                        .put("storeId", identity.storeId)
+                        .put("senderDeviceId", identity.deviceId)
+                        .put("senderInstallationId", identity.installationId)
+                        .put("senderKeyFingerprint", identity.keyFingerprintSha256Hex)
+                        .put("recipientDeviceId", peer.deviceId)
+                        .put("authorityDeviceId", identity.trustSnapshot.authorityDeviceId)
+                        .put("authorityEpoch", identity.trustSnapshot.authorityEpoch)
+                        .put("snapshotIssuedAtEpochSeconds", identity.trustSnapshot.issuedAtEpochSeconds)
+                        .put("sequenceNumber", sequence)
+                        .put("nonce", UUID.randomUUID().toString().replace("-", ""))
+                        .put("idempotencyKey", identity.trustSnapshot.snapshotId)
+                        .put("requestSha256", sha256Hex(jws))
+                        .put("expiresAtEpochSeconds", expiry)
+                        .put("trustSnapshotJws", jws)
+                    writeFrame(secureSocket, response.toString())
+                    val ack = JSONObject(readFrame(secureSocket))
+                    require(ack.optBoolean("ok", false))
+                    require(ack.optString("messageId") == messageId)
+                    require(ack.optString("snapshotId") == identity.trustSnapshot.snapshotId)
+                    lastSnapshotRequestElapsedByPeer[peer.deviceId] = requestNow
+                    lastSentSnapshotByPeer[peer.deviceId] = identity.trustSnapshot.snapshotId
+                    return
+                }
                 val messageId = frame.getString("messageId")
                 val snapshotJws = frame.getString("trustSnapshotJws")
                 val senderId = frame.getString("senderDeviceId")
@@ -692,5 +879,6 @@ class LocalRevocationLanCoordinator(
         private const val MAX_FRAME_BYTES = 64 * 1024
         private const val MAX_MESSAGE_VALIDITY_SECONDS = 120L
         private const val POLL_INTERVAL_MILLIS = 60_000L
+        private const val SNAPSHOT_REQUEST_INTERVAL_MILLIS = 30_000L
     }
 }
