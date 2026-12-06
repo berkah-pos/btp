@@ -369,7 +369,10 @@ class LocalRevocationLanCoordinator(
         service: NsdServiceInfo,
         identity: LocalTransportIdentity
     ) {
-        if (!started || identity.role != "INVENTORY_AUTHORITY" || !isFreshForCommand(identity)) return
+        if (!started || identity.role != "INVENTORY_AUTHORITY" ||
+            identity.trustSnapshot.authorityDeviceId != identity.deviceId ||
+            !isFreshForCommand(identity)
+        ) return
         val network = activeWifiBinding()?.network ?: return
         val host = service.host ?: return
         val peerPort = service.port.takeIf { it in 1..65535 } ?: return
@@ -389,7 +392,7 @@ class LocalRevocationLanCoordinator(
             val peer = identifyPeer(identity, socket.session.peerCertificates)
                 ?: throw SecurityException("TLS peer certificate is not in the signed same-store roster.")
             if (peer.status !in setOf("APPROVED", "SUSPENDED", "REVOKED") ||
-                peer.role != "POS_REPLICA" ||
+                peer.role !in setOf("POS_REPLICA", "INVENTORY_AUTHORITY") ||
                 peer.deviceId == identity.deviceId ||
                 lastSentSnapshotByPeer[peer.deviceId] == identity.trustSnapshot.snapshotId
             ) return
@@ -417,13 +420,16 @@ class LocalRevocationLanCoordinator(
                 .put("messageId", messageId)
                 .put("type", "TRUST_SNAPSHOT")
                 .put("protocolVersion", PROTOCOL_VERSION)
+                .put("payloadVersion", PAYLOAD_VERSION)
                 .put("merchantId", identity.merchantId)
                 .put("storeId", identity.storeId)
                 .put("senderDeviceId", identity.deviceId)
                 .put("senderInstallationId", identity.installationId)
                 .put("senderKeyFingerprint", identity.keyFingerprintBase64Url)
                 .put("recipientDeviceId", peer.deviceId)
+                .put("authorityDeviceId", identity.trustSnapshot.authorityDeviceId)
                 .put("authorityEpoch", identity.trustSnapshot.authorityEpoch)
+                .put("snapshotIssuedAtEpochSeconds", identity.trustSnapshot.issuedAtEpochSeconds)
                 .put("sequenceNumber", sequence)
                 .put("nonce", nonce)
                 .put("idempotencyKey", identity.trustSnapshot.snapshotId)
@@ -458,6 +464,7 @@ class LocalRevocationLanCoordinator(
                 val recipientId = frame.getString("recipientDeviceId")
                 require(frame.getString("type") == "TRUST_SNAPSHOT")
                 require(frame.getInt("protocolVersion") == PROTOCOL_VERSION)
+                require(frame.getInt("payloadVersion") == PAYLOAD_VERSION)
                 require(frame.getString("merchantId") == identity.merchantId)
                 require(frame.getString("storeId") == identity.storeId)
                 require(senderId == peer.deviceId)
@@ -473,6 +480,7 @@ class LocalRevocationLanCoordinator(
                     senderKeyFingerprint = senderFingerprint,
                     signedJws = snapshotJws,
                     expectedSnapshotId = frame.getString("idempotencyKey"),
+                    expectedAuthorityDeviceId = frame.getString("authorityDeviceId"),
                     expectedAuthorityEpoch = frame.getLong("authorityEpoch"),
                     messageId = messageId,
                     sequenceNumber = frame.getLong("sequenceNumber"),
@@ -675,6 +683,7 @@ class LocalRevocationLanCoordinator(
         private const val TAG = "BerkahPosLAN"
         private const val SERVICE_TYPE = "_berkahpos._tcp."
         private const val PROTOCOL_VERSION = 1
+        private const val PAYLOAD_VERSION = 1
         private const val SERVER_BACKLOG = 8
         private const val MAX_CONCURRENT_CONNECTIONS = 4
         private const val ACCEPT_POLL_TIMEOUT_MS = 1_000
