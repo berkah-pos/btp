@@ -365,6 +365,10 @@ class BerkahPosDatabaseMigrationTest {
             assertTrue(tableExists(migrated, "device_trust_snapshots"))
             assertTrue(tableExists(migrated, "device_command_sequences"))
             assertTrue(tableExists(migrated, "device_command_inbox"))
+            assertTrue(
+                "Replay receipts must preserve the sender credential serial alongside the device key fingerprint.",
+                "senderCredentialSerial" in tableColumns(migrated, "device_command_inbox")
+            )
             assertEquals(0L, scalarLong(migrated, "SELECT COUNT(*) FROM device_trust_snapshots"))
             assertEquals(0L, scalarLong(migrated, "SELECT COUNT(*) FROM device_command_sequences"))
             assertEquals(0L, scalarLong(migrated, "SELECT COUNT(*) FROM device_command_inbox"))
