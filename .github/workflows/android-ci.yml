@@ -919,9 +919,10 @@ jobs:
             app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/7.json
           git diff --cached --check
           STAGED_PATHS="$(git diff --cached --name-only | sort)"
-          EXPECTED_PATHS="$(printf '%s\n' \
-            app/schemas/README.md \
-            app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/7.json | sort)"
+          SCHEMA_ONLY_PATHS="app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/7.json"
+          SCHEMA_AND_README_PATHS="$(printf '%s\\n' \\
+            app/schemas/README.md \\
+            "$SCHEMA_ONLY_PATHS" | sort)"
           if [[ "$STAGED_PATHS" != "$EXPECTED_PATHS" ]]; then
             echo "Refusing unexpected paths in Room v7 schema commit:"
             printf '%s\n' "$STAGED_PATHS"
@@ -1222,7 +1223,7 @@ jobs:
             exit 0
           fi
           STAGED_PATHS="$(git diff --cached --name-only)"
-          if [[ "$STAGED_PATHS" != "gradle/verification-metadata.xml" ]]; then
+          if [[ "$STAGED_PATHS" != "$SCHEMA_ONLY_PATHS" && "$STAGED_PATHS" != "$SCHEMA_AND_README_PATHS" ]]; thenata.xml" ]]; then
             echo "Refusing to commit unexpected paths: $STAGED_PATHS"
             exit 1
           fi
