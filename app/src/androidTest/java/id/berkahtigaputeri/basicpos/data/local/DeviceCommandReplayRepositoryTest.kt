@@ -326,6 +326,223 @@ class DeviceCommandReplayRepositoryTest {
     }
 
     @Test
+    fun reusedMessageIdWithAlteredPayloadIsRejectedBeforeApplying() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = testDatabaseName()
+        val trust = snapshot("snapshot-message-id-0001", requester = authority)
+        val firstEnvelope = DeviceCommandReplayEnvelope(
+            merchantId = trust.merchantId,
+            storeId = trust.storeId,
+            senderDeviceId = replica.deviceId,
+            senderInstallationId = replica.installationId,
+            authorityEpoch = trust.authorityEpoch,
+            sequenceNumber = 1L,
+            nonce = "abcdefghijklmnopqrstuv",
+            expiresAtEpochSeconds = now + 90L
+        )
+        val firstMetadata = DurableMessageEnvelope(
+            messageId = "shared-command-message-0001",
+            idempotencyKey = "shared-command-idem-0001",
+            requestSha256 = sha256("original-stock-command"),
+            messageType = "APPLY_STOCK_MOVEMENT",
+            senderDeviceId = replica.deviceId,
+            senderInstallationId = replica.installationId,
+            senderKeyFingerprint = replica.keyFingerprint,
+            senderCredentialSerial = replica.credentialSerial!!,
+            recipientDeviceId = authority.deviceId,
+            sequenceNumber = 1L,
+            nonce = firstEnvelope.nonce,
+            expiresAtEpochSeconds = firstEnvelope.expiresAtEpochSeconds
+        )
+        val applied = AtomicInteger(0)
+        try {
+            val database = openDatabase(context, name)
+            try {
+                val repository = DeviceCommandReplayRepository(database)
+                assertTrue(repository.persistOnlineTrustSnapshot(trust, "message-id-trust-jws", 500_000L))
+                val first = repository.acceptIncomingCommand(
+                    firstEnvelope, firstMetadata, trust, 501_000L, 1L
+                ) {
+                    applied.incrementAndGet()
+                    DurableCommandResult("COMMITTED", "original")
+                }
+                assertEquals(DurableReplayDecision.ACCEPTED, first.decision)
+
+                val alteredEnvelope = firstEnvelope.copy(
+                    sequenceNumber = 2L,
+                    nonce = "bcdefghijklmnopqrstuvw"
+                )
+                val alteredMetadata = firstMetadata.copy(
+                    requestSha256 = sha256("altered-stock-command"),
+                    idempotencyKey = "shared-command-idem-0002",
+                    sequenceNumber = 2L,
+                    nonce = alteredEnvelope.nonce
+                )
+                val replay = repository.acceptIncomingCommand(
+                    alteredEnvelope, alteredMetadata, trust, 502_000L, 2L
+                ) {
+                    applied.incrementAndGet()
+                    DurableCommandResult("MUST_NOT_COMMIT", "altered")
+                }
+                assertEquals(DurableReplayDecision.MESSAGE_ID_CONFLICT, replay.decision)
+                assertEquals("Reused message IDs with changed payloads must never run the handler.", 1, applied.get())
+                assertEquals(1L, database.deviceCommandDao().countInboxRows())
+                assertEquals(
+                    1L,
+                    database.deviceCommandDao().getSequence(
+                        trust.merchantId, trust.storeId, authority.deviceId,
+                        replica.deviceId, trust.authorityEpoch
+                    )?.lastSequence
+                )
+            } finally {
+                database.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun concurrentDuplicateArrivalsApplyAtMostOnce() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = testDatabaseName()
+        val trust = snapshot("snapshot-concurrent-0001", requester = authority)
+        val envelope = DeviceCommandReplayEnvelope(
+            merchantId = trust.merchantId,
+            storeId = trust.storeId,
+            senderDeviceId = replica.deviceId,
+            senderInstallationId = replica.installationId,
+            authorityEpoch = trust.authorityEpoch,
+            sequenceNumber = 1L,
+            nonce = "abcdefghijklmnopqrstuv",
+            expiresAtEpochSeconds = now + 90L
+        )
+        val metadata = DurableMessageEnvelope(
+            messageId = "concurrent-command-message-0001",
+            idempotencyKey = "concurrent-command-idem-0001",
+            requestSha256 = sha256("same-stock-command"),
+            messageType = "COMMIT_STOCK",
+            senderDeviceId = replica.deviceId,
+            senderInstallationId = replica.installationId,
+            senderKeyFingerprint = replica.keyFingerprint,
+            senderCredentialSerial = replica.credentialSerial!!,
+            recipientDeviceId = authority.deviceId,
+            sequenceNumber = 1L,
+            nonce = envelope.nonce,
+            expiresAtEpochSeconds = envelope.expiresAtEpochSeconds
+        )
+        val applied = AtomicInteger(0)
+        try {
+            val database = openDatabase(context, name)
+            try {
+                val repository = DeviceCommandReplayRepository(database)
+                assertTrue(repository.persistOnlineTrustSnapshot(trust, "concurrent-trust-jws", 600_000L))
+                val outcomes = coroutineScope {
+                    listOf(
+                        async(Dispatchers.IO) {
+                            repository.acceptIncomingCommand(
+                                envelope, metadata, trust, 601_000L, 1L
+                            ) {
+                                applied.incrementAndGet()
+                                DurableCommandResult("COMMITTED", "result")
+                            }
+                        },
+                        async(Dispatchers.IO) {
+                            repository.acceptIncomingCommand(
+                                envelope, metadata, trust, 601_000L, 2L
+                            ) {
+                                applied.incrementAndGet()
+                                DurableCommandResult("MUST_NOT_RUN", "duplicate")
+                            }
+                        }
+                    ).map { it.await() }
+                }
+                assertEquals(1, outcomes.count { it.decision == DurableReplayDecision.ACCEPTED })
+                assertEquals(1, outcomes.count { it.decision == DurableReplayDecision.DUPLICATE })
+                assertEquals(1, applied.get())
+                assertEquals(1L, database.deviceCommandDao().countInboxRows())
+            } finally {
+                database.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun elapsedRealtimeRollbackAndAuthorityEpochReplacementFailClosed() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = testDatabaseName()
+        val trust = snapshot("snapshot-epoch-0001", requester = authority)
+        val envelope = DeviceCommandReplayEnvelope(
+            merchantId = trust.merchantId,
+            storeId = trust.storeId,
+            senderDeviceId = replica.deviceId,
+            senderInstallationId = replica.installationId,
+            authorityEpoch = trust.authorityEpoch,
+            sequenceNumber = 1L,
+            nonce = "abcdefghijklmnopqrstuv",
+            expiresAtEpochSeconds = now + 90L
+        )
+        val metadata = DurableMessageEnvelope(
+            messageId = "epoch-command-message-0001",
+            idempotencyKey = "epoch-command-idem-0001",
+            requestSha256 = sha256("epoch-bound-command"),
+            messageType = "APPLY_STOCK_MOVEMENT",
+            senderDeviceId = replica.deviceId,
+            senderInstallationId = replica.installationId,
+            senderKeyFingerprint = replica.keyFingerprint,
+            senderCredentialSerial = replica.credentialSerial!!,
+            recipientDeviceId = authority.deviceId,
+            sequenceNumber = 1L,
+            nonce = envelope.nonce,
+            expiresAtEpochSeconds = envelope.expiresAtEpochSeconds
+        )
+        val applied = AtomicInteger(0)
+        try {
+            val database = openDatabase(context, name)
+            try {
+                val repository = DeviceCommandReplayRepository(database)
+                assertTrue(repository.persistOnlineTrustSnapshot(trust, "epoch-trust-jws", 700_000L))
+                val afterClockRollback = repository.acceptIncomingCommand(
+                    envelope, metadata, trust, 699_999L, 1L
+                ) {
+                    applied.incrementAndGet()
+                    DurableCommandResult("MUST_NOT_RUN", "clock rollback")
+                }
+                assertEquals(DurableReplayDecision.STALE_TRUST, afterClockRollback.decision)
+
+                val replacement = trust.copy(
+                    snapshotId = "snapshot-epoch-0002",
+                    authorityEpoch = 8L,
+                    trustVersion = 2L,
+                    revocationVersion = 2L,
+                    issuedAtEpochSeconds = now + 1L,
+                    notBeforeEpochSeconds = now + 1L,
+                    expiresAtEpochSeconds = now + 301L,
+                    entries = listOf(
+                        authority.copy(authorityEpoch = 8L),
+                        replica.copy(authorityEpoch = 8L)
+                    )
+                )
+                assertTrue(repository.persistOnlineTrustSnapshot(replacement, "replacement-trust-jws", 701_000L))
+                val oldEpoch = repository.acceptIncomingCommand(
+                    envelope, metadata, replacement, 702_000L, 2L
+                ) {
+                    applied.incrementAndGet()
+                    DurableCommandResult("MUST_NOT_RUN", "old authority epoch")
+                }
+                assertEquals(DurableReplayDecision.INVALID_ENVELOPE, oldEpoch.decision)
+                assertEquals(0, applied.get())
+            } finally {
+                database.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun receiptRetentionUsesServerEnvelopeExpiryAndNeverDeletesSequenceCursor() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = testDatabaseName()
@@ -361,6 +578,7 @@ class DeviceCommandReplayRepositoryTest {
                     senderDeviceId = replica.deviceId,
                     senderInstallationId = replica.installationId,
                     senderKeyFingerprint = replica.keyFingerprint,
+                    senderCredentialSerial = replica.credentialSerial!!,
                     recipientDeviceId = authority.deviceId,
                     sequenceNumber = 1L,
                     nonce = firstEnvelope.nonce,
