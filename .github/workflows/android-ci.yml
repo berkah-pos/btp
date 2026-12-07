@@ -851,8 +851,9 @@ jobs:
               raise SystemExit("Room v7 sequence cursor fields are incomplete")
           required_inbox = {
               "messageId", "merchantId", "storeId", "senderDeviceId", "senderInstallationId",
-              "senderKeyFingerprint", "recipientDeviceId", "authorityEpoch", "sequenceNumber",
-              "nonce", "idempotencyKey", "requestSha256", "messageType", "resultCode",
+              "senderKeyFingerprint", "senderCredentialSerial", "recipientDeviceId",
+              "authorityEpoch", "sequenceNumber", "nonce", "idempotencyKey", "requestSha256",
+              "messageType", "resultCode",
               "resultPayload", "receivedAtEpochMillis", "expiresAtEpochSeconds",
           }
           if not required_inbox.issubset(fields("device_command_inbox")):
