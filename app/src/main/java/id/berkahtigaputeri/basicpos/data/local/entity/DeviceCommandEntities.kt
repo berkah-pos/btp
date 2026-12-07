@@ -76,6 +76,7 @@ data class DeviceCommandInboxEntity(
     val senderDeviceId: String,
     val senderInstallationId: String,
     val senderKeyFingerprint: String,
+    val senderCredentialSerial: String,
     val recipientDeviceId: String,
     val authorityEpoch: Long,
     val sequenceNumber: Long,
