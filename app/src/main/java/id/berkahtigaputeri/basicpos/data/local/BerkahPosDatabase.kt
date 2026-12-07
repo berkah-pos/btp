@@ -328,6 +328,7 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                         senderDeviceId TEXT NOT NULL,
                         senderInstallationId TEXT NOT NULL,
                         senderKeyFingerprint TEXT NOT NULL,
+                        senderCredentialSerial TEXT NOT NULL,
                         recipientDeviceId TEXT NOT NULL,
                         authorityEpoch INTEGER NOT NULL,
                         sequenceNumber INTEGER NOT NULL,
