@@ -62,8 +62,8 @@ class DeviceLanMutualTlsTest {
                         peer.enabledProtocols = enabledProtocols(peer.supportedProtocols)
                         peer.startHandshake()
                         val peerCertificate = peer.session.peerCertificates.first()
-                        val fingerprint = sha256Base64Url(peerCertificate.publicKey.encoded)
-                        assertEquals(replica.keyFingerprintBase64Url, fingerprint)
+                        val fingerprint = sha256Hex(peerCertificate.publicKey.encoded)
+                        assertEquals(replica.keyFingerprintSha256Hex, fingerprint)
                         peer.outputStream.write(0x5a)
                         peer.outputStream.flush()
                         "AUTHENTICATED"
@@ -82,10 +82,10 @@ class DeviceLanMutualTlsTest {
                     client.soTimeout = SOCKET_TIMEOUT_MILLIS
                     client.enabledProtocols = enabledProtocols(client.supportedProtocols)
                     client.startHandshake()
-                    val serverFingerprint = sha256Base64Url(
+                    val serverFingerprint = sha256Hex(
                         client.session.peerCertificates.first().publicKey.encoded
                     )
-                    assertEquals(authority.keyFingerprintBase64Url, serverFingerprint)
+                    assertEquals(authority.keyFingerprintSha256Hex, serverFingerprint)
                     assertEquals(0x5a, client.inputStream.read())
                 }
             }.exceptionOrNull()
@@ -131,7 +131,7 @@ class DeviceLanMutualTlsTest {
             val encoded = legacyPair.public.encoded
             val legacyKey = TestKey(
                 alias = legacyAlias,
-                keyFingerprintBase64Url = sha256Base64Url(encoded),
+                keyFingerprintSha256Hex = sha256Hex(encoded),
                 publicKeySpkiBase64Url = Base64.encodeToString(
                     encoded,
                     Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
@@ -216,7 +216,7 @@ class DeviceLanMutualTlsTest {
 
     private data class TestKey(
         val alias: String,
-        val keyFingerprintBase64Url: String,
+        val keyFingerprintSha256Hex: String,
         val publicKeySpkiBase64Url: String
     )
 
@@ -232,7 +232,7 @@ class DeviceLanMutualTlsTest {
         )
         return TestKey(
             alias,
-            sha256Base64Url(spki),
+            sha256Hex(spki),
             publicKey.publicKeySpkiBase64Url
         )
     }
@@ -254,7 +254,7 @@ class DeviceLanMutualTlsTest {
             status = "APPROVED",
             role = "INVENTORY_AUTHORITY",
             authorityEpoch = 5,
-            keyFingerprint = authorityKey.keyFingerprintBase64Url,
+            keyFingerprint = authorityKey.keyFingerprintSha256Hex,
             credentialSerial = "authority-credential-serial-0001",
             credentialVersion = 1
         )
@@ -264,7 +264,7 @@ class DeviceLanMutualTlsTest {
             status = "APPROVED",
             role = "POS_REPLICA",
             authorityEpoch = 5,
-            keyFingerprint = replicaKey.keyFingerprintBase64Url,
+            keyFingerprint = replicaKey.keyFingerprintSha256Hex,
             credentialSerial = "replica-credential-serial-000001",
             credentialVersion = 1
         )
@@ -306,7 +306,7 @@ class DeviceLanMutualTlsTest {
             role = role,
             keyAlias = localKey.alias,
             publicKeySpkiBase64Url = localKey.publicKeySpkiBase64Url,
-            keyFingerprintBase64Url = localKey.keyFingerprintBase64Url,
+            keyFingerprintSha256Hex = localKey.keyFingerprintSha256Hex,
             trustSnapshotJws = "test-jws-not-used-by-tls-context",
             trustSnapshot = snapshot,
             receivedElapsedRealtimeMillis = SystemClock.elapsedRealtime()
@@ -323,11 +323,8 @@ class DeviceLanMutualTlsTest {
     private fun enabledProtocols(supported: Array<String>): Array<String> =
         listOf("TLSv1.3", "TLSv1.2").filter { it in supported }.toTypedArray()
 
-    private fun sha256Base64Url(value: ByteArray): String =
-        Base64.encodeToString(
-            MessageDigest.getInstance("SHA-256").digest(value),
-            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
-        )
+    private fun sha256Hex(value: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(value).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     companion object {
         private const val SOCKET_TIMEOUT_MILLIS = 5_000

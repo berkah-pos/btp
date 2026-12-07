@@ -521,7 +521,7 @@ class LocalRevocationLanCoordinator(
                     .put("storeId", identity.storeId)
                     .put("senderDeviceId", identity.deviceId)
                     .put("senderInstallationId", identity.installationId)
-                    .put("senderKeyFingerprint", identity.keyFingerprintBase64Url)
+                    .put("senderKeyFingerprint", identity.keyFingerprintSha256Hex)
                     .put("senderCredentialSerial", senderCredentialSerial)
                     .put("recipientDeviceId", peer.deviceId)
                     .put("authorityDeviceId", identity.trustSnapshot.authorityDeviceId)
@@ -634,7 +634,7 @@ class LocalRevocationLanCoordinator(
         val leaf = certificates.firstOrNull() as? X509Certificate ?: return null
         val publicKey = leaf.publicKey
         if (publicKey !is ECPublicKey || publicKey.params.curve.field.fieldSize != 256) return null
-        val fingerprint = sha256Base64Url(publicKey.encoded)
+        val fingerprint = sha256Hex(publicKey.encoded)
         val peer = identity.trustSnapshot.entries.singleOrNull {
             it.keyFingerprint == fingerprint && it.deviceId != identity.deviceId
         } ?: return null
@@ -684,11 +684,8 @@ class LocalRevocationLanCoordinator(
             .digest(value.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
-    private fun sha256Base64Url(value: ByteArray): String =
-        Base64.encodeToString(
-            MessageDigest.getInstance("SHA-256").digest(value),
-            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
-        )
+    private fun sha256Hex(value: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(value).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     companion object {
         private const val TAG = "BerkahPosLAN"

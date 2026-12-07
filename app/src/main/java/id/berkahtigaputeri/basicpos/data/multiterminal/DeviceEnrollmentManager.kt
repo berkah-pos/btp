@@ -42,7 +42,7 @@ data class LocalTransportIdentity(
     val role: String,
     val keyAlias: String,
     val publicKeySpkiBase64Url: String,
-    val keyFingerprintBase64Url: String,
+    val keyFingerprintSha256Hex: String,
     val trustSnapshotJws: String,
     val trustSnapshot: DeviceTrustSnapshot,
     val receivedElapsedRealtimeMillis: Long,
@@ -320,7 +320,7 @@ class DeviceEnrollmentManager(
         )
         val credentialJws = response.getString("credentialJws")
         val publicKey = keyStore.getExisting(identity.keyAlias)
-        val keyFingerprint = sha256Base64Url(decodeBase64Url(publicKey.publicKeySpkiBase64Url))
+        val keyFingerprint = publicKey.fingerprintSha256Hex
         val merchantId = preferences.getString(KEY_MERCHANT_ID, "").orEmpty()
         val storeId = preferences.getString(KEY_STORE_ID, "").orEmpty()
         val role = preferences.getString(KEY_ROLE, "").orEmpty()
@@ -397,7 +397,7 @@ class DeviceEnrollmentManager(
                 }
                 val identity = readIdentity() ?: return@withContext DeviceTrustDecision.CREDENTIAL_MISSING
                 val publicKey = keyStore.getExisting(identity.keyAlias)
-                val fingerprint = sha256Base64Url(decodeBase64Url(publicKey.publicKeySpkiBase64Url))
+                val fingerprint = publicKey.fingerprintSha256Hex
                 DeviceTrustPolicy.authorizeHighRiskCommand(
                     credential = readCachedCredential(),
                     receipt = readTrustReceipt(),
@@ -538,7 +538,7 @@ class DeviceEnrollmentManager(
         val identity = readIdentity() ?: return@withContext null
         val receipt = readTrustReceipt() ?: return@withContext null
         val publicKey = keyStore.getExisting(identity.keyAlias)
-        val fingerprint = sha256Base64Url(decodeBase64Url(publicKey.publicKeySpkiBase64Url))
+        val fingerprint = publicKey.fingerprintSha256Hex
         val selfEntry = receipt.snapshot.entries.singleOrNull {
             it.deviceId == identity.deviceId && it.installationId == identity.installationId
         } ?: return@withContext null
@@ -582,7 +582,7 @@ class DeviceEnrollmentManager(
             role = selfEntry.role,
             keyAlias = identity.keyAlias,
             publicKeySpkiBase64Url = publicKey.publicKeySpkiBase64Url,
-            keyFingerprintBase64Url = fingerprint,
+            keyFingerprintSha256Hex = fingerprint,
             trustSnapshotJws = signedJws,
             trustSnapshot = receipt.snapshot,
             receivedElapsedRealtimeMillis = receipt.receivedElapsedRealtimeMillis,
@@ -1004,7 +1004,5 @@ class DeviceEnrollmentManager(
             MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
-        private fun sha256Base64Url(value: ByteArray): String =
-            encodeBase64Url(MessageDigest.getInstance("SHA-256").digest(value))
     }
 }
