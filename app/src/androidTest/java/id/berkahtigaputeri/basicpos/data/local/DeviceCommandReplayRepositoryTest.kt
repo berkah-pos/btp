@@ -198,7 +198,7 @@ class DeviceCommandReplayRepositoryTest {
                 // Simulate process/database teardown between the first commit and a transport retry.
                 database.close()
                 database = openDatabase(context, name)
-                repository = DeviceCommandReplayRepository(database)
+                repository = replayRepository(database, "trusted-command-snapshot" to trust)
 
                 val duplicate = repository.acceptIncomingCommand(
                     envelope = envelope,
@@ -276,7 +276,10 @@ class DeviceCommandReplayRepositoryTest {
                         initial, metadata, trust, 201_000L, 1_800_000_001_000L
                     ) { DurableCommandResult("RECORDED", "result-one") }.decision
                 )
-                val changedPayload = metadata.copy(requestSha256 = sha256("payload-two"))
+                val changedPayload = metadata.copy(
+                    messageId = "command-message-000005",
+                    requestSha256 = sha256("payload-two")
+                )
                 assertEquals(
                     DurableReplayDecision.IDEMPOTENCY_CONFLICT,
                     repository.acceptIncomingCommand(
