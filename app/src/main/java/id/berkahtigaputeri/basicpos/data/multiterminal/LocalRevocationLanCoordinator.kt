@@ -509,6 +509,9 @@ class LocalRevocationLanCoordinator(
                 val messageId = UUID.randomUUID().toString()
                 val jws = identity.trustSnapshotJws
                 val requestHash = sha256Hex(jws)
+                val senderCredentialSerial = identity.trustSnapshot.entries.singleOrNull {
+                    it.deviceId == identity.deviceId && it.installationId == identity.installationId
+                }?.credentialSerial ?: throw SecurityException("Issuer roster has no current sender credential serial.")
                 val frame = JSONObject()
                     .put("messageId", messageId)
                     .put("type", "TRUST_SNAPSHOT")
@@ -519,6 +522,7 @@ class LocalRevocationLanCoordinator(
                     .put("senderDeviceId", identity.deviceId)
                     .put("senderInstallationId", identity.installationId)
                     .put("senderKeyFingerprint", identity.keyFingerprintBase64Url)
+                    .put("senderCredentialSerial", senderCredentialSerial)
                     .put("recipientDeviceId", peer.deviceId)
                     .put("authorityDeviceId", identity.trustSnapshot.authorityDeviceId)
                     .put("authorityEpoch", identity.trustSnapshot.authorityEpoch)
@@ -556,6 +560,7 @@ class LocalRevocationLanCoordinator(
                 val senderId = frame.getString("senderDeviceId")
                 val senderInstallationId = frame.getString("senderInstallationId")
                 val senderFingerprint = frame.getString("senderKeyFingerprint")
+                val senderCredentialSerial = frame.getString("senderCredentialSerial")
                 val recipientId = frame.getString("recipientDeviceId")
                 require(frame.getString("type") == "TRUST_SNAPSHOT")
                 require(frame.getInt("protocolVersion") == PROTOCOL_VERSION)
@@ -565,6 +570,7 @@ class LocalRevocationLanCoordinator(
                 require(senderId == peer.deviceId)
                 require(senderInstallationId == peer.installationId)
                 require(senderFingerprint == peer.keyFingerprint)
+                require(senderCredentialSerial == peer.credentialSerial)
                 require(recipientId == identity.deviceId)
                 require(messageId.matches(Regex("[A-Fa-f0-9-]{36}")))
                 require(frame.getString("idempotencyKey").isNotBlank())
@@ -574,6 +580,7 @@ class LocalRevocationLanCoordinator(
                     senderDeviceId = senderId,
                     senderInstallationId = senderInstallationId,
                     senderKeyFingerprint = senderFingerprint,
+                    senderCredentialSerial = senderCredentialSerial,
                     signedJws = snapshotJws,
                     expectedSnapshotId = frame.getString("idempotencyKey"),
                     expectedAuthorityDeviceId = frame.getString("authorityDeviceId"),
