@@ -923,7 +923,7 @@ jobs:
           SCHEMA_AND_README_PATHS="$(printf '%s\\n' \\
             app/schemas/README.md \\
             "$SCHEMA_ONLY_PATHS" | sort)"
-          if [[ "$STAGED_PATHS" != "$EXPECTED_PATHS" ]]; then
+          if [[ "$STAGED_PATHS" != "$SCHEMA_ONLY_PATHS" && "$STAGED_PATHS" != "$SCHEMA_AND_README_PATHS" ]]; then
             echo "Refusing unexpected paths in Room v7 schema commit:"
             printf '%s\n' "$STAGED_PATHS"
             exit 1
