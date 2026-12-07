@@ -101,7 +101,7 @@ class DeviceSignedTokenVerifierTest {
                 .put("device_role", "INVENTORY_AUTHORITY")
                 .put("authority_epoch", 7)
                 .put("device_key_sha256", "b".repeat(64))
-                .put("credential_serial", "authority-credential-serial")
+                .put("credential_serial", "authority-credential-serial-000001")
                 .put("credential_version", 1))
             .put(JSONObject()
                 .put("device_id", deviceId)
