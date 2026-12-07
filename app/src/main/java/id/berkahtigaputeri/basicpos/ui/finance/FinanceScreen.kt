@@ -157,7 +157,7 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
             }
 
             item {
-                Card(Modifier.fillMaxWidth()) {
+                Card(Modifier.fillMaxWidth().testTag("finance.expense.section")) {
                     Column(
                         Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)

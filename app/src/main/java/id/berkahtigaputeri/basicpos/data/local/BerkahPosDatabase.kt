@@ -5,6 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import id.berkahtigaputeri.basicpos.data.local.dao.PosDao
+import id.berkahtigaputeri.basicpos.data.local.dao.DeviceCommandDao
 import id.berkahtigaputeri.basicpos.data.local.entity.CategoryEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
@@ -16,6 +17,9 @@ import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.DeviceTrustSnapshotEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.DeviceCommandSequenceEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.DeviceCommandInboxEntity
 
 @Database(
     entities = [
@@ -29,13 +33,17 @@ import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
         OperatingExpenseEntity::class,
         InventoryAdjustmentEntity::class,
         SalesReturnEntity::class,
-        SalesReturnItemEntity::class
+        SalesReturnItemEntity::class,
+        DeviceTrustSnapshotEntity::class,
+        DeviceCommandSequenceEntity::class,
+        DeviceCommandInboxEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class BerkahPosDatabase : RoomDatabase() {
     abstract fun posDao(): PosDao
+    abstract fun deviceCommandDao(): DeviceCommandDao
 
     companion object {
         /**
@@ -270,6 +278,85 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                 database.execSQL(
                     "UPDATE operating_expenses SET category = 'LAINNYA' " +
                         "WHERE LOWER(TRIM(category)) = 'lainnya'"
+                )
+            }
+        }
+
+        /**
+         * Adds durable local revocation snapshot and replay/idempotency inbox state.
+         * No POS table, product, sale, receipt, HPP or backup row is modified.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS device_trust_snapshots (
+                        merchantId TEXT NOT NULL,
+                        storeId TEXT NOT NULL,
+                        snapshotId TEXT NOT NULL,
+                        signedJws TEXT NOT NULL,
+                        trustVersion INTEGER NOT NULL,
+                        authorityEpoch INTEGER NOT NULL,
+                        issuedAtEpochSeconds INTEGER NOT NULL,
+                        notBeforeEpochSeconds INTEGER NOT NULL,
+                        expiresAtEpochSeconds INTEGER NOT NULL,
+                        receivedElapsedRealtimeMillis INTEGER NOT NULL,
+                        relaySenderDeviceId TEXT,
+                        PRIMARY KEY(merchantId, storeId)
+                    )
+                """.trimIndent())
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS device_command_sequences (
+                        merchantId TEXT NOT NULL,
+                        storeId TEXT NOT NULL,
+                        localDeviceId TEXT NOT NULL,
+                        peerDeviceId TEXT NOT NULL,
+                        authorityEpoch INTEGER NOT NULL,
+                        lastSequence INTEGER NOT NULL,
+                        updatedAtEpochMillis INTEGER NOT NULL,
+                        PRIMARY KEY(merchantId, storeId, localDeviceId, peerDeviceId, authorityEpoch)
+                    )
+                """.trimIndent())
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_device_command_sequences_merchantId_storeId_peerDeviceId " +
+                        "ON device_command_sequences(merchantId, storeId, peerDeviceId)"
+                )
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS device_command_inbox (
+                        messageId TEXT NOT NULL PRIMARY KEY,
+                        merchantId TEXT NOT NULL,
+                        storeId TEXT NOT NULL,
+                        senderDeviceId TEXT NOT NULL,
+                        senderInstallationId TEXT NOT NULL,
+                        senderKeyFingerprint TEXT NOT NULL,
+                        senderCredentialSerial TEXT NOT NULL,
+                        recipientDeviceId TEXT NOT NULL,
+                        authorityEpoch INTEGER NOT NULL,
+                        sequenceNumber INTEGER NOT NULL,
+                        nonce TEXT NOT NULL,
+                        idempotencyKey TEXT NOT NULL,
+                        requestSha256 TEXT NOT NULL,
+                        messageType TEXT NOT NULL,
+                        resultCode TEXT NOT NULL,
+                        resultPayload TEXT NOT NULL,
+                        receivedAtEpochMillis INTEGER NOT NULL,
+                        expiresAtEpochSeconds INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_device_command_inbox_merchantId_storeId_senderDeviceId_recipientDeviceId_authorityEpoch_sequenceNumber " +
+                        "ON device_command_inbox(merchantId, storeId, senderDeviceId, recipientDeviceId, authorityEpoch, sequenceNumber)"
+                )
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_device_command_inbox_merchantId_storeId_senderDeviceId_idempotencyKey " +
+                        "ON device_command_inbox(merchantId, storeId, senderDeviceId, idempotencyKey)"
+                )
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_device_command_inbox_merchantId_storeId_senderDeviceId_nonce " +
+                        "ON device_command_inbox(merchantId, storeId, senderDeviceId, nonce)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_device_command_inbox_expiresAtEpochSeconds " +
+                        "ON device_command_inbox(expiresAtEpochSeconds)"
                 )
             }
         }

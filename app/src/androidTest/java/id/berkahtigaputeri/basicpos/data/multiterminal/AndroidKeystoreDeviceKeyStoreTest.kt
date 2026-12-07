@@ -1,5 +1,6 @@
 package id.berkahtigaputeri.basicpos.data.multiterminal
 
+import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -36,6 +37,12 @@ class AndroidKeystoreDeviceKeyStoreTest {
             val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             val privateKey = keyStore.getKey(firstAlias, null) as PrivateKey
             assertNull("Android Keystore private key must be non-exportable", privateKey.encoded)
+            val keyInfo = KeyFactory.getInstance(privateKey.algorithm, "AndroidKeyStore")
+                .getKeySpec(privateKey, KeyInfo::class.java)
+            assertTrue("ES256 application signatures must retain SHA-256 authorization.",
+                KeyProperties.DIGEST_SHA256 in keyInfo.digests)
+            assertTrue("TLS mTLS requires the TLS stack's raw ECDSA digest operation.",
+                KeyProperties.DIGEST_NONE in keyInfo.digests)
 
             val payload = "BERKAH-POS-DEVICE-IDENTITY-TEST".toByteArray(Charsets.UTF_8)
             val signature = deviceKeyStore.sign(firstAlias, payload)
