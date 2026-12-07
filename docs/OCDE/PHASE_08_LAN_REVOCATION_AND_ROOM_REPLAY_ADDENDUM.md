@@ -47,6 +47,10 @@ Migration `MIGRATION_6_7` is additive. It creates:
 
 The inbox adds unique indexes for sender/recipient/epoch/sequence, sender/idempotency key, sender/nonce, and server-anchored envelope expiry. Sequence cursor rows survive inbox cleanup and database restart. Inbox result receipts are retained for 90 days after the signed envelope's server-anchored `expiresAtEpochSeconds`. Local `receivedAtEpochMillis` is audit metadata only and is not used for security retention, so wall-clock changes cannot prematurely prune deduplication receipts. Message expiry controls first delivery, not the lifetime of a previously committed idempotency result.
 
+## Phase 08.4 verification note — generated Room schema
+
+The current source/migration now includes `senderCredentialSerial` on `device_command_inbox` so a replay receipt binds the authenticated peer's current issuer credential serial. The checked-in Room v7 JSON was generated before that source change and does **not** yet contain this column. Do not hand-edit the schema JSON or treat this branch as mergeable: the PR's hosted KSP export job must regenerate the authentic v7 schema/identity hash from the final source head, and the migration test plus complete Room instrumentation must pass against that exact generated schema.
+
 ## Durable replay semantics
 
 1. Validate merchant/store, sender/installation, sender key fingerprint and credential serial against the issuer-signed roster, recipient Inventory Authority, authority epoch, typed stock-command message/capability, sequence, nonce, idempotency key, payload SHA-256 and expiry. Derive trusted server time from the Room-persisted issuer time plus Android elapsedRealtime; wall-clock changes do not extend a message lease.
