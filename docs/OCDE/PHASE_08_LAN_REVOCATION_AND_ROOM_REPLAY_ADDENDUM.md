@@ -60,6 +60,7 @@ The trust-snapshot LAN message uses this durable inbox directly and persists the
 ## Android compatibility and lifecycle
 
 - The existing target SDK remains 36; no target SDK upgrade is made in this addendum.
+- New P-256 terminal keys authorize both `SHA-256` (application ES256) and `DIGEST_NONE` (raw ECDSA operation requested by Android TLS after the TLS stack computes its digest). The Android Keystore private key remains non-exportable. Existing aliases created before this key profile change are not modified or silently recreated; they require the existing Owner-approved key rotation/re-enrollment lifecycle before they can be used for mTLS. Verify that lifecycle on physical devices before LAN rollout.
 - For target SDK 36, local network access remains available under the existing `INTERNET` permission. Android 17/API 37+ requires a separate local-network permission strategy if/when target SDK is raised.
 - DNS-SD multicast reception on Android 12 and Android 13 before T-extension 7 uses a scoped foreground multicast lock. Newer supported extension levels rely on system-managed foreground multicast reception.
 - The coordinator selects a Wi-Fi network with an IPv4 link address, binds the listener to that address, and uses that same network's socket factory for outbound peer connections.
