@@ -604,6 +604,7 @@ class DeviceEnrollmentManager(
         senderDeviceId: String,
         senderInstallationId: String,
         senderKeyFingerprint: String,
+        senderCredentialSerial: String,
         signedJws: String,
         expectedSnapshotId: String,
         expectedAuthorityDeviceId: String,
@@ -629,6 +630,13 @@ class DeviceEnrollmentManager(
         ) return@withContext DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
         val current = readTrustReceipt()
             ?: return@withContext DurableReplayResult(DurableReplayDecision.STALE_TRUST)
+        val priorSender = current.snapshot.entries.singleOrNull {
+            it.deviceId == senderDeviceId && it.installationId == senderInstallationId &&
+                it.keyFingerprint == senderKeyFingerprint
+        }
+        if (priorSender?.credentialSerial.isNullOrBlank() ||
+            priorSender?.credentialSerial != senderCredentialSerial
+        ) return@withContext DurableReplayResult(DurableReplayDecision.WRONG_SCOPE)
         val localIdentity = readIdentity()
             ?: return@withContext DurableReplayResult(DurableReplayDecision.WRONG_SCOPE)
         val localDeviceId = localIdentity.deviceId
@@ -651,6 +659,7 @@ class DeviceEnrollmentManager(
             senderDeviceId = senderDeviceId,
             senderInstallationId = senderInstallationId,
             senderKeyFingerprint = senderKeyFingerprint,
+            senderCredentialSerial = senderCredentialSerial,
             recipientDeviceId = localDeviceId,
             sequenceNumber = sequenceNumber,
             nonce = nonce,
