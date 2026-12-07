@@ -1,10 +1,14 @@
 package id.berkahtigaputeri.basicpos.data.multiterminal
 
 import android.util.Base64
+import android.security.keystore.KeyInfo
+import android.security.keystore.KeyProperties
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustPolicy
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustReceipt
 import java.net.Socket
 import java.security.KeyStore
+import java.security.KeyFactory
+import java.security.PrivateKey
 import java.security.MessageDigest
 import java.security.Principal
 import java.security.SecureRandom
@@ -30,6 +34,14 @@ internal object DeviceLanTlsContextFactory {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         require(keyStore.containsAlias(identity.keyAlias)) {
             "Registered terminal key alias is missing from Android Keystore."
+        }
+        val privateKey = keyStore.getKey(identity.keyAlias, null) as? PrivateKey
+            ?: throw IllegalStateException("Registered terminal private key is unavailable.")
+        val keyInfo = KeyFactory.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")
+            .getKeySpec(privateKey, KeyInfo::class.java)
+        check(KeyProperties.DIGEST_NONE in keyInfo.digests) {
+            "Registered terminal key is not authorized for Android TLS raw ECDSA signing. " +
+                "Complete Owner-approved key rotation or re-enrollment before enabling LAN."
         }
         val keyManagerFactory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
         keyManagerFactory.init(keyStore, null)
