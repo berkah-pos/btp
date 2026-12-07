@@ -1,6 +1,8 @@
 package id.berkahtigaputeri.basicpos.data.multiterminal
 
 import android.os.SystemClock
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustEntry
@@ -9,6 +11,8 @@ import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustSnapshot
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.security.MessageDigest
+import java.security.KeyPairGenerator
+import java.security.spec.ECGenParameterSpec
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -105,6 +109,51 @@ class DeviceLanMutualTlsTest {
     }
 
     @Test
+    fun legacySigningKeyWithoutRawDigestAuthorizationIsRejectedBeforeTls() {
+        val legacyAlias = testAlias("legacy")
+        val authorityKey = createKey("authority")
+        try {
+            val generator = KeyPairGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_EC,
+                "AndroidKeyStore"
+            )
+            generator.initialize(
+                KeyGenParameterSpec.Builder(
+                    legacyAlias,
+                    KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+                )
+                    .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+                    .setDigests(KeyProperties.DIGEST_SHA256)
+                    .setUserAuthenticationRequired(false)
+                    .build()
+            )
+            val legacyPair = generator.generateKeyPair()
+            val encoded = legacyPair.public.encoded
+            val legacyKey = TestKey(
+                alias = legacyAlias,
+                keyFingerprintBase64Url = sha256Base64Url(encoded),
+                publicKeySpkiBase64Url = Base64.encodeToString(
+                    encoded,
+                    Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+                )
+            )
+            val identity = createIdentity(
+                localKey = legacyKey,
+                authorityKey = authorityKey,
+                replicaKey = legacyKey,
+                isAuthority = false
+            )
+            val failure = assertThrows(IllegalStateException::class.java) {
+                serverContext(identity)
+            }
+            assertTrue(failure.message.orEmpty().contains("Owner-approved key rotation"))
+        } finally {
+            runCatching { keyStore.delete(legacyAlias) }
+            deleteKeys(authorityKey)
+        }
+    }
+
+    @Test
     fun unregisteredTerminalCertificateIsRejectedByPinnedRoster() {
         val authorityKey = createKey("authority")
         val replicaKey = createKey("replica")
@@ -171,8 +220,11 @@ class DeviceLanMutualTlsTest {
         val publicKeySpkiBase64Url: String
     )
 
+    private fun testAlias(label: String): String =
+        "berkahpos-test-" + label + "-" + UUID.randomUUID().toString().replace("-", "")
+
     private fun createKey(label: String): TestKey {
-        val alias = "berkahpos-test-" + label + "-" + UUID.randomUUID().toString().replace("-", "")
+        val alias = testAlias(label)
         val publicKey = keyStore.create(alias)
         val spki = Base64.decode(
             publicKey.publicKeySpkiBase64Url,
