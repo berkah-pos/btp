@@ -178,9 +178,9 @@ class DeviceCommandReplayRepositoryTest {
         )
         val applied = AtomicInteger(0)
         try {
-            val database = openDatabase(context, name)
+            var database = openDatabase(context, name)
             try {
-                val repository = DeviceCommandReplayRepository(database)
+                var repository = DeviceCommandReplayRepository(database)
                 assertTrue(repository.persistOnlineTrustSnapshot(trust, "trusted-command-snapshot", 100_000L))
                 val first = repository.acceptIncomingCommand(
                     envelope = envelope,
@@ -194,6 +194,11 @@ class DeviceCommandReplayRepositoryTest {
                 }
                 assertEquals(DurableReplayDecision.ACCEPTED, first.decision)
                 assertEquals(1, applied.get())
+
+                // Simulate process/database teardown between the first commit and a transport retry.
+                database.close()
+                database = openDatabase(context, name)
+                repository = DeviceCommandReplayRepository(database)
 
                 val duplicate = repository.acceptIncomingCommand(
                     envelope = envelope,
