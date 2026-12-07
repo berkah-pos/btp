@@ -10,6 +10,9 @@ import id.berkahtigaputeri.basicpos.data.local.entity.DeviceTrustSnapshotEntity
 
 @Dao
 interface DeviceCommandDao {
+    @Query("SELECT * FROM device_command_inbox WHERE messageId = :messageId LIMIT 1")
+    suspend fun findByMessageId(messageId: String): DeviceCommandInboxEntity?
+
     @Query(
         "SELECT * FROM device_trust_snapshots WHERE merchantId = :merchantId AND storeId = :storeId LIMIT 1"
     )
