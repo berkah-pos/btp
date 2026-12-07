@@ -16,6 +16,9 @@ import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustSnapshot
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -163,10 +166,11 @@ class DeviceCommandReplayRepositoryTest {
             messageId = "command-message-000001",
             idempotencyKey = "checkout-commit-0000001",
             requestSha256 = requestHash,
-            messageType = "STOCK_COMMIT",
+            messageType = "COMMIT_STOCK",
             senderDeviceId = replica.deviceId,
             senderInstallationId = replica.installationId,
             senderKeyFingerprint = replica.keyFingerprint,
+            senderCredentialSerial = replica.credentialSerial!!,
             recipientDeviceId = authority.deviceId,
             sequenceNumber = 1L,
             nonce = envelope.nonce,
@@ -177,11 +181,12 @@ class DeviceCommandReplayRepositoryTest {
             val database = openDatabase(context, name)
             try {
                 val repository = DeviceCommandReplayRepository(database)
+                assertTrue(repository.persistOnlineTrustSnapshot(trust, "trusted-command-snapshot", 100_000L))
                 val first = repository.acceptIncomingCommand(
                     envelope = envelope,
                     metadata = metadata,
                     snapshot = trust,
-                    nowEpochSeconds = now + 1,
+                    nowElapsedRealtimeMillis = 101_000L,
                     nowEpochMillis = 1_800_000_001_000L
                 ) {
                     applied.incrementAndGet()
@@ -194,7 +199,7 @@ class DeviceCommandReplayRepositoryTest {
                     envelope = envelope,
                     metadata = metadata,
                     snapshot = trust,
-                    nowEpochSeconds = now + 2,
+                    nowElapsedRealtimeMillis = 102_000L,
                     nowEpochMillis = 1_800_000_002_000L
                 ) {
                     applied.incrementAndGet()
@@ -209,7 +214,7 @@ class DeviceCommandReplayRepositoryTest {
                     envelope = envelope,
                     metadata = metadata,
                     snapshot = trust,
-                    nowEpochSeconds = now + 91,
+                    nowElapsedRealtimeMillis = 191_000L,
                     nowEpochMillis = 1_800_000_091_000L
                 ) {
                     applied.incrementAndGet()
@@ -245,10 +250,11 @@ class DeviceCommandReplayRepositoryTest {
             messageId = "command-message-000002",
             idempotencyKey = "command-idem-0000002",
             requestSha256 = sha256("payload-one"),
-            messageType = "STOCK_MOVEMENT_COMMAND",
+            messageType = "APPLY_STOCK_MOVEMENT",
             senderDeviceId = replica.deviceId,
             senderInstallationId = replica.installationId,
             senderKeyFingerprint = replica.keyFingerprint,
+            senderCredentialSerial = replica.credentialSerial!!,
             recipientDeviceId = authority.deviceId,
             sequenceNumber = 1L,
             nonce = initial.nonce,
@@ -258,17 +264,18 @@ class DeviceCommandReplayRepositoryTest {
             val database = openDatabase(context, name)
             try {
                 val repository = DeviceCommandReplayRepository(database)
+                assertTrue(repository.persistOnlineTrustSnapshot(trust, "trusted-command-snapshot", 200_000L))
                 assertEquals(
                     DurableReplayDecision.ACCEPTED,
                     repository.acceptIncomingCommand(
-                        initial, metadata, trust, now + 1, 1_800_000_001_000L
+                        initial, metadata, trust, 201_000L, 1_800_000_001_000L
                     ) { DurableCommandResult("RECORDED", "result-one") }.decision
                 )
                 val changedPayload = metadata.copy(requestSha256 = sha256("payload-two"))
                 assertEquals(
                     DurableReplayDecision.IDEMPOTENCY_CONFLICT,
                     repository.acceptIncomingCommand(
-                        initial, changedPayload, trust, now + 2, 1_800_000_002_000L
+                        initial, changedPayload, trust, 202_000L, 1_800_000_002_000L
                     ) { DurableCommandResult("MUST_NOT_RUN", "bad") }.decision
                 )
                 val reusedNonce = initial.copy(
@@ -286,7 +293,7 @@ class DeviceCommandReplayRepositoryTest {
                             sequenceNumber = 2L
                         ),
                         trust,
-                        now + 3,
+                        203_000L,
                         1_800_000_003_000L
                     ) { DurableCommandResult("MUST_NOT_RUN", "bad") }.decision
                 )
@@ -306,7 +313,7 @@ class DeviceCommandReplayRepositoryTest {
                             nonce = repeatedSequence.nonce
                         ),
                         trust,
-                        now + 4,
+                        204_000L,
                         1_800_000_004_000L
                     ) { DurableCommandResult("MUST_NOT_RUN", "bad") }.decision
                 )
@@ -335,6 +342,7 @@ class DeviceCommandReplayRepositoryTest {
             val database = openDatabase(context, name)
             try {
                 val repository = DeviceCommandReplayRepository(database)
+                assertTrue(repository.persistOnlineTrustSnapshot(initialTrust, "initial-retention-snapshot", 300_000L))
                 val firstEnvelope = DeviceCommandReplayEnvelope(
                     merchantId = initialTrust.merchantId,
                     storeId = initialTrust.storeId,
@@ -349,7 +357,7 @@ class DeviceCommandReplayRepositoryTest {
                     messageId = "retention-message-000001",
                     idempotencyKey = "retention-idem-000001",
                     requestSha256 = sha256("retention-payload-one"),
-                    messageType = "STOCK_MOVEMENT_COMMAND",
+                    messageType = "APPLY_STOCK_MOVEMENT",
                     senderDeviceId = replica.deviceId,
                     senderInstallationId = replica.installationId,
                     senderKeyFingerprint = replica.keyFingerprint,
@@ -361,7 +369,7 @@ class DeviceCommandReplayRepositoryTest {
                 assertEquals(
                     DurableReplayDecision.ACCEPTED,
                     repository.acceptIncomingCommand(
-                        firstEnvelope, firstMetadata, initialTrust, now + 1L, farFutureWallMillis
+                        firstEnvelope, firstMetadata, initialTrust, 301_000L, farFutureWallMillis
                     ) { DurableCommandResult("RECORDED", "first") }.decision
                 )
 
@@ -378,13 +386,17 @@ class DeviceCommandReplayRepositoryTest {
                     nonce = secondEnvelope.nonce,
                     expiresAtEpochSeconds = secondEnvelope.expiresAtEpochSeconds
                 )
+                val secondTrustReceivedElapsed = 300_000L + (retentionSeconds - 100L) * 1000L
+                assertTrue(repository.persistOnlineTrustSnapshot(
+                    laterTrust, "later-retention-snapshot", secondTrustReceivedElapsed
+                ))
                 assertEquals(
                     DurableReplayDecision.ACCEPTED,
                     repository.acceptIncomingCommand(
                         secondEnvelope,
                         secondMetadata,
                         laterTrust,
-                        now + retentionSeconds - 101L,
+                        secondTrustReceivedElapsed + 1_000L,
                         nearEpochWallMillis
                     ) { DurableCommandResult("RECORDED", "second") }.decision
                 )
@@ -452,6 +464,7 @@ class DeviceCommandReplayRepositoryTest {
         senderDeviceId = sender.deviceId,
         senderInstallationId = sender.installationId,
         senderKeyFingerprint = sender.keyFingerprint,
+        senderCredentialSerial = sender.credentialSerial!!,
         recipientDeviceId = recipient,
         sequenceNumber = sequence,
         nonce = nonce,
