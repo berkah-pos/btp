@@ -103,3 +103,11 @@ No production migration is applied and no production key or merchant data is tou
 
 
 **Device-key fingerprint encoding:** `device_key_sha256` in credentials, trust-roster entries, revocation statements and TLS peer-certificate comparisons is the lowercase 64-character hexadecimal SHA-256 digest of the DER-encoded public-key SPKI. Base64URL is retained for binary JWS/SPKI material and challenge-nonce hashes; it is not the device-key fingerprint representation.
+
+
+## Conflict reconciliation with Android main — 7 December 2026
+
+- Android main commit `50630960f839c54c861747505c8be64259eaefa9` is now included as the second parent of the PR branch merge commit; strict credential JWS validation, duplicate-JSON rejection, the `DeviceCredentialVerifier` boundary and Phase 08.1 profile documentation are retained.
+- The same verifier also retains Part 08.3's nested signed-revocation-statement validation and `DeviceTrustPolicy` roster binding.
+- Device-key SPKI SHA-256 fingerprints are unified to the Phase 08.1 contract: lowercase 64-character hexadecimal in credentials, trust-roster entries, revocation statements and TLS peer checks. Base64URL remains for encoded binary material and nonce hashes.
+- PR #67 remains unmerged. Mergeability is not a substitute for fresh Android CI, authentic Room v7 KSP schema export, Room instrumentation, deployed signer/D1 readiness, or physical-terminal tests.
