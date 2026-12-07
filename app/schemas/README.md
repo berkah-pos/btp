@@ -49,7 +49,7 @@ Migration ini adalah baseline historis pada main yang menambahkan metadata pemba
 
 - Adds the issuer-signed same-store trust snapshot table.
 - Adds durable per-peer/per-authority-epoch sequence cursors.
-- Adds command inbox receipts with unique sequence, nonce and idempotency indexes.
+- Adds command inbox receipts with sender credential-serial binding and unique message ID, sequence, nonce and idempotency indexes.
 - Does not modify or rebuild existing POS, sale, inventory, HPP, expense, payment or receipt tables.
 - Inbox idempotency/result receipts are retained for 90 days; sequence cursors remain durable per authority epoch.
 
