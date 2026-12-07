@@ -49,13 +49,13 @@ The inbox adds unique indexes for sender/recipient/epoch/sequence, sender/idempo
 
 ## Durable replay semantics
 
-1. Validate merchant/store, sender/installation, sender key fingerprint, recipient Inventory Authority, authority epoch, message type, sequence, nonce, idempotency key, payload SHA-256 and expiry.
-2. Look up a prior idempotency receipt. If the request hash matches, return its stored result without invoking the business callback again. A different request hash for the same idempotency key is an idempotency conflict.
+1. Validate merchant/store, sender/installation, sender key fingerprint and credential serial against the issuer-signed roster, recipient Inventory Authority, authority epoch, typed stock-command message/capability, sequence, nonce, idempotency key, payload SHA-256 and expiry. Derive trusted server time from the Room-persisted issuer time plus Android elapsedRealtime; wall-clock changes do not extend a message lease.
+2. Look up the globally unique message ID and the scoped idempotency receipt before invoking the callback. An exact retry returns its stored result; reusing a message ID with changed envelope metadata/payload is a message-ID conflict; changing payload under one idempotency key is an idempotency conflict.
 3. Reject a reused nonce or a sequence that is not greater than the durable per-peer cursor.
-4. Run the typed command application callback and write its result receipt plus sequence cursor in the same Room transaction. If the callback fails, the transaction rolls back.
+4. Run the typed command application callback and write its result receipt plus sequence cursor in the same Room transaction. The callback is restricted to writes on that same Room database; a uniqueness conflict throws out of the transaction so its Room writes roll back.
 5. Send the transport ACK only after the transaction returns.
 
-The trust-snapshot LAN message uses this durable inbox directly. The generic `acceptIncomingCommand` API provides the same atomic semantics for a typed stock-command handler. The current LAN wire transport intentionally handles `TRUST_SNAPSHOT` only; a stock-command message schema and its domain-specific Room application handler must be introduced together before claiming inventory command replication end to end.
+The trust-snapshot LAN message uses this durable inbox directly and persists the authenticated sender's credential serial in its receipt. The generic `acceptIncomingCommand` API requires a current Room-persisted, fresh trust snapshot and a typed `StockCommandType` message from an approved POS_REPLICA. The current LAN wire transport intentionally handles `TRUST_SNAPSHOT` only; a stock-command network envelope/parser and its domain-specific canonical Room application handler still need to be introduced together before claiming inventory command replication end to end.
 
 ## Android compatibility and lifecycle
 
