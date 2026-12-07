@@ -920,8 +920,8 @@ jobs:
           git diff --cached --check
           STAGED_PATHS="$(git diff --cached --name-only | sort)"
           SCHEMA_ONLY_PATHS="app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/7.json"
-          SCHEMA_AND_README_PATHS="$(printf '%s\\n' \\
-            app/schemas/README.md \\
+          SCHEMA_AND_README_PATHS="$(printf '%s\n' \
+            app/schemas/README.md \
             "$SCHEMA_ONLY_PATHS" | sort)"
           if [[ "$STAGED_PATHS" != "$SCHEMA_ONLY_PATHS" && "$STAGED_PATHS" != "$SCHEMA_AND_README_PATHS" ]]; then
             echo "Refusing unexpected paths in Room v7 schema commit:"
