@@ -9,6 +9,13 @@ import id.berkahtigaputeri.basicpos.data.local.entity.DeviceTrustSnapshotEntity
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCommandReplayEnvelope
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCommandReplayPolicy
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCommandReplayState
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCapability
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCapabilityPolicy
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustFreshness
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustPolicy
+import id.berkahtigaputeri.basicpos.domain.multiterminal.TerminalRole
+import id.berkahtigaputeri.basicpos.domain.multiterminal.StockCommandType
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustReceipt
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustSnapshot
 import java.security.MessageDigest
 
@@ -18,6 +25,7 @@ enum class DurableReplayDecision {
     REPLAYED_NONCE,
     REPLAYED_SEQUENCE,
     IDEMPOTENCY_CONFLICT,
+    MESSAGE_ID_CONFLICT,
     STALE_TRUST,
     WRONG_SCOPE,
     INVALID_ENVELOPE
@@ -42,6 +50,7 @@ data class DurableMessageEnvelope(
     val senderDeviceId: String,
     val senderInstallationId: String,
     val senderKeyFingerprint: String,
+    val senderCredentialSerial: String,
     val recipientDeviceId: String,
     val sequenceNumber: Long,
     val nonce: String,
@@ -191,14 +200,26 @@ class DeviceCommandReplayRepository(
      * runs inside the same Room transaction as sequence, nonce, idempotency and outcome writes.
      * Do not ACK before this method returns ACCEPTED or DUPLICATE.
      */
+    /**
+     * Accept one typed stock command under the durable, Room-backed trust snapshot.
+     *
+     * `nowElapsedRealtimeMillis` must come from Android SystemClock.elapsedRealtime().
+     * The trusted server time is derived from the persisted issuer issue-time anchor;
+     * wall-clock values are deliberately not accepted as an authorization input.
+     *
+     * `applyCommand` may perform only Room writes on this same database transaction.
+     * Network, filesystem, preferences or other external side effects cannot be rolled back.
+     */
     suspend fun acceptIncomingCommand(
         envelope: DeviceCommandReplayEnvelope,
         metadata: DurableMessageEnvelope,
         snapshot: DeviceTrustSnapshot,
-        nowEpochSeconds: Long,
+        nowElapsedRealtimeMillis: Long,
         nowEpochMillis: Long,
         applyCommand: suspend () -> DurableCommandResult
-    ): DurableReplayResult = database.withTransaction {
+    ): DurableReplayResult {
+        return try {
+            database.withTransaction {
         if (envelope.merchantId != snapshot.merchantId ||
             envelope.storeId != snapshot.storeId ||
             envelope.sequenceNumber != metadata.sequenceNumber ||
@@ -212,8 +233,35 @@ class DeviceCommandReplayRepository(
             metadata.nonce.length !in 22..64 ||
             !metadata.nonce.matches(Regex("[A-Za-z0-9_-]+")) ||
             !metadata.requestSha256.matches(Regex("[A-Fa-f0-9]{64}")) ||
-            metadata.messageId.isBlank() || metadata.idempotencyKey.isBlank()
+            metadata.messageId.length !in 8..128 ||
+            !metadata.messageId.matches(Regex("[A-Za-z0-9._:-]+")) ||
+            metadata.idempotencyKey.length !in 8..128 ||
+            !metadata.idempotencyKey.matches(Regex("[A-Za-z0-9._:-]+")) ||
+            metadata.senderCredentialSerial.isBlank() ||
+            nowElapsedRealtimeMillis < 0L
         ) return@withTransaction DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
+
+        val storedTrust = dao.getTrustSnapshot(envelope.merchantId, envelope.storeId)
+            ?: return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
+        if (storedTrust.snapshotId != snapshot.snapshotId ||
+            storedTrust.trustVersion != snapshot.trustVersion ||
+            storedTrust.authorityEpoch != snapshot.authorityEpoch ||
+            storedTrust.issuedAtEpochSeconds != snapshot.issuedAtEpochSeconds ||
+            storedTrust.expiresAtEpochSeconds != snapshot.expiresAtEpochSeconds ||
+            storedTrust.signedJws.isBlank()
+        ) return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
+        val trustReceipt = DeviceTrustReceipt(snapshot, storedTrust.receivedElapsedRealtimeMillis)
+        if (DeviceTrustPolicy.freshness(trustReceipt, nowElapsedRealtimeMillis) != DeviceTrustFreshness.FRESH) {
+            return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
+        }
+        val trustedNowEpochSeconds = snapshot.issuedAtEpochSeconds +
+            ((nowElapsedRealtimeMillis - storedTrust.receivedElapsedRealtimeMillis) / 1000L)
+
+        val commandType = runCatching { StockCommandType.valueOf(metadata.messageType) }.getOrNull()
+            ?: return@withTransaction DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
+        if (!DeviceCapabilityPolicy.isAllowed(TerminalRole.POS_REPLICA, DeviceCapability.SUBMIT_STOCK_COMMAND)) {
+            return@withTransaction DurableReplayResult(DurableReplayDecision.WRONG_SCOPE)
+        }
 
         val sender = snapshot.entries.singleOrNull {
             it.deviceId == envelope.senderDeviceId &&
@@ -226,11 +274,40 @@ class DeviceCommandReplayRepository(
             sender.status != "APPROVED" ||
             sender.role != "POS_REPLICA" ||
             sender.keyFingerprint != metadata.senderKeyFingerprint ||
+            sender.credentialSerial.isNullOrBlank() ||
+            sender.credentialSerial != metadata.senderCredentialSerial ||
             sender.authorityEpoch != snapshot.authorityEpoch ||
             recipient.status != "APPROVED" ||
             recipient.role != "INVENTORY_AUTHORITY" ||
             snapshot.authorityDeviceId != metadata.recipientDeviceId
         ) return@withTransaction DurableReplayResult(DurableReplayDecision.WRONG_SCOPE)
+
+        // Message ID is an independent replay key. Check it before invoking the business
+        // callback; a primary-key conflict discovered only at INSERT time is too late.
+        val existingMessageId = dao.findByMessageId(metadata.messageId)
+        if (existingMessageId != null) {
+            val exactRetry =
+                existingMessageId.requestSha256.equals(metadata.requestSha256, ignoreCase = true) &&
+                    existingMessageId.idempotencyKey == metadata.idempotencyKey &&
+                    existingMessageId.senderDeviceId == metadata.senderDeviceId &&
+                    existingMessageId.senderInstallationId == metadata.senderInstallationId &&
+                    existingMessageId.senderKeyFingerprint == metadata.senderKeyFingerprint &&
+                    existingMessageId.senderCredentialSerial == metadata.senderCredentialSerial &&
+                    existingMessageId.recipientDeviceId == metadata.recipientDeviceId &&
+                    existingMessageId.authorityEpoch == envelope.authorityEpoch &&
+                    existingMessageId.sequenceNumber == envelope.sequenceNumber &&
+                    existingMessageId.nonce == metadata.nonce &&
+                    existingMessageId.messageType == metadata.messageType
+            return@withTransaction if (exactRetry) {
+                DurableReplayResult(
+                    DurableReplayDecision.DUPLICATE,
+                    existingMessageId.resultCode,
+                    existingMessageId.resultPayload
+                )
+            } else {
+                DurableReplayResult(DurableReplayDecision.MESSAGE_ID_CONFLICT)
+            }
+        }
 
         val existing = dao.findByIdempotencyKey(
             envelope.merchantId, envelope.storeId, envelope.senderDeviceId, metadata.idempotencyKey
@@ -248,8 +325,8 @@ class DeviceCommandReplayRepository(
         }
         // A previously committed idempotency key returns its stored outcome even after
         // the request's first-delivery expiry. No business callback is executed on this path.
-        if (metadata.expiresAtEpochSeconds <= nowEpochSeconds ||
-            metadata.expiresAtEpochSeconds - nowEpochSeconds > DeviceCommandReplayPolicy.MAX_COMMAND_VALIDITY_SECONDS
+        if (metadata.expiresAtEpochSeconds <= trustedNowEpochSeconds ||
+            metadata.expiresAtEpochSeconds - trustedNowEpochSeconds > DeviceCommandReplayPolicy.MAX_COMMAND_VALIDITY_SECONDS
         ) return@withTransaction DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
 
         if (dao.findByNonce(envelope.merchantId, envelope.storeId, envelope.senderDeviceId, envelope.nonce) != null) {
@@ -263,7 +340,7 @@ class DeviceCommandReplayRepository(
         val state = DeviceCommandReplayState(
             lastSequenceByDevice = mapOf(envelope.senderDeviceId to (cursor?.lastSequence ?: 0L))
         )
-        val policy = DeviceCommandReplayPolicy.evaluate(state, envelope, snapshot, nowEpochSeconds)
+        val policy = DeviceCommandReplayPolicy.evaluate(state, envelope, snapshot, trustedNowEpochSeconds)
         if (policy.decision != id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCommandReplayDecision.ACCEPT) {
             return@withTransaction DurableReplayResult(DurableReplayDecision.REPLAYED_SEQUENCE)
         }
@@ -281,7 +358,7 @@ class DeviceCommandReplayRepository(
                 resultPayload = outcome.resultPayload
             )
         )
-        if (inserted == -1L) return@withTransaction DurableReplayResult(DurableReplayDecision.REPLAYED_SEQUENCE)
+        if (inserted == -1L) throw InboxInsertConflictException()
 
         dao.putSequence(
             DeviceCommandSequenceEntity(
@@ -299,6 +376,29 @@ class DeviceCommandReplayRepository(
             outcome.resultCode,
             outcome.resultPayload
         )
+            }
+        } catch (_: InboxInsertConflictException) {
+            // Throwing out of withTransaction rolls back any Room writes made by the callback.
+            // Resolve the conflict only after rollback, using the durable row that won the race.
+            val existing = dao.findByMessageId(metadata.messageId)
+            if (existing != null &&
+                existing.requestSha256.equals(metadata.requestSha256, ignoreCase = true) &&
+                existing.idempotencyKey == metadata.idempotencyKey &&
+                existing.senderDeviceId == metadata.senderDeviceId &&
+                existing.sequenceNumber == metadata.sequenceNumber &&
+                existing.nonce == metadata.nonce
+            ) {
+                DurableReplayResult(
+                    DurableReplayDecision.DUPLICATE,
+                    existing.resultCode,
+                    existing.resultPayload
+                )
+            } else if (existing != null) {
+                DurableReplayResult(DurableReplayDecision.MESSAGE_ID_CONFLICT)
+            } else {
+                DurableReplayResult(DurableReplayDecision.REPLAYED_SEQUENCE)
+            }
+        }
     }
 
 
@@ -391,6 +491,7 @@ class DeviceCommandReplayRepository(
         senderDeviceId = senderDeviceId,
         senderInstallationId = senderInstallationId,
         senderKeyFingerprint = senderKeyFingerprint,
+        senderCredentialSerial = senderCredentialSerial,
         recipientDeviceId = recipientDeviceId,
         authorityEpoch = authorityEpoch,
         sequenceNumber = sequenceNumber,
@@ -404,6 +505,8 @@ class DeviceCommandReplayRepository(
         expiresAtEpochSeconds = expiresAtEpochSeconds
     )
 
+
+    private class InboxInsertConflictException : RuntimeException()
 
     private companion object {
         const val MAX_RESULT_PAYLOAD_CHARS = 8 * 1024
