@@ -339,7 +339,22 @@ class DeviceCommandReplayRepository(
             envelope.merchantId, envelope.storeId, envelope.senderDeviceId, metadata.idempotencyKey
         )
         if (existing != null) {
-            return@withTransaction if (existing.requestSha256.equals(metadata.requestSha256, ignoreCase = true)) {
+            val exactIdempotentRetry =
+                existing.merchantId == envelope.merchantId &&
+                    existing.storeId == envelope.storeId &&
+                    existing.messageId == metadata.messageId &&
+                    existing.senderDeviceId == metadata.senderDeviceId &&
+                    existing.senderInstallationId == metadata.senderInstallationId &&
+                    existing.senderKeyFingerprint == metadata.senderKeyFingerprint &&
+                    existing.senderCredentialSerial == metadata.senderCredentialSerial &&
+                    existing.recipientDeviceId == metadata.recipientDeviceId &&
+                    existing.authorityEpoch == envelope.authorityEpoch &&
+                    existing.sequenceNumber == envelope.sequenceNumber &&
+                    existing.nonce == metadata.nonce &&
+                    existing.messageType == metadata.messageType &&
+                    existing.expiresAtEpochSeconds == metadata.expiresAtEpochSeconds &&
+                    existing.requestSha256.equals(metadata.requestSha256, ignoreCase = true)
+            return@withTransaction if (exactIdempotentRetry) {
                 DurableReplayResult(
                     DurableReplayDecision.DUPLICATE,
                     existing.resultCode,
