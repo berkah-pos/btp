@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 7,
-    "identityHash": "a74d063921a71c9afa7e4150da9c42c4",
+    "identityHash": "c8f339c9455374bfdb08483c35ded935",
     "entities": [
       {
         "tableName": "store_profile",
@@ -1155,7 +1155,7 @@
       },
       {
         "tableName": "device_command_inbox",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`messageId` TEXT NOT NULL, `merchantId` TEXT NOT NULL, `storeId` TEXT NOT NULL, `senderDeviceId` TEXT NOT NULL, `senderInstallationId` TEXT NOT NULL, `senderKeyFingerprint` TEXT NOT NULL, `recipientDeviceId` TEXT NOT NULL, `authorityEpoch` INTEGER NOT NULL, `sequenceNumber` INTEGER NOT NULL, `nonce` TEXT NOT NULL, `idempotencyKey` TEXT NOT NULL, `requestSha256` TEXT NOT NULL, `messageType` TEXT NOT NULL, `resultCode` TEXT NOT NULL, `resultPayload` TEXT NOT NULL, `receivedAtEpochMillis` INTEGER NOT NULL, `expiresAtEpochSeconds` INTEGER NOT NULL, PRIMARY KEY(`messageId`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`messageId` TEXT NOT NULL, `merchantId` TEXT NOT NULL, `storeId` TEXT NOT NULL, `senderDeviceId` TEXT NOT NULL, `senderInstallationId` TEXT NOT NULL, `senderKeyFingerprint` TEXT NOT NULL, `senderCredentialSerial` TEXT NOT NULL, `recipientDeviceId` TEXT NOT NULL, `authorityEpoch` INTEGER NOT NULL, `sequenceNumber` INTEGER NOT NULL, `nonce` TEXT NOT NULL, `idempotencyKey` TEXT NOT NULL, `requestSha256` TEXT NOT NULL, `messageType` TEXT NOT NULL, `resultCode` TEXT NOT NULL, `resultPayload` TEXT NOT NULL, `receivedAtEpochMillis` INTEGER NOT NULL, `expiresAtEpochSeconds` INTEGER NOT NULL, PRIMARY KEY(`messageId`))",
         "fields": [
           {
             "fieldPath": "messageId",
@@ -1190,6 +1190,12 @@
           {
             "fieldPath": "senderKeyFingerprint",
             "columnName": "senderKeyFingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "senderCredentialSerial",
+            "columnName": "senderCredentialSerial",
             "affinity": "TEXT",
             "notNull": true
           },
@@ -1319,7 +1325,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'a74d063921a71c9afa7e4150da9c42c4')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'c8f339c9455374bfdb08483c35ded935')"
     ]
   }
 }
