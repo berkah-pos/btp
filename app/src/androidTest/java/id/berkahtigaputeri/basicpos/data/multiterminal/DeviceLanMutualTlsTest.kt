@@ -193,7 +193,7 @@ class DeviceLanMutualTlsTest {
                     }
                     "ACK_SENT"
                 } catch (error: Exception) {
-                    generateSequence(error) { it.cause }
+                    generateSequence<Throwable>(error) { it.cause }
                         .joinToString(" | ") { cause ->
                             cause.javaClass.simpleName + ": " + cause.message.orEmpty()
                         }
