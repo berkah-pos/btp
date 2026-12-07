@@ -186,6 +186,11 @@ class DeviceLanMutualTlsTest {
                         peer.soTimeout = SOCKET_TIMEOUT_MILLIS
                         peer.enabledProtocols = enabledProtocols(peer.supportedProtocols)
                         peer.startHandshake()
+                        // A successful handshake must produce an application ACK. If the
+                        // certificate is unregistered, the server trust manager must abort
+                        // before this byte can be sent.
+                        peer.outputStream.write(0x5a)
+                        peer.outputStream.flush()
                     }
                     false
                 } catch (_: Exception) {
@@ -193,7 +198,7 @@ class DeviceLanMutualTlsTest {
                 }
             }
 
-            val rejected = assertThrows(SSLHandshakeException::class.java) {
+            val clientReceivedAck = runCatching {
                 (serverContext(unregistered).socketFactory.createSocket() as SSLSocket).use { client ->
                     client.connect(
                         InetSocketAddress(InetAddress.getLoopbackAddress(), server.localPort),
@@ -202,10 +207,22 @@ class DeviceLanMutualTlsTest {
                     client.soTimeout = SOCKET_TIMEOUT_MILLIS
                     client.enabledProtocols = enabledProtocols(client.supportedProtocols)
                     client.startHandshake()
+                    client.inputStream.read() == 0x5a
                 }
-            }
-            assertNotNull(rejected)
-            assertTrue(serverTask.get(SOCKET_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS))
+            }.getOrDefault(false)
+
+            val serverRejected = serverTask.get(
+                SOCKET_TIMEOUT_MILLIS.toLong(),
+                TimeUnit.MILLISECONDS
+            )
+            assertTrue(
+                "Server must reject a client certificate absent from its issuer-signed roster.",
+                serverRejected
+            )
+            assertTrue(
+                "An unregistered terminal must never receive the authenticated LAN ACK.",
+                !clientReceivedAck
+            )
         } finally {
             runCatching { server.close() }
             executor.shutdownNow()
