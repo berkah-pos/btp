@@ -548,6 +548,69 @@ class DeviceCommandReplayRepositoryTest {
     }
 
     @Test
+    fun alteredRosterCannotBorrowAnIssuerSignedSnapshotHighWatermark() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = testDatabaseName()
+        val trust = snapshot("snapshot-roster-binding-0001", requester = authority)
+        val envelope = DeviceCommandReplayEnvelope(
+            merchantId = trust.merchantId,
+            storeId = trust.storeId,
+            senderDeviceId = replica.deviceId,
+            senderInstallationId = replica.installationId,
+            authorityEpoch = trust.authorityEpoch,
+            sequenceNumber = 1L,
+            nonce = "abcdefghijklmnopqrstuv",
+            expiresAtEpochSeconds = now + 90L
+        )
+        val metadata = DurableMessageEnvelope(
+            messageId = "roster-binding-message-0001",
+            idempotencyKey = "roster-binding-idem-0001",
+            requestSha256 = sha256("roster-binding-payload"),
+            messageType = "COMMIT_STOCK",
+            senderDeviceId = replica.deviceId,
+            senderInstallationId = replica.installationId,
+            senderKeyFingerprint = replica.keyFingerprint,
+            senderCredentialSerial = replica.credentialSerial!!,
+            recipientDeviceId = authority.deviceId,
+            sequenceNumber = 1L,
+            nonce = envelope.nonce,
+            expiresAtEpochSeconds = envelope.expiresAtEpochSeconds
+        )
+        val applied = AtomicInteger(0)
+        try {
+            val database = openDatabase(context, name)
+            try {
+                val repository = replayRepository(database, "roster-binding-signed-jws" to trust)
+                assertTrue(repository.persistOnlineTrustSnapshot(
+                    trust, "roster-binding-signed-jws", 800_000L
+                ))
+                val alteredRoster = trust.copy(
+                    entries = listOf(
+                        authority,
+                        replica.copy(
+                            role = "INVENTORY_AUTHORITY",
+                            credentialSerial = "other-credential-serial-0001"
+                        )
+                    )
+                )
+                val rejected = repository.acceptIncomingCommand(
+                    envelope, metadata, alteredRoster, 801_000L, 1L
+                ) {
+                    applied.incrementAndGet()
+                    DurableCommandResult("MUST_NOT_RUN", "altered roster")
+                }
+                assertEquals(DurableReplayDecision.STALE_TRUST, rejected.decision)
+                assertEquals(0, applied.get())
+                assertEquals(0L, database.deviceCommandDao().countInboxRows())
+            } finally {
+                database.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun receiptRetentionUsesServerEnvelopeExpiryAndNeverDeletesSequenceCursor() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = testDatabaseName()
