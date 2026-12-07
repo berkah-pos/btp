@@ -179,7 +179,7 @@ class DeviceLanMutualTlsTest {
             server.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 1)
             server.soTimeout = SOCKET_TIMEOUT_MILLIS
 
-            val serverTask = executor.submit<Boolean> {
+            val serverTask = executor.submit<String> {
                 try {
                     (server.accept() as SSLSocket).use { peer ->
                         peer.soTimeout = SOCKET_TIMEOUT_MILLIS
@@ -191,9 +191,12 @@ class DeviceLanMutualTlsTest {
                         peer.outputStream.write(0x5a)
                         peer.outputStream.flush()
                     }
-                    false
-                } catch (_: Exception) {
-                    true
+                    "ACK_SENT"
+                } catch (error: Exception) {
+                    generateSequence(error) { it.cause }
+                        .joinToString(" | ") { cause ->
+                            cause.javaClass.simpleName + ": " + cause.message.orEmpty()
+                        }
                 }
             }
 
@@ -210,13 +213,13 @@ class DeviceLanMutualTlsTest {
                 }
             }.getOrDefault(false)
 
-            val serverRejected = serverTask.get(
+            val serverResult = serverTask.get(
                 SOCKET_TIMEOUT_MILLIS.toLong(),
                 TimeUnit.MILLISECONDS
             )
             assertTrue(
-                "Server must reject a client certificate absent from its issuer-signed roster.",
-                serverRejected
+                "Server must reject the unregistered SPKI fingerprint via its pinned roster: " + serverResult,
+                serverResult.contains("Peer key fingerprint is not trusted.")
             )
             assertTrue(
                 "An unregistered terminal must never receive the authenticated LAN ACK.",
