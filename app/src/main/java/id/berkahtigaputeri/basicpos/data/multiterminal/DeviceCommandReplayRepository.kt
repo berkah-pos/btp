@@ -1,6 +1,7 @@
 package id.berkahtigaputeri.basicpos.data.multiterminal
 
 import androidx.room.withTransaction
+import id.berkahtigaputeri.basicpos.BuildConfig
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.local.dao.DeviceCommandDao
 import id.berkahtigaputeri.basicpos.data.local.entity.DeviceCommandInboxEntity
@@ -64,7 +65,19 @@ data class DurableMessageEnvelope(
  */
 class DeviceCommandReplayRepository(
     private val database: BerkahPosDatabase,
-    private val dao: DeviceCommandDao = database.deviceCommandDao()
+    private val dao: DeviceCommandDao = database.deviceCommandDao(),
+    private val trustSnapshotVerifier: (String) -> DeviceTrustSnapshot? = { signedJws ->
+        val pinnedJwk = BuildConfig.OCDE_ISSUER_PUBLIC_JWK
+        if (pinnedJwk.isBlank() || BuildConfig.OCDE_ISSUER_KEY_ID.isBlank()) {
+            null
+        } else {
+            DeviceSignedTokenVerifier.verifyCachedTrustSnapshot(
+                jws = signedJws,
+                issuerPublicJwk = pinnedJwk,
+                expectedKeyId = BuildConfig.OCDE_ISSUER_KEY_ID
+            )
+        }
+    }
 ) {
     suspend fun loadTrustSnapshot(
         merchantId: String,
@@ -220,7 +233,8 @@ class DeviceCommandReplayRepository(
     ): DurableReplayResult {
         return try {
             database.withTransaction {
-        if (envelope.merchantId != snapshot.merchantId ||
+        if (!validSnapshotProfile(snapshot) ||
+            envelope.merchantId != snapshot.merchantId ||
             envelope.storeId != snapshot.storeId ||
             envelope.sequenceNumber != metadata.sequenceNumber ||
             envelope.nonce != metadata.nonce ||
@@ -250,7 +264,16 @@ class DeviceCommandReplayRepository(
             storedTrust.expiresAtEpochSeconds != snapshot.expiresAtEpochSeconds ||
             storedTrust.signedJws.isBlank()
         ) return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
-        val trustReceipt = DeviceTrustReceipt(snapshot, storedTrust.receivedElapsedRealtimeMillis)
+
+        // Re-parse the exact durable JWS with the app-pinned issuer public key. Comparing the
+        // entire data object prevents a caller from pairing a valid trust version with altered
+        // roster entries, capabilities, serials or nested revocation statements.
+        val verifiedSnapshot = trustSnapshotVerifier(storedTrust.signedJws)
+            ?: return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
+        if (verifiedSnapshot != snapshot) {
+            return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
+        }
+        val trustReceipt = DeviceTrustReceipt(verifiedSnapshot, storedTrust.receivedElapsedRealtimeMillis)
         if (DeviceTrustPolicy.freshness(trustReceipt, nowElapsedRealtimeMillis) != DeviceTrustFreshness.FRESH) {
             return@withTransaction DurableReplayResult(DurableReplayDecision.STALE_TRUST)
         }
