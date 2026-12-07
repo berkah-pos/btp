@@ -74,7 +74,7 @@ class DeviceCommandReplayRepositoryTest {
         try {
             var database = openDatabase(context, name)
             try {
-                val repository = replayRepository(database, "trusted-command-snapshot" to trust)
+                val repository = DeviceCommandReplayRepository(database)
                 assertTrue(repository.persistOnlineTrustSnapshot(previous, "prior-jws", 50_000L))
                 val result = repository.acceptRelayedTrustSnapshot(
                     snapshot = incoming,
@@ -578,16 +578,6 @@ class DeviceCommandReplayRepositoryTest {
         try {
             val database = openDatabase(context, name)
             try {
-                val repository = replayRepository(database, "epoch-trust-jws" to trust, "replacement-trust-jws" to replacement)
-                assertTrue(repository.persistOnlineTrustSnapshot(trust, "epoch-trust-jws", 700_000L))
-                val afterClockRollback = repository.acceptIncomingCommand(
-                    envelope, metadata, trust, 699_999L, 1L
-                ) {
-                    applied.incrementAndGet()
-                    DurableCommandResult("MUST_NOT_RUN", "clock rollback")
-                }
-                assertEquals(DurableReplayDecision.STALE_TRUST, afterClockRollback.decision)
-
                 val replacement = trust.copy(
                     snapshotId = "snapshot-epoch-0002",
                     authorityEpoch = 8L,
@@ -601,6 +591,20 @@ class DeviceCommandReplayRepositoryTest {
                         replica.copy(authorityEpoch = 8L)
                     )
                 )
+                val repository = replayRepository(
+                    database,
+                    "epoch-trust-jws" to trust,
+                    "replacement-trust-jws" to replacement
+                )
+                assertTrue(repository.persistOnlineTrustSnapshot(trust, "epoch-trust-jws", 700_000L))
+                val afterClockRollback = repository.acceptIncomingCommand(
+                    envelope, metadata, trust, 699_999L, 1L
+                ) {
+                    applied.incrementAndGet()
+                    DurableCommandResult("MUST_NOT_RUN", "clock rollback")
+                }
+                assertEquals(DurableReplayDecision.STALE_TRUST, afterClockRollback.decision)
+
                 assertTrue(repository.persistOnlineTrustSnapshot(replacement, "replacement-trust-jws", 701_000L))
                 val oldEpoch = repository.acceptIncomingCommand(
                     envelope, metadata, replacement, 702_000L, 2L
