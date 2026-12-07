@@ -74,7 +74,7 @@ class DeviceCommandReplayRepositoryTest {
         try {
             var database = openDatabase(context, name)
             try {
-                val repository = DeviceCommandReplayRepository(database)
+                val repository = replayRepository(database, "trusted-command-snapshot" to trust)
                 assertTrue(repository.persistOnlineTrustSnapshot(previous, "prior-jws", 50_000L))
                 val result = repository.acceptRelayedTrustSnapshot(
                     snapshot = incoming,
@@ -180,7 +180,7 @@ class DeviceCommandReplayRepositoryTest {
         try {
             var database = openDatabase(context, name)
             try {
-                var repository = DeviceCommandReplayRepository(database)
+                var repository = replayRepository(database, "trusted-command-snapshot" to trust)
                 assertTrue(repository.persistOnlineTrustSnapshot(trust, "trusted-command-snapshot", 100_000L))
                 val first = repository.acceptIncomingCommand(
                     envelope = envelope,
@@ -268,7 +268,7 @@ class DeviceCommandReplayRepositoryTest {
         try {
             val database = openDatabase(context, name)
             try {
-                val repository = DeviceCommandReplayRepository(database)
+                val repository = replayRepository(database, "trusted-command-snapshot" to trust)
                 assertTrue(repository.persistOnlineTrustSnapshot(trust, "trusted-command-snapshot", 200_000L))
                 assertEquals(
                     DurableReplayDecision.ACCEPTED,
@@ -363,7 +363,7 @@ class DeviceCommandReplayRepositoryTest {
         try {
             val database = openDatabase(context, name)
             try {
-                val repository = DeviceCommandReplayRepository(database)
+                val repository = replayRepository(database, "message-id-trust-jws" to trust)
                 assertTrue(repository.persistOnlineTrustSnapshot(trust, "message-id-trust-jws", 500_000L))
                 val first = repository.acceptIncomingCommand(
                     firstEnvelope, firstMetadata, trust, 501_000L, 1L
@@ -440,7 +440,7 @@ class DeviceCommandReplayRepositoryTest {
         try {
             val database = openDatabase(context, name)
             try {
-                val repository = DeviceCommandReplayRepository(database)
+                val repository = replayRepository(database, "concurrent-trust-jws" to trust)
                 assertTrue(repository.persistOnlineTrustSnapshot(trust, "concurrent-trust-jws", 600_000L))
                 val outcomes = coroutineScope {
                     listOf(
@@ -507,7 +507,7 @@ class DeviceCommandReplayRepositoryTest {
         try {
             val database = openDatabase(context, name)
             try {
-                val repository = DeviceCommandReplayRepository(database)
+                val repository = replayRepository(database, "epoch-trust-jws" to trust, "replacement-trust-jws" to replacement)
                 assertTrue(repository.persistOnlineTrustSnapshot(trust, "epoch-trust-jws", 700_000L))
                 val afterClockRollback = repository.acceptIncomingCommand(
                     envelope, metadata, trust, 699_999L, 1L
@@ -563,7 +563,7 @@ class DeviceCommandReplayRepositoryTest {
         try {
             val database = openDatabase(context, name)
             try {
-                val repository = DeviceCommandReplayRepository(database)
+                val repository = replayRepository(database, "initial-retention-snapshot" to initialTrust, "later-retention-snapshot" to laterTrust)
                 assertTrue(repository.persistOnlineTrustSnapshot(initialTrust, "initial-retention-snapshot", 300_000L))
                 val firstEnvelope = DeviceCommandReplayEnvelope(
                     merchantId = initialTrust.merchantId,
@@ -692,6 +692,16 @@ class DeviceCommandReplayRepositoryTest {
         sequenceNumber = sequence,
         nonce = nonce,
         expiresAtEpochSeconds = expiresAt
+    )
+
+    private fun replayRepository(
+        database: BerkahPosDatabase,
+        vararg verifiedSnapshots: Pair<String, DeviceTrustSnapshot>
+    ) = DeviceCommandReplayRepository(
+        database = database,
+        trustSnapshotVerifier = { signedJws ->
+            verifiedSnapshots.singleOrNull { it.first == signedJws }?.second
+        }
     )
 
     private fun openDatabase(context: Context, name: String): BerkahPosDatabase =
