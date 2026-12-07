@@ -287,7 +287,9 @@ class DeviceCommandReplayRepository(
         val existingMessageId = dao.findByMessageId(metadata.messageId)
         if (existingMessageId != null) {
             val exactRetry =
-                existingMessageId.requestSha256.equals(metadata.requestSha256, ignoreCase = true) &&
+                existingMessageId.merchantId == envelope.merchantId &&
+                    existingMessageId.storeId == envelope.storeId &&
+                    existingMessageId.requestSha256.equals(metadata.requestSha256, ignoreCase = true) &&
                     existingMessageId.idempotencyKey == metadata.idempotencyKey &&
                     existingMessageId.senderDeviceId == metadata.senderDeviceId &&
                     existingMessageId.senderInstallationId == metadata.senderInstallationId &&
@@ -297,7 +299,8 @@ class DeviceCommandReplayRepository(
                     existingMessageId.authorityEpoch == envelope.authorityEpoch &&
                     existingMessageId.sequenceNumber == envelope.sequenceNumber &&
                     existingMessageId.nonce == metadata.nonce &&
-                    existingMessageId.messageType == metadata.messageType
+                    existingMessageId.messageType == metadata.messageType &&
+                    existingMessageId.expiresAtEpochSeconds == metadata.expiresAtEpochSeconds
             return@withTransaction if (exactRetry) {
                 DurableReplayResult(
                     DurableReplayDecision.DUPLICATE,
@@ -382,11 +385,20 @@ class DeviceCommandReplayRepository(
             // Resolve the conflict only after rollback, using the durable row that won the race.
             val existing = dao.findByMessageId(metadata.messageId)
             if (existing != null &&
+                existing.merchantId == envelope.merchantId &&
+                existing.storeId == envelope.storeId &&
                 existing.requestSha256.equals(metadata.requestSha256, ignoreCase = true) &&
                 existing.idempotencyKey == metadata.idempotencyKey &&
                 existing.senderDeviceId == metadata.senderDeviceId &&
+                existing.senderInstallationId == metadata.senderInstallationId &&
+                existing.senderKeyFingerprint == metadata.senderKeyFingerprint &&
+                existing.senderCredentialSerial == metadata.senderCredentialSerial &&
+                existing.recipientDeviceId == metadata.recipientDeviceId &&
+                existing.authorityEpoch == envelope.authorityEpoch &&
                 existing.sequenceNumber == metadata.sequenceNumber &&
-                existing.nonce == metadata.nonce
+                existing.nonce == metadata.nonce &&
+                existing.messageType == metadata.messageType &&
+                existing.expiresAtEpochSeconds == metadata.expiresAtEpochSeconds
             ) {
                 DurableReplayResult(
                     DurableReplayDecision.DUPLICATE,
