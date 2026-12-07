@@ -90,7 +90,8 @@ class DeviceLanMutualTlsTest {
                 serverTask.get(SOCKET_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
             }.getOrElse { failure -> "SERVER_FAILURE: " + failure.javaClass.simpleName + ": " + failure.message }
             assertEquals(
-                "Client-side mTLS diagnostic: ${clientFailure?.javaClass?.simpleName}: ${clientFailure?.message}",
+                "Client-side mTLS diagnostic: ${clientFailure?.javaClass?.simpleName}: ${clientFailure?.message}; " +
+                    "server-side result: $serverResult",
                 null,
                 clientFailure
             )
