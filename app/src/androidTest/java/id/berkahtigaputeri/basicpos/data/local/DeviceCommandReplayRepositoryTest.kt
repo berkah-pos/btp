@@ -331,6 +331,77 @@ class DeviceCommandReplayRepositoryTest {
     }
 
     @Test
+    fun reusedIdempotencyKeyWithChangedEnvelopeAndSamePayloadIsConflict() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = testDatabaseName()
+        val trust = snapshot("snapshot-idempotency-envelope-0001", requester = authority)
+        val firstEnvelope = DeviceCommandReplayEnvelope(
+            merchantId = trust.merchantId,
+            storeId = trust.storeId,
+            senderDeviceId = replica.deviceId,
+            senderInstallationId = replica.installationId,
+            authorityEpoch = trust.authorityEpoch,
+            sequenceNumber = 1L,
+            nonce = "abcdefghijklmnopqrstuv",
+            expiresAtEpochSeconds = now + 90L
+        )
+        val firstMetadata = DurableMessageEnvelope(
+            messageId = "idempotency-envelope-message-0001",
+            idempotencyKey = "idempotency-envelope-key-0001",
+            requestSha256 = sha256("same-typed-command-payload"),
+            messageType = "COMMIT_STOCK",
+            senderDeviceId = replica.deviceId,
+            senderInstallationId = replica.installationId,
+            senderKeyFingerprint = replica.keyFingerprint,
+            senderCredentialSerial = replica.credentialSerial!!,
+            recipientDeviceId = authority.deviceId,
+            sequenceNumber = 1L,
+            nonce = firstEnvelope.nonce,
+            expiresAtEpochSeconds = firstEnvelope.expiresAtEpochSeconds
+        )
+        val applied = AtomicInteger(0)
+        try {
+            val database = openDatabase(context, name)
+            try {
+                val repository = replayRepository(database, "idempotency-envelope-trust-jws" to trust)
+                assertTrue(repository.persistOnlineTrustSnapshot(
+                    trust, "idempotency-envelope-trust-jws", 900_000L
+                ))
+                val first = repository.acceptIncomingCommand(
+                    firstEnvelope, firstMetadata, trust, 901_000L, 1L
+                ) {
+                    applied.incrementAndGet()
+                    DurableCommandResult("COMMITTED", "original")
+                }
+                assertEquals(DurableReplayDecision.ACCEPTED, first.decision)
+
+                val changedEnvelope = firstEnvelope.copy(
+                    sequenceNumber = 2L,
+                    nonce = "bcdefghijklmnopqrstuvw"
+                )
+                val changedMetadata = firstMetadata.copy(
+                    messageId = "idempotency-envelope-message-0002",
+                    sequenceNumber = 2L,
+                    nonce = changedEnvelope.nonce
+                )
+                val replay = repository.acceptIncomingCommand(
+                    changedEnvelope, changedMetadata, trust, 902_000L, 2L
+                ) {
+                    applied.incrementAndGet()
+                    DurableCommandResult("MUST_NOT_RUN", "rebound envelope")
+                }
+                assertEquals(DurableReplayDecision.IDEMPOTENCY_CONFLICT, replay.decision)
+                assertEquals(1, applied.get())
+                assertEquals(1L, database.deviceCommandDao().countInboxRows())
+            } finally {
+                database.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun reusedMessageIdWithAlteredPayloadIsRejectedBeforeApplying() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = testDatabaseName()
