@@ -6,6 +6,9 @@ import id.berkahtigaputeri.basicpos.data.backup.PosBackupService
 import id.berkahtigaputeri.basicpos.data.demo.DemoDataSeeder
 import id.berkahtigaputeri.basicpos.data.demo.DemoModeController
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
+import id.berkahtigaputeri.basicpos.data.multiterminal.DeviceCommandReplayRepository
+import id.berkahtigaputeri.basicpos.data.multiterminal.DeviceEnrollmentManager
+import id.berkahtigaputeri.basicpos.data.multiterminal.LocalRevocationLanCoordinator
 import id.berkahtigaputeri.basicpos.data.preferences.AppearancePreferencesRepository
 import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
@@ -25,6 +28,15 @@ open class BerkahPosApplication : Application() {
     lateinit var appearancePreferences: AppearancePreferencesRepository
         private set
 
+    lateinit var deviceCommandReplayRepository: DeviceCommandReplayRepository
+        private set
+
+    lateinit var deviceEnrollmentManager: DeviceEnrollmentManager
+        private set
+
+    lateinit var localRevocationLanCoordinator: LocalRevocationLanCoordinator
+        private set
+
     override fun onCreate() {
         super.onCreate()
         appearancePreferences = AppearancePreferencesRepository(applicationContext)
@@ -39,9 +51,21 @@ open class BerkahPosApplication : Application() {
                 BerkahPosDatabase.MIGRATION_2_3,
                 BerkahPosDatabase.MIGRATION_3_4,
                 BerkahPosDatabase.MIGRATION_4_5,
-                BerkahPosDatabase.MIGRATION_5_6
+                BerkahPosDatabase.MIGRATION_5_6,
+                BerkahPosDatabase.MIGRATION_6_7
             )
             .build()
+
+        deviceCommandReplayRepository = DeviceCommandReplayRepository(database)
+        deviceEnrollmentManager = DeviceEnrollmentManager(
+            context = applicationContext,
+            replayRepository = deviceCommandReplayRepository
+        )
+        localRevocationLanCoordinator = LocalRevocationLanCoordinator(
+            context = applicationContext,
+            enrollmentManager = deviceEnrollmentManager,
+            replayRepository = deviceCommandReplayRepository
+        )
 
         // The demo database has a distinct filename, independent Room instance, preferences,
         // repository and backup service. Switching modes cannot mix demo and merchant records.
@@ -55,7 +79,8 @@ open class BerkahPosApplication : Application() {
                 BerkahPosDatabase.MIGRATION_2_3,
                 BerkahPosDatabase.MIGRATION_3_4,
                 BerkahPosDatabase.MIGRATION_4_5,
-                BerkahPosDatabase.MIGRATION_5_6
+                BerkahPosDatabase.MIGRATION_5_6,
+                BerkahPosDatabase.MIGRATION_6_7
             )
             .build()
 

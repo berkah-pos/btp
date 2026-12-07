@@ -12,6 +12,7 @@ import org.junit.runner.RunWith
 import java.security.KeyFactory
 import java.security.KeyStore
 import java.security.PrivateKey
+import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.util.UUID
 
@@ -74,6 +75,36 @@ class AndroidKeystoreDeviceKeyStoreTest {
         } finally {
             runCatching { deviceKeyStore.delete(firstAlias) }
             runCatching { deviceKeyStore.delete(secondAlias) }
+        }
+    }
+
+    @Test
+    fun generatedKeySupportsRawEcdsaDigestRequiredByMutualTls() {
+        val alias = testAlias()
+        try {
+            deviceKeyStore.create(alias)
+            val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val privateKey = keyStore.getKey(alias, null) as PrivateKey
+            val publicKey = keyStore.getCertificate(alias).publicKey
+            val digest = ByteArray(32) { index -> (index + 1).toByte() }
+
+            val signature = Signature.getInstance("NONEwithECDSA").run {
+                initSign(privateKey)
+                update(digest)
+                sign()
+            }
+            val verified = Signature.getInstance("NONEwithECDSA").run {
+                initVerify(publicKey)
+                update(digest)
+                verify(signature)
+            }
+
+            assertTrue(
+                "The non-exportable P-256 key must authorize raw pre-hashed ECDSA for TLS.",
+                verified
+            )
+        } finally {
+            runCatching { deviceKeyStore.delete(alias) }
         }
     }
 

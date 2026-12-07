@@ -268,6 +268,15 @@ class AndroidKeystoreDeviceKeyStore {
         return false
     }
 
+    /**
+     * Application proof signatures use SHA256withECDSA. Android's TLS provider
+     * also invokes NONEwithECDSA with the already-computed CertificateVerify
+     * digest, so both operations must be authorized by the Keystore key.
+     *
+     * The P-256 private key remains non-exportable. Existing enrolled aliases
+     * are never replaced here; a legacy key without DIGEST_NONE must be
+     * upgraded through the normal Owner-approved rotation flow.
+     */
     private fun generateKeyPair(keyAlias: String, strongBox: Boolean) {
         val generator = KeyPairGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_EC,
@@ -278,7 +287,7 @@ class AndroidKeystoreDeviceKeyStore {
             KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
         )
             .setAlgorithmParameterSpec(ECGenParameterSpec(EC_CURVE))
-            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_NONE)
             .setUserAuthenticationRequired(false)
 
         if (strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

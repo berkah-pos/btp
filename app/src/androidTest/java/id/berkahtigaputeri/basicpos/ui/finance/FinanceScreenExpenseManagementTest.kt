@@ -2,6 +2,7 @@ package id.berkahtigaputeri.basicpos.ui.finance
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -58,10 +59,18 @@ class FinanceScreenExpenseManagementTest {
         composeRule.waitForIdle()
     }
 
+    private fun scrollToExpenseNode(testTag: String) {
+        composeRule.onNodeWithTag("finance.screen.list")
+            .performScrollToNode(hasTestTag(testTag))
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag(testTag).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(testTag).assertIsDisplayed()
+    }
+
     @Test
     fun expenseCanBeCreatedEditedAndSoftDeletedFromTheComposeFlow() {
-        composeRule.onNodeWithTag("finance.screen.list")
-            .performScrollToNode(hasTestTag("finance.expense.add"))
+        scrollToExpenseNode("finance.expense.add")
         composeRule.onNodeWithTag("finance.expense.add").performClick()
         composeRule.onNodeWithTag("finance.expense.category").performClick()
         composeRule.onNodeWithTag("finance.expense.category.SEWA").performClick()
@@ -104,8 +113,7 @@ class FinanceScreenExpenseManagementTest {
 
     @Test
     fun expenseFormRejectsZeroAmountAndKeepsEditorOpen() {
-        composeRule.onNodeWithTag("finance.screen.list")
-            .performScrollToNode(hasTestTag("finance.expense.add"))
+        scrollToExpenseNode("finance.expense.add")
         composeRule.onNodeWithTag("finance.expense.add").performClick()
         composeRule.onNodeWithTag("finance.expense.category").performClick()
         composeRule.onNodeWithTag("finance.expense.category.LISTRIK_AIR").performClick()

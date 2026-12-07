@@ -24,7 +24,7 @@ import java.security.spec.ECPublicKeySpec
  * This is not X.509 or TLS client authentication; it is a scoped ES256 JWS protocol.
  */
 internal object DeviceSignedTokenVerifier : DeviceCredentialVerifier {
-    private const val MAX_TOKEN_LENGTH = 64 * 1024
+    private const val MAX_TOKEN_LENGTH = 256 * 1024
     private val serialPattern = Regex("[A-Za-z0-9_-]{32,64}")
     private val opaqueIdPattern = Regex("[A-Za-z0-9_-]{8,128}")
 
@@ -160,53 +160,100 @@ internal object DeviceSignedTokenVerifier : DeviceCredentialVerifier {
         expectedKeyId: String
     ): DeviceTrustSnapshot? = runCatching {
         val claims = verifiedClaims(jws, issuerPublicJwk, expectedKeyId, "ocde-trust-snapshot+jwt")
-        val entriesJson = claims.getJSONArray("devices")
-        require(entriesJson.length() <= 128)
+        requireExactKeys(claims, setOf(
+            "iss", "aud", "sub", "jti", "merchant_id", "store_id",
+            "requester_installation_id", "challenge_id", "challenge_nonce_sha256",
+            "authority_device_id", "authority_epoch", "trust_version", "protocol_version",
+            "iat", "nbf", "exp", "devices"
+        ))
+        val snapshotId = requiredString(claims, "jti", 36, 36)
+        require(Regex("[a-f0-9-]{36}").matches(snapshotId))
+        require(requiredString(claims, "iss", 1, 128) == DeviceTrustPolicy.EXPECTED_ISSUER)
+        require(requiredString(claims, "aud", 1, 64) == DeviceTrustPolicy.SNAPSHOT_AUDIENCE)
+        val issuer = requiredString(claims, "iss", 1, 128)
+        val audience = requiredString(claims, "aud", 1, 64)
+        val merchantId = requiredString(claims, "merchant_id", 8, 128)
+        val storeId = requiredString(claims, "store_id", 8, 128)
+        val requesterDeviceId = requiredString(claims, "sub", 8, 128)
+        val requesterInstallationId = requiredString(claims, "requester_installation_id", 8, 128)
+        val challengeId = requiredString(claims, "challenge_id", 8, 128)
+        val challengeNonceHash = requiredString(claims, "challenge_nonce_sha256", 43, 43)
+        require(Regex("[A-Za-z0-9_-]{43}").matches(challengeNonceHash))
+        val devices = claims.opt("devices") as? org.json.JSONArray
+            ?: throw IllegalArgumentException("Trust devices must be an array.")
+        require(devices.length() <= 128)
         val entries = buildList {
-            for (index in 0 until entriesJson.length()) {
-                val item = entriesJson.getJSONObject(index)
+            for (index in 0 until devices.length()) {
+                val item = devices.opt(index) as? JSONObject
+                    ?: throw IllegalArgumentException("Trust device entry must be an object.")
+                requireExactKeys(item, setOf(
+                    "device_id", "installation_id", "status", "device_role", "authority_epoch",
+                    "device_key_sha256", "credential_serial", "credential_version",
+                    "revocation_reason_code", "revocation_version",
+                    "revocation_effective_at_epoch_seconds"
+                ))
+                val serial = if (item.isNull("credential_serial")) null
+                    else requiredString(item, "credential_serial", 32, 64)
+                val reasonCode = if (item.isNull("revocation_reason_code")) null
+                    else requiredString(item, "revocation_reason_code", 1, 64)
+                val revocationVersion = if (item.isNull("revocation_version")) null
+                    else requiredLong(item, "revocation_version")
+                val effectiveAt = if (item.isNull("revocation_effective_at_epoch_seconds")) null
+                    else requiredLong(item, "revocation_effective_at_epoch_seconds")
                 add(
                     DeviceTrustEntry(
-                        deviceId = item.getString("device_id"),
-                        installationId = item.getString("installation_id"),
-                        status = item.getString("status"),
-                        role = item.getString("device_role"),
-                        authorityEpoch = item.getLong("authority_epoch"),
-                        keyFingerprint = item.getString("device_key_sha256"),
-                        credentialSerial = if (item.isNull("credential_serial")) null else item.getString("credential_serial"),
-                        credentialVersion = item.getLong("credential_version")
+                        deviceId = requiredString(item, "device_id", 8, 128),
+                        installationId = requiredString(item, "installation_id", 8, 128),
+                        status = requiredString(item, "status", 1, 16),
+                        role = requiredString(item, "device_role", 1, 32),
+                        authorityEpoch = requiredLong(item, "authority_epoch"),
+                        keyFingerprint = requiredString(item, "device_key_sha256", 64, 64),
+                        credentialSerial = serial,
+                        credentialVersion = requiredLong(item, "credential_version"),
+                        revocationReasonCode = reasonCode,
+                        revocationVersion = revocationVersion,
+                        revocationEffectiveAtEpochSeconds = effectiveAt
                     )
                 )
             }
         }
+        val issuedAt = requiredLong(claims, "iat")
+        val notBefore = requiredLong(claims, "nbf")
+        val expiresAt = requiredLong(claims, "exp")
+        val authorityEpoch = requiredLong(claims, "authority_epoch")
+        val trustVersion = requiredLong(claims, "trust_version")
+        require(requiredLong(claims, "protocol_version") == 1L)
         val snapshot = DeviceTrustSnapshot(
-            issuer = claims.getString("iss"),
-            audience = claims.getString("aud"),
-            merchantId = claims.getString("merchant_id"),
-            storeId = claims.getString("store_id"),
-            requesterDeviceId = claims.getString("sub"),
-            requesterInstallationId = claims.getString("requester_installation_id"),
-            challengeId = claims.getString("challenge_id"),
-            challengeNonceSha256 = claims.getString("challenge_nonce_sha256"),
-            authorityDeviceId = if (claims.isNull("authority_device_id")) null else claims.getString("authority_device_id"),
-            authorityEpoch = claims.getLong("authority_epoch"),
-            trustVersion = claims.getLong("trust_version"),
-            issuedAtEpochSeconds = claims.getLong("iat"),
-            notBeforeEpochSeconds = claims.getLong("nbf"),
-            expiresAtEpochSeconds = claims.getLong("exp"),
-            entries = entries
+            issuer = issuer,
+            audience = audience,
+            merchantId = merchantId,
+            storeId = storeId,
+            requesterDeviceId = requesterDeviceId,
+            requesterInstallationId = requesterInstallationId,
+            challengeId = challengeId,
+            challengeNonceSha256 = challengeNonceHash,
+            authorityDeviceId = if (claims.isNull("authority_device_id")) null
+                else requiredString(claims, "authority_device_id", 8, 128),
+            authorityEpoch = authorityEpoch,
+            trustVersion = trustVersion,
+            issuedAtEpochSeconds = issuedAt,
+            notBeforeEpochSeconds = notBefore,
+            expiresAtEpochSeconds = expiresAt,
+            entries = entries,
+            snapshotId = snapshotId
         )
-        require(claims.getString("aud") == DeviceTrustPolicy.SNAPSHOT_AUDIENCE)
-        require(claims.getInt("protocol_version") == 1)
+        require(issuedAt >= 1L && notBefore >= 1L && expiresAt > issuedAt)
+        require(expiresAt - issuedAt <= DeviceTrustPolicy.MAX_SNAPSHOT_LIFETIME_SECONDS)
+        require(notBefore in (issuedAt - 30)..(issuedAt + 30))
         require(DeviceTrustPolicy.validateOnlineSnapshot(
             snapshot = snapshot,
-            expectedMerchantId = snapshot.merchantId,
-            expectedStoreId = snapshot.storeId,
-            expectedDeviceId = snapshot.requesterDeviceId,
-            expectedInstallationId = snapshot.requesterInstallationId,
-            expectedChallengeId = snapshot.challengeId,
-            expectedNonceSha256 = snapshot.challengeNonceSha256,
-            challengeIssuedAtEpochMillis = snapshot.issuedAtEpochSeconds * 1000
+            expectedMerchantId = merchantId,
+            expectedStoreId = storeId,
+            expectedDeviceId = requesterDeviceId,
+            expectedInstallationId = requesterInstallationId,
+            expectedChallengeId = challengeId,
+            expectedNonceSha256 = challengeNonceHash,
+            challengeIssuedAtEpochMillis = issuedAt * 1000
         ))
         snapshot
     }.getOrNull()
