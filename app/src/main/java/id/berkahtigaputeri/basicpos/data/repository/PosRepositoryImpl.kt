@@ -14,6 +14,9 @@ import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity
+import id.berkahtigaputeri.basicpos.data.multiterminal.LocalTransportIdentity
+import id.berkahtigaputeri.basicpos.domain.multiterminal.StockMovementType
 import id.berkahtigaputeri.basicpos.domain.model.InventoryCostingCalculator
 import id.berkahtigaputeri.basicpos.domain.model.PurchaseRequest
 import id.berkahtigaputeri.basicpos.domain.model.PurchaseRecord
@@ -69,7 +72,8 @@ import java.util.TimeZone
 class PosRepositoryImpl(
     private val database: BerkahPosDatabase,
     private val nowProvider: () -> Long = { System.currentTimeMillis() },
-    private val timeZoneProvider: () -> TimeZone = { TimeZone.getDefault() }
+    private val timeZoneProvider: () -> TimeZone = { TimeZone.getDefault() },
+    private val localTransportIdentityProvider: suspend () -> LocalTransportIdentity? = { null }
 ) : PosRepository {
     private val dao = database.posDao()
 
@@ -389,6 +393,7 @@ class PosRepositoryImpl(
             }
             val entity = ProductEntity(
                 id = existing?.id ?: 0L,
+                syncId = existing?.syncId ?: UUID.randomUUID().toString(),
                 name = product.name.trim(),
                 sku = product.sku?.trim()?.takeIf(String::isNotEmpty),
                 barcode = product.barcode?.trim()?.takeIf(String::isNotEmpty),
@@ -400,6 +405,14 @@ class PosRepositoryImpl(
             )
             val savedId = dao.upsertProductWithUniqueIdentifiers(entity)
             if (existing == null && product.stockQuantity > 0L) {
+                appendInventoryMovement(
+                    product = dao.getProductById(savedId)
+                        ?: throw IllegalStateException("Produk baru tidak ditemukan setelah disimpan."),
+                    movementType = StockMovementType.OPENING_BALANCE,
+                    quantityDelta = product.stockQuantity,
+                    resultingStockQuantity = product.stockQuantity,
+                    occurredAtEpochMillis = timestamp
+                )
                 dao.insertInventoryAdjustment(
                     InventoryAdjustmentEntity(
                         productId = savedId,
@@ -575,6 +588,13 @@ class PosRepositoryImpl(
                 check(dao.updateProductInventory(product.id, nextQuantity, nextValue) == 1) {
                     "Stok ${product.name} berubah. Silakan ulangi checkout."
                 }
+                appendInventoryMovement(
+                    product = product,
+                    movementType = StockMovementType.SALE,
+                    quantityDelta = Math.negateExact(quantity),
+                    resultingStockQuantity = nextQuantity,
+                    occurredAtEpochMillis = now
+                )
                 TransactionItemEntity(
                     transactionId = 0L,
                     productId = product.id,
@@ -714,6 +734,13 @@ class PosRepositoryImpl(
                 check(dao.updateProductInventory(product.id, nextQuantity, nextValue) == 1) {
                     "Stok ${product.name} berubah saat pembelian diproses."
                 }
+                appendInventoryMovement(
+                    product = product,
+                    movementType = StockMovementType.PURCHASE_RECEIPT,
+                    quantityDelta = line.quantity,
+                    resultingStockQuantity = nextQuantity,
+                    occurredAtEpochMillis = now
+                )
                 InventoryPurchaseItemEntity(
                     purchaseId = purchaseId,
                     productId = product.id,
@@ -761,6 +788,13 @@ class PosRepositoryImpl(
             check(dao.reduceInventoryForLoss(product.id, request.quantity, nextValue) == 1) {
                 "Stok berubah saat kehilangan persediaan diproses."
             }
+            appendInventoryMovement(
+                product = product,
+                movementType = StockMovementType.LOSS,
+                quantityDelta = Math.negateExact(request.quantity),
+                resultingStockQuantity = nextQuantity,
+                occurredAtEpochMillis = nowProvider()
+            )
             dao.insertInventoryAdjustment(
                 InventoryAdjustmentEntity(
                     productId = product.id,
@@ -950,6 +984,13 @@ class PosRepositoryImpl(
                     check(dao.updateProductInventory(product.id, nextStock, nextValue) == 1) {
                         "Stok berubah saat retur diproses."
                     }
+                    appendInventoryMovement(
+                        product = product,
+                        movementType = StockMovementType.RETURN_RESTOCK,
+                        quantityDelta = input.quantity,
+                        resultingStockQuantity = nextStock,
+                        occurredAtEpochMillis = nowProvider()
+                    )
                     costTotal = Math.addExact(costTotal, restoredValue)
                 }
 
@@ -1091,6 +1132,43 @@ class PosRepositoryImpl(
     private fun createTransactionNumber(epochMillis: Long): String {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date(epochMillis))
         return "BTP-$stamp-${UUID.randomUUID().toString().take(8).uppercase(Locale.ROOT)}"
+    }
+
+    /**
+     * The local stock balance update and ledger append are always part of the caller's
+     * Room transaction. Missing enrollment metadata does not disable the local POS;
+     * those events remain local until the installation is enrolled and synchronized.
+     */
+    private suspend fun appendInventoryMovement(
+        product: ProductEntity,
+        movementType: StockMovementType,
+        quantityDelta: Long,
+        resultingStockQuantity: Long,
+        occurredAtEpochMillis: Long
+    ) {
+        require(quantityDelta != 0L && resultingStockQuantity >= 0L)
+        val identity = runCatching { localTransportIdentityProvider() }.getOrNull()
+        val eventId = UUID.randomUUID().toString()
+        database.inventoryLedgerDao().append(
+            InventoryLedgerEventEntity(
+                eventId = eventId,
+                merchantId = identity?.merchantId,
+                storeId = identity?.storeId,
+                productSyncId = product.syncId,
+                productNameSnapshot = product.name,
+                skuSnapshot = product.sku,
+                movementType = movementType.name,
+                quantityDelta = quantityDelta,
+                resultingStockQuantity = resultingStockQuantity,
+                originatingDeviceId = identity?.deviceId,
+                authorityDeviceId = identity?.trustSnapshot?.authorityDeviceId,
+                authorityEpoch = identity?.trustSnapshot?.authorityEpoch,
+                authoritySequence = null,
+                idempotencyKey = "inventory-event:$eventId",
+                occurredAtEpochMillis = occurredAtEpochMillis,
+                recordedAtEpochMillis = nowProvider()
+            )
+        )
     }
 
     companion object {
