@@ -79,6 +79,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
@@ -137,6 +138,40 @@ class PosRepositoryImpl(
     override suspend fun findProductByBarcode(barcode: String): Product? =
         barcode.trim().takeIf(String::isNotEmpty)
             ?.let { dao.getProductByBarcode(it)?.let(::toDomain) }
+
+    override fun observePendingProductCatalogChanges(): Flow<List<ProductCatalogChangeRequest>> =
+        flow { emit(safeLocalTransportIdentity()) }.flatMapLatest { identity ->
+            if (
+                identity?.role == TerminalRole.INVENTORY_AUTHORITY.name &&
+                identity.deviceId == identity.trustSnapshot.authorityDeviceId
+            ) {
+                productCatalogChangeRepository?.observePendingRequests(identity) ?: flowOf(emptyList())
+            } else {
+                flowOf(emptyList())
+            }
+        }
+
+    override suspend fun approveProductCatalogChange(requestId: String) {
+        val identity = safeLocalTransportIdentity()
+            ?: throw SecurityException("INVENTORY_AUTHORITY_IDENTITY_REQUIRED")
+        val repository = productCatalogChangeRepository
+            ?: throw IllegalStateException("CATALOG_CHANGE_REPOSITORY_UNAVAILABLE")
+        val decision = repository.approve(identity, requestId)
+        check(decision == CatalogChangeReviewDecision.APPROVED) {
+            "CATALOG_CHANGE_APPROVAL_${decision.name}"
+        }
+    }
+
+    override suspend fun rejectProductCatalogChange(requestId: String) {
+        val identity = safeLocalTransportIdentity()
+            ?: throw SecurityException("INVENTORY_AUTHORITY_IDENTITY_REQUIRED")
+        val repository = productCatalogChangeRepository
+            ?: throw IllegalStateException("CATALOG_CHANGE_REPOSITORY_UNAVAILABLE")
+        val decision = repository.reject(identity, requestId)
+        check(decision == CatalogChangeReviewDecision.REJECTED) {
+            "CATALOG_CHANGE_REJECTION_${decision.name}"
+        }
+    }
 
     override fun observeCategories(): Flow<List<Category>> =
         dao.observeCategories().map { rows ->
