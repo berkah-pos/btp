@@ -191,6 +191,19 @@ interface InventoryAuthoritySyncDao {
           AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch
         ORDER BY productSyncId ASC
     """)
+    fun observeReplicaStockProjections(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long
+    ): Flow<List<InventoryReplicaStockProjectionEntity>>
+
+    @Query("""
+        SELECT * FROM inventory_replica_stock_projections
+        WHERE merchantId = :merchantId AND storeId = :storeId
+          AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch
+        ORDER BY productSyncId ASC
+    """)
     suspend fun allReplicaStockProjections(
         merchantId: String,
         storeId: String,

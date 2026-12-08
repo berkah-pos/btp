@@ -289,6 +289,13 @@ private fun ProductCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            product.authorityStockQuantity?.let { authorityQuantity ->
+                Text(
+                    text = "Stok otoritas: $authorityQuantity unit · urutan ${product.authorityStockSequence ?: "—"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             product.barcode?.let { value ->
                 Text(
                     text = "Barcode: $value",

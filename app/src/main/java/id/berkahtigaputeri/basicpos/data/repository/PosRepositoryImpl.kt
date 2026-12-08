@@ -100,7 +100,33 @@ class PosRepositoryImpl(
     private val dao = database.posDao()
 
     override fun observeProducts(query: String): Flow<List<Product>> =
-        dao.observeProducts(query.trim()).map { rows -> rows.map(::toDomain) }
+        kotlinx.coroutines.flow.flow { emit(safeLocalTransportIdentity()) }.flatMapLatest { identity ->
+            val products = dao.observeProducts(query.trim())
+            val authorityId = identity?.trustSnapshot?.authorityDeviceId
+            if (identity?.role == TerminalRole.POS_REPLICA.name && !authorityId.isNullOrBlank()) {
+                combine(
+                    products,
+                    inventoryAuthoritySyncRepository.observeReplicaStockProjections(
+                        identity.merchantId,
+                        identity.storeId,
+                        authorityId,
+                        identity.trustSnapshot.authorityEpoch
+                    )
+                ) { rows, projections ->
+                    val bySyncId = projections.associateBy { it.productSyncId }
+                    rows.map { row ->
+                        val projection = bySyncId[row.syncId]
+                        toDomain(row).copy(
+                            authorityStockQuantity = projection?.stockQuantity,
+                            authorityStockSequence = projection?.lastAuthoritySequence,
+                            authorityStockAtEpochMillis = projection?.authorityRecordedAtEpochMillis
+                        )
+                    }
+                }
+            } else {
+                products.map { rows -> rows.map(::toDomain) }
+            }
+        }
 
     override suspend fun findProductByBarcode(barcode: String): Product? =
         barcode.trim().takeIf(String::isNotEmpty)

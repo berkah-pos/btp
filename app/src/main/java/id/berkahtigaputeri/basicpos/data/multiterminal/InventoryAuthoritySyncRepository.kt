@@ -481,6 +481,14 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         )
     }
 
+    fun observeReplicaStockProjections(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long
+    ): kotlinx.coroutines.flow.Flow<List<id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity>> =
+        syncDao.observeReplicaStockProjections(merchantId, storeId, authorityDeviceId, authorityEpoch)
+
     suspend fun replicaStockProjections(
         merchantId: String,
         storeId: String,

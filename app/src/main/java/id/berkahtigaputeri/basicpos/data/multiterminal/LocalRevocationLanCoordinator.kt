@@ -1031,7 +1031,11 @@ class LocalRevocationLanCoordinator(
                     expectedAuthorityEpoch = identity.trustSnapshot.authorityEpoch,
                     nowEpochMillis = System.currentTimeMillis()
                 )
-                if (result.decision == InventoryCatchUpDecision.GAP) {
+                if (result.decision in setOf(
+                        InventoryCatchUpDecision.GAP,
+                        InventoryCatchUpDecision.UNKNOWN_PRODUCT
+                    )
+                ) {
                     snapshotRequired = true
                     return@withTrustedAuthoritySocket
                 }
