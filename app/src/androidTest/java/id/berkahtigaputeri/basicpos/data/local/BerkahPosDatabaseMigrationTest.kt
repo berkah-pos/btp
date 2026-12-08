@@ -42,7 +42,7 @@ class BerkahPosDatabaseMigrationTest {
         try {
             val migrated = room.openHelper.writableDatabase
 
-            assertEquals(11, migrated.version)
+            assertEquals(12, migrated.version)
             assertTrue("Room v7 must create the durable trust snapshot table.", tableExists(migrated, "device_trust_snapshots"))
             assertTrue("Room v7 must create the durable command sequence table.", tableExists(migrated, "device_command_sequences"))
             assertTrue("Room v7 must create the durable command inbox table.", tableExists(migrated, "device_command_inbox"))
@@ -54,6 +54,22 @@ class BerkahPosDatabaseMigrationTest {
             assertTrue("Room v11 must create authority stock reservations.", tableExists(migrated, "stock_reservations"))
             assertTrue("Room v11 must create reservation line items.", tableExists(migrated, "stock_reservation_items"))
             assertTrue("Room v11 must create the replica reservation command queue.", tableExists(migrated, "stock_reservation_commands"))
+            assertTrue("Room v12 must create replica stock projections.", tableExists(migrated, "inventory_replica_stock_projections"))
+            assertTrue(
+                "Room v12 projection must retain its authority scope and sequence.",
+                setOf("merchantId", "storeId", "authorityDeviceId", "authorityEpoch", "productSyncId", "lastAuthoritySequence")
+                    .all { it in tableColumns(migrated, "inventory_replica_stock_projections") }
+            )
+            assertTrue(
+                "Room v12 projection must index product sync identity.",
+                "index_inventory_replica_stock_projections_productSyncId" in
+                    indexNames(migrated, "inventory_replica_stock_projections")
+            )
+            assertTrue(
+                "Room v12 projection must index its scoped authority sequence.",
+                "index_inventory_replica_stock_projections_merchantId_storeId_authorityDeviceId_authorityEpoch_lastAuthoritySequence" in
+                    indexNames(migrated, "inventory_replica_stock_projections")
+            )
             assertTrue(
                 "Room v11 client queue must pin the original sender device and installation.",
                 setOf("senderDeviceId", "senderInstallationId").all {
@@ -598,6 +614,8 @@ class BerkahPosDatabaseMigrationTest {
                 BerkahPosDatabase.MIGRATION_7_8,
                 BerkahPosDatabase.MIGRATION_8_9,
                 BerkahPosDatabase.MIGRATION_9_10,
+                BerkahPosDatabase.MIGRATION_10_11,
+                BerkahPosDatabase.MIGRATION_11_12,
             )
             .allowMainThreadQueries()
             .build()
