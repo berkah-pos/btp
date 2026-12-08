@@ -24,6 +24,9 @@ interface InventoryLedgerDao {
     @Query("SELECT * FROM inventory_ledger_events ORDER BY recordedAtEpochMillis ASC, eventId ASC")
     suspend fun allEvents(): List<InventoryLedgerEventEntity>
 
+    @Query("SELECT * FROM inventory_ledger_events WHERE idempotencyKey = :idempotencyKey LIMIT 1")
+    suspend fun findByIdempotencyKey(idempotencyKey: String): InventoryLedgerEventEntity?
+
     /** Canonical per-store sequence is derived from committed immutable ledger events. */
     @Query(
         """SELECT MAX(authoritySequence) FROM inventory_ledger_events

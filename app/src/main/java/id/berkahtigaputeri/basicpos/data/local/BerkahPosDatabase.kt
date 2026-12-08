@@ -8,6 +8,7 @@ import id.berkahtigaputeri.basicpos.data.local.dao.PosDao
 import id.berkahtigaputeri.basicpos.data.local.dao.DeviceCommandDao
 import id.berkahtigaputeri.basicpos.data.local.dao.InventoryLedgerDao
 import id.berkahtigaputeri.basicpos.data.local.dao.InventoryEventOutboxDao
+import id.berkahtigaputeri.basicpos.data.local.dao.InventoryAuthoritySyncDao
 import id.berkahtigaputeri.basicpos.data.local.entity.CategoryEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
@@ -24,6 +25,10 @@ import id.berkahtigaputeri.basicpos.data.local.entity.DeviceCommandSequenceEntit
 import id.berkahtigaputeri.basicpos.data.local.entity.DeviceCommandInboxEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryEventOutboxEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthoritySequenceEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthorityEventEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaSyncStateEntity
+import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryLedgerFingerprint
 
 @Database(
     entities = [
@@ -43,8 +48,11 @@ import id.berkahtigaputeri.basicpos.data.local.entity.InventoryEventOutboxEntity
         DeviceCommandInboxEntity::class,
         InventoryLedgerEventEntity::class,
         InventoryEventOutboxEntity::class,
+        InventoryAuthoritySequenceEntity::class,
+        InventoryAuthorityEventEntity::class,
+        InventoryReplicaSyncStateEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class BerkahPosDatabase : RoomDatabase() {
@@ -52,6 +60,7 @@ abstract class BerkahPosDatabase : RoomDatabase() {
     abstract fun deviceCommandDao(): DeviceCommandDao
     abstract fun inventoryLedgerDao(): InventoryLedgerDao
     abstract fun inventoryEventOutboxDao(): InventoryEventOutboxDao
+    abstract fun inventoryAuthoritySyncDao(): InventoryAuthoritySyncDao
 
     companion object {
         /**
@@ -512,6 +521,110 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                 database.execSQL("CREATE UNIQUE INDEX index_inventory_event_outbox_eventId_recipientDeviceId ON inventory_event_outbox(eventId, recipientDeviceId)")
                 database.execSQL("CREATE INDEX index_inventory_event_outbox_state_nextAttemptAtEpochMillis_leaseExpiresAtEpochMillis ON inventory_event_outbox(state, nextAttemptAtEpochMillis, leaseExpiresAtEpochMillis)")
                 database.execSQL("CREATE INDEX index_inventory_event_outbox_merchantId_storeId_recipientDeviceId_authorityEpoch ON inventory_event_outbox(merchantId, storeId, recipientDeviceId, authorityEpoch)")
+            }
+        }
+
+
+        /** Prompt 18: persist authority sequence checkpoints, immutable ledger outcomes and replica cursors. */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.ensureColumn("inventory_ledger_events", "requestSha256", "TEXT NOT NULL DEFAULT ''")
+                database.ensureColumn("inventory_ledger_events", "resultCode", "TEXT NOT NULL DEFAULT 'LEGACY_EVENT_COMMITTED'")
+                database.ensureColumn("inventory_ledger_events", "resultPayload", "TEXT NOT NULL DEFAULT ''")
+
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS inventory_authority_sequences (
+                        merchantId TEXT NOT NULL, storeId TEXT NOT NULL, authorityDeviceId TEXT NOT NULL,
+                        authorityEpoch INTEGER NOT NULL, lastSequence INTEGER NOT NULL, updatedAtEpochMillis INTEGER NOT NULL,
+                        PRIMARY KEY(merchantId, storeId, authorityDeviceId, authorityEpoch)
+                    )
+                """.trimIndent())
+                database.execSQL("""
+                    INSERT OR IGNORE INTO inventory_authority_sequences(
+                        merchantId, storeId, authorityDeviceId, authorityEpoch, lastSequence, updatedAtEpochMillis
+                    )
+                    SELECT merchantId, storeId, authorityDeviceId, authorityEpoch,
+                           MAX(authoritySequence), MAX(recordedAtEpochMillis)
+                    FROM inventory_ledger_events
+                    WHERE merchantId IS NOT NULL AND storeId IS NOT NULL
+                      AND authorityDeviceId IS NOT NULL AND authorityEpoch IS NOT NULL
+                      AND authoritySequence IS NOT NULL
+                    GROUP BY merchantId, storeId, authorityDeviceId, authorityEpoch
+                """.trimIndent())
+
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS inventory_authority_events (
+                        eventId TEXT NOT NULL PRIMARY KEY, merchantId TEXT NOT NULL, storeId TEXT NOT NULL,
+                        productSyncId TEXT NOT NULL, productNameSnapshot TEXT NOT NULL, skuSnapshot TEXT,
+                        movementType TEXT NOT NULL, quantityDelta INTEGER NOT NULL, resultingStockQuantity INTEGER NOT NULL,
+                        originatingDeviceId TEXT NOT NULL, authorityDeviceId TEXT NOT NULL, authorityEpoch INTEGER NOT NULL,
+                        authoritySequence INTEGER NOT NULL, idempotencyKey TEXT NOT NULL, occurredAtEpochMillis INTEGER NOT NULL,
+                        recordedAtEpochMillis INTEGER NOT NULL, requestSha256 TEXT NOT NULL, resultCode TEXT NOT NULL,
+                        resultPayload TEXT NOT NULL,
+                        CHECK (quantityDelta != 0 OR movementType = 'OPENING_BALANCE'),
+                        CHECK (resultingStockQuantity >= 0)
+                    )
+                """.trimIndent())
+                database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_inventory_authority_events_merchantId_storeId_authorityDeviceId_authorityEpoch_authoritySequence ON inventory_authority_events(merchantId, storeId, authorityDeviceId, authorityEpoch, authoritySequence)")
+                database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_inventory_authority_events_merchantId_storeId_originatingDeviceId_idempotencyKey ON inventory_authority_events(merchantId, storeId, originatingDeviceId, idempotencyKey)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_inventory_authority_events_productSyncId_authorityEpoch_authoritySequence ON inventory_authority_events(productSyncId, authorityEpoch, authoritySequence)")
+
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS inventory_replica_sync_states (
+                        merchantId TEXT NOT NULL, storeId TEXT NOT NULL, authorityDeviceId TEXT NOT NULL,
+                        authorityEpoch INTEGER NOT NULL, lastAppliedAuthoritySequence INTEGER NOT NULL,
+                        lastSnapshotSha256 TEXT NOT NULL, updatedAtEpochMillis INTEGER NOT NULL,
+                        PRIMARY KEY(merchantId, storeId, authorityDeviceId, authorityEpoch)
+                    )
+                """.trimIndent())
+
+                database.query("""
+                    SELECT eventId, merchantId, storeId, productSyncId, productNameSnapshot, skuSnapshot,
+                           movementType, quantityDelta, resultingStockQuantity, originatingDeviceId, authorityDeviceId,
+                           authorityEpoch, authoritySequence, idempotencyKey, occurredAtEpochMillis, recordedAtEpochMillis
+                    FROM inventory_ledger_events
+                """.trimIndent()).use { cursor ->
+                    val eventId = cursor.getColumnIndexOrThrow("eventId")
+                    val merchantId = cursor.getColumnIndexOrThrow("merchantId")
+                    val storeId = cursor.getColumnIndexOrThrow("storeId")
+                    val productSyncId = cursor.getColumnIndexOrThrow("productSyncId")
+                    val productName = cursor.getColumnIndexOrThrow("productNameSnapshot")
+                    val sku = cursor.getColumnIndexOrThrow("skuSnapshot")
+                    val movement = cursor.getColumnIndexOrThrow("movementType")
+                    val delta = cursor.getColumnIndexOrThrow("quantityDelta")
+                    val resulting = cursor.getColumnIndexOrThrow("resultingStockQuantity")
+                    val origin = cursor.getColumnIndexOrThrow("originatingDeviceId")
+                    val authority = cursor.getColumnIndexOrThrow("authorityDeviceId")
+                    val epoch = cursor.getColumnIndexOrThrow("authorityEpoch")
+                    val sequence = cursor.getColumnIndexOrThrow("authoritySequence")
+                    val idempotency = cursor.getColumnIndexOrThrow("idempotencyKey")
+                    val occurred = cursor.getColumnIndexOrThrow("occurredAtEpochMillis")
+                    val recorded = cursor.getColumnIndexOrThrow("recordedAtEpochMillis")
+                    while (cursor.moveToNext()) {
+                        val row = InventoryLedgerEventEntity(
+                            eventId = cursor.getString(eventId),
+                            merchantId = if (cursor.isNull(merchantId)) null else cursor.getString(merchantId),
+                            storeId = if (cursor.isNull(storeId)) null else cursor.getString(storeId),
+                            productSyncId = cursor.getString(productSyncId),
+                            productNameSnapshot = cursor.getString(productName),
+                            skuSnapshot = if (cursor.isNull(sku)) null else cursor.getString(sku),
+                            movementType = cursor.getString(movement),
+                            quantityDelta = cursor.getLong(delta),
+                            resultingStockQuantity = cursor.getLong(resulting),
+                            originatingDeviceId = if (cursor.isNull(origin)) null else cursor.getString(origin),
+                            authorityDeviceId = if (cursor.isNull(authority)) null else cursor.getString(authority),
+                            authorityEpoch = if (cursor.isNull(epoch)) null else cursor.getLong(epoch),
+                            authoritySequence = if (cursor.isNull(sequence)) null else cursor.getLong(sequence),
+                            idempotencyKey = cursor.getString(idempotency),
+                            occurredAtEpochMillis = cursor.getLong(occurred),
+                            recordedAtEpochMillis = cursor.getLong(recorded)
+                        )
+                        database.execSQL(
+                            "UPDATE inventory_ledger_events SET requestSha256 = ?, resultPayload = ? WHERE eventId = ?",
+                            arrayOf(InventoryLedgerFingerprint.sha256(row), row.eventId + ":" + (row.authoritySequence?.toString() ?: ""), row.eventId)
+                        )
+                    }
+                }
             }
         }
 

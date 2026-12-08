@@ -1,0 +1,95 @@
+package id.berkahtigaputeri.basicpos.data.local.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthorityEventEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthoritySequenceEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaSyncStateEntity
+
+@Dao
+interface InventoryAuthoritySyncDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun ensureAuthoritySequence(row: InventoryAuthoritySequenceEntity): Long
+
+    @Query("""
+        UPDATE inventory_authority_sequences
+        SET lastSequence = lastSequence + 1, updatedAtEpochMillis = :updatedAtEpochMillis
+        WHERE merchantId = :merchantId AND storeId = :storeId
+          AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch
+          AND lastSequence < 9223372036854775807
+    """)
+    suspend fun incrementAuthoritySequence(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long,
+        updatedAtEpochMillis: Long
+    ): Int
+
+    @Query("""
+        SELECT lastSequence FROM inventory_authority_sequences
+        WHERE merchantId = :merchantId AND storeId = :storeId
+          AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch
+        LIMIT 1
+    """)
+    suspend fun getAuthoritySequence(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long
+    ): Long?
+
+    @Query("""
+        SELECT * FROM inventory_ledger_events
+        WHERE merchantId = :merchantId AND storeId = :storeId
+          AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch
+          AND authoritySequence > :afterSequence
+        ORDER BY authoritySequence ASC LIMIT :limit
+    """)
+    suspend fun authorityEventsAfter(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long,
+        afterSequence: Long,
+        limit: Int
+    ): List<id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity>
+
+    @Query("""
+        SELECT * FROM inventory_replica_sync_states
+        WHERE merchantId = :merchantId AND storeId = :storeId
+          AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch
+        LIMIT 1
+    """)
+    suspend fun getReplicaSyncState(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long
+    ): InventoryReplicaSyncStateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putReplicaSyncState(row: InventoryReplicaSyncStateEntity)
+
+    @Query("""
+        SELECT * FROM inventory_authority_events
+        WHERE merchantId = :merchantId AND storeId = :storeId
+          AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch
+          AND authoritySequence = :authoritySequence LIMIT 1
+    """)
+    suspend fun findReplicaEventBySequence(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long,
+        authoritySequence: Long
+    ): InventoryAuthorityEventEntity?
+
+    @Query("SELECT * FROM inventory_authority_events WHERE eventId = :eventId LIMIT 1")
+    suspend fun findReplicaEventById(eventId: String): InventoryAuthorityEventEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertReplicaEvent(row: InventoryAuthorityEventEntity): Long
+}

@@ -1,5 +1,6 @@
 package id.berkahtigaputeri.basicpos.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -38,5 +39,8 @@ data class InventoryLedgerEventEntity(
     val authoritySequence: Long?,
     val idempotencyKey: String,
     val occurredAtEpochMillis: Long,
-    val recordedAtEpochMillis: Long
+    val recordedAtEpochMillis: Long,
+    @ColumnInfo(defaultValue = "''") val requestSha256: String = "",
+    @ColumnInfo(defaultValue = "'LEGACY_EVENT_COMMITTED'") val resultCode: String = "LEGACY_EVENT_COMMITTED",
+    @ColumnInfo(defaultValue = "''") val resultPayload: String = ""
 )
