@@ -16,6 +16,7 @@ EXPECTED_JOB_WRITES = {
         "commit-barcode-dependency-baseline": {"actions": "write", "contents": "write"},
         "dependency-baseline": {"contents": "write"},
         "commit-room-v9-schema": {"actions": "write", "contents": "write"},
+        "commit-room-v10-schema": {"actions": "write", "contents": "write"},
     },
     ".github/workflows/cleanup-historical-artifacts.yml": {
         "cleanup": {"actions": "write"},
@@ -29,6 +30,7 @@ CHECKOUT_PERSISTENCE_EXCEPTIONS = {
         "commit-barcode-dependency-baseline",
         "dependency-baseline",
         "commit-room-v9-schema",
+        "commit-room-v10-schema",
     },
 }
 
