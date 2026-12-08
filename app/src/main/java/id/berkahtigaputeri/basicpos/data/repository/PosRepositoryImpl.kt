@@ -24,6 +24,9 @@ import id.berkahtigaputeri.basicpos.data.multiterminal.StockReservationGrant
 import id.berkahtigaputeri.basicpos.data.multiterminal.StockReservationAttempt
 import id.berkahtigaputeri.basicpos.data.multiterminal.LocalRevocationLanCoordinator
 import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryAuthoritySyncRepository
+import id.berkahtigaputeri.basicpos.data.multiterminal.ProductCatalogChangeRepository
+import id.berkahtigaputeri.basicpos.data.multiterminal.ProductCatalogChangeDraft
+import id.berkahtigaputeri.basicpos.data.multiterminal.CatalogChangeReviewDecision
 import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryLedgerFingerprint
 import id.berkahtigaputeri.basicpos.data.multiterminal.AuthorityAppendDecision
 import id.berkahtigaputeri.basicpos.domain.multiterminal.StockMovementType
@@ -64,6 +67,7 @@ import id.berkahtigaputeri.basicpos.domain.profit.calculator.OperatingExpenseVal
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitOperatingExpenseInput
 import id.berkahtigaputeri.basicpos.domain.model.ProductVelocityInput
 import id.berkahtigaputeri.basicpos.domain.model.StoreProfile
+import id.berkahtigaputeri.basicpos.domain.model.ProductCatalogChangeRequest
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -95,7 +99,8 @@ class PosRepositoryImpl(
     private val timeZoneProvider: () -> TimeZone = { TimeZone.getDefault() },
     private val localTransportIdentityProvider: suspend () -> LocalTransportIdentity? = { null },
     private val stockReservationRepository: StockReservationRepository? = null,
-    private val reservationCoordinator: LocalRevocationLanCoordinator? = null
+    private val reservationCoordinator: LocalRevocationLanCoordinator? = null,
+    private val productCatalogChangeRepository: ProductCatalogChangeRepository? = null
 ) : PosRepository {
     private val dao = database.posDao()
 
@@ -374,19 +379,15 @@ class PosRepositoryImpl(
         }
         val timestamp = nowProvider()
         val syncIdentity = safeLocalTransportIdentity()
+        var catalogChangeDraft: ProductCatalogChangeDraft? = null
         database.withTransaction {
             val existing = if (product.id > 0L) {
                 dao.getProductById(product.id)
                     ?: throw IllegalArgumentException("Produk yang akan diedit tidak ditemukan.")
             } else null
             if (syncIdentity?.role == TerminalRole.POS_REPLICA.name) {
-                require(
-                    existing != null &&
-                    product.name.trim() == existing.name &&
-                    product.sku?.trim()?.takeIf(String::isNotEmpty) == existing.sku &&
-                    product.barcode?.trim()?.takeIf(String::isNotEmpty) == existing.barcode
-                ) {
-                    "Identitas katalog bersama (nama, SKU, barcode) tidak dapat diubah langsung di replica. Perubahan harus disetujui Inventory Authority."
+                require(syncIdentity.canSubmitStockCommands) {
+                    "Replica belum memiliki otorisasi katalog yang berlaku dari Inventory Authority."
                 }
             }
             val inventoryValue = if (existing == null) {
@@ -464,16 +465,28 @@ class PosRepositoryImpl(
                 inventoryValueRupiah = inventoryValue
             )
             val savedId = dao.upsertProductWithUniqueIdentifiers(entity)
-            if (existing == null) {
-                appendInventoryMovement(
-                    identity = syncIdentity,
-                    product = dao.getProductById(savedId)
-                        ?: throw IllegalStateException("Produk baru tidak ditemukan setelah disimpan."),
-                    movementType = StockMovementType.OPENING_BALANCE,
-                    quantityDelta = product.stockQuantity,
-                    resultingStockQuantity = product.stockQuantity,
-                    occurredAtEpochMillis = timestamp
+            if (syncIdentity?.role == TerminalRole.POS_REPLICA.name) {
+                catalogChangeDraft = ProductCatalogChangeDraft(
+                    productSyncId = entity.syncId,
+                    operation = if (existing == null) ProductCatalogChangeRepository.OP_CREATE
+                        else ProductCatalogChangeRepository.OP_UPDATE,
+                    productName = entity.name,
+                    sku = entity.sku,
+                    barcode = entity.barcode
                 )
+            }
+            if (existing == null) {
+                if (syncIdentity?.role != TerminalRole.POS_REPLICA.name) {
+                    appendInventoryMovement(
+                        identity = syncIdentity,
+                        product = dao.getProductById(savedId)
+                            ?: throw IllegalStateException("Produk baru tidak ditemukan after saving."),
+                        movementType = StockMovementType.OPENING_BALANCE,
+                        quantityDelta = product.stockQuantity,
+                        resultingStockQuantity = product.stockQuantity,
+                        occurredAtEpochMillis = timestamp
+                    )
+                }
                 if (product.stockQuantity > 0L) {
                     dao.insertInventoryAdjustment(
                         InventoryAdjustmentEntity(
@@ -489,6 +502,13 @@ class PosRepositoryImpl(
                     )
                 }
             }
+        }
+        catalogChangeDraft?.let { draft ->
+            val identity = syncIdentity ?: throw SecurityException("REPLICA_IDENTITY_UNAVAILABLE")
+            val catalogRepository = productCatalogChangeRepository
+                ?: throw IllegalStateException("CATALOG_CHANGE_REPOSITORY_UNAVAILABLE")
+            val request = catalogRepository.createReplicaRequest(identity, draft, timestamp)
+            reservationCoordinator?.submitProductCatalogChangeRequest(identity, request.requestId)
         }
     }
 
@@ -546,26 +566,47 @@ class PosRepositoryImpl(
 
     override suspend fun deleteProduct(productId: Long) {
         val identity = safeLocalTransportIdentity()
-        require(identity?.role != TerminalRole.POS_REPLICA.name) {
-            "Produk bersama harus dihapus melalui persetujuan Inventory Authority."
+        val existing = dao.getProductById(productId) ?: return
+        if (identity?.role == TerminalRole.POS_REPLICA.name) {
+            require(identity.canSubmitStockCommands) {
+                "Replica belum memiliki otorisasi katalog yang berlaku dari Inventory Authority."
+            }
+            val catalogRepository = productCatalogChangeRepository
+                ?: throw IllegalStateException("CATALOG_CHANGE_REPOSITORY_UNAVAILABLE")
+            val request = catalogRepository.createReplicaRequest(
+                identity = identity,
+                draft = ProductCatalogChangeDraft(
+                    productSyncId = existing.syncId,
+                    operation = ProductCatalogChangeRepository.OP_DELETE,
+                    productName = existing.name,
+                    sku = existing.sku,
+                    barcode = existing.barcode
+                ),
+                nowEpochMillis = nowProvider()
+            )
+            reservationCoordinator?.submitProductCatalogChangeRequest(identity, request.requestId)
+            return
         }
         database.withTransaction {
-            val existing = dao.getProductById(productId) ?: return@withTransaction
+            val current = dao.getProductById(productId) ?: return@withTransaction
             if (
                 identity != null &&
                 identity.role == TerminalRole.INVENTORY_AUTHORITY.name &&
                 identity.deviceId == identity.trustSnapshot.authorityDeviceId
             ) {
+                require(current.stockQuantity == 0L) {
+                    "Stok harus nol sebelum produk dihapus dari katalog bersama."
+                }
                 appendInventoryMovement(
                     identity = identity,
-                    product = existing,
+                    product = current,
                     movementType = StockMovementType.PRODUCT_TOMBSTONE,
                     quantityDelta = 0L,
-                    resultingStockQuantity = existing.stockQuantity,
+                    resultingStockQuantity = 0L,
                     occurredAtEpochMillis = nowProvider()
                 )
             }
-            dao.deleteProduct(existing)
+            dao.deleteProduct(current)
         }
     }
 

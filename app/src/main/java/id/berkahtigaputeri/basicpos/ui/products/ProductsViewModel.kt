@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import id.berkahtigaputeri.basicpos.domain.model.Category
 import id.berkahtigaputeri.basicpos.domain.model.Product
+import id.berkahtigaputeri.basicpos.domain.model.ProductCatalogChangeRequest
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CancellationException
@@ -31,6 +32,10 @@ class ProductsViewModel(
         .observeCategories()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val pendingCatalogChanges: StateFlow<List<ProductCatalogChangeRequest>> = repository
+        .observePendingProductCatalogChanges()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     private val mutableMessage = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = mutableMessage.asStateFlow()
 
@@ -54,6 +59,20 @@ class ProductsViewModel(
         fallback = "Produk tidak dapat dihapus."
     ) {
         repository.deleteProduct(productId)
+    }
+
+    fun approveCatalogChange(requestId: String) = execute(
+        success = "Perubahan katalog disetujui.",
+        fallback = "Perubahan katalog tidak dapat disetujui."
+    ) {
+        repository.approveProductCatalogChange(requestId)
+    }
+
+    fun rejectCatalogChange(requestId: String) = execute(
+        success = "Permintaan perubahan katalog ditolak.",
+        fallback = "Permintaan perubahan katalog tidak dapat ditolak."
+    ) {
+        repository.rejectProductCatalogChange(requestId)
     }
 
     fun saveCategory(name: String) = execute(

@@ -4,6 +4,7 @@ import id.berkahtigaputeri.basicpos.domain.model.Category
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
 import id.berkahtigaputeri.basicpos.domain.model.DashboardSummary
 import id.berkahtigaputeri.basicpos.domain.model.Product
+import id.berkahtigaputeri.basicpos.domain.model.ProductCatalogChangeRequest
 import id.berkahtigaputeri.basicpos.domain.model.SaleItem
 import id.berkahtigaputeri.basicpos.domain.model.SaleReceipt
 import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
@@ -37,6 +38,9 @@ interface PosRepository {
     suspend fun saveProduct(product: Product)
     suspend fun seedSampleProducts()
     suspend fun deleteProduct(productId: Long)
+    fun observePendingProductCatalogChanges(): Flow<List<ProductCatalogChangeRequest>>
+    suspend fun approveProductCatalogChange(requestId: String)
+    suspend fun rejectProductCatalogChange(requestId: String)
     suspend fun saveCategory(category: Category)
     suspend fun saveStoreProfile(profile: StoreProfile)
     suspend fun checkout(request: CheckoutRequest): SaleReceipt

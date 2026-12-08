@@ -12,6 +12,7 @@ import id.berkahtigaputeri.basicpos.data.multiterminal.LocalRevocationLanCoordin
 import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryOutboxRepository
 import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryAuthoritySyncRepository
 import id.berkahtigaputeri.basicpos.data.multiterminal.StockReservationRepository
+import id.berkahtigaputeri.basicpos.data.multiterminal.ProductCatalogChangeRepository
 import id.berkahtigaputeri.basicpos.data.preferences.AppearancePreferencesRepository
 import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
@@ -49,6 +50,9 @@ open class BerkahPosApplication : Application() {
     lateinit var stockReservationRepository: StockReservationRepository
         private set
 
+    lateinit var productCatalogChangeRepository: ProductCatalogChangeRepository
+        private set
+
     override fun onCreate() {
         super.onCreate()
         appearancePreferences = AppearancePreferencesRepository(applicationContext)
@@ -83,13 +87,15 @@ open class BerkahPosApplication : Application() {
         inventoryOutboxRepository = InventoryOutboxRepository(database)
         inventoryAuthoritySyncRepository = InventoryAuthoritySyncRepository(database)
         stockReservationRepository = StockReservationRepository(database, inventoryAuthoritySyncRepository)
+        productCatalogChangeRepository = ProductCatalogChangeRepository(database)
         localRevocationLanCoordinator = LocalRevocationLanCoordinator(
             context = applicationContext,
             enrollmentManager = deviceEnrollmentManager,
             replayRepository = deviceCommandReplayRepository,
             inventoryOutboxRepository = inventoryOutboxRepository,
             inventoryAuthoritySyncRepository = inventoryAuthoritySyncRepository,
-            stockReservationRepository = stockReservationRepository
+            stockReservationRepository = stockReservationRepository,
+            productCatalogChangeRepository = productCatalogChangeRepository
         )
 
         // The demo database has a distinct filename, independent Room instance, preferences,
@@ -129,7 +135,8 @@ open class BerkahPosApplication : Application() {
                     database = database,
                     localTransportIdentityProvider = deviceEnrollmentManager::localTransportIdentity,
                     stockReservationRepository = stockReservationRepository,
-                    reservationCoordinator = localRevocationLanCoordinator
+                    reservationCoordinator = localRevocationLanCoordinator,
+                    productCatalogChangeRepository = productCatalogChangeRepository
                 ),
                 profitIntelligence = ProfitIntelligenceUseCases(
                     ProfitIntelligenceRepositoryImpl(database)

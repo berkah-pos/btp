@@ -57,6 +57,7 @@ fun ProductsScreen(
 ) {
     val products by viewModel.products.collectAsState()
     val categories by viewModel.categories.collectAsState()
+    val pendingCatalogChanges by viewModel.pendingCatalogChanges.collectAsState()
     val query by viewModel.searchQuery.collectAsState()
     val message by viewModel.message.collectAsState()
     var editingProduct by remember { mutableStateOf<Product?>(null) }
@@ -126,6 +127,31 @@ fun ProductsScreen(
                         Text(message!!, modifier = Modifier.weight(1f))
                         TextButton(onClick = viewModel::dismissMessage) {
                             Text("Tutup")
+                        }
+                    }
+                }
+            }
+
+            if (pendingCatalogChanges.isNotEmpty()) {
+                Card(modifier = Modifier.fillMaxWidth().testTag("products.catalog-approvals")) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Persetujuan katalog", style = MaterialTheme.typography.titleMedium)
+                        pendingCatalogChanges.forEach { request ->
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("${request.operation}: ${request.productName}", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "SKU: ${request.sku ?: "—"} · Barcode: ${request.barcode ?: "—"} · Perangkat: ${request.requestingDeviceId}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = { viewModel.approveCatalogChange(request.requestId) }) { Text("Setujui") }
+                                    TextButton(onClick = { viewModel.rejectCatalogChange(request.requestId) }) { Text("Tolak") }
+                                }
+                            }
                         }
                     }
                 }
