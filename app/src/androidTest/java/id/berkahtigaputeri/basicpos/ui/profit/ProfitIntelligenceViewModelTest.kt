@@ -112,7 +112,8 @@ class ProfitIntelligenceViewModelTest {
         val database = Room.inMemoryDatabaseBuilder(
             InstrumentationRegistry.getInstrumentation().targetContext,
             BerkahPosDatabase::class.java
-        ).allowMainThreadQueries().build()
+        ).addCallback(BerkahPosDatabase.INVENTORY_LEDGER_IMMUTABILITY_CALLBACK)
+            .allowMainThreadQueries().build()
         val repository = ProfitIntelligenceRepositoryImpl(
             database = database,
             timeZoneProvider = { zone }
@@ -549,7 +550,8 @@ private class RoomBackedProfitIntelligenceFixture(
     val database = Room.inMemoryDatabaseBuilder(
         InstrumentationRegistry.getInstrumentation().targetContext,
         BerkahPosDatabase::class.java
-    ).allowMainThreadQueries().build()
+    ).addCallback(BerkahPosDatabase.INVENTORY_LEDGER_IMMUTABILITY_CALLBACK)
+            .allowMainThreadQueries().build()
     val viewModel = ProfitIntelligenceViewModel(
         useCases = ProfitIntelligenceUseCases(
             ProfitIntelligenceRepositoryImpl(database) { timeZone }
