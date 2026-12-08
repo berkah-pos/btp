@@ -120,14 +120,18 @@ class PosRepositoryImpl(
                     )
                 ) { rows, projections ->
                     val bySyncId = projections.associateBy { it.productSyncId }
-                    rows.map { row ->
+                    rows.mapNotNull { row ->
                         val projection = bySyncId[row.syncId]
-                        toDomain(row).copy(
-                            authorityStockQuantity = projection?.takeUnless { it.isTombstoned }?.stockQuantity,
-                            authorityStockSequence = projection?.lastAuthoritySequence,
-                            authorityStockAtEpochMillis = projection?.authorityRecordedAtEpochMillis,
-                            authorityCatalogTombstoned = projection?.isTombstoned == true
-                        )
+                        if (projection?.isTombstoned == true) {
+                            null
+                        } else {
+                            toDomain(row).copy(
+                                authorityStockQuantity = projection?.stockQuantity,
+                                authorityStockSequence = projection?.lastAuthoritySequence,
+                                authorityStockAtEpochMillis = projection?.authorityRecordedAtEpochMillis,
+                                authorityCatalogTombstoned = false
+                            )
+                        }
                     }
                 }
             } else {
@@ -135,9 +139,23 @@ class PosRepositoryImpl(
             }
         }
 
-    override suspend fun findProductByBarcode(barcode: String): Product? =
-        barcode.trim().takeIf(String::isNotEmpty)
-            ?.let { dao.getProductByBarcode(it)?.let(::toDomain) }
+    override suspend fun findProductByBarcode(barcode: String): Product? {
+        val normalized = barcode.trim().takeIf(String::isNotEmpty) ?: return null
+        val product = dao.getProductByBarcode(normalized) ?: return null
+        val identity = safeLocalTransportIdentity()
+        val authorityId = identity?.trustSnapshot?.authorityDeviceId
+        if (identity?.role == TerminalRole.POS_REPLICA.name && !authorityId.isNullOrBlank()) {
+            val projection = database.inventoryAuthoritySyncDao().findReplicaStockProjection(
+                identity.merchantId,
+                identity.storeId,
+                authorityId,
+                identity.trustSnapshot.authorityEpoch,
+                product.syncId
+            )
+            if (projection?.isTombstoned == true) return null
+        }
+        return toDomain(product)
+    }
 
     override fun observePendingProductCatalogChanges(): Flow<List<ProductCatalogChangeRequest>> =
         flow { emit(safeLocalTransportIdentity()) }.flatMapLatest { identity ->
@@ -499,15 +517,30 @@ class PosRepositoryImpl(
                 updatedAtEpochMillis = timestamp,
                 inventoryValueRupiah = inventoryValue
             )
-            val savedId = dao.upsertProductWithUniqueIdentifiers(entity)
-            if (syncIdentity?.role == TerminalRole.POS_REPLICA.name) {
+            // Replica edits can change local-only price/cost fields immediately, but shared
+            // identity (name, SKU, barcode) stays canonical until the Authority approves.
+            val localEntity = if (syncIdentity?.role == TerminalRole.POS_REPLICA.name && existing != null) {
+                entity.copy(
+                    name = existing.name,
+                    sku = existing.sku,
+                    barcode = existing.barcode,
+                    stockQuantity = existing.stockQuantity
+                )
+            } else entity
+            val savedId = dao.upsertProductWithUniqueIdentifiers(localEntity)
+            if (syncIdentity?.role == TerminalRole.POS_REPLICA.name &&
+                (existing == null ||
+                    product.name.trim() != existing.name ||
+                    product.sku?.trim()?.takeIf(String::isNotEmpty) != existing.sku ||
+                    product.barcode?.trim()?.takeIf(String::isNotEmpty) != existing.barcode)
+            ) {
                 catalogChangeDraft = ProductCatalogChangeDraft(
                     productSyncId = entity.syncId,
                     operation = if (existing == null) ProductCatalogChangeRepository.OP_CREATE
                         else ProductCatalogChangeRepository.OP_UPDATE,
-                    productName = entity.name,
-                    sku = entity.sku,
-                    barcode = entity.barcode
+                    productName = product.name.trim(),
+                    sku = product.sku?.trim()?.takeIf(String::isNotEmpty),
+                    barcode = product.barcode?.trim()?.takeIf(String::isNotEmpty)
                 )
             }
             if (existing == null) {
@@ -710,6 +743,19 @@ class PosRepositoryImpl(
                 val reservationLines = distinctQuantities.map { (productId, quantity) ->
                     val product = dao.getProductById(productId)
                         ?: throw IllegalArgumentException("Produk sudah tidak tersedia.")
+                    val authorityId = syncIdentity.trustSnapshot.authorityDeviceId
+                    if (!authorityId.isNullOrBlank()) {
+                        val projection = database.inventoryAuthoritySyncDao().findReplicaStockProjection(
+                            syncIdentity.merchantId,
+                            syncIdentity.storeId,
+                            authorityId,
+                            syncIdentity.trustSnapshot.authorityEpoch,
+                            product.syncId
+                        )
+                        require(projection?.isTombstoned != true) {
+                            "Produk sudah dihapus dari katalog Inventory Authority."
+                        }
+                    }
                     StockReservationLine(product.syncId, quantity)
                 }
                 val cartFingerprint = StockReservationRepository.fingerprint(reservationLines)
@@ -755,6 +801,21 @@ class PosRepositoryImpl(
                 val products = distinctQuantities.map { (productId, quantity) ->
                     val product = dao.getProductById(productId)
                         ?: throw IllegalArgumentException("Produk sudah tidak tersedia.")
+                    if (syncIdentity?.role == TerminalRole.POS_REPLICA.name) {
+                        val authorityId = syncIdentity.trustSnapshot.authorityDeviceId
+                        if (!authorityId.isNullOrBlank()) {
+                            val projection = database.inventoryAuthoritySyncDao().findReplicaStockProjection(
+                                syncIdentity.merchantId,
+                                syncIdentity.storeId,
+                                authorityId,
+                                syncIdentity.trustSnapshot.authorityEpoch,
+                                product.syncId
+                            )
+                            require(projection?.isTombstoned != true) {
+                                "Produk sudah dihapus dari katalog Inventory Authority."
+                            }
+                        }
+                    }
                     if (syncIdentity?.role == TerminalRole.INVENTORY_AUTHORITY.name &&
                         stockReservationRepository != null
                     ) {
