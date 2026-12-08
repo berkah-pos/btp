@@ -332,14 +332,14 @@ class BerkahPosDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesInstalledVersionSixDatabaseToSevenWithoutChangingPosFinancialRows() = runBlocking {
+    fun migratesInstalledVersionSixDatabaseThroughThirteenWithoutChangingPosFinancialRows() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val databaseName = "room-installed-v6-to-v7.db"
         context.deleteDatabase(databaseName)
 
-        // Seed real Room-generated v7 tables and representative business rows. The
-        // v6 fixture below is produced by removing only the three tables introduced in
-        // v7 and restoring the exact authentic v6 Room identity hash.
+        // Seed current Room v13 business rows, then reconstruct the installed v6 schema
+        // by removing every table/index/column introduced from v7 through v13 and restoring
+        // the authentic v6 Room identity hash.
         val seed = Room.databaseBuilder(
             context,
             BerkahPosDatabase::class.java,
@@ -411,9 +411,7 @@ class BerkahPosDatabaseMigrationTest {
         try {
             installedV6.beginTransaction()
             try {
-                installedV6.execSQL("DROP TABLE device_trust_snapshots")
-                installedV6.execSQL("DROP TABLE device_command_sequences")
-                installedV6.execSQL("DROP TABLE device_command_inbox")
+                removeVersionSevenThroughThirteenSchemaAdditions(installedV6)
                 installedV6.execSQL(
                     "UPDATE room_master_table SET identity_hash = '02f68a4418fcb2277ea0db9800353d04' WHERE id = 42"
                 )
@@ -437,12 +435,14 @@ class BerkahPosDatabaseMigrationTest {
                 BerkahPosDatabase.MIGRATION_8_9,
                 BerkahPosDatabase.MIGRATION_9_10,
                 BerkahPosDatabase.MIGRATION_10_11,
+                BerkahPosDatabase.MIGRATION_11_12,
+                BerkahPosDatabase.MIGRATION_12_13,
             )
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = migratedRoom.openHelper.writableDatabase
-            assertEquals("Installed Room v6 must migrate through v10 without data loss.", 10, migrated.version)
+            assertEquals("Installed Room v6 must migrate through v13 without data loss.", 13, migrated.version)
             assertEquals(1L, scalarLong(
                 migrated,
                 "SELECT COUNT(*) FROM products WHERE id = $productId AND sku = 'V6-001'"
@@ -592,7 +592,7 @@ class BerkahPosDatabaseMigrationTest {
             val duplicate = runBlocking {
                 val repository = InventoryAuthoritySyncRepository(room)
                 room.withTransaction {
-                    repository.appendAuthorityEventWithinTransaction(row)
+                    repository.appendAuthorityEventWithinTransaction(row.copy(authoritySequence = null))
                 }
             }
             assertEquals(AuthorityAppendDecision.DUPLICATE, duplicate.decision)
@@ -604,7 +604,7 @@ class BerkahPosDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesRealVersionThreeDatabaseToTenAndPreservesExistingSales() {
+    fun migratesRealVersionThreeDatabaseThroughThirteenAndPreservesExistingSales() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val databaseName = "room-real-v3-to-v6.db"
         createLegacyDatabase(
@@ -615,7 +615,7 @@ class BerkahPosDatabaseMigrationTest {
         )
 
         // Bring the authentic historical v1 fixture to the exact v3 layout, then stamp the
-        // exported v3 Room identity hash. Opening the v6 Room database executes 3→4→5→6.
+        // exported v3 Room identity hash. The current Room v13 database must execute 3→13.
         val versionThree = context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null)
         try {
             versionThree.execSQL("ALTER TABLE products ADD COLUMN barcode TEXT")
@@ -639,12 +639,13 @@ class BerkahPosDatabaseMigrationTest {
                 BerkahPosDatabase.MIGRATION_9_10,
                 BerkahPosDatabase.MIGRATION_10_11,
                 BerkahPosDatabase.MIGRATION_11_12,
+                BerkahPosDatabase.MIGRATION_12_13,
             )
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = room.openHelper.writableDatabase
-            assertEquals(10, migrated.version)
+            assertEquals(13, migrated.version)
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM sales_transactions"))
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM transaction_items"))
             assertEquals(25_000L, scalarLong(
@@ -765,8 +766,8 @@ class BerkahPosDatabaseMigrationTest {
             seed.close()
         }
 
-        // Reconstruct the exact v5 shape by removing only the two v6 additions from a
-        // Room-generated v6 database. This avoids inventing a Room schema JSON or identity hash.
+        // Reconstruct the exact v5 shape from the Room-generated v13 seed: remove the
+        // v6 additions first, then the schema objects introduced from v7 through v13.
         val legacy = SQLiteDatabase.openDatabase(
             context.getDatabasePath(databaseName).absolutePath,
             null,
@@ -802,6 +803,7 @@ class BerkahPosDatabaseMigrationTest {
                 legacy.execSQL(
                     "CREATE INDEX index_operating_expenses_category ON operating_expenses(category)"
                 )
+                removeVersionSevenThroughThirteenSchemaAdditions(legacy)
                 legacy.execSQL("DROP TABLE room_master_table")
                 legacy.version = 5
                 legacy.setTransactionSuccessful()
@@ -827,7 +829,7 @@ class BerkahPosDatabaseMigrationTest {
             .build()
         try {
             val migrated = migratedRoom.openHelper.writableDatabase
-            assertEquals(10, migrated.version)
+            assertEquals(13, migrated.version)
             val dao = migratedRoom.posDao()
             val retainedProduct = dao.getProductById(productId)
             assertEquals(4_000L, retainedProduct?.inventoryValueRupiah)
@@ -849,6 +851,34 @@ class BerkahPosDatabaseMigrationTest {
         }
     }
 
+    /**
+     * Removes Room v7-v13 objects from a current v13 seed when reconstructing a v5/v6 fixture.
+     * Version-specific v6 columns stay intact; the v5 fixture removes its v6 columns separately.
+     */
+    private fun removeVersionSevenThroughThirteenSchemaAdditions(database: SQLiteDatabase) {
+        listOf(
+            "inventory_catalog_change_requests",
+            "inventory_replica_stock_projections",
+            "stock_reservation_commands",
+            "stock_reservation_items",
+            "stock_reservations",
+            "inventory_replica_sync_states",
+            "inventory_authority_events",
+            "inventory_authority_sequences",
+            "inventory_event_outbox",
+            "inventory_ledger_events",
+            "device_command_inbox",
+            "device_command_sequences",
+            "device_trust_snapshots",
+        ).forEach { table ->
+            database.execSQL("DROP TABLE IF EXISTS `$table`")
+        }
+        database.execSQL("DROP INDEX IF EXISTS index_products_syncId")
+        database.execSQL("DROP INDEX IF EXISTS index_categories_syncId")
+        database.execSQL("ALTER TABLE products DROP COLUMN syncId")
+        database.execSQL("ALTER TABLE categories DROP COLUMN syncId")
+    }
+
     private fun openMigratedDatabase(context: Context, databaseName: String): BerkahPosDatabase =
         Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
             .addMigrations(
@@ -861,6 +891,9 @@ class BerkahPosDatabaseMigrationTest {
                 BerkahPosDatabase.MIGRATION_7_8,
                 BerkahPosDatabase.MIGRATION_8_9,
                 BerkahPosDatabase.MIGRATION_9_10,
+                BerkahPosDatabase.MIGRATION_10_11,
+                BerkahPosDatabase.MIGRATION_11_12,
+                BerkahPosDatabase.MIGRATION_12_13,
             )
             .allowMainThreadQueries()
             .build()

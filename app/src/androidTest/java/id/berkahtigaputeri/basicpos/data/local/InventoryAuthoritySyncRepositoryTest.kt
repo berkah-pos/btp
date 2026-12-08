@@ -10,6 +10,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.multiterminal.AuthorityAppendDecision
 import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryAuthoritySyncRepository
 import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryCatchUpDecision
+import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -351,7 +352,10 @@ class InventoryAuthoritySyncRepositoryTest {
             assertEquals("0123456789012", snapshotProjection.barcodeSnapshot)
             assertFalse(snapshotProjection.isTombstoned)
             assertEquals(5L, snapshotProjection.lastAuthoritySequence)
-            assertEquals(1_000L, snapshotProjection.authorityRecordedAtEpochMillis)
+            assertEquals(
+                JSONObject(snapshot.payloadJson).getLong("snapshotCreatedAtEpochMillis"),
+                snapshotProjection.authorityRecordedAtEpochMillis
+            )
 
             authorityDb.withTransaction {
                 authorityRepo.appendAuthorityEventWithinTransaction(movement("snapshot-event-00000006"))
@@ -404,7 +408,7 @@ class InventoryAuthoritySyncRepositoryTest {
         val replicaDb = openDatabase(context, replicaName)
         try {
             val authorityRepo = InventoryAuthoritySyncRepository(authorityDb)
-            authorityDb.posDao().insertProductAndGetId(
+            val productId = authorityDb.posDao().insertProductAndGetId(
                 ProductEntity(
                     name = "Kopi",
                     sku = "KOPI-01",
@@ -434,6 +438,9 @@ class InventoryAuthoritySyncRepositoryTest {
                         resultingStockQuantity = 7L
                     )
                 )
+                authorityDb.posDao().getProductById(productId)?.let {
+                    authorityDb.posDao().deleteProduct(it)
+                }
             }
             val page = authorityRepo.createSignedPage(
                 merchantId, storeId, authorityId, authorityEpoch, afterSequence = 0L, requestedPageSize = 2
