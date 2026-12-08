@@ -611,7 +611,7 @@ class PosRepositoryImpl(
         suspend fun queueReservationCancel() {
             val grant = reservationGrant ?: return
             val repository = stockReservationRepository ?: return
-            repository.markClientCancelPending(grant.reservationId, nowProvider())
+            runCatching { repository.markClientCancelPending(grant.reservationId, nowProvider()) }
             val coordinator = reservationCoordinator ?: return
             runCatching { coordinator.completeStockReservationNow(grant.reservationId) }
         }
@@ -776,7 +776,6 @@ class PosRepositoryImpl(
 
         val grant = reservationGrant
         if (grant != null) {
-            val repository = stockReservationRepository
             val coordinator = reservationCoordinator
             val confirmed = if (commitQueuedInLocalTransaction && coordinator != null) {
                 runCatching { coordinator.completeStockReservationNow(grant.reservationId) }.getOrDefault(false)
