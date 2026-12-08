@@ -1,0 +1,231 @@
+package id.berkahtigaputeri.basicpos.data.local
+
+import android.content.Context
+import androidx.room.Room
+import androidx.room.withTransaction
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity
+import id.berkahtigaputeri.basicpos.data.multiterminal.AuthorityAppendDecision
+import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryAuthoritySyncRepository
+import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryCatchUpDecision
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class InventoryAuthoritySyncRepositoryTest {
+    private val merchantId = "merchant-0001"
+    private val storeId = "store-000001"
+    private val authorityId = "authority-00001"
+    private val authorityEpoch = 7L
+
+    @Test
+    fun concurrentWritersAllocateContiguousSequenceAndIdempotencyIsPayloadBound() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = databaseName()
+        val database = openDatabase(context, name)
+        try {
+            val repository = InventoryAuthoritySyncRepository(database)
+            val requests = (1..20).map { index -> movement("event-${index.toString().padStart(8, '0')}") }
+            val results = coroutineScope {
+                requests.map { request ->
+                    async(Dispatchers.IO) {
+                        database.withTransaction {
+                            repository.appendAuthorityEventWithinTransaction(request)
+                        }
+                    }
+                }.awaitAll()
+            }
+            assertTrue(results.all { it.decision == AuthorityAppendDecision.APPENDED })
+            assertEquals((1L..20L).toList(), results.map { it.event.authoritySequence!! }.sorted())
+            assertEquals(
+                20L,
+                database.inventoryAuthoritySyncDao().getAuthoritySequence(
+                    merchantId, storeId, authorityId, authorityEpoch
+                )
+            )
+
+            val original = requests.first()
+            val duplicate = database.withTransaction {
+                repository.appendAuthorityEventWithinTransaction(original)
+            }
+            assertEquals(AuthorityAppendDecision.DUPLICATE, duplicate.decision)
+            assertEquals(results.first().event.resultPayload, duplicate.event.resultPayload)
+            assertEquals(20L, database.inventoryLedgerDao().allEvents().size.toLong())
+
+            val changedPayload = original.copy(
+                productNameSnapshot = "Produk berbeda",
+                quantityDelta = -2L,
+                resultingStockQuantity = 3L
+            )
+            val conflict = database.withTransaction {
+                repository.appendAuthorityEventWithinTransaction(changedPayload)
+            }
+            assertEquals(AuthorityAppendDecision.IDEMPOTENCY_CONFLICT, conflict.decision)
+            assertEquals(20L, database.inventoryAuthoritySyncDao().getAuthoritySequence(
+                merchantId, storeId, authorityId, authorityEpoch
+            ))
+            val next = database.withTransaction {
+                repository.appendAuthorityEventWithinTransaction(movement("event-00000021"))
+            }
+            assertEquals(21L, next.event.authoritySequence)
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun failedStockTransactionRollsBackLedgerReceiptAndAuthoritySequenceTogether() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = databaseName()
+        val database = openDatabase(context, name)
+        try {
+            val repository = InventoryAuthoritySyncRepository(database)
+            try {
+                database.withTransaction {
+                    repository.appendAuthorityEventWithinTransaction(movement("event-rollback-0001"))
+                    error("force the caller's stock transaction to roll back")
+                }
+            } catch (_: IllegalStateException) {
+                // Expected rollback.
+            }
+            assertTrue(database.inventoryLedgerDao().allEvents().isEmpty())
+            assertEquals(
+                null,
+                database.inventoryAuthoritySyncDao().getAuthoritySequence(
+                    merchantId, storeId, authorityId, authorityEpoch
+                )
+            )
+            val next = database.withTransaction {
+                repository.appendAuthorityEventWithinTransaction(movement("event-after-rollback"))
+            }
+            assertEquals(1L, next.event.authoritySequence)
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun signedCatchUpPagesPersistOnlyContiguousEventsAndCursorAtomically() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val authorityName = databaseName()
+        val replicaName = databaseName()
+        val authorityDb = openDatabase(context, authorityName)
+        val replicaDb = openDatabase(context, replicaName)
+        try {
+            val authorityRepo = InventoryAuthoritySyncRepository(authorityDb)
+            (1..5).forEach { index ->
+                authorityDb.withTransaction {
+                    authorityRepo.appendAuthorityEventWithinTransaction(
+                        movement("event-${index.toString().padStart(8, '0')}")
+                    )
+                }
+            }
+
+            val replicaRepo = InventoryAuthoritySyncRepository(replicaDb)
+            val firstPage = authorityRepo.createSignedPage(
+                merchantId, storeId, authorityId, authorityEpoch, afterSequence = 0L, requestedPageSize = 2
+            )
+            val first = replicaRepo.applySignedPage(
+                firstPage.payloadJson, firstPage.payloadSha256,
+                merchantId, storeId, authorityId, authorityEpoch, nowEpochMillis = 10_000L
+            )
+            assertEquals(InventoryCatchUpDecision.APPLIED, first.decision)
+            assertEquals(2L, first.lastAppliedSequence)
+            assertEquals(5L, first.highWaterSequence)
+            assertTrue(first.hasMore)
+
+            val secondPage = authorityRepo.createSignedPage(
+                merchantId, storeId, authorityId, authorityEpoch,
+                afterSequence = first.lastAppliedSequence, requestedPageSize = 2
+            )
+            val second = replicaRepo.applySignedPage(
+                secondPage.payloadJson, secondPage.payloadSha256,
+                merchantId, storeId, authorityId, authorityEpoch, nowEpochMillis = 11_000L
+            )
+            assertEquals(InventoryCatchUpDecision.APPLIED, second.decision)
+            assertEquals(4L, second.lastAppliedSequence)
+            assertTrue(second.hasMore)
+
+            val thirdPage = authorityRepo.createSignedPage(
+                merchantId, storeId, authorityId, authorityEpoch,
+                afterSequence = second.lastAppliedSequence, requestedPageSize = 2
+            )
+            val third = replicaRepo.applySignedPage(
+                thirdPage.payloadJson, thirdPage.payloadSha256,
+                merchantId, storeId, authorityId, authorityEpoch, nowEpochMillis = 12_000L
+            )
+            assertEquals(InventoryCatchUpDecision.APPLIED, third.decision)
+            assertEquals(5L, third.lastAppliedSequence)
+            assertFalse(third.hasMore)
+
+            assertEquals(5L, replicaDb.query("SELECT COUNT(*) FROM inventory_authority_events").use {
+                it.moveToFirst()
+                it.getLong(0)
+            })
+            assertEquals(
+                5L,
+                replicaRepo.currentReplicaSequence(merchantId, storeId, authorityId, authorityEpoch)
+            )
+            val badDigest = replicaRepo.applySignedPage(
+                thirdPage.payloadJson, "0".repeat(64),
+                merchantId, storeId, authorityId, authorityEpoch, nowEpochMillis = 13_000L
+            )
+            assertEquals(InventoryCatchUpDecision.INVALID, badDigest.decision)
+            assertEquals(5L, replicaRepo.currentReplicaSequence(merchantId, storeId, authorityId, authorityEpoch))
+        } finally {
+            authorityDb.close()
+            replicaDb.close()
+            context.deleteDatabase(authorityName)
+            context.deleteDatabase(replicaName)
+        }
+    }
+
+    private fun movement(eventId: String) = InventoryLedgerEventEntity(
+        eventId = eventId,
+        merchantId = merchantId,
+        storeId = storeId,
+        productSyncId = "product-sync-000001",
+        productNameSnapshot = "Kopi",
+        skuSnapshot = "KOPI-01",
+        movementType = "MANUAL_ADJUSTMENT",
+        quantityDelta = -1L,
+        resultingStockQuantity = 4L,
+        originatingDeviceId = authorityId,
+        authorityDeviceId = authorityId,
+        authorityEpoch = authorityEpoch,
+        authoritySequence = null,
+        idempotencyKey = "inventory-event:$eventId",
+        occurredAtEpochMillis = 900L,
+        recordedAtEpochMillis = 1_000L
+    )
+
+    private fun openDatabase(context: Context, name: String) =
+        Room.databaseBuilder(context, BerkahPosDatabase::class.java, name)
+            .addCallback(BerkahPosDatabase.INVENTORY_LEDGER_IMMUTABILITY_CALLBACK)
+            .addMigrations(
+                BerkahPosDatabase.MIGRATION_1_2,
+                BerkahPosDatabase.MIGRATION_2_3,
+                BerkahPosDatabase.MIGRATION_3_4,
+                BerkahPosDatabase.MIGRATION_4_5,
+                BerkahPosDatabase.MIGRATION_5_6,
+                BerkahPosDatabase.MIGRATION_6_7,
+                BerkahPosDatabase.MIGRATION_7_8,
+                BerkahPosDatabase.MIGRATION_8_9,
+                BerkahPosDatabase.MIGRATION_9_10
+            )
+            .build()
+
+    private fun databaseName() = "ocde-authority-sync-${UUID.randomUUID()}.db"
+}
