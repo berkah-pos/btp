@@ -15,6 +15,7 @@ import id.berkahtigaputeri.basicpos.domain.model.PurchaseRequest
 import id.berkahtigaputeri.basicpos.domain.model.PurchaseRecord
 import id.berkahtigaputeri.basicpos.domain.model.OperatingExpense
 import id.berkahtigaputeri.basicpos.domain.model.StockLossRequest
+import id.berkahtigaputeri.basicpos.domain.model.StockAdjustmentRequest
 import id.berkahtigaputeri.basicpos.domain.model.SalesReturnRequest
 import id.berkahtigaputeri.basicpos.domain.model.ProfitLossPeriod
 import id.berkahtigaputeri.basicpos.domain.model.ProfitLossSummary
@@ -45,6 +46,7 @@ interface PosRepository {
     fun observePurchases(): Flow<List<PurchaseRecord>>
     suspend fun recordPurchase(request: PurchaseRequest): PurchaseRecord
     suspend fun recordStockLoss(request: StockLossRequest)
+    suspend fun recordStockAdjustment(request: StockAdjustmentRequest)
     fun observeProfitLoss(period: ProfitLossPeriod): Flow<ProfitLossSummary>
     fun observeOperatingExpenses(period: ProfitLossPeriod): Flow<List<ProfitLossExpenseRow>>
     suspend fun recordOperatingExpense(expense: OperatingExpense)
