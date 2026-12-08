@@ -8,6 +8,7 @@ import id.berkahtigaputeri.basicpos.domain.model.ProductCatalogChangeRequest
 import id.berkahtigaputeri.basicpos.domain.multiterminal.TerminalRole
 import java.security.MessageDigest
 import java.util.UUID
+import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 
 data class ProductCatalogChangeDraft(
@@ -88,6 +89,25 @@ class ProductCatalogChangeRepository(private val database: BerkahPosDatabase) {
             barcode = row.barcode,
             idempotencyKey = row.idempotencyKey
         )
+
+    suspend fun getRequest(requestId: String): InventoryCatalogChangeRequestEntity? =
+        syncDao.getCatalogChangeRequest(requestId)
+
+    suspend fun queuedReplicaRequests(
+        identity: LocalTransportIdentity,
+        limit: Int
+    ): List<InventoryCatalogChangeRequestEntity> {
+        val authorityId = identity.trustSnapshot.authorityDeviceId ?: return emptyList()
+        if (identity.role != TerminalRole.POS_REPLICA.name) return emptyList()
+        return syncDao.queuedReplicaCatalogChangeRequests(
+            identity.merchantId,
+            identity.storeId,
+            authorityId,
+            identity.trustSnapshot.authorityEpoch,
+            identity.deviceId,
+            limit.coerceIn(1, 50)
+        )
+    }
 
     suspend fun markReplicaRequestState(
         requestId: String,
