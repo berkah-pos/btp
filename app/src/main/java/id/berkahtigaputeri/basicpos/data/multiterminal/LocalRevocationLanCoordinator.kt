@@ -720,14 +720,30 @@ class LocalRevocationLanCoordinator(
         val pageSize = frame.getInt("pageSize")
         require(frame.getLong("afterSequence") >= 0L)
         require(pageSize in 1..InventoryAuthoritySequencePolicy.MAX_CATCH_UP_PAGE_SIZE)
-        val page = inventoryAuthoritySyncRepository.createSignedPage(
-            merchantId = identity.merchantId,
-            storeId = identity.storeId,
-            authorityDeviceId = identity.deviceId,
-            authorityEpoch = identity.trustSnapshot.authorityEpoch,
-            afterSequence = frame.getLong("afterSequence"),
-            requestedPageSize = pageSize
-        )
+        val page = try {
+            inventoryAuthoritySyncRepository.createSignedPage(
+                merchantId = identity.merchantId,
+                storeId = identity.storeId,
+                authorityDeviceId = identity.deviceId,
+                authorityEpoch = identity.trustSnapshot.authorityEpoch,
+                afterSequence = frame.getLong("afterSequence"),
+                requestedPageSize = pageSize
+            )
+        } catch (error: IllegalStateException) {
+            if (error.message in setOf(
+                    "AUTHORITY_LEDGER_SEQUENCE_GAP",
+                    "AUTHORITY_SEQUENCE_CHECKPOINT_MISMATCH",
+                    "AUTHORITY_SEQUENCE_CHECKPOINT_MISSING"
+                )
+            ) {
+                return JSONObject()
+                    .put("ok", false)
+                    .put("type", "INVENTORY_LEDGER_CATCH_UP_UNAVAILABLE")
+                    .put("messageId", frame.getString("messageId"))
+                    .put("error", "INVENTORY_LEDGER_GAP_SNAPSHOT_REQUIRED")
+            }
+            throw error
+        }
         val payloadBytes = page.payloadJson.toByteArray(Charsets.UTF_8)
         require(payloadBytes.size <= InventoryAuthoritySyncRepository.MAX_CATCH_UP_PAGE_BYTES)
         val signature = enrollmentManager.signLocalAuthorityPayload(identity, payloadBytes)
@@ -920,6 +936,7 @@ class LocalRevocationLanCoordinator(
         repeat(MAX_CATCH_UP_PAGES_PER_SESSION) {
             if (!started) return@withLock
             var hasMore = false
+            var snapshotRequired = false
             withTrustedAuthoritySocket(service, identity, authorityId) { socket, authorityCertificate ->
                 val trustedNow = trustedServerNow(identity)
                 val messageId = UUID.randomUUID().toString()
@@ -945,9 +962,17 @@ class LocalRevocationLanCoordinator(
                     .put("expiresAtEpochSeconds", Math.addExact(trustedNow, MAX_MESSAGE_VALIDITY_SECONDS))
                 writeFrame(socket, request.toString())
                 val response = JSONObject(readFrame(socket))
+                if (response.optString("messageId") != messageId) {
+                    throw SecurityException("Authority catch-up response message ID mismatch.")
+                }
+                if (!response.optBoolean("ok", false) &&
+                    response.optString("error") == "INVENTORY_LEDGER_GAP_SNAPSHOT_REQUIRED"
+                ) {
+                    snapshotRequired = true
+                    return@withTrustedAuthoritySocket
+                }
                 if (!response.optBoolean("ok", false) ||
-                    response.optString("type") != "INVENTORY_LEDGER_CATCH_UP_PAGE" ||
-                    response.optString("messageId") != messageId
+                    response.optString("type") != "INVENTORY_LEDGER_CATCH_UP_PAGE"
                 ) throw SecurityException("Authority rejected the inventory catch-up request.")
                 val payloadJson = response.getString("payloadJson")
                 val payloadBytes = payloadJson.toByteArray(Charsets.UTF_8)
@@ -978,6 +1003,11 @@ class LocalRevocationLanCoordinator(
                 ) throw SecurityException("Inventory catch-up rejected: ${result.decision}")
                 afterSequence = result.lastAppliedSequence
                 hasMore = result.hasMore
+            }
+            if (snapshotRequired) {
+                afterSequence = requestSignedInventorySnapshot(service, identity, authorityId)
+                    ?: throw SecurityException("Authority cannot provide a bounded snapshot after a ledger sequence gap.")
+                return@repeat
             }
             if (!hasMore) return@withLock
         }
