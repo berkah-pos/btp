@@ -260,6 +260,7 @@ class StockReservationRepository(
         authorityDeviceId: String,
         authorityEpoch: Long,
         senderDeviceId: String,
+        senderInstallationId: String,
         reservationId: String,
         reservationToken: String,
         cartFingerprint: String,
@@ -269,7 +270,7 @@ class StockReservationRepository(
         val reservation = dao.getReservation(reservationId)
             ?: return DurableCommandResult("STOCK_RESERVATION_NOT_FOUND", reservationId)
         if (!matchesScope(
-                reservation, merchantId, storeId, authorityDeviceId, authorityEpoch, senderDeviceId
+                reservation, merchantId, storeId, authorityDeviceId, authorityEpoch, senderDeviceId, senderInstallationId
             ) || !reservation.cartFingerprint.equals(cartFingerprint, ignoreCase = true) ||
             !tokenMatches(reservation, reservationToken)
         ) return DurableCommandResult("STOCK_RESERVATION_INVALID_TOKEN_OR_SCOPE", reservationId)
