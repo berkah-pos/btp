@@ -33,6 +33,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.StockReservationEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.StockReservationItemEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.StockReservationCommandEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryCatalogChangeRequestEntity
 
 @Database(
     entities = [
@@ -59,8 +60,9 @@ import id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProje
         StockReservationItemEntity::class,
         StockReservationCommandEntity::class,
         InventoryReplicaStockProjectionEntity::class,
+        InventoryCatalogChangeRequestEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true
 )
 abstract class BerkahPosDatabase : RoomDatabase() {
@@ -750,6 +752,42 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                 database.execSQL(
                     "CREATE INDEX index_inventory_replica_stock_projections_merchantId_storeId_authorityDeviceId_authorityEpoch_lastAuthoritySequence " +
                         "ON inventory_replica_stock_projections(merchantId, storeId, authorityDeviceId, authorityEpoch, lastAuthoritySequence)"
+                )
+            }
+        }
+
+        /** Prompt 20: durable, authority-reviewed product catalog change requests. */
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("""
+                    CREATE TABLE inventory_catalog_change_requests (
+                        requestId TEXT NOT NULL PRIMARY KEY,
+                        merchantId TEXT NOT NULL,
+                        storeId TEXT NOT NULL,
+                        authorityDeviceId TEXT NOT NULL,
+                        authorityEpoch INTEGER NOT NULL,
+                        requestingDeviceId TEXT NOT NULL,
+                        requestingInstallationId TEXT NOT NULL,
+                        productSyncId TEXT NOT NULL,
+                        operation TEXT NOT NULL,
+                        productName TEXT NOT NULL,
+                        sku TEXT,
+                        barcode TEXT,
+                        idempotencyKey TEXT NOT NULL,
+                        requestSha256 TEXT NOT NULL,
+                        state TEXT NOT NULL,
+                        lastFailureCode TEXT,
+                        createdAtEpochMillis INTEGER NOT NULL,
+                        reviewedAtEpochMillis INTEGER
+                    )
+                """.trimIndent())
+                database.execSQL(
+                    "CREATE UNIQUE INDEX index_inventory_catalog_change_requests_merchantId_storeId_requestingDeviceId_idempotencyKey " +
+                        "ON inventory_catalog_change_requests(merchantId, storeId, requestingDeviceId, idempotencyKey)"
+                )
+                database.execSQL(
+                    "CREATE INDEX index_inventory_catalog_change_requests_merchantId_storeId_authorityDeviceId_authorityEpoch_state_createdAtEpochMillis " +
+                        "ON inventory_catalog_change_requests(merchantId, storeId, authorityDeviceId, authorityEpoch, state, createdAtEpochMillis)"
                 )
             }
         }

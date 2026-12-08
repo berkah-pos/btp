@@ -8,6 +8,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthorityEventEnt
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthoritySequenceEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaSyncStateEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryCatalogChangeRequestEntity
 import kotlinx.coroutines.flow.Flow
 
 data class InventoryStockSnapshotProduct(
@@ -213,4 +214,77 @@ interface InventoryAuthoritySyncDao {
         authorityDeviceId: String,
         authorityEpoch: Long
     ): List<InventoryReplicaStockProjectionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertCatalogChangeRequest(row: InventoryCatalogChangeRequestEntity): Long
+
+    @Query("""
+        SELECT * FROM inventory_catalog_change_requests
+        WHERE requestId = :requestId LIMIT 1
+    """)
+    suspend fun getCatalogChangeRequest(requestId: String): InventoryCatalogChangeRequestEntity?
+
+    @Query("""
+        SELECT * FROM inventory_catalog_change_requests
+        WHERE merchantId = :merchantId AND storeId = :storeId
+          AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch
+          AND state = 'PENDING'
+        ORDER BY createdAtEpochMillis ASC, requestId ASC
+    """)
+    fun observePendingCatalogChangeRequests(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long
+    ): Flow<List<InventoryCatalogChangeRequestEntity>>
+
+    @Query("""
+        SELECT * FROM inventory_catalog_change_requests
+        WHERE merchantId = :merchantId AND storeId = :storeId
+          AND requestingDeviceId = :requestingDeviceId
+          AND idempotencyKey = :idempotencyKey LIMIT 1
+    """)
+    suspend fun findCatalogChangeByIdempotency(
+        merchantId: String,
+        storeId: String,
+        requestingDeviceId: String,
+        idempotencyKey: String
+    ): InventoryCatalogChangeRequestEntity?
+
+    @Query("""
+        UPDATE inventory_catalog_change_requests
+        SET state = :state, lastFailureCode = :failureCode, reviewedAtEpochMillis = :reviewedAtEpochMillis
+        WHERE requestId = :requestId
+    """)
+    suspend fun updateCatalogChangeState(
+        requestId: String,
+        state: String,
+        failureCode: String?,
+        reviewedAtEpochMillis: Long?
+    ): Int
+
+    @Query("""
+        SELECT COUNT(*) FROM products
+        WHERE barcode = :barcode AND syncId != :excludingSyncId
+    """)
+    suspend fun countProductsWithBarcodeConflict(barcode: String, excludingSyncId: String): Int
+
+    @Query("""
+        SELECT COUNT(*) FROM products
+        WHERE sku = :sku AND syncId != :excludingSyncId
+    """)
+    suspend fun countProductsWithSkuConflict(sku: String, excludingSyncId: String): Int
+
+    @Query("""
+        SELECT * FROM inventory_catalog_change_requests
+        WHERE merchantId = :merchantId AND storeId = :storeId
+          AND requestingDeviceId = :requestingDeviceId
+          AND state IN ('APPROVED', 'REJECTED', 'CONFLICT')
+        ORDER BY reviewedAtEpochMillis ASC, requestId ASC
+    """)
+    suspend fun completedCatalogChangeRequests(
+        merchantId: String,
+        storeId: String,
+        requestingDeviceId: String
+    ): List<InventoryCatalogChangeRequestEntity>
 }
