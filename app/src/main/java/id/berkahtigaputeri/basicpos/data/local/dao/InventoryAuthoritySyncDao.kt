@@ -8,8 +8,27 @@ import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthorityEventEnt
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthoritySequenceEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaSyncStateEntity
 
+data class InventoryStockSnapshotProduct(
+    val productSyncId: String,
+    val productNameSnapshot: String,
+    val skuSnapshot: String?,
+    val stockQuantity: Long
+)
+
+
 @Dao
 interface InventoryAuthoritySyncDao {
+    @Query("""
+        SELECT syncId AS productSyncId,
+               name AS productNameSnapshot,
+               sku AS skuSnapshot,
+               stockQuantity
+        FROM products
+        ORDER BY syncId ASC
+        LIMIT :limit
+    """)
+    suspend fun stockSnapshotProducts(limit: Int): List<InventoryStockSnapshotProduct>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun ensureAuthoritySequence(row: InventoryAuthoritySequenceEntity): Long
 

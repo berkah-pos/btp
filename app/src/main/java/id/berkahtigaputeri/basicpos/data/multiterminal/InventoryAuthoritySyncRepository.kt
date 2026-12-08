@@ -150,19 +150,20 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             merchantId, storeId, authorityEpoch
         ) ?: 0L
         require(highWater == ledgerHighWater) { "AUTHORITY_SEQUENCE_CHECKPOINT_MISMATCH" }
-        val products = database.posDao().getAllProductsForBackup()
+        // Fetch only one row beyond the cap so the product catalogue is never loaded unbounded.
+        val products = syncDao.stockSnapshotProducts(MAX_STOCK_SNAPSHOT_PRODUCTS + 1)
         require(products.size <= MAX_STOCK_SNAPSHOT_PRODUCTS) { "STOCK_SNAPSHOT_TOO_LARGE_USE_CATCH_UP" }
         val productRows = JSONArray()
         products.forEach { product ->
-            require(product.syncId.isNotBlank() && product.syncId.length <= 128)
-            require(product.name.isNotBlank() && product.name.length <= 256)
-            require(product.sku == null || product.sku.length <= 128)
+            require(product.productSyncId.isNotBlank() && product.productSyncId.length <= 128)
+            require(product.productNameSnapshot.isNotBlank() && product.productNameSnapshot.length <= 256)
+            require(product.skuSnapshot == null || product.skuSnapshot.length <= 128)
             require(product.stockQuantity >= 0L)
             productRows.put(
                 JSONObject()
-                    .put("productSyncId", product.syncId)
-                    .put("productNameSnapshot", product.name)
-                    .put("skuSnapshot", product.sku ?: JSONObject.NULL)
+                    .put("productSyncId", product.productSyncId)
+                    .put("productNameSnapshot", product.productNameSnapshot)
+                    .put("skuSnapshot", product.skuSnapshot ?: JSONObject.NULL)
                     .put("stockQuantity", product.stockQuantity)
             )
         }
