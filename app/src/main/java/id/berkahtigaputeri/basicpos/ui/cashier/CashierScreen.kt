@@ -437,6 +437,13 @@ fun CashierScreen(
                     Text(receiptProfile?.storeName ?: "BERKAH POS", style = MaterialTheme.typography.titleMedium)
                     receiptProfile?.address?.takeIf(String::isNotBlank)?.let { Text(it) }
                     receiptProfile?.phoneNumber?.takeIf(String::isNotBlank)?.let { Text(it) }
+                    saved.stockSyncWarning?.let {
+                        Text(
+                            it,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        )
+                    }
                     Text(saved.sale.transactionNumber, modifier = Modifier.testTag("cashier.receipt.transaction"))
                     saved.items.forEach { item ->
                         val itemTag = item.sku ?: item.productId?.toString() ?: "unknown"
