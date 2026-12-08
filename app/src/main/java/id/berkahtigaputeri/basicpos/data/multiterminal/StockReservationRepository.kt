@@ -189,7 +189,9 @@ class StockReservationRepository(
             dao.transitionPreparedReservation(reservationId, STATE_CANCELLED, nowEpochMillis)
             return DurableCommandResult("STOCK_RESERVATION_INVALIDATED", "EMPTY_RESERVATION")
         }
-        for (item in items) {
+        // Validate the complete cart before the first stock/ledger write. A missing or
+        // unexpectedly depleted later line must never leave an earlier line committed.
+        val validatedItems = items.map { item ->
             val product = posDao.getProductBySyncId(item.productSyncId)
                 ?: return DurableCommandResult("STOCK_RESERVATION_PRODUCT_NOT_FOUND", item.productSyncId)
             val otherReserved = dao.activeReservedQuantity(
@@ -204,7 +206,9 @@ class StockReservationRepository(
                 dao.transitionPreparedReservation(reservationId, STATE_CANCELLED, nowEpochMillis)
                 return DurableCommandResult("STOCK_RESERVATION_INVALIDATED", item.productSyncId)
             }
-
+            item to product
+        }
+        for ((item, product) in validatedItems) {
             val nextQuantity = Math.subtractExact(product.stockQuantity, item.quantity)
             val cost = InventoryCostingCalculator.costOfIssue(
                 product.inventoryValueRupiah,
@@ -234,7 +238,7 @@ class StockReservationRepository(
                 authorityDeviceId = authorityDeviceId,
                 authorityEpoch = authorityEpoch,
                 authoritySequence = null,
-                idempotencyKey = "reservation:$reservationId:${item.productSyncId}".take(128),
+                idempotencyKey = "reservation:${sha256Hex("$reservationId:${item.productSyncId}")}",
                 occurredAtEpochMillis = nowEpochMillis,
                 recordedAtEpochMillis = nowEpochMillis
             )
