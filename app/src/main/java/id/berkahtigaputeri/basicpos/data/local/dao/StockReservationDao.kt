@@ -97,6 +97,9 @@ interface StockReservationDao {
     """)
     suspend fun cancelAbandonedClientCommands(nowEpochMillis: Long): Int
 
+    @Query("SELECT * FROM stock_reservation_commands WHERE reservationId = :reservationId LIMIT 1")
+    suspend fun getClientCommand(reservationId: String): StockReservationCommandEntity?
+
     @Query("""
         SELECT * FROM stock_reservation_commands
         WHERE state IN ('COMMIT_PENDING', 'CANCEL_PENDING')
