@@ -372,8 +372,13 @@ class StockReservationRepository(
     suspend fun completeClientCommand(reservationId: String): Boolean =
         dao.deleteClientCommand(reservationId) == 1
 
-    suspend fun markClientCommandExpired(reservationId: String): Boolean =
-        dao.markClientCommandExpired(reservationId) == 1
+    suspend fun markClientCommandExpired(
+        reservationId: String,
+        failureCode: String = "RESERVATION_EXPIRED"
+    ): Boolean {
+        require(failureCode.matches(Regex("[A-Z0-9_]{1,64}")))
+        return dao.markClientCommandExpired(reservationId, failureCode) == 1
+    }
 
     suspend fun scheduleClientRetry(
         row: StockReservationCommandEntity,
