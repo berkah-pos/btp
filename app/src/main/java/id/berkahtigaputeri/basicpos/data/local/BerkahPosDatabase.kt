@@ -8,6 +8,7 @@ import id.berkahtigaputeri.basicpos.data.local.dao.PosDao
 import id.berkahtigaputeri.basicpos.data.local.dao.DeviceCommandDao
 import id.berkahtigaputeri.basicpos.data.local.dao.InventoryLedgerDao
 import id.berkahtigaputeri.basicpos.data.local.dao.InventoryOutboxDao
+import id.berkahtigaputeri.basicpos.data.local.dao.InventoryOutboxDao
 import id.berkahtigaputeri.basicpos.data.local.entity.CategoryEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
@@ -51,6 +52,7 @@ abstract class BerkahPosDatabase : RoomDatabase() {
     abstract fun posDao(): PosDao
     abstract fun deviceCommandDao(): DeviceCommandDao
     abstract fun inventoryLedgerDao(): InventoryLedgerDao
+    abstract fun inventoryOutboxDao(): InventoryOutboxDao
     abstract fun inventoryOutboxDao(): InventoryOutboxDao
 
     companion object {
