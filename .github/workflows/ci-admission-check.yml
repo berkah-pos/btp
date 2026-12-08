@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feat/ocde-prompts-16-23-inventory-sync
+      - feat/ocde-prompt-17-transactional-outbox
     paths:
       - ".github/workflows/**"
       - ".github/allowed-actions.txt"

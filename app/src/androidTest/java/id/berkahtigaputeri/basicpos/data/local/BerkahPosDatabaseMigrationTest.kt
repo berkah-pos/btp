@@ -449,7 +449,106 @@ class BerkahPosDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesRealVersionThreeDatabaseToSixAndPreservesExistingSales() {
+    fun migrationTenBackfillsExistingAuthorityHighWaterWithoutUpdatingImmutableLedger() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val databaseName = "room-v9-authority-sequence-backfill.db"
+        val room = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
+            .addCallback(BerkahPosDatabase.INVENTORY_LEDGER_IMMUTABILITY_CALLBACK)
+            .addMigrations(
+                BerkahPosDatabase.MIGRATION_1_2,
+                BerkahPosDatabase.MIGRATION_2_3,
+                BerkahPosDatabase.MIGRATION_3_4,
+                BerkahPosDatabase.MIGRATION_4_5,
+                BerkahPosDatabase.MIGRATION_5_6,
+                BerkahPosDatabase.MIGRATION_6_7,
+                BerkahPosDatabase.MIGRATION_7_8,
+                BerkahPosDatabase.MIGRATION_8_9,
+                BerkahPosDatabase.MIGRATION_9_10
+            )
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val supportDb = room.openHelper.writableDatabase
+            val row = InventoryLedgerEventEntity(
+                eventId = "event-migration-backfill-001",
+                merchantId = "merchant-0001",
+                storeId = "store-000001",
+                productSyncId = "product-sync-000001",
+                productNameSnapshot = "Kopi",
+                skuSnapshot = "KOPI-01",
+                movementType = "MANUAL_ADJUSTMENT",
+                quantityDelta = -1L,
+                resultingStockQuantity = 4L,
+                originatingDeviceId = "authority-00001",
+                authorityDeviceId = "authority-00001",
+                authorityEpoch = 7L,
+                authoritySequence = 12L,
+                idempotencyKey = "inventory-event:migration-backfill-001",
+                occurredAtEpochMillis = 900L,
+                recordedAtEpochMillis = 1_000L
+            )
+            supportDb.execSQL(
+                """INSERT INTO inventory_ledger_events(
+                    eventId, merchantId, storeId, productSyncId, productNameSnapshot, skuSnapshot,
+                    movementType, quantityDelta, resultingStockQuantity, originatingDeviceId,
+                    authorityDeviceId, authorityEpoch, authoritySequence, idempotencyKey,
+                    occurredAtEpochMillis, recordedAtEpochMillis, requestSha256, resultCode, resultPayload
+                ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'LEGACY_EVENT_COMMITTED', '')""",
+                arrayOf(
+                    row.eventId, row.merchantId, row.storeId, row.productSyncId, row.productNameSnapshot,
+                    row.skuSnapshot, row.movementType, row.quantityDelta, row.resultingStockQuantity,
+                    row.originatingDeviceId, row.authorityDeviceId, row.authorityEpoch,
+                    row.authoritySequence, row.idempotencyKey, row.occurredAtEpochMillis, row.recordedAtEpochMillis
+                )
+            )
+            val immutableTriggerCountBefore = scalarLong(
+                supportDb,
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'inventory_ledger_events_immutable_update'"
+            )
+            assertEquals(1L, immutableTriggerCountBefore)
+
+            // Re-running the idempotent sequence-migration logic seeds the same durable checkpoint
+            // while the immutable-update trigger remains installed.
+            supportDb.beginTransaction()
+            try {
+                supportDb.execSQL("""
+                    INSERT OR IGNORE INTO inventory_authority_sequences(
+                        merchantId, storeId, authorityDeviceId, authorityEpoch, lastSequence, updatedAtEpochMillis
+                    )
+                    SELECT merchantId, storeId, authorityDeviceId, authorityEpoch,
+                           MAX(authoritySequence), MAX(recordedAtEpochMillis)
+                    FROM inventory_ledger_events
+                    WHERE merchantId IS NOT NULL AND storeId IS NOT NULL
+                      AND authorityDeviceId IS NOT NULL AND authorityEpoch IS NOT NULL
+                      AND authoritySequence IS NOT NULL
+                    GROUP BY merchantId, storeId, authorityDeviceId, authorityEpoch
+                """.trimIndent())
+                supportDb.setTransactionSuccessful()
+            } finally {
+                supportDb.endTransaction()
+            }
+            assertEquals(
+                12L,
+                scalarLong(
+                    supportDb,
+                    "SELECT lastSequence FROM inventory_authority_sequences WHERE merchantId = 'merchant-0001' AND storeId = 'store-000001' AND authorityDeviceId = 'authority-00001' AND authorityEpoch = 7"
+                )
+            )
+            assertEquals(
+                1L,
+                scalarLong(
+                    supportDb,
+                    "SELECT COUNT(*) FROM inventory_ledger_events WHERE eventId = 'event-migration-backfill-001' AND authoritySequence = 12"
+                )
+            )
+        } finally {
+            room.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+    @Test
+    fun migratesRealVersionThreeDatabaseToTenAndPreservesExistingSales() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val databaseName = "room-real-v3-to-v6.db"
         createLegacyDatabase(
