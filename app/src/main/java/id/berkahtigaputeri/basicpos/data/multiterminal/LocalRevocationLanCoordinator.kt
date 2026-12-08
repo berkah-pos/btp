@@ -63,7 +63,8 @@ class LocalRevocationLanCoordinator(
     context: Context,
     private val enrollmentManager: DeviceEnrollmentManager,
     private val replayRepository: DeviceCommandReplayRepository,
-    private val inventoryOutboxRepository: InventoryOutboxRepository
+    private val inventoryOutboxRepository: InventoryOutboxRepository,
+    private val inventoryAuthoritySyncRepository: InventoryAuthoritySyncRepository
 ) : AutoCloseable {
     private val appContext = context.applicationContext
     private val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
@@ -72,6 +73,7 @@ class LocalRevocationLanCoordinator(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val networkMutex = Mutex()
     private val outboxMutex = Mutex()
+    private val inventoryCatchUpMutex = Mutex()
     private val inboundSemaphore = Semaphore(MAX_CONCURRENT_CONNECTIONS)
     private val resolvedPeers = ConcurrentHashMap<String, NsdServiceInfo>()
     private val lastSentSnapshotByPeer = ConcurrentHashMap<String, String>()
@@ -134,6 +136,7 @@ class LocalRevocationLanCoordinator(
                             if (!started) break
                             broadcastLatestSnapshot()
                             flushInventoryOutbox()
+                            synchronizeInventoryFromAuthority()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
@@ -455,6 +458,11 @@ class LocalRevocationLanCoordinator(
                                         runCatching { pushSnapshotToPeer(info, identity) }
                                             .onFailure { Log.w(TAG, "Newly discovered peer did not accept the trust snapshot.", it) }
                                     }
+                                } else if (identity?.role == "POS_REPLICA") {
+                                    scope.launch {
+                                        runCatching { requestInventoryCatchUp(info, identity) }
+                                            .onFailure { Log.w(TAG, "Signed inventory catch-up did not complete; cursor remains durable.", it) }
+                                    }
                                 }
                             }
                         }
@@ -585,6 +593,11 @@ class LocalRevocationLanCoordinator(
                     writeFrame(secureSocket, ack.toString())
                     return
                 }
+                if (frame.optString("type") == "INVENTORY_LEDGER_CATCH_UP_REQUEST") {
+                    val ack = handleInventoryCatchUpRequest(identity, peer, frame)
+                    writeFrame(secureSocket, ack.toString())
+                    return
+                }
                 val messageId = frame.getString("messageId")
                 val snapshotJws = frame.getString("trustSnapshotJws")
                 val senderId = frame.getString("senderDeviceId")
@@ -653,6 +666,192 @@ class LocalRevocationLanCoordinator(
                         JSONObject().put("ok", false).put("error", "TRUST_MESSAGE_REJECTED").toString()
                     )
                 }
+            }
+        }
+    }
+
+    /**
+     * Reads a bounded canonical ledger page for an approved replica. The signed payload contains
+     * its authority epoch, high-water sequence and checksum; no stock or product row is mutated.
+     */
+    private suspend fun handleInventoryCatchUpRequest(
+        identity: LocalTransportIdentity,
+        peer: id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustEntry,
+        frame: JSONObject
+    ): JSONObject {
+        val messageId = frame.getString("messageId")
+        val senderId = frame.getString("senderDeviceId")
+        val senderInstallationId = frame.getString("senderInstallationId")
+        val senderFingerprint = frame.getString("senderKeyFingerprint")
+        val senderCredentialSerial = frame.getString("senderCredentialSerial")
+        val recipientId = frame.getString("recipientDeviceId")
+        val merchantId = frame.getString("merchantId")
+        val storeId = frame.getString("storeId")
+        val epoch = frame.getLong("authorityEpoch")
+        val afterSequence = frame.getLong("afterSequence")
+        val pageSize = frame.getInt("pageSize")
+        val nonce = frame.getString("nonce")
+        val expiry = frame.getLong("expiresAtEpochSeconds")
+        val now = trustedServerNow(identity)
+
+        require(frame.getInt("protocolVersion") == PROTOCOL_VERSION)
+        require(frame.getInt("payloadVersion") == PAYLOAD_VERSION)
+        require(identity.role == "INVENTORY_AUTHORITY" && identity.canRelayTrustSnapshots)
+        require(identity.deviceId == identity.trustSnapshot.authorityDeviceId)
+        require(peer.status == "APPROVED" && peer.role == "POS_REPLICA")
+        require(senderId == peer.deviceId && senderInstallationId == peer.installationId)
+        require(senderFingerprint == peer.keyFingerprint && senderCredentialSerial == peer.credentialSerial)
+        require(recipientId == identity.deviceId)
+        require(merchantId == identity.merchantId && storeId == identity.storeId)
+        require(epoch == identity.trustSnapshot.authorityEpoch && peer.authorityEpoch == epoch)
+        require(messageId.matches(Regex("[A-Fa-f0-9-]{36}")))
+        require(afterSequence >= 0L)
+        require(pageSize in 1..InventoryAuthoritySequencePolicy.MAX_CATCH_UP_PAGE_SIZE)
+        require(nonce.matches(Regex("[A-Za-z0-9_-]{22,64}")))
+        require(expiry > now && expiry - now <= MAX_MESSAGE_VALIDITY_SECONDS)
+
+        val page = inventoryAuthoritySyncRepository.createSignedPage(
+            merchantId = merchantId,
+            storeId = storeId,
+            authorityDeviceId = identity.deviceId,
+            authorityEpoch = epoch,
+            afterSequence = afterSequence,
+            requestedPageSize = pageSize
+        )
+        val payloadBytes = page.payloadJson.toByteArray(Charsets.UTF_8)
+        val signature = enrollmentManager.signLocalAuthorityPayload(identity, payloadBytes)
+        return JSONObject()
+            .put("ok", true)
+            .put("type", "INVENTORY_LEDGER_CATCH_UP_PAGE")
+            .put("messageId", messageId)
+            .put("payloadJson", page.payloadJson)
+            .put("payloadSha256", page.payloadSha256)
+            .put(
+                "signatureBase64Url",
+                Base64.encodeToString(
+                    signature,
+                    Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+                )
+            )
+    }
+
+    /**
+     * Replica-initiated, mutually authenticated catch-up. Each signed page is bounded and the
+     * epoch-scoped cursor is committed atomically with its immutable event rows.
+     */
+    private suspend fun requestInventoryCatchUp(
+        service: NsdServiceInfo,
+        identity: LocalTransportIdentity
+    ) = inventoryCatchUpMutex.withLock {
+        if (!started || identity.role != "POS_REPLICA" ||
+            !identity.canSubmitStockCommands ||
+            !isFreshForCommand(identity)
+        ) return@withLock
+        val authorityId = identity.trustSnapshot.authorityDeviceId ?: return@withLock
+        if (authorityId.isBlank()) return@withLock
+        val network = activeWifiBinding()?.network ?: return@withLock
+        val host = service.host ?: return@withLock
+        val port = service.port.takeIf { it in 1..65535 } ?: return@withLock
+        val sslContext = DeviceLanTlsContextFactory.create { currentIdentity }
+        val rawSocket = network.socketFactory.createSocket()
+        rawSocket.use { raw ->
+            raw.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
+            val secure = sslContext.socketFactory.createSocket(
+                raw, host.hostAddress ?: host.hostName, port, true
+            ) as SSLSocket
+            secure.use { socket ->
+                socket.soTimeout = READ_TIMEOUT_MS
+                socket.enabledProtocols = supportedTlsProtocols(socket.supportedProtocols)
+                socket.startHandshake()
+                val certificates = socket.session.peerCertificates
+                val peer = identifyPeer(identity, certificates) ?: return@use
+                val authorityCertificate = certificates.firstOrNull() as? X509Certificate
+                    ?: throw SecurityException("Authority TLS certificate is unavailable.")
+                if (peer.deviceId != authorityId || peer.status != "APPROVED" ||
+                    peer.role != "INVENTORY_AUTHORITY" || peer.authorityEpoch != identity.trustSnapshot.authorityEpoch
+                ) return@use
+
+                var afterSequence = inventoryAuthoritySyncRepository.currentReplicaSequence(
+                    identity.merchantId,
+                    identity.storeId,
+                    authorityId,
+                    identity.trustSnapshot.authorityEpoch
+                )
+                repeat(MAX_CATCH_UP_PAGES_PER_SESSION) {
+                    if (!started) return@use
+                    val trustedNow = trustedServerNow(identity)
+                    val messageId = UUID.randomUUID().toString()
+                    val request = JSONObject()
+                        .put("type", "INVENTORY_LEDGER_CATCH_UP_REQUEST")
+                        .put("protocolVersion", PROTOCOL_VERSION)
+                        .put("payloadVersion", PAYLOAD_VERSION)
+                        .put("messageId", messageId)
+                        .put("merchantId", identity.merchantId)
+                        .put("storeId", identity.storeId)
+                        .put("senderDeviceId", identity.deviceId)
+                        .put("senderInstallationId", identity.installationId)
+                        .put("senderKeyFingerprint", identity.keyFingerprintSha256Hex)
+                        .put("senderCredentialSerial", identity.trustSnapshot.entries.singleOrNull {
+                            it.deviceId == identity.deviceId && it.installationId == identity.installationId
+                        }?.credentialSerial ?: throw SecurityException("Replica credential serial is unavailable."))
+                        .put("recipientDeviceId", authorityId)
+                        .put("authorityEpoch", identity.trustSnapshot.authorityEpoch)
+                        .put("afterSequence", afterSequence)
+                        .put("pageSize", InventoryAuthoritySequencePolicy.MAX_CATCH_UP_PAGE_SIZE)
+                        .put("nonce", UUID.randomUUID().toString().replace("-", ""))
+                        .put("expiresAtEpochSeconds", Math.addExact(trustedNow, MAX_MESSAGE_VALIDITY_SECONDS))
+                    writeFrame(socket, request.toString())
+                    val response = JSONObject(readFrame(socket))
+                    if (!response.optBoolean("ok", false) ||
+                        response.optString("type") != "INVENTORY_LEDGER_CATCH_UP_PAGE" ||
+                        response.optString("messageId") != messageId
+                    ) throw SecurityException("Authority rejected the inventory catch-up request.")
+                    val payloadJson = response.getString("payloadJson")
+                    val payloadBytes = payloadJson.toByteArray(Charsets.UTF_8)
+                    val payloadHash = response.getString("payloadSha256")
+                    if (!sha256Hex(payloadBytes).equals(payloadHash, ignoreCase = true)) {
+                        throw SecurityException("Signed inventory snapshot checksum mismatch.")
+                    }
+                    val signature = Base64.decode(
+                        response.getString("signatureBase64Url"),
+                        Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+                    )
+                    if (!AndroidKeystoreDeviceKeyStore().verify(authorityCertificate.publicKey, payloadBytes, signature)) {
+                        throw SecurityException("Inventory snapshot signature is invalid.")
+                    }
+                    val result = inventoryAuthoritySyncRepository.applySignedPage(
+                        payloadJson = payloadJson,
+                        payloadSha256 = payloadHash,
+                        expectedMerchantId = identity.merchantId,
+                        expectedStoreId = identity.storeId,
+                        expectedAuthorityDeviceId = authorityId,
+                        expectedAuthorityEpoch = identity.trustSnapshot.authorityEpoch,
+                        nowEpochMillis = System.currentTimeMillis()
+                    )
+                    if (result.decision !in setOf(
+                            InventoryCatchUpDecision.APPLIED,
+                            InventoryCatchUpDecision.NO_CHANGES
+                        )
+                    ) throw SecurityException("Inventory catch-up rejected: ${result.decision}")
+                    afterSequence = result.lastAppliedSequence
+                    if (!result.hasMore) return@use
+                }
+            }
+        }
+    }
+
+    private suspend fun synchronizeInventoryFromAuthority() {
+        if (!started) return
+        val identity = currentIdentity ?: return
+        if (identity.role != "POS_REPLICA") return
+        for (service in resolvedPeers.values.toList()) {
+            if (!started) return
+            try {
+                requestInventoryCatchUp(service, identity)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Replica inventory ledger remains stale until signed catch-up succeeds.", error)
             }
         }
     }
@@ -965,5 +1164,6 @@ class LocalRevocationLanCoordinator(
         private const val MAX_MESSAGE_VALIDITY_SECONDS = 120L
         private const val POLL_INTERVAL_MILLIS = 60_000L
         private const val OUTBOX_POLL_INTERVAL_MILLIS = 5_000L
+        private const val MAX_CATCH_UP_PAGES_PER_SESSION = 5
     }
 }
