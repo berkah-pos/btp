@@ -252,6 +252,11 @@ class ProductCatalogChangeRepository(private val database: BerkahPosDatabase) {
                             updatedAtEpochMillis = System.currentTimeMillis()
                         )
                     )
+                    val updated = posDao.getProductBySyncId(row.productSyncId)
+                        ?: throw IllegalStateException("CATALOG_PRODUCT_UPDATE_FAILED")
+                    appendCatalogMovement(
+                        identity, updated, "OPENING_BALANCE", 0L, updated.stockQuantity
+                    )
                 }
                 OP_DELETE -> {
                     val product = existing ?: return@withTransaction finishConflict(

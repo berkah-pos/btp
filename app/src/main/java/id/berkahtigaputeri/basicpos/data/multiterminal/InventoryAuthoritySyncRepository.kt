@@ -617,15 +617,37 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             ) return@withTransaction InventoryCatchUpResult(
                 InventoryCatchUpDecision.INVALID, cursor, highWater, false
             )
-            val productProjection = syncDao.findReplicaStockProjection(
+            val existingProjection = syncDao.findReplicaStockProjection(
                 merchantId, storeId, authorityDeviceId, epoch, event.productSyncId
             )
-            if (productProjection == null || productProjection.isTombstoned) {
+            val introducesZeroStockCatalogProduct =
+                existingProjection == null &&
+                    event.movementType == "OPENING_BALANCE" &&
+                    event.quantityDelta == 0L &&
+                    event.resultingStockQuantity == 0L
+            if ((existingProjection == null && !introducesZeroStockCatalogProduct) ||
+                existingProjection?.isTombstoned == true
+            ) {
                 return@withTransaction InventoryCatchUpResult(
                     InventoryCatchUpDecision.UNKNOWN_PRODUCT, cursor, highWater, false
                 )
             }
-            productProjections[event.productSyncId] = productProjection
+            productProjections[event.productSyncId] = existingProjection
+                ?: id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity(
+                    merchantId = merchantId,
+                    storeId = storeId,
+                    authorityDeviceId = authorityDeviceId,
+                    authorityEpoch = epoch,
+                    productSyncId = event.productSyncId,
+                    productNameSnapshot = event.productNameSnapshot,
+                    skuSnapshot = event.skuSnapshot,
+                    barcodeSnapshot = null,
+                    stockQuantity = event.resultingStockQuantity,
+                    isTombstoned = false,
+                    lastAuthoritySequence = cursor,
+                    authorityRecordedAtEpochMillis = event.recordedAtEpochMillis,
+                    appliedAtEpochMillis = nowEpochMillis
+                )
             val existing = syncDao.findReplicaEventBySequence(
                 merchantId, storeId, epoch, event.authoritySequence
             ) ?: syncDao.findReplicaEventById(event.eventId)
@@ -650,23 +672,52 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             }
         }
         events.forEach { event ->
-            syncDao.putReplicaStockProjection(
-                id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity(
-                    merchantId = merchantId,
-                    storeId = storeId,
-                    authorityDeviceId = authorityDeviceId,
-                    authorityEpoch = epoch,
-                    productSyncId = event.productSyncId,
-                    productNameSnapshot = event.productNameSnapshot,
-                    skuSnapshot = event.skuSnapshot,
-                    barcodeSnapshot = productProjections.getValue(event.productSyncId).barcodeSnapshot,
-                    stockQuantity = event.resultingStockQuantity,
-                    isTombstoned = event.movementType == "PRODUCT_TOMBSTONE",
-                    lastAuthoritySequence = event.authoritySequence,
-                    authorityRecordedAtEpochMillis = event.recordedAtEpochMillis,
-                    appliedAtEpochMillis = nowEpochMillis
-                )
+            val previousProjection = productProjections.getValue(event.productSyncId)
+            val nextProjection = id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity(
+                merchantId = merchantId,
+                storeId = storeId,
+                authorityDeviceId = authorityDeviceId,
+                authorityEpoch = epoch,
+                productSyncId = event.productSyncId,
+                productNameSnapshot = event.productNameSnapshot,
+                skuSnapshot = event.skuSnapshot,
+                barcodeSnapshot = previousProjection.barcodeSnapshot,
+                stockQuantity = event.resultingStockQuantity,
+                isTombstoned = event.movementType == "PRODUCT_TOMBSTONE",
+                lastAuthoritySequence = event.authoritySequence,
+                authorityRecordedAtEpochMillis = event.recordedAtEpochMillis,
+                appliedAtEpochMillis = nowEpochMillis
             )
+            syncDao.putReplicaStockProjection(nextProjection)
+
+            // Shared product identity follows the designated Authority. Preserve local-only
+            // selling price, local on-hand balance, category, and HPP/carrying value.
+            val localProduct = database.posDao().getProductBySyncId(event.productSyncId)
+            if (event.movementType != "PRODUCT_TOMBSTONE") {
+                if (localProduct == null) {
+                    database.posDao().upsertProductWithUniqueIdentifiers(
+                        ProductEntity(
+                            syncId = event.productSyncId,
+                            name = event.productNameSnapshot,
+                            sku = event.skuSnapshot,
+                            barcode = previousProjection.barcodeSnapshot,
+                            priceRupiah = 0L,
+                            stockQuantity = 0L,
+                            categoryId = null,
+                            updatedAtEpochMillis = nowEpochMillis,
+                            inventoryValueRupiah = 0L
+                        )
+                    )
+                } else {
+                    database.posDao().upsertProductWithUniqueIdentifiers(
+                        localProduct.copy(
+                            name = event.productNameSnapshot,
+                            sku = event.skuSnapshot,
+                            updatedAtEpochMillis = nowEpochMillis
+                        )
+                    )
+                }
+            }
         }
         val last = events.lastOrNull()?.authoritySequence ?: cursor
         syncDao.putReplicaSyncState(
