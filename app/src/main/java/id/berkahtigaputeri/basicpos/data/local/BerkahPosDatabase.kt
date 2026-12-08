@@ -6,6 +6,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import id.berkahtigaputeri.basicpos.data.local.dao.PosDao
 import id.berkahtigaputeri.basicpos.data.local.dao.DeviceCommandDao
+import id.berkahtigaputeri.basicpos.data.local.dao.InventoryLedgerDao
 import id.berkahtigaputeri.basicpos.data.local.entity.CategoryEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
