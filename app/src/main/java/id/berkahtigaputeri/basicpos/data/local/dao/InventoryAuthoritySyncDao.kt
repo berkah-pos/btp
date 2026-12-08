@@ -275,6 +275,23 @@ interface InventoryAuthoritySyncDao {
     """)
     suspend fun countProductsWithSkuConflict(sku: String, excludingSyncId: String): Int
 
+
+    @Query("""
+        SELECT * FROM inventory_catalog_change_requests
+        WHERE merchantId = :merchantId AND storeId = :storeId
+          AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch
+          AND requestingDeviceId = :requestingDeviceId AND state = 'QUEUED'
+        ORDER BY createdAtEpochMillis ASC, requestId ASC LIMIT :limit
+    """)
+    suspend fun queuedReplicaCatalogChangeRequests(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long,
+        requestingDeviceId: String,
+        limit: Int
+    ): List<InventoryCatalogChangeRequestEntity>
+
     @Query("""
         SELECT * FROM inventory_catalog_change_requests
         WHERE merchantId = :merchantId AND storeId = :storeId
