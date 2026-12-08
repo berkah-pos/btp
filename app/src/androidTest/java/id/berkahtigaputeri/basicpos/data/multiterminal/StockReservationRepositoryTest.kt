@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class StockReservationRepositoryTest {
@@ -272,6 +273,101 @@ class StockReservationRepositoryTest {
             assertEquals(5L, database.posDao().getProductBySyncId("product-a")!!.stockQuantity)
             assertEquals(1L, database.posDao().getProductBySyncId("product-b")!!.stockQuantity)
             assertEquals(0L, scalarLong(database, "SELECT COUNT(*) FROM inventory_ledger_events"))
+        }
+    }
+
+    @Test
+    fun preparedReservationSurvivesAuthorityDatabaseRestartAndCanCommit() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val databaseName = "stock-reservation-restart-${UUID.randomUUID()}.db"
+        var database = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
+            .addCallback(BerkahPosDatabase.INVENTORY_LEDGER_IMMUTABILITY_CALLBACK)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            insertProduct(database, "product-a", stock = 5)
+            var repository = StockReservationRepository(database)
+            val prepared = prepare(
+                database,
+                repository,
+                sender = REPLICA,
+                key = "reservation-survives-restart",
+                lines = listOf(line("product-a", 2))
+            )
+            val grant = prepared.grant()
+            database.close()
+
+            database = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
+                .addCallback(BerkahPosDatabase.INVENTORY_LEDGER_IMMUTABILITY_CALLBACK)
+                .allowMainThreadQueries()
+                .build()
+            repository = StockReservationRepository(database)
+            val committed = database.withTransaction {
+                repository.commitWithinTransaction(
+                    merchantId = MERCHANT,
+                    storeId = STORE,
+                    authorityDeviceId = AUTHORITY,
+                    authorityEpoch = EPOCH,
+                    senderDeviceId = REPLICA,
+                    senderInstallationId = "install-$REPLICA",
+                    reservationId = grant.reservationId,
+                    reservationToken = grant.reservationToken,
+                    cartFingerprint = grant.cartFingerprint,
+                    trustedNowEpochSeconds = NOW,
+                    nowEpochMillis = NOW_MILLIS + 1
+                )
+            }
+            assertEquals("STOCK_RESERVATION_COMMITTED", committed.resultCode)
+            assertEquals(3L, database.posDao().getProductBySyncId("product-a")!!.stockQuantity)
+        } finally {
+            database.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+    @Test
+    fun clientCommitQueueIsDurableAndAbandonedPrepareBecomesCancelPending() = runBlocking {
+        withDatabase { database, repository ->
+            val fingerprint = StockReservationRepository.fingerprint(listOf(line("product-a", 1)))
+            val grant = StockReservationGrant(
+                reservationId = "reservation-client-queue",
+                reservationToken = "opaque-reservation-token",
+                cartFingerprint = fingerprint,
+                expiresAtEpochSeconds = NOW + StockReservationRepository.RESERVATION_TTL_SECONDS
+            )
+            repository.persistClientGrant(
+                merchantId = MERCHANT,
+                storeId = STORE,
+                authorityDeviceId = AUTHORITY,
+                authorityEpoch = EPOCH,
+                grant = grant,
+                nowEpochMillis = NOW_MILLIS
+            )
+            assertTrue(repository.markClientCommitPending(grant.reservationId, NOW_MILLIS + 1))
+            var queued = repository.getClientCommand(grant.reservationId)!!
+            assertEquals(StockReservationRepository.CLIENT_COMMIT_PENDING, queued.state)
+            assertTrue(repository.scheduleClientRetry(queued, NOW_MILLIS + 2, "NO_AUTHORITY"))
+            queued = repository.getClientCommand(grant.reservationId)!!
+            assertEquals(1, queued.attemptCount)
+            assertTrue(queued.nextAttemptAtEpochMillis > NOW_MILLIS + 2)
+            assertEquals(
+                0,
+                repository.cancelAbandonedClientGrants(NOW_MILLIS + 3)
+            )
+            assertEquals(StockReservationRepository.CLIENT_COMMIT_PENDING, repository.getClientCommand(grant.reservationId)!!.state)
+
+            val abandonedGrant = grant.copy(reservationId = "reservation-abandoned-prepare")
+            repository.persistClientGrant(
+                merchantId = MERCHANT,
+                storeId = STORE,
+                authorityDeviceId = AUTHORITY,
+                authorityEpoch = EPOCH,
+                grant = abandonedGrant,
+                nowEpochMillis = NOW_MILLIS + 4
+            )
+            assertEquals(1, repository.cancelAbandonedClientGrants(NOW_MILLIS + 5))
+            val cancel = repository.getClientCommand(abandonedGrant.reservationId)!!
+            assertEquals(StockReservationRepository.CLIENT_CANCEL_PENDING, cancel.state)
         }
     }
 
