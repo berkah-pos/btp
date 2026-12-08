@@ -358,7 +358,8 @@ class BerkahPosDatabaseMigrationTest {
             BerkahPosDatabase::class.java,
             databaseName
         )
-            .addMigrations(BerkahPosDatabase.MIGRATION_6_7, BerkahPosDatabase.MIGRATION_7_8)
+            .addMigrations(BerkahPosDatabase.MIGRATION_6_7, BerkahPosDatabase.MIGRATION_7_8,
+                BerkahPosDatabase.MIGRATION_8_9)
             .allowMainThreadQueries()
             .build()
         try {
@@ -458,7 +459,8 @@ class BerkahPosDatabaseMigrationTest {
                 BerkahPosDatabase.MIGRATION_4_5,
                 BerkahPosDatabase.MIGRATION_5_6,
                 BerkahPosDatabase.MIGRATION_6_7,
-                BerkahPosDatabase.MIGRATION_7_8
+                BerkahPosDatabase.MIGRATION_7_8,
+                BerkahPosDatabase.MIGRATION_8_9
             )
             .allowMainThreadQueries()
             .build()
@@ -636,7 +638,8 @@ class BerkahPosDatabaseMigrationTest {
             .addMigrations(
                 BerkahPosDatabase.MIGRATION_5_6,
                 BerkahPosDatabase.MIGRATION_6_7,
-                BerkahPosDatabase.MIGRATION_7_8
+                BerkahPosDatabase.MIGRATION_7_8,
+                BerkahPosDatabase.MIGRATION_8_9
             )
             .allowMainThreadQueries()
             .build()
@@ -673,7 +676,8 @@ class BerkahPosDatabaseMigrationTest {
                 BerkahPosDatabase.MIGRATION_4_5,
                 BerkahPosDatabase.MIGRATION_5_6,
                 BerkahPosDatabase.MIGRATION_6_7,
-                BerkahPosDatabase.MIGRATION_7_8
+                BerkahPosDatabase.MIGRATION_7_8,
+                BerkahPosDatabase.MIGRATION_8_9
             )
             .allowMainThreadQueries()
             .build()
