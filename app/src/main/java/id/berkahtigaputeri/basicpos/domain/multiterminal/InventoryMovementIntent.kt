@@ -11,38 +11,45 @@ enum class StockMovementType {
 }
 
 /**
- * Inventory-only intent. Financial, customer and transaction details remain in the
- * originating installation's local Room database and are not replicated in this payload.
+ * Minimal inventory-only intent. Financial and customer details intentionally stay
+ * in the originating terminal's Room database and are not replicated in this payload.
  */
 data class InventoryMovementIntent(
-    val eventId: EventId,
+    val eventId: String,
     val merchantId: MerchantId,
     val storeId: StoreId,
     val productSyncId: String,
     val quantityDelta: Long,
     val movementType: StockMovementType,
     val originatingDeviceId: DeviceId,
-    val authorityEpoch: AuthorityEpoch,
+    val authorityEpoch: Long,
     val occurredAtEpochMillis: Long,
-    val idempotencyKey: RequestId
+    val idempotencyKey: String
 ) {
     init {
+        require(eventId.isNotBlank() && eventId.length <= 128) { "Event ID tidak valid." }
         require(productSyncId.isNotBlank() && productSyncId.length <= 128) {
             "Product sync ID tidak valid."
         }
         require(quantityDelta != 0L) { "Perubahan stok tidak boleh nol." }
+        require(authorityEpoch >= 1L) { "Authority epoch tidak valid." }
         require(occurredAtEpochMillis > 0L) { "Waktu peristiwa tidak valid." }
+        require(idempotencyKey.isNotBlank() && idempotencyKey.length <= 128) {
+            "Idempotency key tidak valid."
+        }
     }
 }
 
 data class CanonicalStockReceipt(
-    val eventId: EventId,
+    val eventId: String,
     val authorityDeviceId: DeviceId,
-    val authorityEpoch: AuthorityEpoch,
+    val authorityEpoch: Long,
     val authoritySequence: Long,
     val resultingStockQuantity: Long
 ) {
     init {
+        require(eventId.isNotBlank())
+        require(authorityEpoch >= 1L)
         require(authoritySequence >= 1L)
         require(resultingStockQuantity >= 0L)
     }
