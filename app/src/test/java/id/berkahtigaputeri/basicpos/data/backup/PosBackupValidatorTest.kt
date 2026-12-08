@@ -146,6 +146,40 @@ class PosBackupValidatorTest {
     }
 
     @Test
+    fun acceptsManualStockAdjustmentAndOwnerCorrectionRecords() {
+        val manualAdjustment = InventoryAdjustmentEntity(
+            id = 10,
+            productId = 1,
+            productNameSnapshot = "Kopi",
+            adjustmentType = "MANUAL_ADJUSTMENT",
+            quantity = 2L,
+            inventoryValueChangeRupiah = 2_400L,
+            financialLossRupiah = null,
+            note = "Hitung fisik",
+            createdAtEpochMillis = 700L
+        )
+        val ownerCorrection = InventoryAdjustmentEntity(
+            id = 11,
+            productId = 1,
+            productNameSnapshot = "Kopi",
+            adjustmentType = "OWNER_CORRECTION",
+            quantity = 1L,
+            inventoryValueChangeRupiah = 1_200L,
+            financialLossRupiah = null,
+            note = "Koreksi pemilik",
+            createdAtEpochMillis = 701L
+        )
+        PosBackupValidator.validate(
+            profile = profile,
+            categories = listOf(category),
+            products = listOf(product),
+            transactions = listOf(transaction),
+            items = listOf(item),
+            adjustments = listOf(manualAdjustment, ownerCorrection)
+        )
+    }
+
+    @Test
     fun acceptsConsistentBackupWithStoreSnapshot() {
         PosBackupValidator.validate(
             profile,
