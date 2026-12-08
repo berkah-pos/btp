@@ -20,6 +20,12 @@ data class InventoryStockSnapshotProduct(
 )
 
 
+data class InventoryCatalogSnapshotTombstone(
+    val productSyncId: String,
+    val productNameSnapshot: String,
+    val skuSnapshot: String?
+)
+
 @Dao
 interface InventoryAuthoritySyncDao {
     @Query("""
@@ -33,6 +39,26 @@ interface InventoryAuthoritySyncDao {
         LIMIT :limit
     """)
     suspend fun stockSnapshotProducts(limit: Int): List<InventoryStockSnapshotProduct>
+
+    @Query("""
+        SELECT e.productSyncId AS productSyncId,
+               e.productNameSnapshot AS productNameSnapshot,
+               e.skuSnapshot AS skuSnapshot
+        FROM inventory_ledger_events AS e
+        WHERE e.merchantId = :merchantId AND e.storeId = :storeId
+          AND e.authorityDeviceId = :authorityDeviceId AND e.authorityEpoch = :authorityEpoch
+          AND e.movementType = 'PRODUCT_TOMBSTONE'
+        GROUP BY e.productSyncId
+        ORDER BY e.productSyncId ASC
+        LIMIT :limit
+    """)
+    suspend fun catalogSnapshotTombstones(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long,
+        limit: Int
+    ): List<InventoryCatalogSnapshotTombstone>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun ensureAuthoritySequence(row: InventoryAuthoritySequenceEntity): Long
