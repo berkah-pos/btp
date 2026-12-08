@@ -7,8 +7,6 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import id.berkahtigaputeri.basicpos.data.local.dao.PosDao
 import id.berkahtigaputeri.basicpos.data.local.dao.DeviceCommandDao
 import id.berkahtigaputeri.basicpos.data.local.dao.InventoryLedgerDao
-import id.berkahtigaputeri.basicpos.data.local.dao.InventoryOutboxDao
-import id.berkahtigaputeri.basicpos.data.local.dao.InventoryOutboxDao
 import id.berkahtigaputeri.basicpos.data.local.entity.CategoryEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
@@ -24,7 +22,6 @@ import id.berkahtigaputeri.basicpos.data.local.entity.DeviceTrustSnapshotEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.DeviceCommandSequenceEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.DeviceCommandInboxEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity
-import id.berkahtigaputeri.basicpos.data.local.entity.InventoryOutboxEntity
 
 @Database(
     entities = [
@@ -45,15 +42,13 @@ import id.berkahtigaputeri.basicpos.data.local.entity.InventoryOutboxEntity
         InventoryLedgerEventEntity::class,
         InventoryOutboxEntity::class
     ],
-    version = 9,
+    version = 8,
     exportSchema = true
 )
 abstract class BerkahPosDatabase : RoomDatabase() {
     abstract fun posDao(): PosDao
     abstract fun deviceCommandDao(): DeviceCommandDao
     abstract fun inventoryLedgerDao(): InventoryLedgerDao
-    abstract fun inventoryOutboxDao(): InventoryOutboxDao
-    abstract fun inventoryOutboxDao(): InventoryOutboxDao
 
     companion object {
         /**
@@ -460,52 +455,6 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                         "ON inventory_ledger_events(merchantId, storeId, authorityDeviceId, authorityEpoch, authoritySequence)"
                 )
                 database.installInventoryLedgerImmutabilityTriggers()
-            }
-        }
-
-        /** Durable target-specific delivery queue for inventory-only LAN messages. */
-        val MIGRATION_8_9 = object : Migration(8, 9) {
-            override fun migrate(database: SupportSQLiteDatabase) {
-                database.execSQL("""
-                    CREATE TABLE inventory_outbox (
-                        outboxId TEXT NOT NULL PRIMARY KEY,
-                        eventId TEXT NOT NULL,
-                        merchantId TEXT NOT NULL,
-                        storeId TEXT NOT NULL,
-                        sourceDeviceId TEXT NOT NULL,
-                        targetDeviceId TEXT NOT NULL,
-                        authorityDeviceId TEXT NOT NULL,
-                        authorityEpoch INTEGER NOT NULL,
-                        messageType TEXT NOT NULL,
-                        payloadJson TEXT NOT NULL,
-                        requestSha256 TEXT NOT NULL,
-                        idempotencyKey TEXT NOT NULL,
-                        status TEXT NOT NULL,
-                        attemptCount INTEGER NOT NULL,
-                        nextAttemptAtEpochMillis INTEGER NOT NULL,
-                        activeMessageId TEXT,
-                        activeSequenceNumber INTEGER,
-                        activeNonce TEXT,
-                        activeExpiresAtEpochSeconds INTEGER,
-                        lastError TEXT,
-                        lastResultCode TEXT,
-                        lastResultPayload TEXT,
-                        createdAtEpochMillis INTEGER NOT NULL,
-                        updatedAtEpochMillis INTEGER NOT NULL
-                    )
-                """.trimIndent())
-                database.execSQL(
-                    "CREATE INDEX index_inventory_outbox_targetDeviceId_status_nextAttemptAtEpochMillis " +
-                        "ON inventory_outbox(targetDeviceId, status, nextAttemptAtEpochMillis)"
-                )
-                database.execSQL(
-                    "CREATE INDEX index_inventory_outbox_status_nextAttemptAtEpochMillis " +
-                        "ON inventory_outbox(status, nextAttemptAtEpochMillis)"
-                )
-                database.execSQL(
-                    "CREATE UNIQUE INDEX index_inventory_outbox_eventId_targetDeviceId " +
-                        "ON inventory_outbox(eventId, targetDeviceId)"
-                )
             }
         }
 
