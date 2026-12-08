@@ -8,6 +8,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthorityEventEnt
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthoritySequenceEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaSyncStateEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity
+import kotlinx.coroutines.flow.Flow
 
 data class InventoryStockSnapshotProduct(
     val productSyncId: String,
