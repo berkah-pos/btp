@@ -8,7 +8,7 @@
 
 This addendum completes the two Phase 08 gaps: same-store issuer-signed trust/revocation snapshot delivery over the local network, and durable replay/idempotency state in Room.
 
-The LAN channel is restricted to authorization metadata and signed trust snapshots. It is not a cloud relay and does not carry inventory, product, sales, customer, payment, receipt, or transaction data.
+Prompt 16 adds an append-only inventory movement ledger to each terminal's local Room database. The existing Phase 08 LAN wire handler still distributes signed trust snapshots only; ledger events are persisted locally and are not yet sent between terminals. Inventory command transport and replication remain later implementation stages. Operational inventory data is not sent to the website or cloud control plane.
 
 ## LAN transport
 
