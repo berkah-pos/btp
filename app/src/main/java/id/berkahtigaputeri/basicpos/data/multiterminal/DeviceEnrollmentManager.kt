@@ -47,7 +47,8 @@ data class LocalTransportIdentity(
     val trustSnapshot: DeviceTrustSnapshot,
     val receivedElapsedRealtimeMillis: Long,
     /** True only when this terminal's current issuer credential authorizes Authority relay. */
-    val canRelayTrustSnapshots: Boolean = false
+    val canRelayTrustSnapshots: Boolean = false,
+    val canSubmitStockCommands: Boolean = false
 )
 
 /** HTTPS enrollment client. Operational POS/stock data is never sent to this control plane. */
@@ -574,6 +575,23 @@ class DeviceEnrollmentManager(
         } else {
             DeviceTrustDecision.WRONG_ROLE
         }
+
+        val submitDecision = if (selfEntry.role == "POS_REPLICA") {
+            DeviceTrustPolicy.authorizeHighRiskCommand(
+                credential = readCachedCredential(),
+                receipt = receipt,
+                expectedMerchantId = receipt.snapshot.merchantId,
+                expectedStoreId = receipt.snapshot.storeId,
+                expectedDeviceId = identity.deviceId,
+                expectedInstallationId = identity.installationId,
+                expectedRole = "POS_REPLICA",
+                expectedKeyFingerprint = fingerprint,
+                requiredCapability = "SUBMIT_STOCK_COMMAND",
+                nowElapsedRealtimeMillis = SystemClock.elapsedRealtime()
+            )
+        } else {
+            DeviceTrustDecision.WRONG_ROLE
+        }
         LocalTransportIdentity(
             deviceId = identity.deviceId,
             installationId = identity.installationId,
@@ -586,7 +604,8 @@ class DeviceEnrollmentManager(
             trustSnapshotJws = signedJws,
             trustSnapshot = receipt.snapshot,
             receivedElapsedRealtimeMillis = receipt.receivedElapsedRealtimeMillis,
-            canRelayTrustSnapshots = relayDecision == DeviceTrustDecision.ALLOW
+            canRelayTrustSnapshots = relayDecision == DeviceTrustDecision.ALLOW,
+            canSubmitStockCommands = submitDecision == DeviceTrustDecision.ALLOW
         )
     }
 

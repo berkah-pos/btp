@@ -55,7 +55,8 @@ data class DurableMessageEnvelope(
     val recipientDeviceId: String,
     val sequenceNumber: Long,
     val nonce: String,
-    val expiresAtEpochSeconds: Long
+    val expiresAtEpochSeconds: Long,
+    val requestPayload: String = ""
 )
 
 /**
@@ -247,6 +248,9 @@ class DeviceCommandReplayRepository(
             metadata.nonce.length !in 22..64 ||
             !metadata.nonce.matches(Regex("[A-Za-z0-9_-]+")) ||
             !metadata.requestSha256.matches(Regex("[A-Fa-f0-9]{64}")) ||
+            metadata.requestPayload.toByteArray(Charsets.UTF_8).size > 8 * 1024 ||
+            (metadata.requestPayload.isNotEmpty() &&
+                !sha256Hex(metadata.requestPayload).equals(metadata.requestSha256, ignoreCase = true)) ||
             metadata.messageId.length !in 8..128 ||
             !metadata.messageId.matches(Regex("[A-Za-z0-9._:-]+")) ||
             metadata.idempotencyKey.length !in 8..128 ||
@@ -323,7 +327,7 @@ class DeviceCommandReplayRepository(
                     existingMessageId.sequenceNumber == envelope.sequenceNumber &&
                     existingMessageId.nonce == metadata.nonce &&
                     existingMessageId.messageType == metadata.messageType &&
-                    existingMessageId.expiresAtEpochSeconds == metadata.expiresAtEpochSeconds
+                    existingMessageId.expiresAtEpochSeconds <= metadata.expiresAtEpochSeconds
             return@withTransaction if (exactRetry) {
                 DurableReplayResult(
                     DurableReplayDecision.DUPLICATE,
@@ -339,20 +343,18 @@ class DeviceCommandReplayRepository(
             envelope.merchantId, envelope.storeId, envelope.senderDeviceId, metadata.idempotencyKey
         )
         if (existing != null) {
+            // Retries may extend only the short envelope expiry after a prolonged LAN outage.
+            // The original scope, sender credential, idempotency key and payload hash must match.
             val exactIdempotentRetry =
                 existing.merchantId == envelope.merchantId &&
                     existing.storeId == envelope.storeId &&
-                    existing.messageId == metadata.messageId &&
                     existing.senderDeviceId == metadata.senderDeviceId &&
                     existing.senderInstallationId == metadata.senderInstallationId &&
                     existing.senderKeyFingerprint == metadata.senderKeyFingerprint &&
                     existing.senderCredentialSerial == metadata.senderCredentialSerial &&
                     existing.recipientDeviceId == metadata.recipientDeviceId &&
                     existing.authorityEpoch == envelope.authorityEpoch &&
-                    existing.sequenceNumber == envelope.sequenceNumber &&
-                    existing.nonce == metadata.nonce &&
                     existing.messageType == metadata.messageType &&
-                    existing.expiresAtEpochSeconds == metadata.expiresAtEpochSeconds &&
                     existing.requestSha256.equals(metadata.requestSha256, ignoreCase = true)
             return@withTransaction if (exactIdempotentRetry) {
                 DurableReplayResult(
@@ -396,7 +398,8 @@ class DeviceCommandReplayRepository(
                 authorityEpoch = envelope.authorityEpoch,
                 receivedAtEpochMillis = nowEpochMillis,
                 resultCode = outcome.resultCode,
-                resultPayload = outcome.resultPayload
+                resultPayload = outcome.resultPayload,
+                requestPayload = metadata.requestPayload
             )
         )
         if (inserted == -1L) throw InboxInsertConflictException()
@@ -533,7 +536,8 @@ class DeviceCommandReplayRepository(
         authorityEpoch: Long,
         receivedAtEpochMillis: Long,
         resultCode: String,
-        resultPayload: String
+        resultPayload: String,
+        requestPayload: String = ""
     ) = DeviceCommandInboxEntity(
         messageId = messageId,
         merchantId = merchantId,
@@ -552,7 +556,8 @@ class DeviceCommandReplayRepository(
         resultCode = resultCode,
         resultPayload = resultPayload,
         receivedAtEpochMillis = receivedAtEpochMillis,
-        expiresAtEpochSeconds = expiresAtEpochSeconds
+        expiresAtEpochSeconds = expiresAtEpochSeconds,
+        requestPayload = requestPayload
     )
 
 

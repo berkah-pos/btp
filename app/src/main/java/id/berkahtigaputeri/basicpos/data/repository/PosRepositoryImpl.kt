@@ -1,6 +1,7 @@
 package id.berkahtigaputeri.basicpos.data.repository
 
 import androidx.room.withTransaction
+import android.os.SystemClock
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.local.entity.CategoryEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
@@ -15,6 +16,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryEventOutboxEntity
 import id.berkahtigaputeri.basicpos.data.multiterminal.LocalTransportIdentity
 import id.berkahtigaputeri.basicpos.domain.multiterminal.StockMovementType
 import id.berkahtigaputeri.basicpos.domain.multiterminal.TerminalRole
@@ -56,6 +58,7 @@ import id.berkahtigaputeri.basicpos.domain.model.ProductVelocityInput
 import id.berkahtigaputeri.basicpos.domain.model.StoreProfile
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
 import kotlinx.coroutines.CancellationException
+import org.json.JSONObject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -1275,24 +1278,118 @@ class PosRepositoryImpl(
             null
         }
         val eventId = UUID.randomUUID().toString()
-        database.inventoryLedgerDao().append(
-            InventoryLedgerEventEntity(
-                eventId = eventId,
-                merchantId = identity?.merchantId,
-                storeId = identity?.storeId,
-                productSyncId = product.syncId,
-                productNameSnapshot = product.name,
-                skuSnapshot = product.sku,
-                movementType = movementType.name,
-                quantityDelta = quantityDelta,
-                resultingStockQuantity = resultingStockQuantity,
-                originatingDeviceId = identity?.deviceId,
-                authorityDeviceId = authorityId,
-                authorityEpoch = authorityEpoch,
-                authoritySequence = authoritySequence,
-                idempotencyKey = "inventory-event:$eventId",
-                occurredAtEpochMillis = occurredAtEpochMillis,
-                recordedAtEpochMillis = nowProvider()
+        val event = InventoryLedgerEventEntity(
+            eventId = eventId,
+            merchantId = identity?.merchantId,
+            storeId = identity?.storeId,
+            productSyncId = product.syncId,
+            productNameSnapshot = product.name,
+            skuSnapshot = product.sku,
+            movementType = movementType.name,
+            quantityDelta = quantityDelta,
+            resultingStockQuantity = resultingStockQuantity,
+            originatingDeviceId = identity?.deviceId,
+            authorityDeviceId = authorityId,
+            authorityEpoch = authorityEpoch,
+            authoritySequence = authoritySequence,
+            idempotencyKey = "inventory-event:$eventId",
+            occurredAtEpochMillis = occurredAtEpochMillis,
+            recordedAtEpochMillis = nowProvider()
+        )
+        database.inventoryLedgerDao().append(event)
+        enqueueReplicaInventoryMovement(identity, event)
+    }
+
+    /**
+     * A replica enqueues an inventory-only movement for its designated authority inside the
+     * same Room transaction as stock and ledger writes. No receipt/financial/customer data is sent.
+     */
+    private suspend fun enqueueReplicaInventoryMovement(
+        identity: LocalTransportIdentity?,
+        event: InventoryLedgerEventEntity
+    ) {
+        if (identity == null || identity.role != TerminalRole.POS_REPLICA.name) return
+        val snapshot = identity.trustSnapshot
+        val authorityId = snapshot.authorityDeviceId ?: return
+        val authority = snapshot.entries.singleOrNull { it.deviceId == authorityId } ?: return
+        val sender = snapshot.entries.singleOrNull {
+            it.deviceId == identity.deviceId && it.installationId == identity.installationId
+        } ?: return
+        if (sender.status != "APPROVED" || sender.role != TerminalRole.POS_REPLICA.name ||
+            sender.authorityEpoch != snapshot.authorityEpoch ||
+            authority.status != "APPROVED" ||
+            authority.role != TerminalRole.INVENTORY_AUTHORITY.name ||
+            authority.authorityEpoch != snapshot.authorityEpoch
+        ) return
+
+        val commandDao = database.deviceCommandDao()
+        val currentSequence = commandDao.getSequence(
+            merchantId = identity.merchantId,
+            storeId = identity.storeId,
+            localDeviceId = identity.deviceId,
+            peerDeviceId = authorityId,
+            authorityEpoch = snapshot.authorityEpoch
+        )?.lastSequence ?: 0L
+        val sequence = Math.addExact(currentSequence, 1L)
+        val now = nowProvider()
+        commandDao.putSequence(
+            id.berkahtigaputeri.basicpos.data.local.entity.DeviceCommandSequenceEntity(
+                merchantId = identity.merchantId,
+                storeId = identity.storeId,
+                localDeviceId = identity.deviceId,
+                peerDeviceId = authorityId,
+                authorityEpoch = snapshot.authorityEpoch,
+                lastSequence = sequence,
+                updatedAtEpochMillis = now
+            )
+        )
+        val trustedNow = Math.addExact(
+            snapshot.issuedAtEpochSeconds,
+            ((SystemClock.elapsedRealtime() - identity.receivedElapsedRealtimeMillis)
+                .coerceAtLeast(0L) / 1_000L)
+        )
+        val payload = JSONObject()
+            .put("eventId", event.eventId)
+            .put("productSyncId", event.productSyncId)
+            .put("productNameSnapshot", event.productNameSnapshot)
+            .put("skuSnapshot", event.skuSnapshot)
+            .put("movementType", event.movementType)
+            .put("quantityDelta", event.quantityDelta)
+            .put("occurredAtEpochMillis", event.occurredAtEpochMillis)
+            .toString()
+        require(payload.toByteArray(Charsets.UTF_8).size in 1..InventoryEventOutboxEntity.MAX_PAYLOAD_BYTES) {
+            "Inventory event payload exceeds the LAN outbox limit."
+        }
+        database.inventoryEventOutboxDao().enqueue(
+            InventoryEventOutboxEntity(
+                outboxId = UUID.randomUUID().toString(),
+                eventId = event.eventId,
+                merchantId = identity.merchantId,
+                storeId = identity.storeId,
+                senderDeviceId = identity.deviceId,
+                senderInstallationId = identity.installationId,
+                senderKeyFingerprint = identity.keyFingerprintSha256Hex,
+                senderCredentialSerial = sender.credentialSerial
+                    ?: throw IllegalStateException("Approved replica has no credential serial."),
+                recipientDeviceId = authorityId,
+                authorityEpoch = snapshot.authorityEpoch,
+                idempotencyKey = event.idempotencyKey,
+                messageId = UUID.randomUUID().toString(),
+                sequenceNumber = sequence,
+                nonce = UUID.randomUUID().toString().replace("-", ""),
+                expiresAtEpochSeconds = Math.addExact(trustedNow, 120L),
+                payloadVersion = 1,
+                payloadJson = payload,
+                state = InventoryEventOutboxEntity.STATE_PENDING,
+                attemptCount = 0,
+                nextAttemptAtEpochMillis = now,
+                lastAttemptAtEpochMillis = null,
+                leaseExpiresAtEpochMillis = null,
+                acknowledgedAtEpochMillis = null,
+                resultCode = null,
+                resultPayload = null,
+                lastFailureCode = null,
+                createdAtEpochMillis = now
             )
         )
     }
