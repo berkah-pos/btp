@@ -174,7 +174,8 @@ class DeviceCommandReplayRepositoryTest {
             recipientDeviceId = authority.deviceId,
             sequenceNumber = 1L,
             nonce = envelope.nonce,
-            expiresAtEpochSeconds = envelope.expiresAtEpochSeconds
+            expiresAtEpochSeconds = envelope.expiresAtEpochSeconds,
+            requestPayload = "stock-command-payload"
         )
         val applied = AtomicInteger(0)
         try {
@@ -200,6 +201,8 @@ class DeviceCommandReplayRepositoryTest {
                 database = openDatabase(context, name)
                 repository = replayRepository(database, "trusted-command-snapshot" to trust)
 
+                assertEquals("The receiver must persist the original bounded request before ACK.", "stock-command-payload", database.deviceCommandDao().findByMessageId(metadata.messageId)?.requestPayload)
+
                 val duplicate = repository.acceptIncomingCommand(
                     envelope = envelope,
                     metadata = metadata,
@@ -215,9 +218,11 @@ class DeviceCommandReplayRepositoryTest {
                 assertEquals("{\"canonicalSequence\":1}", duplicate.storedResultPayload)
                 assertEquals(1, applied.get())
 
+                val renewedEnvelope = envelope.copy(expiresAtEpochSeconds = now + 200)
+                val renewedMetadata = metadata.copy(expiresAtEpochSeconds = now + 200)
                 val lateRetry = repository.acceptIncomingCommand(
-                    envelope = envelope,
-                    metadata = metadata,
+                    envelope = renewedEnvelope,
+                    metadata = renewedMetadata,
                     snapshot = trust,
                     nowElapsedRealtimeMillis = 191_000L,
                     nowEpochMillis = 1_800_000_091_000L
@@ -856,6 +861,7 @@ class DeviceCommandReplayRepositoryTest {
                 BerkahPosDatabase.MIGRATION_5_6,
                 BerkahPosDatabase.MIGRATION_6_7,
                 BerkahPosDatabase.MIGRATION_7_8,
+                BerkahPosDatabase.MIGRATION_8_9,
             )
             .allowMainThreadQueries()
             .build()
