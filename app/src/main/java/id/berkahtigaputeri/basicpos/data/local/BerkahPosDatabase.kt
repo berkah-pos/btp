@@ -40,7 +40,6 @@ import id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity
         DeviceCommandSequenceEntity::class,
         DeviceCommandInboxEntity::class,
         InventoryLedgerEventEntity::class,
-        InventoryOutboxEntity::class
     ],
     version = 8,
     exportSchema = true
