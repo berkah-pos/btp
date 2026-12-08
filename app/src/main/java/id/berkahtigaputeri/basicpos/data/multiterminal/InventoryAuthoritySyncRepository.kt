@@ -17,7 +17,7 @@ data class AuthorityAppendResult(
     val event: InventoryLedgerEventEntity
 )
 
-enum class InventoryCatchUpDecision { APPLIED, NO_CHANGES, GAP, CONFLICT, WRONG_EPOCH, INVALID }
+enum class InventoryCatchUpDecision { APPLIED, NO_CHANGES, GAP, CONFLICT, UNKNOWN_PRODUCT, WRONG_EPOCH, INVALID }
 
 data class InventoryCatchUpResult(
     val decision: InventoryCatchUpDecision,
@@ -175,6 +175,7 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             .put("authorityDeviceId", authorityDeviceId)
             .put("authorityEpoch", authorityEpoch)
             .put("highWaterSequence", highWater)
+            .put("snapshotCreatedAtEpochMillis", System.currentTimeMillis())
             .put("productCount", products.size)
             .put("products", productRows)
         val payload = body.toString()
@@ -225,6 +226,12 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         if (products.length() > MAX_STOCK_SNAPSHOT_PRODUCTS ||
             body.optInt("productCount", -1) != products.length()
         ) return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
+        val projectionRows = mutableListOf<id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity>()
+        val seenProductSyncIds = mutableSetOf<String>()
+        val snapshotAtEpochMillis = body.optLong("snapshotCreatedAtEpochMillis", nowEpochMillis)
+        if (snapshotAtEpochMillis <= 0L) {
+            return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
+        }
         for (index in 0 until products.length()) {
             val product = runCatching { products.getJSONObject(index) }.getOrNull()
                 ?: return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
@@ -233,8 +240,21 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             val sku = if (product.isNull("skuSnapshot")) null else product.optString("skuSnapshot")
             val quantity = product.optLong("stockQuantity", -1L)
             if (syncId.isBlank() || syncId.length > 128 || name.isBlank() || name.length > 256 ||
-                (sku?.length ?: 0) > 128 || quantity < 0L
+                (sku?.length ?: 0) > 128 || quantity < 0L || !seenProductSyncIds.add(syncId)
             ) return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
+            projectionRows += id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity(
+                merchantId = merchantId,
+                storeId = storeId,
+                authorityDeviceId = authorityDeviceId,
+                authorityEpoch = epoch,
+                productSyncId = syncId,
+                productNameSnapshot = name,
+                skuSnapshot = sku,
+                stockQuantity = quantity,
+                lastAuthoritySequence = highWater,
+                authorityRecordedAtEpochMillis = snapshotAtEpochMillis,
+                appliedAtEpochMillis = nowEpochMillis
+            )
         }
         val current = syncDao.getReplicaSyncState(
             merchantId, storeId, authorityDeviceId, epoch
@@ -245,6 +265,8 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
                 InventoryCatchUpDecision.GAP, currentSequence, highWater, false
             )
         }
+        syncDao.clearReplicaStockProjections(merchantId, storeId, authorityDeviceId, epoch)
+        if (projectionRows.isNotEmpty()) syncDao.putReplicaStockProjections(projectionRows)
         syncDao.putReplicaSyncState(
             InventoryReplicaSyncStateEntity(
                 merchantId = merchantId,
@@ -394,6 +416,12 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             ) return@withTransaction InventoryCatchUpResult(
                 InventoryCatchUpDecision.INVALID, cursor, highWater, false
             )
+            if (syncDao.findReplicaStockProjection(
+                    merchantId, storeId, authorityDeviceId, epoch, event.productSyncId
+                ) == null
+            ) return@withTransaction InventoryCatchUpResult(
+                InventoryCatchUpDecision.UNKNOWN_PRODUCT, cursor, highWater, false
+            )
             val existing = syncDao.findReplicaEventBySequence(
                 merchantId, storeId, epoch, event.authoritySequence
             ) ?: syncDao.findReplicaEventById(event.eventId)
@@ -417,6 +445,23 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
                 throw IllegalStateException("INVENTORY_CATCH_UP_UNEXPECTED_UNIQUE_CONFLICT")
             }
         }
+        events.forEach { event ->
+            syncDao.putReplicaStockProjection(
+                id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity(
+                    merchantId = merchantId,
+                    storeId = storeId,
+                    authorityDeviceId = authorityDeviceId,
+                    authorityEpoch = epoch,
+                    productSyncId = event.productSyncId,
+                    productNameSnapshot = event.productNameSnapshot,
+                    skuSnapshot = event.skuSnapshot,
+                    stockQuantity = event.resultingStockQuantity,
+                    lastAuthoritySequence = event.authoritySequence,
+                    authorityRecordedAtEpochMillis = event.recordedAtEpochMillis,
+                    appliedAtEpochMillis = nowEpochMillis
+                )
+            )
+        }
         val last = events.lastOrNull()?.authoritySequence ?: cursor
         syncDao.putReplicaSyncState(
             InventoryReplicaSyncStateEntity(
@@ -433,6 +478,19 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         InventoryCatchUpResult(
             if (events.isEmpty()) InventoryCatchUpDecision.NO_CHANGES else InventoryCatchUpDecision.APPLIED,
             last, highWater, last < highWater
+        )
+    }
+
+    suspend fun replicaStockProjections(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long,
+        productSyncIds: List<String>
+    ): List<id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity> {
+        if (productSyncIds.isEmpty()) return emptyList()
+        return syncDao.replicaStockProjections(
+            merchantId, storeId, authorityDeviceId, authorityEpoch, productSyncIds.distinct()
         )
     }
 
