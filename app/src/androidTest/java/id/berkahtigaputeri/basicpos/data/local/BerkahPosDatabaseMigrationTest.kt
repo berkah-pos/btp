@@ -42,7 +42,7 @@ class BerkahPosDatabaseMigrationTest {
         try {
             val migrated = room.openHelper.writableDatabase
 
-            assertEquals(10, migrated.version)
+            assertEquals(11, migrated.version)
             assertTrue("Room v7 must create the durable trust snapshot table.", tableExists(migrated, "device_trust_snapshots"))
             assertTrue("Room v7 must create the durable command sequence table.", tableExists(migrated, "device_command_sequences"))
             assertTrue("Room v7 must create the durable command inbox table.", tableExists(migrated, "device_command_inbox"))
@@ -51,6 +51,9 @@ class BerkahPosDatabaseMigrationTest {
             assertTrue("Room v10 must create the authority sequence checkpoint.", tableExists(migrated, "inventory_authority_sequences"))
             assertTrue("Room v10 must create the replica canonical-event store.", tableExists(migrated, "inventory_authority_events"))
             assertTrue("Room v10 must create the replica sync cursor.", tableExists(migrated, "inventory_replica_sync_states"))
+            assertTrue("Room v11 must create authority stock reservations.", tableExists(migrated, "stock_reservations"))
+            assertTrue("Room v11 must create reservation line items.", tableExists(migrated, "stock_reservation_items"))
+            assertTrue("Room v11 must create the replica reservation command queue.", tableExists(migrated, "stock_reservation_commands"))
             assertTrue("Room v10 must store an immutable request hash on ledger events.", "requestSha256" in tableColumns(migrated, "inventory_ledger_events"))
             assertTrue("Room v9 must preserve the original inventory request payload in the inbox.", "requestPayload" in tableColumns(migrated, "device_command_inbox"))
             assertTrue(
@@ -378,6 +381,7 @@ class BerkahPosDatabaseMigrationTest {
                 BerkahPosDatabase.MIGRATION_7_8,
                 BerkahPosDatabase.MIGRATION_8_9,
                 BerkahPosDatabase.MIGRATION_9_10,
+                BerkahPosDatabase.MIGRATION_10_11,
             )
             .allowMainThreadQueries()
             .build()
