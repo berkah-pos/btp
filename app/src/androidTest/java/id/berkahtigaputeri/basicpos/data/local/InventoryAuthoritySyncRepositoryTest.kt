@@ -297,7 +297,7 @@ class InventoryAuthoritySyncRepositoryTest {
                 authorityEpoch + 1L,
                 nowEpochMillis = 22_000L
             )
-            assertEquals(InventoryCatchUpDecision.INVALID, badEpoch.decision)
+            assertEquals(InventoryCatchUpDecision.WRONG_EPOCH, badEpoch.decision)
         } finally {
             authorityDb.close()
             replicaDb.close()

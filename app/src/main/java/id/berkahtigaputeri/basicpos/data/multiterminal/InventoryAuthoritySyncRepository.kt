@@ -206,11 +206,18 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         val authorityDeviceId = body.optString("authorityDeviceId")
         val epoch = body.optLong("authorityEpoch", -1L)
         val highWater = body.optLong("highWaterSequence", -1L)
+        if (epoch != expectedAuthorityEpoch) {
+            val current = syncDao.getReplicaSyncState(
+                expectedMerchantId, expectedStoreId, expectedAuthorityDeviceId, expectedAuthorityEpoch
+            )?.lastAppliedAuthoritySequence ?: 0L
+            return@withTransaction InventoryCatchUpResult(
+                InventoryCatchUpDecision.WRONG_EPOCH, current, highWater, false
+            )
+        }
         if (body.optInt("schemaVersion") != 1 ||
             body.optString("snapshotType") != "INVENTORY_STOCK_PROJECTION" ||
             merchantId != expectedMerchantId || storeId != expectedStoreId ||
-            authorityDeviceId != expectedAuthorityDeviceId || epoch != expectedAuthorityEpoch ||
-            highWater < 0L
+            authorityDeviceId != expectedAuthorityDeviceId || highWater < 0L
         ) return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
         val products = body.optJSONArray("products")
             ?: return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)

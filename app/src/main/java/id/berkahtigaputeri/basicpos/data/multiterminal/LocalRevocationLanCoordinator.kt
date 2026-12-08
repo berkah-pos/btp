@@ -752,12 +752,23 @@ class LocalRevocationLanCoordinator(
         frame: JSONObject
     ): JSONObject {
         validateInventorySyncRequest(identity, peer, frame)
-        val snapshot = inventoryAuthoritySyncRepository.createSignedStockSnapshot(
-            merchantId = identity.merchantId,
-            storeId = identity.storeId,
-            authorityDeviceId = identity.deviceId,
-            authorityEpoch = identity.trustSnapshot.authorityEpoch
-        )
+        val snapshot = try {
+            inventoryAuthoritySyncRepository.createSignedStockSnapshot(
+                merchantId = identity.merchantId,
+                storeId = identity.storeId,
+                authorityDeviceId = identity.deviceId,
+                authorityEpoch = identity.trustSnapshot.authorityEpoch
+            )
+        } catch (error: IllegalArgumentException) {
+            if (error.message == "STOCK_SNAPSHOT_TOO_LARGE_USE_CATCH_UP") {
+                return JSONObject()
+                    .put("ok", false)
+                    .put("type", "INVENTORY_LEDGER_SNAPSHOT_UNAVAILABLE")
+                    .put("messageId", frame.getString("messageId"))
+                    .put("error", "STOCK_SNAPSHOT_TOO_LARGE_USE_CATCH_UP")
+            }
+            throw error
+        }
         val payloadBytes = snapshot.payloadJson.toByteArray(Charsets.UTF_8)
         require(payloadBytes.size <= InventoryAuthoritySyncRepository.MAX_STOCK_SNAPSHOT_BYTES)
         val signature = enrollmentManager.signLocalAuthorityPayload(identity, payloadBytes)
@@ -819,7 +830,7 @@ class LocalRevocationLanCoordinator(
         service: NsdServiceInfo,
         identity: LocalTransportIdentity,
         authorityId: String
-    ): Long {
+    ): Long? {
         var snapshotSequence: Long? = null
         withTrustedAuthoritySocket(service, identity, authorityId) { socket, authorityCertificate ->
             val messageId = UUID.randomUUID().toString()
@@ -844,6 +855,9 @@ class LocalRevocationLanCoordinator(
                 .put("expiresAtEpochSeconds", Math.addExact(trustedNow, MAX_MESSAGE_VALIDITY_SECONDS))
             writeFrame(socket, request.toString())
             val response = JSONObject(readFrame(socket))
+            if (!response.optBoolean("ok", false) &&
+                response.optString("error") == "STOCK_SNAPSHOT_TOO_LARGE_USE_CATCH_UP"
+            ) return@withTrustedAuthoritySocket
             if (!response.optBoolean("ok", false) ||
                 response.optString("type") != "INVENTORY_LEDGER_SIGNED_SNAPSHOT" ||
                 response.optString("messageId") != messageId
@@ -875,7 +889,7 @@ class LocalRevocationLanCoordinator(
             }
             snapshotSequence = result.lastAppliedSequence
         }
-        return snapshotSequence ?: throw IOException("Authority snapshot connection did not complete.")
+        return snapshotSequence
     }
 
     /**
@@ -896,7 +910,7 @@ class LocalRevocationLanCoordinator(
                 identity.merchantId, identity.storeId, authorityId, identity.trustSnapshot.authorityEpoch
             )
         ) {
-            requestSignedInventorySnapshot(service, identity, authorityId)
+            requestSignedInventorySnapshot(service, identity, authorityId) ?: 0L
         } else {
             inventoryAuthoritySyncRepository.currentReplicaSequence(
                 identity.merchantId, identity.storeId, authorityId, identity.trustSnapshot.authorityEpoch
