@@ -2019,8 +2019,9 @@ jobs:
               "stock_reservation_items": {"reservationId", "productSyncId", "quantity"},
               "stock_reservation_commands": {
                   "reservationId", "merchantId", "storeId", "authorityDeviceId", "authorityEpoch",
-                  "cartFingerprint", "reservationToken", "expiresAtEpochSeconds", "state",
-                  "attemptCount", "nextAttemptAtEpochMillis", "lastFailureCode", "createdAtEpochMillis",
+                  "senderDeviceId", "senderInstallationId", "cartFingerprint", "reservationToken",
+                  "expiresAtEpochSeconds", "state", "attemptCount", "nextAttemptAtEpochMillis",
+                  "lastFailureCode", "createdAtEpochMillis",
               },
           }
           for table, columns in required_fields.items():
