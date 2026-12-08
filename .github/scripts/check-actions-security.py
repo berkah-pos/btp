@@ -15,7 +15,7 @@ EXPECTED_JOB_WRITES = {
     ".github/workflows/android-ci.yml": {
         "commit-barcode-dependency-baseline": {"actions": "write", "contents": "write"},
         "dependency-baseline": {"contents": "write"},
-        "commit-room-v7-schema": {"actions": "write", "contents": "write"},
+        "commit-room-v8-schema": {"actions": "write", "contents": "write"},
     },
     ".github/workflows/cleanup-historical-artifacts.yml": {
         "cleanup": {"actions": "write"},
@@ -28,7 +28,7 @@ CHECKOUT_PERSISTENCE_EXCEPTIONS = {
     ".github/workflows/android-ci.yml": {
         "commit-barcode-dependency-baseline",
         "dependency-baseline",
-        "commit-room-v7-schema",
+        "commit-room-v8-schema",
     },
 }
 
