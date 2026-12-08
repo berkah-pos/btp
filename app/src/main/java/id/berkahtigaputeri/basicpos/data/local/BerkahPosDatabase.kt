@@ -66,6 +66,19 @@ abstract class BerkahPosDatabase : RoomDatabase() {
 
         private fun SupportSQLiteDatabase.installInventoryLedgerImmutabilityTriggers() {
             execSQL("""
+                CREATE TRIGGER IF NOT EXISTS inventory_ledger_events_validate_insert
+                BEFORE INSERT ON inventory_ledger_events
+                WHEN NEW.movementType NOT IN (
+                    'SALE', 'PURCHASE_RECEIPT', 'MANUAL_ADJUSTMENT', 'LOSS',
+                    'RETURN_RESTOCK', 'OPENING_BALANCE', 'OWNER_CORRECTION'
+                )
+                OR (NEW.quantityDelta = 0 AND NEW.movementType != 'OPENING_BALANCE')
+                OR NEW.resultingStockQuantity < 0
+                BEGIN
+                    SELECT RAISE(ABORT, 'INVALID_INVENTORY_LEDGER_EVENT');
+                END
+            """.trimIndent())
+            execSQL("""
                 CREATE TRIGGER IF NOT EXISTS inventory_ledger_events_immutable_update
                 BEFORE UPDATE ON inventory_ledger_events
                 BEGIN
@@ -437,7 +450,7 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                         idempotencyKey TEXT NOT NULL,
                         occurredAtEpochMillis INTEGER NOT NULL,
                         recordedAtEpochMillis INTEGER NOT NULL,
-                        CHECK (quantityDelta != 0),
+                        CHECK (quantityDelta != 0 OR movementType = 'OPENING_BALANCE'),
                         CHECK (resultingStockQuantity >= 0)
                     )
                 """.trimIndent())
