@@ -117,6 +117,23 @@ class StockReservationRepositoryTest {
             assertEquals("STOCK_RESERVATION_IDEMPOTENCY_CONFLICT", changed.resultCode)
 
             val grant = prepared.grant()
+            val replacedInstallation = database.withTransaction {
+                repository.commitWithinTransaction(
+                    merchantId = MERCHANT,
+                    storeId = STORE,
+                    authorityDeviceId = AUTHORITY,
+                    authorityEpoch = EPOCH,
+                    senderDeviceId = REPLICA,
+                    senderInstallationId = "replacement-installation",
+                    reservationId = grant.reservationId,
+                    reservationToken = grant.reservationToken,
+                    cartFingerprint = grant.cartFingerprint,
+                    trustedNowEpochSeconds = NOW,
+                    nowEpochMillis = NOW_MILLIS
+                )
+            }
+            assertEquals("STOCK_RESERVATION_INVALID_TOKEN_OR_SCOPE", replacedInstallation.resultCode)
+
             val rejected = database.withTransaction {
                 repository.commitWithinTransaction(
                     merchantId = MERCHANT,
