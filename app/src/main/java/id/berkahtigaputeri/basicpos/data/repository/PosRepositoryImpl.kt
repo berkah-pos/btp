@@ -379,6 +379,16 @@ class PosRepositoryImpl(
                 dao.getProductById(product.id)
                     ?: throw IllegalArgumentException("Produk yang akan diedit tidak ditemukan.")
             } else null
+            if (syncIdentity?.role == TerminalRole.POS_REPLICA.name) {
+                require(
+                    existing != null &&
+                    product.name.trim() == existing.name &&
+                    product.sku?.trim()?.takeIf(String::isNotEmpty) == existing.sku &&
+                    product.barcode?.trim()?.takeIf(String::isNotEmpty) == existing.barcode
+                ) {
+                    "Identitas katalog bersama (nama, SKU, barcode) tidak dapat diubah langsung di replica. Perubahan harus disetujui Inventory Authority."
+                }
+            }
             val inventoryValue = if (existing == null) {
                 when {
                     product.stockQuantity == 0L -> 0L
