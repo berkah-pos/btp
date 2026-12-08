@@ -289,6 +289,20 @@ private fun ProductCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            product.authorityStockQuantity?.let { authorityQuantity ->
+                Text(
+                    text = "Stok otoritas: $authorityQuantity unit · urutan ${product.authorityStockSequence ?: "—"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (product.authorityCatalogTombstoned) {
+                Text(
+                    text = "Produk telah dihapus oleh Inventory Authority.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             product.barcode?.let { value ->
                 Text(
                     text = "Barcode: $value",

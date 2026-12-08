@@ -7,7 +7,8 @@ enum class StockMovementType {
     LOSS,
     RETURN_RESTOCK,
     OPENING_BALANCE,
-    OWNER_CORRECTION
+    OWNER_CORRECTION,
+    PRODUCT_TOMBSTONE
 }
 
 /**
@@ -30,7 +31,7 @@ data class InventoryMovementIntent(
         require(productSyncId.isNotBlank() && productSyncId.length <= 128) {
             "Product sync ID tidak valid."
         }
-        require(quantityDelta != 0L || movementType == StockMovementType.OPENING_BALANCE) {
+        require(quantityDelta != 0L || movementType in setOf(StockMovementType.OPENING_BALANCE, StockMovementType.PRODUCT_TOMBSTONE)) {
             "Perubahan stok tidak boleh nol kecuali event saldo awal."
         }
         require(occurredAtEpochMillis > 0L) { "Waktu peristiwa tidak valid." }

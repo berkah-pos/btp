@@ -32,6 +32,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaSyncStateE
 import id.berkahtigaputeri.basicpos.data.local.entity.StockReservationEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.StockReservationItemEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.StockReservationCommandEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity
 
 @Database(
     entities = [
@@ -57,8 +58,9 @@ import id.berkahtigaputeri.basicpos.data.local.entity.StockReservationCommandEnt
         StockReservationEntity::class,
         StockReservationItemEntity::class,
         StockReservationCommandEntity::class,
+        InventoryReplicaStockProjectionEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true
 )
 abstract class BerkahPosDatabase : RoomDatabase() {
@@ -90,9 +92,9 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                 BEFORE INSERT ON inventory_ledger_events
                 WHEN NEW.movementType NOT IN (
                     'SALE', 'PURCHASE_RECEIPT', 'MANUAL_ADJUSTMENT', 'LOSS',
-                    'RETURN_RESTOCK', 'OPENING_BALANCE', 'OWNER_CORRECTION'
+                    'RETURN_RESTOCK', 'OPENING_BALANCE', 'OWNER_CORRECTION', 'PRODUCT_TOMBSTONE'
                 )
-                OR (NEW.quantityDelta = 0 AND NEW.movementType != 'OPENING_BALANCE')
+                OR (NEW.quantityDelta = 0 AND NEW.movementType NOT IN ('OPENING_BALANCE', 'PRODUCT_TOMBSTONE'))
                 OR NEW.resultingStockQuantity < 0
                 BEGIN
                     SELECT RAISE(ABORT, 'INVALID_INVENTORY_LEDGER_EVENT');
@@ -700,6 +702,54 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                 database.execSQL(
                     "CREATE INDEX index_stock_reservation_commands_merchantId_storeId_authorityDeviceId_authorityEpoch " +
                         "ON stock_reservation_commands(merchantId, storeId, authorityDeviceId, authorityEpoch)"
+                )
+            }
+        }
+
+        /** Prompt 20: replica-local authority stock projection, isolated from local product rows. */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                // Existing installations already have this trigger; replace its allow-list
+                // deliberately so PRODUCT_TOMBSTONE is accepted without weakening other checks.
+                database.execSQL("DROP TRIGGER IF EXISTS inventory_ledger_events_validate_insert")
+                database.execSQL("""
+                    CREATE TRIGGER inventory_ledger_events_validate_insert
+                    BEFORE INSERT ON inventory_ledger_events
+                    WHEN NEW.movementType NOT IN (
+                        'SALE', 'PURCHASE_RECEIPT', 'MANUAL_ADJUSTMENT', 'LOSS',
+                        'RETURN_RESTOCK', 'OPENING_BALANCE', 'OWNER_CORRECTION', 'PRODUCT_TOMBSTONE'
+                    )
+                    OR (NEW.quantityDelta = 0 AND NEW.movementType NOT IN ('OPENING_BALANCE', 'PRODUCT_TOMBSTONE'))
+                    OR NEW.resultingStockQuantity < 0
+                    BEGIN
+                        SELECT RAISE(ABORT, 'INVALID_INVENTORY_LEDGER_EVENT');
+                    END
+                """.trimIndent())
+                database.execSQL("""
+                    CREATE TABLE inventory_replica_stock_projections (
+                        merchantId TEXT NOT NULL,
+                        storeId TEXT NOT NULL,
+                        authorityDeviceId TEXT NOT NULL,
+                        authorityEpoch INTEGER NOT NULL,
+                        productSyncId TEXT NOT NULL,
+                        productNameSnapshot TEXT NOT NULL,
+                        skuSnapshot TEXT,
+                        barcodeSnapshot TEXT,
+                        stockQuantity INTEGER NOT NULL,
+                        isTombstoned INTEGER NOT NULL,
+                        lastAuthoritySequence INTEGER NOT NULL,
+                        authorityRecordedAtEpochMillis INTEGER NOT NULL,
+                        appliedAtEpochMillis INTEGER NOT NULL,
+                        PRIMARY KEY(merchantId, storeId, authorityDeviceId, authorityEpoch, productSyncId)
+                    )
+                """.trimIndent())
+                database.execSQL(
+                    "CREATE INDEX index_inventory_replica_stock_projections_productSyncId " +
+                        "ON inventory_replica_stock_projections(productSyncId)"
+                )
+                database.execSQL(
+                    "CREATE INDEX index_inventory_replica_stock_projections_merchantId_storeId_authorityDeviceId_authorityEpoch_lastAuthoritySequence " +
+                        "ON inventory_replica_stock_projections(merchantId, storeId, authorityDeviceId, authorityEpoch, lastAuthoritySequence)"
                 )
             }
         }

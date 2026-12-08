@@ -7,11 +7,13 @@ import androidx.room.Query
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthorityEventEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthoritySequenceEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaSyncStateEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity
 
 data class InventoryStockSnapshotProduct(
     val productSyncId: String,
     val productNameSnapshot: String,
     val skuSnapshot: String?,
+    val barcodeSnapshot: String?,
     val stockQuantity: Long
 )
 
@@ -137,4 +139,76 @@ interface InventoryAuthoritySyncDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertReplicaEvent(row: InventoryAuthorityEventEntity): Long
+
+    @Query("""
+        DELETE FROM inventory_replica_stock_projections
+        WHERE merchantId = :merchantId AND storeId = :storeId
+          AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch
+    """)
+    suspend fun clearReplicaStockProjections(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long
+    )
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putReplicaStockProjections(rows: List<InventoryReplicaStockProjectionEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putReplicaStockProjection(row: InventoryReplicaStockProjectionEntity)
+
+    @Query("""
+        SELECT * FROM inventory_replica_stock_projections
+        WHERE merchantId = :merchantId AND storeId = :storeId
+          AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch
+          AND productSyncId = :productSyncId LIMIT 1
+    """)
+    suspend fun findReplicaStockProjection(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long,
+        productSyncId: String
+    ): InventoryReplicaStockProjectionEntity?
+
+    @Query("""
+        SELECT * FROM inventory_replica_stock_projections
+        WHERE merchantId = :merchantId AND storeId = :storeId
+          AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch
+          AND productSyncId IN (:productSyncIds)
+    """)
+    suspend fun replicaStockProjections(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long,
+        productSyncIds: List<String>
+    ): List<InventoryReplicaStockProjectionEntity>
+
+    @Query("""
+        SELECT * FROM inventory_replica_stock_projections
+        WHERE merchantId = :merchantId AND storeId = :storeId
+          AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch
+        ORDER BY productSyncId ASC
+    """)
+    fun observeReplicaStockProjections(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long
+    ): Flow<List<InventoryReplicaStockProjectionEntity>>
+
+    @Query("""
+        SELECT * FROM inventory_replica_stock_projections
+        WHERE merchantId = :merchantId AND storeId = :storeId
+          AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch
+        ORDER BY productSyncId ASC
+    """)
+    suspend fun allReplicaStockProjections(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long
+    ): List<InventoryReplicaStockProjectionEntity>
 }

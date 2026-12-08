@@ -137,7 +137,7 @@ class InventoryAuthoritySyncRepositoryTest {
     }
 
     @Test
-    fun signedCatchUpPagesPersistOnlyContiguousEventsAndCursorAtomically() = runBlocking {
+    fun signedCatchUpPagesPersistProjectionDeltasAndRejectUnknownProductWithoutCursorAdvance() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val authorityName = databaseName()
         val replicaName = databaseName()
@@ -145,6 +145,29 @@ class InventoryAuthoritySyncRepositoryTest {
         val replicaDb = openDatabase(context, replicaName)
         try {
             val authorityRepo = InventoryAuthoritySyncRepository(authorityDb)
+            authorityDb.posDao().insertProductAndGetId(
+                ProductEntity(
+                    name = "Kopi",
+                    sku = "KOPI-01",
+                    priceRupiah = 15_000L,
+                    stockQuantity = 5L,
+                    updatedAtEpochMillis = 900L,
+                    syncId = "product-sync-000001"
+                )
+            )
+            val replicaRepo = InventoryAuthoritySyncRepository(replicaDb)
+            val initialSnapshot = authorityRepo.createSignedStockSnapshot(
+                merchantId, storeId, authorityId, authorityEpoch
+            )
+            val initialCutover = replicaRepo.applySignedStockSnapshot(
+                initialSnapshot.payloadJson, initialSnapshot.payloadSha256,
+                merchantId, storeId, authorityId, authorityEpoch, nowEpochMillis = 9_000L
+            )
+            assertEquals(InventoryCatchUpDecision.APPLIED, initialCutover.decision)
+            assertEquals(0L, initialCutover.lastAppliedSequence)
+            assertEquals(5L, replicaDb.inventoryAuthoritySyncDao().allReplicaStockProjections(
+                merchantId, storeId, authorityId, authorityEpoch
+            ).single().stockQuantity)
             (1..5).forEach { index ->
                 authorityDb.withTransaction {
                     authorityRepo.appendAuthorityEventWithinTransaction(
@@ -153,7 +176,6 @@ class InventoryAuthoritySyncRepositoryTest {
                 }
             }
 
-            val replicaRepo = InventoryAuthoritySyncRepository(replicaDb)
             val firstPage = authorityRepo.createSignedPage(
                 merchantId, storeId, authorityId, authorityEpoch, afterSequence = 0L, requestedPageSize = 2
             )
@@ -195,6 +217,42 @@ class InventoryAuthoritySyncRepositoryTest {
                 5L,
                 replicaRepo.currentReplicaSequence(merchantId, storeId, authorityId, authorityEpoch)
             )
+            val convergedProjection = replicaDb.inventoryAuthoritySyncDao().allReplicaStockProjections(
+                merchantId, storeId, authorityId, authorityEpoch
+            ).single()
+            assertEquals(4L, convergedProjection.stockQuantity)
+            assertEquals(5L, convergedProjection.lastAuthoritySequence)
+            assertEquals(12_000L, convergedProjection.appliedAtEpochMillis)
+            val replayed = replicaRepo.applySignedPage(
+                firstPage.payloadJson, firstPage.payloadSha256,
+                merchantId, storeId, authorityId, authorityEpoch, nowEpochMillis = 12_500L
+            )
+            assertEquals(InventoryCatchUpDecision.GAP, replayed.decision)
+            assertEquals(4L, replicaDb.inventoryAuthoritySyncDao().allReplicaStockProjections(
+                merchantId, storeId, authorityId, authorityEpoch
+            ).single().stockQuantity)
+            authorityDb.withTransaction {
+                authorityRepo.appendAuthorityEventWithinTransaction(
+                    movement("unknown-product-event", productSyncId = "unknown-product-sync")
+                )
+            }
+            val unknownProductPage = authorityRepo.createSignedPage(
+                merchantId, storeId, authorityId, authorityEpoch,
+                afterSequence = 5L, requestedPageSize = 2
+            )
+            val unknownProduct = replicaRepo.applySignedPage(
+                unknownProductPage.payloadJson, unknownProductPage.payloadSha256,
+                merchantId, storeId, authorityId, authorityEpoch, nowEpochMillis = 12_750L
+            )
+            assertEquals(InventoryCatchUpDecision.UNKNOWN_PRODUCT, unknownProduct.decision)
+            assertEquals(5L, replicaRepo.currentReplicaSequence(merchantId, storeId, authorityId, authorityEpoch))
+            assertEquals(5L, replicaDb.inventoryAuthoritySyncDao().countReplicaEvents())
+            assertTrue(replicaRepo.replicaStockProjections(
+                merchantId, storeId, "authority-from-tenant-y", authorityEpoch, listOf("product-sync-000001")
+            ).isEmpty())
+            assertTrue(replicaRepo.replicaStockProjections(
+                "merchant-tenant-y", "store-tenant-y", authorityId, authorityEpoch, listOf("product-sync-000001")
+            ).isEmpty())
             val badDigest = replicaRepo.applySignedPage(
                 thirdPage.payloadJson, "0".repeat(64),
                 merchantId, storeId, authorityId, authorityEpoch, nowEpochMillis = 13_000L
@@ -210,7 +268,7 @@ class InventoryAuthoritySyncRepositoryTest {
     }
 
     @Test
-    fun signedStockSnapshotCutsOverEpochCursorAndStaysStagedUntilPromptTwenty() = runBlocking {
+    fun signedStockSnapshotAndDeltasConvergeWithoutMutatingReplicaProductRows() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val authorityName = databaseName()
         val replicaName = databaseName()
@@ -225,13 +283,14 @@ class InventoryAuthoritySyncRepositoryTest {
                     )
                 }
             }
-            val syncId = "snapshot-product-sync-0001"
+            val syncId = "product-sync-000001"
             authorityDb.posDao().insertProductAndGetId(
                 ProductEntity(
                     name = "Kopi",
                     sku = "KOPI-01",
                     priceRupiah = 15_000L,
                     stockQuantity = 7L,
+                    barcode = "0123456789012",
                     updatedAtEpochMillis = 1_000L,
                     syncId = syncId
                 )
@@ -269,6 +328,15 @@ class InventoryAuthoritySyncRepositoryTest {
                 merchantId, storeId, authorityId, authorityEpoch
             )
             assertEquals(snapshot.payloadJson, storedSnapshot?.lastSnapshotPayload)
+            val snapshotProjection = replicaDb.inventoryAuthoritySyncDao().allReplicaStockProjections(
+                merchantId, storeId, authorityId, authorityEpoch
+            ).single()
+            assertEquals(syncId, snapshotProjection.productSyncId)
+            assertEquals(7L, snapshotProjection.stockQuantity)
+            assertEquals("0123456789012", snapshotProjection.barcodeSnapshot)
+            assertFalse(snapshotProjection.isTombstoned)
+            assertEquals(5L, snapshotProjection.lastAuthoritySequence)
+            assertEquals(1_000L, snapshotProjection.authorityRecordedAtEpochMillis)
 
             authorityDb.withTransaction {
                 authorityRepo.appendAuthorityEventWithinTransaction(movement("snapshot-event-00000006"))
@@ -284,6 +352,12 @@ class InventoryAuthoritySyncRepositoryTest {
             assertEquals(InventoryCatchUpDecision.APPLIED, caughtUp.decision)
             assertEquals(6L, caughtUp.lastAppliedSequence)
             assertFalse(caughtUp.hasMore)
+            val deltaProjection = replicaDb.inventoryAuthoritySyncDao().allReplicaStockProjections(
+                merchantId, storeId, authorityId, authorityEpoch
+            ).single()
+            assertEquals(4L, deltaProjection.stockQuantity)
+            assertEquals(6L, deltaProjection.lastAuthoritySequence)
+            assertEquals(1_000L, deltaProjection.authorityRecordedAtEpochMillis)
             assertEquals(snapshot.payloadJson, replicaDb.inventoryAuthoritySyncDao().getReplicaSyncState(
                 merchantId, storeId, authorityId, authorityEpoch
             )?.lastSnapshotPayload)
@@ -306,11 +380,119 @@ class InventoryAuthoritySyncRepositoryTest {
         }
     }
 
-    private fun movement(eventId: String) = InventoryLedgerEventEntity(
+    @Test
+    fun signedProductTombstoneRetainsLastStockAndIsScopedToAuthorityEpoch() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val authorityName = databaseName()
+        val replicaName = databaseName()
+        val authorityDb = openDatabase(context, authorityName)
+        val replicaDb = openDatabase(context, replicaName)
+        try {
+            val authorityRepo = InventoryAuthoritySyncRepository(authorityDb)
+            authorityDb.posDao().insertProductAndGetId(
+                ProductEntity(
+                    name = "Kopi",
+                    sku = "KOPI-01",
+                    barcode = "0123456789012",
+                    priceRupiah = 15_000L,
+                    stockQuantity = 7L,
+                    updatedAtEpochMillis = 1_000L,
+                    syncId = "product-sync-000001"
+                )
+            )
+            val replicaRepo = InventoryAuthoritySyncRepository(replicaDb)
+            val snapshot = authorityRepo.createSignedStockSnapshot(
+                merchantId, storeId, authorityId, authorityEpoch
+            )
+            assertEquals(
+                InventoryCatchUpDecision.APPLIED,
+                replicaRepo.applySignedStockSnapshot(
+                    snapshot.payloadJson, snapshot.payloadSha256,
+                    merchantId, storeId, authorityId, authorityEpoch, nowEpochMillis = 10_000L
+                ).decision
+            )
+            authorityDb.withTransaction {
+                authorityRepo.appendAuthorityEventWithinTransaction(
+                    movement("product-tombstone-event").copy(
+                        movementType = "PRODUCT_TOMBSTONE",
+                        quantityDelta = 0L,
+                        resultingStockQuantity = 7L
+                    )
+                )
+            }
+            val page = authorityRepo.createSignedPage(
+                merchantId, storeId, authorityId, authorityEpoch, afterSequence = 0L, requestedPageSize = 2
+            )
+            val applied = replicaRepo.applySignedPage(
+                page.payloadJson, page.payloadSha256,
+                merchantId, storeId, authorityId, authorityEpoch, nowEpochMillis = 11_000L
+            )
+            assertEquals(InventoryCatchUpDecision.APPLIED, applied.decision)
+            val projection = replicaDb.inventoryAuthoritySyncDao().allReplicaStockProjections(
+                merchantId, storeId, authorityId, authorityEpoch
+            ).single()
+            assertTrue(projection.isTombstoned)
+            assertEquals(7L, projection.stockQuantity)
+            assertEquals(1L, projection.lastAuthoritySequence)
+            assertEquals("0123456789012", projection.barcodeSnapshot)
+            assertEquals(0L, replicaDb.posDao().getProductCountOnce())
+        } finally {
+            authorityDb.close()
+            replicaDb.close()
+            context.deleteDatabase(authorityName)
+            context.deleteDatabase(replicaName)
+        }
+    }
+
+    @Test
+    fun authorityRejectsReplicaCatalogBarcodeConflictWithoutReplacingExistingProduct() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = databaseName()
+        val database = openDatabase(context, name)
+        try {
+            val dao = database.posDao()
+            val existingId = dao.insertProductAndGetId(
+                ProductEntity(
+                    name = "Kopi",
+                    sku = "KOPI-01",
+                    barcode = "0123456789012",
+                    priceRupiah = 15_000L,
+                    stockQuantity = 0L,
+                    updatedAtEpochMillis = 1_000L,
+                    syncId = "product-sync-000001"
+                )
+            )
+            val conflict = runCatching {
+                dao.upsertProductWithUniqueIdentifiers(
+                    ProductEntity(
+                        name = "Teh",
+                        sku = "TEH-01",
+                        barcode = "0123456789012",
+                        priceRupiah = 10_000L,
+                        stockQuantity = 0L,
+                        updatedAtEpochMillis = 2_000L,
+                        syncId = "product-sync-000002"
+                    )
+                )
+            }.exceptionOrNull()
+            assertEquals("Barcode sudah digunakan oleh produk lain.", conflict?.message)
+            assertEquals(1L, dao.getProductCountOnce())
+            assertEquals("Kopi", dao.getProductById(existingId)?.name)
+            assertEquals("product-sync-000001", dao.getProductByBarcode("0123456789012")?.syncId)
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    private fun movement(
+        eventId: String,
+        productSyncId: String = "product-sync-000001"
+    ) = InventoryLedgerEventEntity(
         eventId = eventId,
         merchantId = merchantId,
         storeId = storeId,
-        productSyncId = "product-sync-000001",
+        productSyncId = productSyncId,
         productNameSnapshot = "Kopi",
         skuSnapshot = "KOPI-01",
         movementType = "MANUAL_ADJUSTMENT",
@@ -337,7 +519,9 @@ class InventoryAuthoritySyncRepositoryTest {
                 BerkahPosDatabase.MIGRATION_6_7,
                 BerkahPosDatabase.MIGRATION_7_8,
                 BerkahPosDatabase.MIGRATION_8_9,
-                BerkahPosDatabase.MIGRATION_9_10
+                BerkahPosDatabase.MIGRATION_9_10,
+                BerkahPosDatabase.MIGRATION_10_11,
+                BerkahPosDatabase.MIGRATION_11_12
             )
             .build()
 

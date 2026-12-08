@@ -100,7 +100,34 @@ class PosRepositoryImpl(
     private val dao = database.posDao()
 
     override fun observeProducts(query: String): Flow<List<Product>> =
-        dao.observeProducts(query.trim()).map { rows -> rows.map(::toDomain) }
+        kotlinx.coroutines.flow.flow { emit(safeLocalTransportIdentity()) }.flatMapLatest { identity ->
+            val products = dao.observeProducts(query.trim())
+            val authorityId = identity?.trustSnapshot?.authorityDeviceId
+            if (identity?.role == TerminalRole.POS_REPLICA.name && !authorityId.isNullOrBlank()) {
+                combine(
+                    products,
+                    inventoryAuthoritySyncRepository.observeReplicaStockProjections(
+                        identity.merchantId,
+                        identity.storeId,
+                        authorityId,
+                        identity.trustSnapshot.authorityEpoch
+                    )
+                ) { rows, projections ->
+                    val bySyncId = projections.associateBy { it.productSyncId }
+                    rows.map { row ->
+                        val projection = bySyncId[row.syncId]
+                        toDomain(row).copy(
+                            authorityStockQuantity = projection?.takeUnless { it.isTombstoned }?.stockQuantity,
+                            authorityStockSequence = projection?.lastAuthoritySequence,
+                            authorityStockAtEpochMillis = projection?.authorityRecordedAtEpochMillis,
+                            authorityCatalogTombstoned = projection?.isTombstoned == true
+                        )
+                    }
+                }
+            } else {
+                products.map { rows -> rows.map(::toDomain) }
+            }
+        }
 
     override suspend fun findProductByBarcode(barcode: String): Product? =
         barcode.trim().takeIf(String::isNotEmpty)
@@ -508,8 +535,28 @@ class PosRepositoryImpl(
     }
 
     override suspend fun deleteProduct(productId: Long) {
-        val existing = dao.getProductById(productId) ?: return
-        dao.deleteProduct(existing)
+        val identity = safeLocalTransportIdentity()
+        require(identity?.role != TerminalRole.POS_REPLICA.name) {
+            "Produk bersama harus dihapus melalui persetujuan Inventory Authority."
+        }
+        database.withTransaction {
+            val existing = dao.getProductById(productId) ?: return@withTransaction
+            if (
+                identity != null &&
+                identity.role == TerminalRole.INVENTORY_AUTHORITY.name &&
+                identity.deviceId == identity.trustSnapshot.authorityDeviceId
+            ) {
+                appendInventoryMovement(
+                    identity = identity,
+                    product = existing,
+                    movementType = StockMovementType.PRODUCT_TOMBSTONE,
+                    quantityDelta = 0L,
+                    resultingStockQuantity = existing.stockQuantity,
+                    occurredAtEpochMillis = nowProvider()
+                )
+            }
+            dao.deleteProduct(existing)
+        }
     }
 
     override suspend fun saveCategory(category: Category) {
@@ -1373,7 +1420,7 @@ class PosRepositoryImpl(
         resultingStockQuantity: Long,
         occurredAtEpochMillis: Long
     ) {
-        require((quantityDelta != 0L || movementType == StockMovementType.OPENING_BALANCE) &&
+        require((quantityDelta != 0L || movementType in setOf(StockMovementType.OPENING_BALANCE, StockMovementType.PRODUCT_TOMBSTONE)) &&
             resultingStockQuantity >= 0L)
         val authorityId = identity?.trustSnapshot?.authorityDeviceId
         val authorityEpoch = identity?.trustSnapshot?.authorityEpoch
