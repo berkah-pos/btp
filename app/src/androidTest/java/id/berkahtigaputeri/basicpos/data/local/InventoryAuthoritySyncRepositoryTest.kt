@@ -78,6 +78,28 @@ class InventoryAuthoritySyncRepositoryTest {
                 repository.appendAuthorityEventWithinTransaction(movement("event-00000021"))
             }
             assertEquals(21L, next.event.authoritySequence!!)
+
+            val competingAuthority = movement("event-other-authority").copy(
+                originatingDeviceId = "authority-00002",
+                authorityDeviceId = "authority-00002",
+                idempotencyKey = "inventory-event:other-authority"
+            )
+            val competingAuthorityFailure = runCatching {
+                database.withTransaction {
+                    repository.appendAuthorityEventWithinTransaction(competingAuthority)
+                }
+            }.exceptionOrNull()
+            assertTrue(
+                "A second device cannot allocate a separate sequence stream in the same store epoch.",
+                competingAuthorityFailure is IllegalStateException
+            )
+            assertEquals(
+                21L,
+                database.inventoryAuthoritySyncDao().getAuthoritySequence(
+                    merchantId, storeId, authorityId, authorityEpoch
+                )!!
+            )
+            assertEquals(21L, database.inventoryLedgerDao().allEvents().size.toLong())
         } finally {
             database.close()
             context.deleteDatabase(name)
