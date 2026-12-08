@@ -704,10 +704,10 @@ jobs:
           fi
 
 
-  # This narrowly scoped job writes only the authentic Room v9 KSP schema after
+  # This narrowly scoped job writes only the authentic Room v8 KSP schema after
   # the PR build succeeds. It never executes code from the downloaded artifact.
-  commit-room-v9-schema:
-    name: Commit authentic Room v9 schema for Inventory synchronization
+  commit-room-v8-schema:
+    name: Commit authentic Room v8 schema for Inventory synchronization
     if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/ocde-prompts-16-23-inventory-sync' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository }}
     needs: quality
     runs-on: ubuntu-24.04
@@ -723,7 +723,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
 
-      - name: Commit authentic Room v9 schema from verified KSP artifact
+      - name: Commit authentic Room v8 schema from verified KSP artifact
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET_BRANCH: ${{ github.head_ref }}
@@ -733,16 +733,16 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/current-run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/current-artifacts.json"
 
-          python3 - "$RUNNER_TEMP/current-run.json" "$RUNNER_TEMP/current-artifacts.json" > "$RUNNER_TEMP/room-v9-artifact.tsv" <<'PY'
+          python3 - "$RUNNER_TEMP/current-run.json" "$RUNNER_TEMP/current-artifacts.json" > "$RUNNER_TEMP/room-v8-artifact.tsv" <<'PY'
           import json, os, re, sys
           run = json.loads(open(sys.argv[1], encoding="utf-8").read())
           artifacts = json.loads(open(sys.argv[2], encoding="utf-8").read()).get("artifacts", [])
           if run.get("id") != int(os.environ["GITHUB_RUN_ID"]):
               raise SystemExit("Current workflow run ID mismatch")
           if run.get("workflow_id") != 432452966 or run.get("event") != "pull_request":
-              raise SystemExit("Unexpected workflow/event for Room v9 schema export")
+              raise SystemExit("Unexpected workflow/event for Room v8 schema export")
           if run.get("head_branch") != os.environ["TARGET_BRANCH"]:
-              raise SystemExit("Room v9 workflow branch mismatch")
+              raise SystemExit("Room v8 workflow branch mismatch")
           if run.get("repository", {}).get("full_name") != os.environ["GITHUB_REPOSITORY"]:
               raise SystemExit("Workflow repository mismatch")
           pull_requests = run.get("pull_requests", [])
@@ -752,14 +752,14 @@ jobs:
           source = pull_request.get("head", {})
           base = pull_request.get("base", {})
           if source.get("sha") != os.environ["EXPECTED_HEAD_SHA"] or source.get("ref") != os.environ["TARGET_BRANCH"]:
-              raise SystemExit("Room v9 artifact does not belong to the exact PR source head")
+              raise SystemExit("Room v8 artifact does not belong to the exact PR source head")
           # The job-level pull_request condition already requires github.event.pull_request.head.repo.full_name
           # to equal github.repository. The workflow-run API may omit head.repo in its pull_requests projection,
           # so do not treat an absent projection field as evidence of a fork.
           # The workflow-run API exposes a partial pull_requests projection; repository ownership and
           # target-branch checks are enforced from the original pull_request event in the job condition.
           if base.get("ref") != "main":
-              raise SystemExit("Room v9 PR base branch mismatch")
+              raise SystemExit("Room v8 PR base branch mismatch")
           name = f"berkah-pos-debug-{run['run_number']}"
           matches = [a for a in artifacts if a.get("name") == name]
           if len(matches) != 1:
@@ -774,12 +774,12 @@ jobs:
           print(f"{artifact['id']}\t{digest}")
           PY
 
-          ARTIFACT_ID="$(cut -f1 "$RUNNER_TEMP/room-v9-artifact.tsv")"
-          ARTIFACT_DIGEST="$(cut -f2 "$RUNNER_TEMP/room-v9-artifact.tsv")"
+          ARTIFACT_ID="$(cut -f1 "$RUNNER_TEMP/room-v8-artifact.tsv")"
+          ARTIFACT_DIGEST="$(cut -f2 "$RUNNER_TEMP/room-v8-artifact.tsv")"
           test -n "$ARTIFACT_ID" && test -n "$ARTIFACT_DIGEST"
 
-          HEADERS="$RUNNER_TEMP/room-v9-artifact.headers"
-          ARCHIVE="$RUNNER_TEMP/room-v9-artifact.zip"
+          HEADERS="$RUNNER_TEMP/room-v8-artifact.headers"
+          ARCHIVE="$RUNNER_TEMP/room-v8-artifact.zip"
           curl --fail --silent --show-error --dump-header "$HEADERS" --output /dev/null \
             --header "Authorization: Bearer $GH_TOKEN" \
             --header "Accept: application/vnd.github+json" \
@@ -790,7 +790,7 @@ jobs:
           case "$LOCATION" in https://*) ;; *) echo "Artifact redirect was not HTTPS."; exit 1 ;; esac
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$LOCATION" --output "$ARCHIVE"
           printf '%s  %s\n' "${ARTIFACT_DIGEST#sha256:}" "$ARCHIVE" | sha256sum --check
-          SCHEMA="$RUNNER_TEMP/room-v9-schema/9.json"
+          SCHEMA="$RUNNER_TEMP/room-v8-schema/8.json"
           python3 - "$ARCHIVE" "$SCHEMA" <<'PY'
           import sys
           import zipfile
@@ -798,19 +798,19 @@ jobs:
 
           archive_path = Path(sys.argv[1])
           output_path = Path(sys.argv[2])
-          expected = "app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/9.json"
+          expected = "app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/8.json"
           with zipfile.ZipFile(archive_path) as archive:
               matches = [entry for entry in archive.infolist() if entry.filename == expected]
               if len(matches) != 1:
-                  raise SystemExit("Expected exactly one authentic Room v9 KSP schema file in artifact")
+                  raise SystemExit("Expected exactly one authentic Room v8 KSP schema file in artifact")
               entry = matches[0]
               if entry.file_size <= 0 or entry.file_size > 1_048_576:
-                  raise SystemExit("Room v9 schema JSON is empty or exceeds the 1 MiB limit")
+                  raise SystemExit("Room v8 schema JSON is empty or exceeds the 1 MiB limit")
               if entry.is_dir() or (entry.external_attr >> 16) & 0o170000 == 0o120000:
-                  raise SystemExit("Room v9 schema artifact entry must be a regular file")
+                  raise SystemExit("Room v8 schema artifact entry must be a regular file")
               payload = archive.read(entry)
               if len(payload) != entry.file_size:
-                  raise SystemExit("Room v9 schema extracted size mismatch")
+                  raise SystemExit("Room v8 schema extracted size mismatch")
           output_path.parent.mkdir(parents=True, exist_ok=True)
           output_path.write_bytes(payload)
           PY
@@ -820,10 +820,10 @@ jobs:
           from pathlib import Path
           schema = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
           database = schema.get("database", {})
-          if database.get("version") != 9:
-              raise SystemExit("KSP artifact is not Room schema version 9")
+          if database.get("version") != 8:
+              raise SystemExit("KSP artifact is not Room schema version 8")
           if not re.fullmatch(r"[0-9a-f]{32}", database.get("identityHash", "")):
-              raise SystemExit("Room v9 schema has no authentic KSP identity hash")
+              raise SystemExit("Room v8 schema has no authentic KSP identity hash")
           entities = database.get("entities", [])
           by_table = {entity.get("tableName"): entity for entity in entities}
           expected = {
@@ -831,10 +831,10 @@ jobs:
               "transaction_items", "inventory_purchases", "inventory_purchase_items",
               "operating_expenses", "inventory_adjustments", "sales_returns", "sales_return_items",
               "device_trust_snapshots", "device_command_sequences", "device_command_inbox",
-              "inventory_ledger_events", "inventory_outbox",
+              "inventory_ledger_events",
           }
           if set(by_table) != expected or len(entities) != len(expected):
-              raise SystemExit(f"Unexpected Room v9 table inventory: {sorted(by_table)}")
+              raise SystemExit(f"Unexpected Room v8 table inventory: {sorted(by_table)}")
           def fields(table):
               return {field.get("columnName"): field for field in by_table[table].get("fields", [])}
           required_snapshot = {
@@ -843,13 +843,13 @@ jobs:
               "expiresAtEpochSeconds", "receivedElapsedRealtimeMillis", "relaySenderDeviceId",
           }
           if not required_snapshot.issubset(fields("device_trust_snapshots")):
-              raise SystemExit("Room v9 trust snapshot fields are incomplete")
+              raise SystemExit("Room v8 trust snapshot fields are incomplete")
           required_sequence = {
               "merchantId", "storeId", "localDeviceId", "peerDeviceId",
               "authorityEpoch", "lastSequence", "updatedAtEpochMillis",
           }
           if not required_sequence.issubset(fields("device_command_sequences")):
-              raise SystemExit("Room v9 sequence cursor fields are incomplete")
+              raise SystemExit("Room v8 sequence cursor fields are incomplete")
           required_inbox = {
               "messageId", "merchantId", "storeId", "senderDeviceId", "senderInstallationId",
               "senderKeyFingerprint", "senderCredentialSerial", "recipientDeviceId",
@@ -858,11 +858,11 @@ jobs:
               "resultPayload", "receivedAtEpochMillis", "expiresAtEpochSeconds",
           }
           if not required_inbox.issubset(fields("device_command_inbox")):
-              raise SystemExit("Room v9 inbox fields are incomplete")
+              raise SystemExit("Room v8 inbox fields are incomplete")
           required_catalog_ids = {"syncId"}
           for table in ("products", "categories"):
               if not required_catalog_ids.issubset(fields(table)):
-                  raise SystemExit(f"Room v9 {table} stable sync ID is missing")
+                  raise SystemExit(f"Room v8 {table} stable sync ID is missing")
           catalog_indices = {
               table: {index.get("name"): index for index in by_table[table].get("indices", [])}
               for table in ("products", "categories")
@@ -870,7 +870,7 @@ jobs:
           for table in ("products", "categories"):
               name = f"index_{table}_syncId"
               if name not in catalog_indices[table] or catalog_indices[table][name].get("unique") is not True:
-                  raise SystemExit(f"Room v9 stable identity index is missing or not unique: {name}")
+                  raise SystemExit(f"Room v8 stable identity index is missing or not unique: {name}")
           required_ledger = {
               "eventId", "merchantId", "storeId", "productSyncId", "productNameSnapshot",
               "skuSnapshot", "movementType", "quantityDelta", "resultingStockQuantity",
@@ -878,29 +878,7 @@ jobs:
               "idempotencyKey", "occurredAtEpochMillis", "recordedAtEpochMillis",
           }
           if not required_ledger.issubset(fields("inventory_ledger_events")):
-              raise SystemExit("Room v9 immutable inventory ledger fields are incomplete")
-          required_outbox = {
-              "outboxId", "eventId", "merchantId", "storeId", "sourceDeviceId",
-              "targetDeviceId", "authorityDeviceId", "authorityEpoch", "messageType",
-              "payloadJson", "requestSha256", "idempotencyKey", "status", "attemptCount",
-              "nextAttemptAtEpochMillis", "activeMessageId", "activeSequenceNumber",
-              "activeNonce", "activeExpiresAtEpochSeconds", "lastError", "lastResultCode",
-              "lastResultPayload", "createdAtEpochMillis", "updatedAtEpochMillis",
-          }
-          if not required_outbox.issubset(fields("inventory_outbox")):
-              raise SystemExit("Room v9 inventory outbox fields are incomplete")
-          outbox_indices = {
-              index.get("name"): index
-              for index in by_table["inventory_outbox"].get("indices", [])
-          }
-          required_outbox_indices = {
-              "index_inventory_outbox_targetDeviceId_status_nextAttemptAtEpochMillis": False,
-              "index_inventory_outbox_status_nextAttemptAtEpochMillis": False,
-              "index_inventory_outbox_eventId_targetDeviceId": True,
-          }
-          for name, unique in required_outbox_indices.items():
-              if name not in outbox_indices or outbox_indices[name].get("unique") is not unique:
-                  raise SystemExit(f"Room v9 outbox index contract mismatch: {name}")
+              raise SystemExit("Room v8 immutable inventory ledger fields are incomplete")
           ledger_indices = {
               index.get("name"): index
               for index in by_table["inventory_ledger_events"].get("indices", [])
@@ -912,7 +890,7 @@ jobs:
           }
           for name, unique in required_ledger_indices.items():
               if name not in ledger_indices or ledger_indices[name].get("unique") is not unique:
-                  raise SystemExit(f"Room v9 ledger index contract mismatch: {name}")
+                  raise SystemExit(f"Room v8 ledger index contract mismatch: {name}")
           inbox_indices = {index.get("name"): index for index in by_table["device_command_inbox"].get("indices", [])}
           required_unique = {
               "index_device_command_inbox_merchantId_storeId_senderDeviceId_recipientDeviceId_authorityEpoch_sequenceNumber",
@@ -920,27 +898,27 @@ jobs:
               "index_device_command_inbox_merchantId_storeId_senderDeviceId_nonce",
           }
           if not required_unique.issubset(inbox_indices):
-              raise SystemExit("Room v9 replay uniqueness indexes are incomplete")
+              raise SystemExit("Room v8 replay uniqueness indexes are incomplete")
           for name in required_unique:
               if inbox_indices[name].get("unique") is not True:
-                  raise SystemExit(f"Room v9 index is not unique: {name}")
+                  raise SystemExit(f"Room v8 index is not unique: {name}")
           sequence_indices = {index.get("name"): index for index in by_table["device_command_sequences"].get("indices", [])}
           if "index_device_command_sequences_merchantId_storeId_peerDeviceId" not in sequence_indices:
-              raise SystemExit("Room v9 peer sequence lookup index is missing")
+              raise SystemExit("Room v8 peer sequence lookup index is missing")
           inbox_retention_indices = {index.get("name"): index for index in by_table["device_command_inbox"].get("indices", [])}
           if "index_device_command_inbox_expiresAtEpochSeconds" not in inbox_retention_indices:
-              raise SystemExit("Room v9 server-expiry retention index is missing")
-          print(f"Verified authentic KSP Room v9 schema {database['identityHash']} with {len(entities)} entities, replay indexes and expiry retention index.")
+              raise SystemExit("Room v8 server-expiry retention index is missing")
+          print(f"Verified authentic KSP Room v8 schema {database['identityHash']} with {len(entities)} entities, replay indexes and expiry retention index.")
           PY
 
           git fetch origin "+refs/heads/$TARGET_BRANCH:refs/remotes/origin/$TARGET_BRANCH"
           CURRENT_BRANCH_SHA="$(git rev-parse "refs/remotes/origin/$TARGET_BRANCH")"
           if [[ "$CURRENT_BRANCH_SHA" != "$EXPECTED_HEAD_SHA" ]]; then
-            echo "PR branch advanced while Room v9 schema was generated; refusing a stale commit."
+            echo "PR branch advanced while Room v8 schema was generated; refusing a stale commit."
             exit 1
           fi
           git reset --hard "$CURRENT_BRANCH_SHA"
-          install -D "$SCHEMA" app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/9.json
+          install -D "$SCHEMA" app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/8.json
 
           python3 - <<'PY'
           from pathlib import Path
@@ -953,7 +931,7 @@ jobs:
               if line7 not in content:
                   raise SystemExit("Room schema README does not contain the authentic v7 baseline line.")
               content = content.replace(line7, line7 + "\n" + line8)
-          content = content.replace("Room runtime is now version **7**.", "Room runtime is now version **9**.")
+          content = content.replace("Room runtime is now version **7**.", "Room runtime is now version **8**.")
           migration = """## Migration 7 → 8
 
           - Adds stable product and category sync IDs; local Room row IDs are not used on the wire.
@@ -971,24 +949,24 @@ jobs:
 
           git add -- \
             app/schemas/README.md \
-            app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/9.json
+            app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/8.json
           git diff --cached --check
           STAGED_PATHS="$(git diff --cached --name-only | sort)"
-          SCHEMA_ONLY_PATHS="app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/9.json"
+          SCHEMA_ONLY_PATHS="app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/8.json"
           SCHEMA_AND_README_PATHS="$(printf '%s\n' \
             app/schemas/README.md \
             "$SCHEMA_ONLY_PATHS" | sort)"
           if [[ "$STAGED_PATHS" != "$SCHEMA_ONLY_PATHS" && "$STAGED_PATHS" != "$SCHEMA_AND_README_PATHS" ]]; then
-            echo "Refusing unexpected paths in Room v9 schema commit:"
+            echo "Refusing unexpected paths in Room v8 schema commit:"
             printf '%s\n' "$STAGED_PATHS"
             exit 1
           fi
           if git diff --cached --quiet; then
-            echo "Authentic Room v9 KSP schema and README already match the verified artifact."
+            echo "Authentic Room v8 KSP schema and README already match the verified artifact."
           else
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "build: commit authentic Room v9 KSP schema baseline"
+            git commit -m "build: commit authentic Room v8 KSP schema baseline"
             git push origin "HEAD:$TARGET_BRANCH"
             gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/android-ci.yml/dispatches" \
               -f "ref=$TARGET_BRANCH" \
@@ -996,7 +974,7 @@ jobs:
               -f "inputs[commit_dependency_baseline]=false"
             gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/room-migration-tests.yml/dispatches" \
               -f "ref=$TARGET_BRANCH"
-            echo "Dispatched Android CI and Room instrumentation against the authentic Room v9 schema head."
+            echo "Dispatched Android CI and Room instrumentation against the authentic Room v8 schema head."
           fi
 
   prepare-dependency-baseline:
