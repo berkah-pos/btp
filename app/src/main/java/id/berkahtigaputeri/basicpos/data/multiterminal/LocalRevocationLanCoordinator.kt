@@ -66,7 +66,8 @@ class LocalRevocationLanCoordinator(
     private val replayRepository: DeviceCommandReplayRepository,
     private val inventoryOutboxRepository: InventoryOutboxRepository,
     private val inventoryAuthoritySyncRepository: InventoryAuthoritySyncRepository,
-    private val stockReservationRepository: StockReservationRepository
+    private val stockReservationRepository: StockReservationRepository,
+    private val productCatalogChangeRepository: ProductCatalogChangeRepository
 ) : AutoCloseable {
     private val appContext = context.applicationContext
     private val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
@@ -77,6 +78,7 @@ class LocalRevocationLanCoordinator(
     private val outboxMutex = Mutex()
     private val inventoryCatchUpMutex = Mutex()
     private val stockReservationMutex = Mutex()
+    private val catalogChangeMutex = Mutex()
     private val inboundSemaphore = Semaphore(MAX_CONCURRENT_CONNECTIONS)
     private val resolvedPeers = ConcurrentHashMap<String, NsdServiceInfo>()
     private val lastSentSnapshotByPeer = ConcurrentHashMap<String, String>()
@@ -147,6 +149,7 @@ class LocalRevocationLanCoordinator(
                             broadcastLatestSnapshot()
                             flushInventoryOutbox()
                             flushPendingStockReservationCommands()
+                            flushPendingProductCatalogChangeRequests()
                             val refreshedIdentity = currentIdentity
                             if (refreshedIdentity?.role == "INVENTORY_AUTHORITY") {
                                 runCatching {
@@ -169,6 +172,7 @@ class LocalRevocationLanCoordinator(
                         try {
                             flushInventoryOutbox()
                             flushPendingStockReservationCommands()
+                            flushPendingProductCatalogChangeRequests()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
@@ -609,6 +613,11 @@ class LocalRevocationLanCoordinator(
                 val peer = identifyPeer(identity, secureSocket.session.peerCertificates)
                     ?: throw SecurityException("TLS peer certificate is not in the signed same-store roster.")
                 val frame = JSONObject(readFrame(secureSocket))
+                if (frame.optString("type") == "PRODUCT_CATALOG_CHANGE_REQUEST") {
+                    val ack = handleProductCatalogChangeRequest(identity, peer, frame)
+                    writeFrame(secureSocket, ack.toString())
+                    return
+                }
                 if (frame.optString("type") == "STOCK_RESERVATION_COMMAND") {
                     val ack = handleStockReservationCommand(identity, peer, frame)
                     writeFrame(secureSocket, ack.toString())
@@ -1083,6 +1092,105 @@ class LocalRevocationLanCoordinator(
      * cursor, request receipt, reservation state and any stock/ledger mutation share one
      * database transaction before the authenticated LAN ACK is written.
      */
+    /** Stores a replica-originated catalog request for an explicit decision on the Authority terminal. */
+    private suspend fun handleProductCatalogChangeRequest(
+        identity: LocalTransportIdentity,
+        peer: id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustEntry,
+        frame: JSONObject
+    ): JSONObject {
+        val messageId = frame.getString("messageId")
+        val senderId = frame.getString("senderDeviceId")
+        val senderInstallationId = frame.getString("senderInstallationId")
+        val senderFingerprint = frame.getString("senderKeyFingerprint")
+        val senderCredentialSerial = frame.getString("senderCredentialSerial")
+        val recipientId = frame.getString("recipientDeviceId")
+        val merchantId = frame.getString("merchantId")
+        val storeId = frame.getString("storeId")
+        val authorityEpoch = frame.getLong("authorityEpoch")
+        val sequence = frame.getLong("sequenceNumber")
+        val nonce = frame.getString("nonce")
+        val expiry = frame.getLong("expiresAtEpochSeconds")
+        val idempotencyKey = frame.getString("idempotencyKey")
+        val requestSha256 = frame.getString("requestSha256")
+        val payload = frame.getString("payloadJson")
+        val trustedNow = trustedServerNow(identity)
+
+        require(frame.getInt("protocolVersion") == PROTOCOL_VERSION)
+        require(frame.getInt("payloadVersion") == PAYLOAD_VERSION)
+        require(identity.role == "INVENTORY_AUTHORITY" &&
+            identity.deviceId == identity.trustSnapshot.authorityDeviceId)
+        require(peer.status == "APPROVED" && peer.role == "POS_REPLICA")
+        require(senderId == peer.deviceId && senderInstallationId == peer.installationId)
+        require(senderFingerprint == peer.keyFingerprint && senderCredentialSerial == peer.credentialSerial)
+        require(recipientId == identity.deviceId)
+        require(merchantId == identity.merchantId && storeId == identity.storeId)
+        require(authorityEpoch == identity.trustSnapshot.authorityEpoch && peer.authorityEpoch == authorityEpoch)
+        require(messageId.matches(Regex("[A-Fa-f0-9-]{36}")))
+        require(nonce.matches(Regex("[A-Za-z0-9_-]{22,64}")))
+        require(sequence > 0L && expiry > trustedNow && expiry - trustedNow <= MAX_MESSAGE_VALIDITY_SECONDS)
+        require(payload.toByteArray(Charsets.UTF_8).size in 1..MAX_CATALOG_CHANGE_PAYLOAD_BYTES)
+        require(idempotencyKey.startsWith("catalog-change:"))
+        require(requestSha256 == sha256Hex(payload))
+        val body = JSONObject(payload)
+        require(body.getString("idempotencyKey") == idempotencyKey)
+
+        val envelope = DeviceCommandReplayEnvelope(
+            merchantId = merchantId,
+            storeId = storeId,
+            senderDeviceId = senderId,
+            senderInstallationId = senderInstallationId,
+            authorityEpoch = authorityEpoch,
+            sequenceNumber = sequence,
+            nonce = nonce,
+            expiresAtEpochSeconds = expiry
+        )
+        val metadata = DurableMessageEnvelope(
+            messageId = messageId,
+            idempotencyKey = idempotencyKey,
+            requestSha256 = requestSha256,
+            messageType = "PRODUCT_CATALOG_CHANGE_REQUEST",
+            senderDeviceId = senderId,
+            senderInstallationId = senderInstallationId,
+            senderKeyFingerprint = senderFingerprint,
+            senderCredentialSerial = senderCredentialSerial,
+            recipientDeviceId = recipientId,
+            sequenceNumber = sequence,
+            nonce = nonce,
+            expiresAtEpochSeconds = expiry,
+            requestPayload = payload
+        )
+        val result = replayRepository.acceptIncomingCommand(
+            envelope = envelope,
+            metadata = metadata,
+            snapshot = identity.trustSnapshot,
+            nowElapsedRealtimeMillis = SystemClock.elapsedRealtime(),
+            nowEpochMillis = System.currentTimeMillis()
+        ) {
+            val state = productCatalogChangeRepository.acceptRequestWithinTransaction(
+                identity = identity,
+                senderDeviceId = senderId,
+                senderInstallationId = senderInstallationId,
+                payloadJson = payload,
+                nowEpochMillis = System.currentTimeMillis()
+            )
+            DurableCommandResult(
+                resultCode = "CATALOG_CHANGE_$state",
+                resultPayload = body.getString("requestId")
+            )
+        }
+        val accepted = result.decision in setOf(
+            DurableReplayDecision.ACCEPTED,
+            DurableReplayDecision.DUPLICATE
+        )
+        return JSONObject()
+            .put("ok", accepted)
+            .put("messageId", messageId)
+            .put("idempotencyKey", idempotencyKey)
+            .put("requestSha256", requestSha256)
+            .put("resultCode", result.storedResultCode ?: result.decision.name)
+            .put("resultPayload", result.storedResultPayload.orEmpty())
+    }
+
     private suspend fun handleStockReservationCommand(
         identity: LocalTransportIdentity,
         peer: id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustEntry,
@@ -1437,6 +1545,120 @@ class LocalRevocationLanCoordinator(
         }
     }
 
+    /** Sends a durable local catalog request to the currently owner-designated Inventory Authority. */
+    suspend fun submitProductCatalogChangeRequest(
+        identity: LocalTransportIdentity,
+        requestId: String
+    ): Boolean {
+        flushPendingProductCatalogChangeRequests()
+        return productCatalogChangeRepository.getRequest(requestId)?.state ==
+            ProductCatalogChangeRepository.STATE_SUBMITTED
+    }
+
+    private suspend fun sendProductCatalogChangeRequest(
+        service: NsdServiceInfo,
+        identity: LocalTransportIdentity,
+        row: id.berkahtigaputeri.basicpos.data.local.entity.InventoryCatalogChangeRequestEntity
+    ): Boolean {
+        if (!started || identity.role != "POS_REPLICA" ||
+            !identity.canSubmitStockCommands ||
+            row.merchantId != identity.merchantId || row.storeId != identity.storeId ||
+            row.authorityDeviceId != identity.trustSnapshot.authorityDeviceId ||
+            row.authorityEpoch != identity.trustSnapshot.authorityEpoch ||
+            row.requestingDeviceId != identity.deviceId ||
+            row.requestingInstallationId != identity.installationId
+        ) return false
+        var accepted = false
+        withTrustedAuthoritySocket(
+            service, identity, row.authorityDeviceId
+        ) { socket, _ ->
+            val trustedNow = trustedServerNow(identity)
+            val credentialSerial = identity.trustSnapshot.entries.singleOrNull {
+                it.deviceId == identity.deviceId && it.installationId == identity.installationId
+            }?.credentialSerial ?: throw SecurityException("Replica credential serial is unavailable.")
+            val messageId = UUID.randomUUID().toString()
+            val sequence = replayRepository.allocateOutboundSequence(
+                merchantId = identity.merchantId,
+                storeId = identity.storeId,
+                localDeviceId = identity.deviceId,
+                peerDeviceId = row.authorityDeviceId,
+                authorityEpoch = identity.trustSnapshot.authorityEpoch,
+                nowEpochMillis = System.currentTimeMillis()
+            )
+            val payload = productCatalogChangeRepository.requestPayload(row)
+            val payloadHash = sha256Hex(payload)
+            val frame = JSONObject()
+                .put("type", "PRODUCT_CATALOG_CHANGE_REQUEST")
+                .put("protocolVersion", PROTOCOL_VERSION)
+                .put("payloadVersion", PAYLOAD_VERSION)
+                .put("messageId", messageId)
+                .put("merchantId", identity.merchantId)
+                .put("storeId", identity.storeId)
+                .put("senderDeviceId", identity.deviceId)
+                .put("senderInstallationId", identity.installationId)
+                .put("senderKeyFingerprint", identity.keyFingerprintSha256Hex)
+                .put("senderCredentialSerial", credentialSerial)
+                .put("recipientDeviceId", row.authorityDeviceId)
+                .put("authorityEpoch", identity.trustSnapshot.authorityEpoch)
+                .put("sequenceNumber", sequence)
+                .put("nonce", UUID.randomUUID().toString().replace("-", ""))
+                .put("expiresAtEpochSeconds", Math.addExact(trustedNow, MAX_MESSAGE_VALIDITY_SECONDS))
+                .put("idempotencyKey", row.idempotencyKey)
+                .put("requestSha256", payloadHash)
+                .put("payloadJson", payload)
+            writeFrame(socket, frame.toString())
+            val ack = JSONObject(readFrame(socket))
+            if (ack.optString("messageId") != messageId ||
+                ack.optString("idempotencyKey") != row.idempotencyKey ||
+                ack.optString("requestSha256") != payloadHash
+            ) throw SecurityException("Catalog change ACK does not match the exact request.")
+            if (!ack.optBoolean("ok", false)) {
+                throw SecurityException(ack.optString("resultCode", "CATALOG_CHANGE_REJECTED"))
+            }
+            val remoteState = ack.optString("resultCode").removePrefix("CATALOG_CHANGE_")
+            val localState = when (remoteState) {
+                ProductCatalogChangeRepository.STATE_CONFLICT -> ProductCatalogChangeRepository.STATE_CONFLICT
+                ProductCatalogChangeRepository.STATE_APPROVED -> ProductCatalogChangeRepository.STATE_APPROVED
+                ProductCatalogChangeRepository.STATE_REJECTED -> ProductCatalogChangeRepository.STATE_REJECTED
+                else -> ProductCatalogChangeRepository.STATE_SUBMITTED
+            }
+            productCatalogChangeRepository.markReplicaRequestState(
+                row.requestId, localState,
+                if (localState == ProductCatalogChangeRepository.STATE_CONFLICT) "REQUEST_IDEMPOTENCY_CONFLICT" else null
+            )
+            accepted = true
+        }
+        return accepted
+    }
+
+    private suspend fun flushPendingProductCatalogChangeRequests() = catalogChangeMutex.withLock {
+        if (!started) return@withLock
+        val identity = currentIdentity ?: return@withLock
+        val authorityId = identity.trustSnapshot.authorityDeviceId ?: return@withLock
+        if (identity.role != "POS_REPLICA" || !identity.canSubmitStockCommands ||
+            !isFreshForCommand(identity)
+        ) return@withLock
+        val rows = productCatalogChangeRepository.queuedReplicaRequests(identity, limit = 10)
+        for (row in rows) {
+            if (!started) return@withLock
+            try {
+                var sent = false
+                for (service in resolvedPeers.values.toList()) {
+                    if (sendProductCatalogChangeRequest(service, identity, row)) {
+                        sent = true
+                        break
+                    }
+                }
+                if (!sent) return@withLock
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Catalog change request remains queued for retry.", error)
+                return@withLock
+            }
+        }
+    }
+
     /** Tries a just-queued saga completion before returning the receipt to the cashier. */
     suspend fun completeStockReservationNow(reservationId: String): Boolean {
         flushPendingStockReservationCommands()
@@ -1785,6 +2007,7 @@ class LocalRevocationLanCoordinator(
         private const val CONNECT_TIMEOUT_MS = 3_000
         private const val READ_TIMEOUT_MS = 4_000
         private const val MAX_FRAME_BYTES = 64 * 1024
+        private const val MAX_CATALOG_CHANGE_PAYLOAD_BYTES = 16 * 1024
         private const val MAX_STOCK_RESERVATION_PAYLOAD_BYTES = 16 * 1024
         private const val MAX_MESSAGE_VALIDITY_SECONDS = 120L
         private const val POLL_INTERVAL_MILLIS = 60_000L
