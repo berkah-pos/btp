@@ -328,6 +328,8 @@ class StockReservationRepository(
         storeId: String,
         authorityDeviceId: String,
         authorityEpoch: Long,
+        senderDeviceId: String,
+        senderInstallationId: String,
         grant: StockReservationGrant,
         nowEpochMillis: Long
     ) = database.withTransaction {
@@ -339,6 +341,8 @@ class StockReservationRepository(
                 storeId = storeId,
                 authorityDeviceId = authorityDeviceId,
                 authorityEpoch = authorityEpoch,
+                senderDeviceId = senderDeviceId,
+                senderInstallationId = senderInstallationId,
                 cartFingerprint = grant.cartFingerprint,
                 reservationToken = grant.reservationToken,
                 expiresAtEpochSeconds = grant.expiresAtEpochSeconds,
