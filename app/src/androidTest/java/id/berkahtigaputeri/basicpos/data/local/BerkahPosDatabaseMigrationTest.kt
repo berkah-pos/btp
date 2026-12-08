@@ -67,6 +67,11 @@ class BerkahPosDatabaseMigrationTest {
                 "Existing category receives a non-empty stable sync ID.",
                 scalarText(migrated, "SELECT syncId FROM categories WHERE id = 10").isNotBlank()
             )
+            assertEquals(
+                "Historical stock is not backfilled into fabricated ledger events.",
+                0L,
+                scalarLong(migrated, "SELECT COUNT(*) FROM inventory_ledger_events")
+            )
             assertTrue(
                 "Room v7 must enforce unique per-peer sequence numbers.",
                 "index_device_command_inbox_merchantId_storeId_senderDeviceId_recipientDeviceId_authorityEpoch_sequenceNumber" in
@@ -398,6 +403,11 @@ class BerkahPosDatabaseMigrationTest {
             assertEquals(0L, scalarLong(migrated, "SELECT COUNT(*) FROM device_trust_snapshots"))
             assertEquals(0L, scalarLong(migrated, "SELECT COUNT(*) FROM device_command_sequences"))
             assertEquals(0L, scalarLong(migrated, "SELECT COUNT(*) FROM device_command_inbox"))
+            assertEquals(
+                "Existing Room v6 stock remains without invented historical movement events.",
+                0L,
+                scalarLong(migrated, "SELECT COUNT(*) FROM inventory_ledger_events")
+            )
 
             val inboxIndexes = indexNames(migrated, "device_command_inbox")
             assertTrue(
