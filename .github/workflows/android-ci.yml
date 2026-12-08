@@ -47,8 +47,6 @@ env:
   ORG_GRADLE_PROJECT_btpSaasUrl: ${{ vars.BTP_SAAS_URL }}
   ORG_GRADLE_PROJECT_btpSupportEmail: ${{ vars.BTP_SUPPORT_EMAIL }}
   ORG_GRADLE_PROJECT_btpApplicationId: ${{ vars.BTP_APPLICATION_ID }}
-  ORG_GRADLE_PROJECT_btpOcdeIssuerPublicJwk: ${{ vars.BTP_OCDE_ISSUER_PUBLIC_JWK }}
-  ORG_GRADLE_PROJECT_btpOcdeIssuerKeyId: ${{ vars.BTP_OCDE_ISSUER_KEY_ID }}
 
 concurrency:
   group: android-${{ github.workflow }}-${{ github.ref }}

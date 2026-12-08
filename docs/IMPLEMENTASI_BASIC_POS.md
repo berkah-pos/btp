@@ -27,7 +27,7 @@ Application ID domain-based sudah menjadi konfigurasi build. Ini **belum membukt
 
 Room adalah source of truth untuk profil toko, kategori, produk, stok, header transaksi, dan item struk. Preferences DataStore hanya menyimpan preferensi ringan, saat ini ambang stok rendah. AppContainer manual menghubungkan dependency; belum perlu Hilt/Dagger.
 
-BERKAH POS tetap **offline-first** untuk operasi POS, stok, transaksi, QRIS, costing, laporan, dan analitik. Tidak ada akun pengguna toko, remote sync operasional, atau backend untuk data usaha. Phase 06 menambahkan HTTPS khusus untuk pendaftaran/pemeriksaan status terminal melalui control plane Owner; jalur tersebut hanya mengirim metadata enrollment dan bukan backend transaksi atau stok. Bagian SaaS di Pengaturan tetap berupa informasi, bukan signup flow.
+BERKAH POS adalah **offline-first**. Tidak ada login, signup SaaS, remote sync, atau API backend yang diaktifkan saat ini. Bagian SaaS di Pengaturan adalah informasi yang hanya membuka URL HTTPS jika URL asli sudah dikonfigurasi; itu bukan signup flow palsu.
 
 ## 3. Perilaku POS yang sudah ada
 
@@ -45,7 +45,7 @@ Diskon dan pajak yang ada berupa nominal, bukan persen dan bukan perhitungan paj
 
 ## 4. Privasi dan Data Safety
 
-Data toko, produk, kategori, SKU, harga, stok, transaksi, item struk, pembelian, QRIS, biaya, laporan, dan preferensi tetap disimpan lokal di Room/DataStore. Phase 06 meminta INTERNET hanya untuk HTTPS control-plane enrollment/status/credential. Data operasional POS tidak diunggah. Tidak ada Firebase, analytics, crash-reporting, ad SDK, atau remote AI yang ditambahkan.
+Data toko, produk, kategori, SKU, harga, stok, transaksi, item struk, dan preferensi disimpan lokal di Room/DataStore. Release manifest yang diaudit tidak meminta INTERNET; dependency review tidak menemukan Firebase, analytics, crash-reporting, ad SDK, atau HTTP client.
 
 Ekspor backup dilakukan setelah pengguna memilih lokasi. JSON **tidak dienkripsi oleh aplikasi**; file dapat berisi seluruh data toko dan riwayat transaksi, sehingga harus disimpan di tempat aman. Berbagi struk diteruskan melalui chooser Android ke aplikasi yang dipilih pengguna.
 
@@ -244,7 +244,7 @@ Perubahan hanya menambah query baca Room, projection, model, repository Flow, Vi
 
 ## Level 2 — Prediksi & Pemantauan Penjualan
 
-Dashboard menambahkan prediksi omzet tujuh hari lengkap berikutnya, estimasi laju penjualan dan cakupan stok bersyarat, serta kandidat pola penjualan tidak biasa. Fitur menghitung secara lokal dari transaksi tersimpan; tidak menggunakan API AI generatif, model ML terlatih, backend untuk hasil analitik, Firebase, atau analytics. Detail metode, aturan kesiapan data, batasan, dan pengujian dijelaskan dalam PREDIKSI_PEMANTAUAN_PENJUALAN.md.
+Dashboard menambahkan prediksi omzet tujuh hari lengkap berikutnya, estimasi laju penjualan dan cakupan stok bersyarat, serta kandidat pola penjualan tidak biasa. Fitur menghitung secara lokal dari transaksi tersimpan; tidak menggunakan API AI generatif, model ML terlatih, backend, Firebase, analytics, maupun izin INTERNET. Detail metode, aturan kesiapan data, batasan, dan pengujian dijelaskan dalam PREDIKSI_PEMANTAUAN_PENJUALAN.md.
 
 Omzet Level 2 tetap subtotalRupiah - discountRupiah, setelah diskon dan sebelum pajak. Definisi KPI lama yang menggunakan total transaksi tidak berubah. Prediksi tidak dibuat saat data kurang dari 56 hari kalender lengkap dan berurutan. Estimasi cakupan stok memerlukan jendela transaksi lengkap 28 hari dan penjualan pada minimal tiga tanggal berbeda; perhitungan tidak mengetahui penerimaan stok maupun koreksi stok. Kandidat anomali hanya menunjukkan deviasi statistik dan harus ditafsirkan manusia.
 
