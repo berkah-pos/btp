@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/ocde-prompts-16-23-inventory-sync
     paths:
       - "app/src/main/java/id/berkahtigaputeri/basicpos/data/local/**"
       - "app/src/main/java/id/berkahtigaputeri/basicpos/data/repository/**"

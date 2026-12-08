@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/ocde-prompts-16-23-inventory-sync
     paths:
       - ".github/workflows/**"
       - ".github/allowed-actions.txt"
