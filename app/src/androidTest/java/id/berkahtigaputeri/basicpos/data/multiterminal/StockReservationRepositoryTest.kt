@@ -340,6 +340,8 @@ class StockReservationRepositoryTest {
                 storeId = STORE,
                 authorityDeviceId = AUTHORITY,
                 authorityEpoch = EPOCH,
+                senderDeviceId = REPLICA,
+                senderInstallationId = "install-$REPLICA",
                 grant = grant,
                 nowEpochMillis = NOW_MILLIS
             )
@@ -362,6 +364,8 @@ class StockReservationRepositoryTest {
                 storeId = STORE,
                 authorityDeviceId = AUTHORITY,
                 authorityEpoch = EPOCH,
+                senderDeviceId = REPLICA,
+                senderInstallationId = "install-$REPLICA",
                 grant = abandonedGrant,
                 nowEpochMillis = NOW_MILLIS + 4
             )
