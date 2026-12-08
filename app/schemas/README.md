@@ -14,7 +14,7 @@ Room schema JSON hasil ekspor KSP disimpan per versi database. Jangan menghapus 
 - Version 8: Room v8 source schema for the Prompt 16 inventory ledger. Authentic KSP export remains pending; do not hand-author an identity hash or schema JSON.
 - Version 9: authentic KSP export for the Prompt 17 transactional outbox/inbox schema is **pending**. The Prompt 17 CI schema job did not validate its artifact as Room v9; do not hand-author schema JSON or an identity hash.
 - Version 10: authentic KSP export for Prompt 18 authority sequence/idempotency state is pending the Prompt 18 Android CI artifact. Do not hand-author schema JSON or identity hashes.
-- Version 11: authentic KSP export for Prompt 19 stock reservation state is pending the Prompt 19 Android CI artifact. Do not hand-author schema JSON or identity hashes.
+- Version 11: `id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/11.json` — authentic KSP export from the Prompt 19 reservation CI artifact; verified by artifact provenance, SHA-256, Room version, entity inventory, reservation fields and indexes.
 
 The previously missing v5 export has now been restored without hand-authoring an identity hash. Both v5 and v6 schemas were extracted from provenance-checked CI artifacts, verified against SHA-256 and Room contracts, and committed to the Phase 5 branch.
 
@@ -76,7 +76,8 @@ Migration ini adalah baseline historis pada main yang menambahkan metadata pemba
 - Adds one durable per-merchant/store/authority-epoch sequence checkpoint, with the designated authority device pinned to that row. Existing non-null ledger sequences seed the checkpoint with their maximum value; sequences are never reconstructed from timestamps.
 - Adds immutable request SHA-256 and stored outcome fields to the ledger. Existing immutable rows retain their original contents; legacy fingerprints are derived in memory when needed and are never backfilled through an UPDATE.
 - Adds an append-only replica-side authority-event store and an epoch-scoped catch-up cursor.
-- Adds bounded same-Wi-Fi catch-up pages containing authority epoch, after-sequence, high-water sequence, immutable event hashes and a SHA-256 checksum. The authority signs the canonical page bytes with its enrolled Android Keystore key; the replica verifies the signature/checksum and commits the page plus cursor atomically.
+- Adds bounded same-Wi-Fi catch-up pages containing authority epoch, after-sequence, high-water sequence, immutable event hashes and a SHA-256 checksum.
+- Adds short-lived LAN stock reservations and a durable replica COMMIT/CANCEL queue. Reservation records are authority-local; the replica persists only the opaque short-lived completion token and retry state in its own Room database. The authority signs the canonical page bytes with its enrolled Android Keystore key; the replica verifies the signature/checksum and commits the page plus cursor atomically.
 - Adds a signed stock-only snapshot cutover with authority epoch, sequence high-water mark and checksum. The replica stores the snapshot as a staging anchor without mutating its product table; Prompt 20 consumes it when applying the read-only stock projection.
 - A sequence gap, epoch mismatch, checksum/signature failure or conflicting duplicate is rejected without advancing the cursor. Catch-up is bounded to 50 events per page and five pages per foreground session.
 - Does not mutate replica product stock, implement reservation/commit, or send operational data to the website/cloud; those remain later OCDE stages.
