@@ -26,6 +26,7 @@ class OperatingExpenseManagementTest {
     fun setUp() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         database = Room.inMemoryDatabaseBuilder(context, BerkahPosDatabase::class.java)
+            .addCallback(BerkahPosDatabase.INVENTORY_LEDGER_IMMUTABILITY_CALLBACK)
             .allowMainThreadQueries()
             .build()
         repository = PosRepositoryImpl(database)
@@ -162,6 +163,7 @@ class OperatingExpenseManagementTest {
         var second: BerkahPosDatabase? = null
         try {
             first = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
+                .addCallback(BerkahPosDatabase.INVENTORY_LEDGER_IMMUTABILITY_CALLBACK)
                 .allowMainThreadQueries()
                 .build()
             PosRepositoryImpl(first).recordOperatingExpense(
@@ -177,6 +179,7 @@ class OperatingExpenseManagementTest {
             first = null
 
             second = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
+                .addCallback(BerkahPosDatabase.INVENTORY_LEDGER_IMMUTABILITY_CALLBACK)
                 .allowMainThreadQueries()
                 .build()
             val afterReopen = second.posDao().getAllOperatingExpensesForBackup().single()
