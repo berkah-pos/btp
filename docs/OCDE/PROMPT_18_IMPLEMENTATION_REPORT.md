@@ -7,8 +7,8 @@
 
 ## Implemented
 
-- Added Room v10 authority sequence checkpoints scoped to merchant, store, authority device and authority epoch.
-- The authority sequence increments atomically through a SQL update inside the caller's stock Room transaction. The immutable ledger append, request hash and stored result are part of that same transaction. A failed stock transaction therefore rolls back the checkpoint and event together.
+- Added one Room v10 authority sequence checkpoint per merchant/store/authority epoch, with the designated authority device pinned to the row. A second device cannot create a parallel sequence stream in the same epoch.
+- The authority sequence increments atomically through a SQL update inside the caller's stock Room transaction. A new unique ledger index enforces `(merchantId, storeId, authorityEpoch, authoritySequence)`. The immutable ledger append, request hash and stored result are part of that same transaction. A failed stock transaction therefore rolls back the checkpoint and event together.
 - Added a stable SHA-256 fingerprint over immutable request fields. Sequence, resulting stock and local record time are outcomes, not request identity.
 - Added durable idempotency behavior: a repeated key with the same fingerprint returns the original ledger event/outcome; a repeated key with a different fingerprint returns an explicit conflict and does not consume a sequence.
 - Preserved existing ledger immutability. Room v9→v10 adds nullable-by-migration metadata using safe defaults and seeds sequence checkpoints from committed authority sequences. It does not UPDATE historical ledger rows; a legacy row's request fingerprint is derived in memory when queried or exported.

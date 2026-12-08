@@ -72,7 +72,7 @@ Migration ini adalah baseline historis pada main yang menambahkan metadata pemba
 
 ## Migration 9 → 10
 
-- Adds a durable per-store, authority-device and authority-epoch sequence checkpoint. Existing non-null ledger sequences seed the checkpoint with their maximum value; sequences are never reconstructed from timestamps.
+- Adds one durable per-merchant/store/authority-epoch sequence checkpoint, with the designated authority device pinned to that row. Existing non-null ledger sequences seed the checkpoint with their maximum value; sequences are never reconstructed from timestamps.
 - Adds immutable request SHA-256 and stored outcome fields to the ledger. Existing immutable rows retain their original contents; legacy fingerprints are derived in memory when needed and are never backfilled through an UPDATE.
 - Adds an append-only replica-side authority-event store and an epoch-scoped catch-up cursor.
 - Adds bounded same-Wi-Fi catch-up pages containing authority epoch, after-sequence, high-water sequence, immutable event hashes and a SHA-256 checksum. The authority signs the canonical page bytes with its enrolled Android Keystore key; the replica verifies the signature/checksum and commits the page plus cursor atomically.

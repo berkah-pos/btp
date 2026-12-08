@@ -3,7 +3,7 @@ package id.berkahtigaputeri.basicpos.data.local.entity
 import androidx.room.Entity
 import androidx.room.Index
 
-/** Durable authority sequence checkpoint; a new epoch gets a distinct row and never reuses an old sequence. */
+/** One durable authority sequence checkpoint per merchant/store/epoch; the owner device is pinned in the row. */
 @Entity(
     tableName = "inventory_authority_sequences",
     primaryKeys = ["merchantId", "storeId", "authorityEpoch"]

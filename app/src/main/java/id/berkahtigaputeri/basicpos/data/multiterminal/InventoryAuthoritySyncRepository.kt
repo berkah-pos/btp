@@ -114,14 +114,23 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         require(requestedPageSize in 1..InventoryAuthoritySequencePolicy.MAX_CATCH_UP_PAGE_SIZE)
         require(afterSequence >= 0L)
         val checkpointOwner = syncDao.authoritySequenceOwner(merchantId, storeId, authorityEpoch)
+        val ledgerHighWater = ledgerDao.lastAuthoritySequence(
+            merchantId, storeId, authorityEpoch
+        ) ?: 0L
         require(checkpointOwner == null || checkpointOwner == authorityDeviceId) {
             "AUTHORITY_IDENTITY_CHANGED_WITHOUT_EPOCH_INCREMENT"
         }
-        val highWater = syncDao.getAuthoritySequence(
+        val checkpointHighWater = syncDao.getAuthoritySequence(
             merchantId, storeId, authorityDeviceId, authorityEpoch
-        ) ?: (ledgerDao.lastAuthoritySequence(
-            merchantId, storeId, authorityEpoch
-        ) ?: 0L)
+        )
+        if (checkpointOwner == null) {
+            require(ledgerHighWater == 0L) { "AUTHORITY_SEQUENCE_CHECKPOINT_MISSING" }
+        } else {
+            require(checkpointHighWater != null && checkpointHighWater == ledgerHighWater) {
+                "AUTHORITY_SEQUENCE_CHECKPOINT_MISMATCH"
+            }
+        }
+        val highWater = checkpointHighWater ?: 0L
         require(afterSequence <= highWater) { "REPLICA_CURSOR_AHEAD_OF_AUTHORITY" }
         val events = syncDao.authorityEventsAfter(
             merchantId, storeId, authorityDeviceId, authorityEpoch, afterSequence, requestedPageSize
