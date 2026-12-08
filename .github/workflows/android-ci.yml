@@ -19,6 +19,7 @@ on:
       - main
       - feat/ocde-prompts-16-23-inventory-sync
       - feat/ocde-prompt-17-transactional-outbox
+      - feat/ocde-prompt-18-authority-sequence-idempotency
     paths:
       - "app/**"
       - "gradle/**"
