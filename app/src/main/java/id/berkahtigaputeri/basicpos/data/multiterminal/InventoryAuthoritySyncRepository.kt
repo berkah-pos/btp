@@ -201,6 +201,9 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             return@withTransaction InventoryCatchUpResult(decision, cursor, highWater, false)
         }
 
+        // Validate the entire page before the first insert. A conflict late in a page
+        // must not commit an earlier prefix while leaving the cursor unchanged.
+        val existingRows = mutableMapOf<String, InventoryAuthorityEventEntity>()
         for (event in events) {
             if (event.authorityDeviceId != authorityDeviceId ||
                 event.merchantId != merchantId || event.storeId != storeId ||
@@ -218,12 +221,15 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
                         InventoryCatchUpDecision.CONFLICT, cursor, highWater, false
                     )
                 }
-            } else {
-                if (syncDao.insertReplicaEvent(event) == -1L) {
-                    return@withTransaction InventoryCatchUpResult(
-                        InventoryCatchUpDecision.CONFLICT, cursor, highWater, false
-                    )
-                }
+                existingRows[event.eventId] = existing
+            }
+        }
+        for (event in events) {
+            if (event.eventId !in existingRows &&
+                syncDao.insertReplicaEvent(event) == -1L
+            ) {
+                // An unexpected unique-key collision after preflight must roll back this page.
+                throw IllegalStateException("INVENTORY_CATCH_UP_UNEXPECTED_UNIQUE_CONFLICT")
             }
         }
         val last = events.lastOrNull()?.authoritySequence ?: cursor

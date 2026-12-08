@@ -6,6 +6,9 @@ import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
+import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryAuthoritySyncRepository
+import id.berkahtigaputeri.basicpos.data.multiterminal.AuthorityAppendDecision
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity
 import kotlinx.coroutines.runBlocking
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -507,26 +510,10 @@ class BerkahPosDatabaseMigrationTest {
             )
             assertEquals(1L, immutableTriggerCountBefore)
 
-            // Re-running the idempotent sequence-migration logic seeds the same durable checkpoint
-            // while the immutable-update trigger remains installed.
-            supportDb.beginTransaction()
-            try {
-                supportDb.execSQL("""
-                    INSERT OR IGNORE INTO inventory_authority_sequences(
-                        merchantId, storeId, authorityDeviceId, authorityEpoch, lastSequence, updatedAtEpochMillis
-                    )
-                    SELECT merchantId, storeId, authorityDeviceId, authorityEpoch,
-                           MAX(authoritySequence), MAX(recordedAtEpochMillis)
-                    FROM inventory_ledger_events
-                    WHERE merchantId IS NOT NULL AND storeId IS NOT NULL
-                      AND authorityDeviceId IS NOT NULL AND authorityEpoch IS NOT NULL
-                      AND authoritySequence IS NOT NULL
-                    GROUP BY merchantId, storeId, authorityDeviceId, authorityEpoch
-                """.trimIndent())
-                supportDb.setTransactionSuccessful()
-            } finally {
-                supportDb.endTransaction()
-            }
+            // Execute the actual Room migration's idempotent checkpoint backfill while
+            // the immutable-update trigger remains installed. The migration must not rewrite
+            // this existing historical ledger row.
+            BerkahPosDatabase.MIGRATION_9_10.migrate(supportDb)
             assertEquals(
                 12L,
                 scalarLong(
@@ -541,6 +528,15 @@ class BerkahPosDatabaseMigrationTest {
                     "SELECT COUNT(*) FROM inventory_ledger_events WHERE eventId = 'event-migration-backfill-001' AND authoritySequence = 12"
                 )
             )
+
+            val duplicate = runBlocking {
+                val repository = InventoryAuthoritySyncRepository(room)
+                room.withTransaction {
+                    repository.appendAuthorityEventWithinTransaction(row)
+                }
+            }
+            assertEquals(AuthorityAppendDecision.DUPLICATE, duplicate.decision)
+            assertEquals(12L, duplicate.event.authoritySequence)
         } finally {
             room.close()
             context.deleteDatabase(databaseName)
