@@ -570,39 +570,41 @@ class PosRepositoryImpl(
         var offlineStockWarning: String? = null
         var commitQueuedInLocalTransaction = false
         if (syncIdentity?.role == TerminalRole.POS_REPLICA.name) {
-            require(distinctQuantities.size <= StockReservationRepository.MAX_RESERVATION_LINES) {
-                "Keranjang melebihi batas jumlah produk untuk reservasi stok."
-            }
-            val reservationLines = distinctQuantities.map { (productId, quantity) ->
-                val product = dao.getProductById(productId)
-                    ?: throw IllegalArgumentException("Produk sudah tidak tersedia.")
-                StockReservationLine(product.syncId, quantity)
-            }
-            val cartFingerprint = StockReservationRepository.fingerprint(reservationLines)
-            val reservationKey = "stock-reserve:" + UUID.randomUUID().toString()
-            when {
-                reservationCoordinator == null || stockReservationRepository == null ->
-                    offlineStockWarning = OFFLINE_STOCK_WARNING
-                else -> when (
-                    val attempt = reservationCoordinator.prepareStockReservation(
-                        identity = syncIdentity,
-                        lines = reservationLines,
-                        cartFingerprint = cartFingerprint,
-                        idempotencyKey = reservationKey
-                    )
-                ) {
-                    is StockReservationAttempt.Granted -> reservationGrant = attempt.grant
-                    is StockReservationAttempt.Rejected -> {
-                        val reason = attempt.reason
-                        throw IllegalStateException(
-                            if (reason == "STOCK_RESERVATION_INSUFFICIENT_STOCK") {
-                                "Stok di terminal otoritas tidak mencukupi."
-                            } else {
-                                "Otoritas menolak reservasi stok ($reason)."
-                            }
+            if (distinctQuantities.size > StockReservationRepository.MAX_RESERVATION_LINES) {
+                offlineStockWarning =
+                    "Keranjang melebihi batas 64 produk untuk reservasi LAN. Penjualan tetap tersimpan lokal; stok perlu direkonsiliasi."
+            } else {
+                val reservationLines = distinctQuantities.map { (productId, quantity) ->
+                    val product = dao.getProductById(productId)
+                        ?: throw IllegalArgumentException("Produk sudah tidak tersedia.")
+                    StockReservationLine(product.syncId, quantity)
+                }
+                val cartFingerprint = StockReservationRepository.fingerprint(reservationLines)
+                val reservationKey = "stock-reserve:" + UUID.randomUUID().toString()
+                when {
+                    reservationCoordinator == null || stockReservationRepository == null ->
+                        offlineStockWarning = OFFLINE_STOCK_WARNING
+                    else -> when (
+                        val attempt = reservationCoordinator.prepareStockReservation(
+                            identity = syncIdentity,
+                            lines = reservationLines,
+                            cartFingerprint = cartFingerprint,
+                            idempotencyKey = reservationKey
                         )
+                    ) {
+                        is StockReservationAttempt.Granted -> reservationGrant = attempt.grant
+                        is StockReservationAttempt.Rejected -> {
+                            val reason = attempt.reason
+                            throw IllegalStateException(
+                                if (reason == "STOCK_RESERVATION_INSUFFICIENT_STOCK") {
+                                    "Stok di terminal otoritas tidak mencukupi."
+                                } else {
+                                    "Otoritas menolak reservasi stok ($reason)."
+                                }
+                            )
+                        }
+                        StockReservationAttempt.Unavailable -> offlineStockWarning = OFFLINE_STOCK_WARNING
                     }
-                    StockReservationAttempt.Unavailable -> offlineStockWarning = OFFLINE_STOCK_WARNING
                 }
             }
         }
