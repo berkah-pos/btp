@@ -46,6 +46,7 @@ open class BerkahPosApplication : Application() {
             BerkahPosDatabase::class.java,
             databaseName
         )
+            .addCallback(BerkahPosDatabase.INVENTORY_LEDGER_IMMUTABILITY_CALLBACK)
             .addMigrations(
                 BerkahPosDatabase.MIGRATION_1_2,
                 BerkahPosDatabase.MIGRATION_2_3,
@@ -75,6 +76,7 @@ open class BerkahPosApplication : Application() {
             BerkahPosDatabase::class.java,
             DEMO_DATABASE_NAME
         )
+            .addCallback(BerkahPosDatabase.INVENTORY_LEDGER_IMMUTABILITY_CALLBACK)
             .addMigrations(
                 BerkahPosDatabase.MIGRATION_1_2,
                 BerkahPosDatabase.MIGRATION_2_3,
