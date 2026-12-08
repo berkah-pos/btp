@@ -7,6 +7,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.StoreProfileEntity
+import id.berkahtigaputeri.basicpos.data.multiterminal.LocalTransportIdentity
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustEntry
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustPolicy
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustSnapshot
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutLine
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
 import id.berkahtigaputeri.basicpos.domain.model.Product
@@ -14,6 +18,11 @@ import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.model.PurchaseLineInput
 import id.berkahtigaputeri.basicpos.domain.model.PurchaseRequest
+import id.berkahtigaputeri.basicpos.domain.model.StockAdjustmentKind
+import id.berkahtigaputeri.basicpos.domain.model.StockAdjustmentRequest
+import id.berkahtigaputeri.basicpos.domain.model.StockLossRequest
+import id.berkahtigaputeri.basicpos.domain.model.SalesReturnLineInput
+import id.berkahtigaputeri.basicpos.domain.model.SalesReturnRequest
 import id.berkahtigaputeri.basicpos.domain.profit.model.PRODUCT_STOCK_UNIT_BASIS
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -145,6 +154,178 @@ class PosRepositoryCheckoutTest {
         }
         assertTrue("Inventory ledger events must reject deletions.", delete.isFailure)
         assertEquals(3, ledgerDao.eventsForProduct(persistedProduct.syncId).size)
+    }
+
+    @Test
+    fun manualAdjustmentAndOwnerCorrectionAppendSignedStockDeltas() = runBlocking {
+        repository.saveProduct(
+            Product(
+                name = "Produk Koreksi",
+                sku = "ADJUST-01",
+                priceRupiah = 5_000L,
+                stockQuantity = 10L,
+                inputAverageCostRupiah = 1_000L
+            )
+        )
+        val product = repository.observeProducts().first().single()
+
+        repository.recordStockAdjustment(
+            StockAdjustmentRequest(
+                productId = product.id,
+                quantityDelta = -2L,
+                kind = StockAdjustmentKind.MANUAL_ADJUSTMENT,
+                note = "Hitung fisik kurang dua"
+            )
+        )
+        repository.recordStockAdjustment(
+            StockAdjustmentRequest(
+                productId = product.id,
+                quantityDelta = 1L,
+                kind = StockAdjustmentKind.OWNER_CORRECTION,
+                note = "Koreksi pemilik satu unit"
+            )
+        )
+
+        val persisted = database.posDao().getProductById(product.id)!!
+        assertEquals(9L, persisted.stockQuantity)
+        assertEquals(9_000L, persisted.inventoryValueRupiah)
+        val events = database.inventoryLedgerDao().eventsForProduct(persisted.syncId)
+        val manual = events.single { it.movementType == "MANUAL_ADJUSTMENT" }
+        assertEquals(-2L, manual.quantityDelta)
+        assertEquals(8L, manual.resultingStockQuantity)
+        val correction = events.single { it.movementType == "OWNER_CORRECTION" }
+        assertEquals(1L, correction.quantityDelta)
+        assertEquals(9L, correction.resultingStockQuantity)
+        assertEquals(3, events.size)
+    }
+
+    @Test
+    fun lossAndRestockedReturnAreRepresentedAsSeparateLedgerEvents() = runBlocking {
+        repository.saveProduct(
+            Product(
+                name = "Produk Pergerakan",
+                sku = "MOVE-01",
+                priceRupiah = 2_500L,
+                stockQuantity = 5L,
+                inputAverageCostRupiah = 1_000L
+            )
+        )
+        val product = repository.observeProducts().first().single()
+        repository.recordStockLoss(
+            StockLossRequest(
+                productId = product.id,
+                quantity = 1L,
+                note = "Barang rusak"
+            )
+        )
+        val saleReceipt = repository.checkout(
+            CheckoutRequest(
+                lines = listOf(CheckoutLine(product.id, 1L)),
+                paidRupiah = 2_500L
+            )
+        )
+        repository.returnSaleItems(
+            SalesReturnRequest(
+                sourceTransactionId = saleReceipt.sale.id,
+                lines = listOf(
+                    SalesReturnLineInput(
+                        sourceTransactionItemId = saleReceipt.items.single().id,
+                        quantity = 1L,
+                        restock = true
+                    )
+                )
+            )
+        )
+
+        val persisted = database.posDao().getProductById(product.id)!!
+        val events = database.inventoryLedgerDao().eventsForProduct(persisted.syncId)
+        val loss = events.single { it.movementType == "LOSS" }
+        assertEquals(-1L, loss.quantityDelta)
+        assertEquals(4L, loss.resultingStockQuantity)
+        val returned = events.single { it.movementType == "RETURN_RESTOCK" }
+        assertEquals(1L, returned.quantityDelta)
+        assertEquals(4L, returned.resultingStockQuantity)
+    }
+
+    @Test
+    fun inventoryAuthorityAllocatesMonotonicSequenceWithEachLedgerEvent() = runBlocking {
+        val deviceId = "authority-device-001"
+        val installationId = "authority-install-001"
+        val snapshot = DeviceTrustSnapshot(
+            issuer = DeviceTrustPolicy.EXPECTED_ISSUER,
+            audience = DeviceTrustPolicy.SNAPSHOT_AUDIENCE,
+            snapshotId = "snapshot-000001",
+            merchantId = "merchant-000001",
+            storeId = "store-000001",
+            requesterDeviceId = deviceId,
+            requesterInstallationId = installationId,
+            challengeId = "challenge-000001",
+            challengeNonceSha256 = "a".repeat(64),
+            authorityDeviceId = deviceId,
+            authorityEpoch = 4L,
+            trustVersion = 1L,
+            issuedAtEpochSeconds = 1_800_000_000L,
+            notBeforeEpochSeconds = 1_800_000_000L,
+            expiresAtEpochSeconds = 1_800_000_300L,
+            entries = listOf(
+                DeviceTrustEntry(
+                    deviceId = deviceId,
+                    installationId = installationId,
+                    status = "APPROVED",
+                    role = "INVENTORY_AUTHORITY",
+                    authorityEpoch = 4L,
+                    keyFingerprint = "a".repeat(64),
+                    credentialSerial = "authority-serial-000001",
+                    credentialVersion = 1L
+                )
+            )
+        )
+        val identity = LocalTransportIdentity(
+            deviceId = deviceId,
+            installationId = installationId,
+            merchantId = snapshot.merchantId,
+            storeId = snapshot.storeId,
+            role = "INVENTORY_AUTHORITY",
+            keyAlias = "test-authority-key",
+            publicKeySpkiBase64Url = "c3Bp",
+            keyFingerprintSha256Hex = "a".repeat(64),
+            trustSnapshotJws = "signed-snapshot",
+            trustSnapshot = snapshot,
+            receivedElapsedRealtimeMillis = 100L,
+            canRelayTrustSnapshots = true
+        )
+        val authorityRepository = PosRepositoryImpl(
+            database = database,
+            nowProvider = { 1_800_000_000_100L },
+            localTransportIdentityProvider = { identity }
+        )
+        authorityRepository.saveProduct(
+            Product(
+                name = "Produk Authority",
+                sku = "AUTH-01",
+                priceRupiah = 3_000L,
+                stockQuantity = 3L,
+                inputAverageCostRupiah = 1_000L
+            )
+        )
+        val product = authorityRepository.observeProducts().first().single()
+        authorityRepository.checkout(
+            CheckoutRequest(
+                lines = listOf(CheckoutLine(product.id, 1L)),
+                paidRupiah = 3_000L
+            )
+        )
+
+        val events = database.inventoryLedgerDao().eventsForProduct(
+            database.posDao().getProductById(product.id)!!.syncId
+        ).sortedBy { it.authoritySequence }
+        assertEquals(2, events.size)
+        assertEquals(listOf(1L, 2L), events.map { it.authoritySequence })
+        assertTrue(events.all {
+            it.authorityDeviceId == deviceId &&
+                it.authorityEpoch == 4L &&
+                it.originatingDeviceId == deviceId
+        })
     }
 
     @Test
