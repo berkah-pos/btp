@@ -1,86 +1,118 @@
-# Prompt 20 — Implementation Report
+# Prompt 20 — Replica Stock Projection and Catalog Sync
 
-**Stage:** OCDE Prompt 20 — Replica Stock Projection and Catalog Sync  
 **Branch:** `feat/ocde-prompt-20-replica-projection-catalog-sync`  
-**Base:** `feat/ocde-prompt-19-stock-reservation-saga`  
-**Status:** Draft implementation; acceptance is not yet proven.
+**Pull request:** [PR #75 — Prompt 20](https://github.com/berkah-pos/btp/pull/75)  
+**Base:** `feat/ocde-prompt-19-stock-reservation-saga` (PR #74)  
+**Current source head:** `1874a60700e7ad9287460b5631a93974e3ba9db8`  
+**State:** Draft; implementation submitted; acceptance gates pending.
 
-## Implemented in this stage
+## 1. Implemented
 
-- Room v12 adds an independently keyed replica stock projection scoped by merchant, store, authority device, authority epoch and stable product sync ID.
-- Signed authority snapshots populate stock quantity, product name, SKU, barcode, last authority sequence and authority timestamp.
-- Signed, contiguous authority ledger pages update the replica projection and sync cursor in one Room transaction. The page is prevalidated before insertion or cursor advancement.
-- Unknown products and tombstoned products cannot advance the replica cursor through a delta page. The foreground coordinator requests a fresh signed snapshot for an unknown-product or sequence-gap result.
-- Replayed/out-of-order pages do not apply stock twice.
-- A zero-quantity `PRODUCT_TOMBSTONE` is carried through the existing immutable authority ledger sequence. The replica preserves the last confirmed quantity while marking the projection tombstoned.
-- An authority-side product deletion appends the tombstone and deletes the local authority product within one Room transaction.
-- A replica cannot directly create/delete a shared product or modify its shared name, SKU or barcode. Local price and HPP edits remain local when shared identity fields are unchanged.
-- The Products screen displays cached authority stock and sequence separately from local stock, and visibly identifies authority tombstones.
-- The v11→v12 migration replaces the existing ledger insert-validation trigger explicitly, while retaining the immutable-ledger checks and allowing zero quantity only for opening-balance and product-tombstone events.
-- The v12 schema workflow validates the authentic KSP artifact, entity inventory, required fields and indexes. No Room schema JSON or identity hash is hand-authored.
+### Authority stock projection
 
-## Exact changed paths
+- Room v12 adds `inventory_replica_stock_projections`, scoped by merchant, store, authority device, authority epoch and stable `productSyncId`.
+- Authority-signed snapshots contain active product identity, barcode/SKU, authority stock quantity, the high-water authority sequence and authority timestamp.
+- Snapshots also contain explicit product tombstones, including each tombstone's last known stock quantity. A replica joining after a deletion receives the tombstone in its initial snapshot.
+- Signed contiguous ledger pages update stock projection, immutable event receipt and replica cursor atomically after whole-page validation.
+- Replayed/out-of-order pages, wrong scope, invalid hash, unknown products and conflicting events cannot silently advance the cursor.
+- A newly approved zero-stock product can be introduced by its authority-sequenced zero-delta `OPENING_BALANCE` catalog event. Other unknown-product movements remain rejected until the replica has the matching product projection.
+- A `PRODUCT_TOMBSTONE` has `quantityDelta = 0` and preserves the previous `resultingStockQuantity`. It removes the product from active replica selection without fabricating a stock decrease.
 
+### Replica-owned values remain local
+
+- The projection table is separate from the replica's local operational product values.
+- A signed snapshot or approved catalog event updates shared product identity (name, SKU and barcode) while preserving replica-owned selling price, local on-hand quantity, category and HPP/carrying value.
+- The Products screen displays authority stock quantity/sequence separately from the terminal's local stock quantity.
+- Tombstoned items are filtered from active product listing and barcode lookup and are blocked from a new replica checkout. Historical local product rows remain available to preserve past transaction references.
+
+### Catalog request and approval
+
+- Room v13 adds durable, merchant/store/authority/epoch/device-scoped catalog request records, request hashes, review state and unique idempotency indexes.
+- Replica create/update/delete operations are saved as durable requests, not applied directly to the authority catalog.
+- Requests use the existing same-store mutually authenticated LAN connection, enrolled peer credentials, authority epoch, replay sequence, nonce, bounded expiry, request digest and durable inbox.
+- The wire idempotency key is separate from the stable catalog business idempotency key. A retry with a fresh transport envelope therefore does not create a duplicate business request.
+- The designated Inventory Authority receives pending requests in the Products screen and explicitly approves or rejects them.
+- Approval checks stable product identity and SKU/barcode uniqueness. Conflicts are stored as `CONFLICT` with a specific failure code.
+- CREATE adds the canonical product with zero initial stock and publishes a sequenced zero-delta opening event.
+- UPDATE changes canonical name/SKU/barcode but preserves the authority's stock, selling price and HPP/carrying value; it publishes a sequenced zero-delta event for catch-up.
+- DELETE writes an immutable, sequenced zero-delta tombstone with the last authority stock quantity, then removes the product from the authority's active product table.
+- A signed stock snapshot returns completed APPROVED/REJECTED/CONFLICT outcomes only for the requesting replica. Replica application checks the matching merchant, store, authority, epoch and requesting device before updating the local request state.
+
+## 2. Room migration and protocol impact
+
+- Room runtime is now version 13.
+- Migration 11→12 adds the scoped stock projection and updates the immutable-ledger insert trigger to allow the `PRODUCT_TOMBSTONE` zero-delta event type while retaining the other ledger validation rules.
+- Migration 12→13 adds durable catalog change requests and the associated uniqueness/review indexes.
+- Production and demo Room builders both register migrations through 12→13.
+- The guarded Android CI job checks an authentic Room v13 KSP schema artifact from the exact Prompt 20 PR head. The schema JSON and identity hash are not hand-authored. Room v11's existing schema baseline is inherited from the Prompt 19 branch; no v12 schema JSON has been fabricated.
+- The business backup format is unchanged.
+- Existing LAN transport is reused. No cloud relay, merchant backend, website endpoint or new operational website database was introduced.
+
+## 3. Exact changed paths in the Prompt 20 PR comparison
+
+- `.github/scripts/check-actions-security.py`
 - `.github/workflows/android-ci.yml`
+- `.github/workflows/ci-admission-check.yml`
+- `.github/workflows/room-migration-tests.yml`
+- `AGENTS.md`
 - `app/schemas/README.md`
-- `app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/11.json` — inherited authentic Prompt 19 KSP schema artifact
+- `app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/11.json` (existing authentic Prompt 19 schema baseline in the stacked branch; not hand-authored for Prompt 20)
 - `app/src/main/java/id/berkahtigaputeri/basicpos/BerkahPosApplication.kt`
 - `app/src/main/java/id/berkahtigaputeri/basicpos/data/local/BerkahPosDatabase.kt`
 - `app/src/main/java/id/berkahtigaputeri/basicpos/data/local/dao/InventoryAuthoritySyncDao.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/data/local/entity/InventoryCatalogChangeRequestEntity.kt`
 - `app/src/main/java/id/berkahtigaputeri/basicpos/data/local/entity/InventoryReplicaStockProjectionEntity.kt`
 - `app/src/main/java/id/berkahtigaputeri/basicpos/data/multiterminal/InventoryAuthoritySyncRepository.kt`
 - `app/src/main/java/id/berkahtigaputeri/basicpos/data/multiterminal/LocalRevocationLanCoordinator.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/data/multiterminal/ProductCatalogChangeRepository.kt`
 - `app/src/main/java/id/berkahtigaputeri/basicpos/data/repository/PosRepositoryImpl.kt`
 - `app/src/main/java/id/berkahtigaputeri/basicpos/domain/model/PosModels.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/domain/model/ProductCatalogChangeRequest.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/domain/multiterminal/InventoryAuthorityPolicy.kt`
 - `app/src/main/java/id/berkahtigaputeri/basicpos/domain/multiterminal/InventoryMovementIntent.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/domain/repository/PosRepository.kt`
 - `app/src/main/java/id/berkahtigaputeri/basicpos/ui/products/ProductsScreen.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/ui/products/ProductsViewModel.kt`
 - `app/src/androidTest/java/id/berkahtigaputeri/basicpos/data/local/BerkahPosDatabaseMigrationTest.kt`
 - `app/src/androidTest/java/id/berkahtigaputeri/basicpos/data/local/InventoryAuthoritySyncRepositoryTest.kt`
-- `docs/OCDE/PHASE_03_ARCHITECTURE_AND_PROTOCOL_DECISIONS.md`
+- `app/src/androidTest/java/id/berkahtigaputeri/basicpos/data/local/ProductCatalogChangeRepositoryTest.kt`
 - `docs/OCDE/PROMPT_20_IMPLEMENTATION_REPORT.md`
 
-## Migration and protocol impact
+## 4. Tests added or extended
 
-- Room runtime moves from v11 to v12 with additive table/index creation. The production and demo Room builders both register the migration.
-- Existing signed snapshot and catch-up protocols are reused; no new LAN transport, cloud relay, or website endpoint is introduced.
-- `PRODUCT_TOMBSTONE` is a new authority-ledger movement type. It is immutable and sequenced like other authority events; its quantity delta must be zero and the prior stock quantity is retained.
-- Backup format is unchanged. No cloud, website or Cloudflare inventory persistence is added.
-- targetSdk remains 36.
-
-## Request/approval boundary still outstanding
-
-The fail-closed guard is in place: a replica cannot directly create/delete a shared product or modify its shared name/SKU/barcode. It may still edit local-only price/HPP fields on an existing product.
-
-**The durable replica-originated catalog-change request queue, authenticated LAN request/response messages, and Inventory Authority approval/rejection UI are not implemented in this Draft.** New authority products also remain projection-only on replicas until an approved catalog-materialization path exists; the current projection deliberately does not invent local selling prices or HPP values. Therefore the full “approved catalog changes” mission is not complete and this PR must not be treated as acceptance-passed.
-
-## Tests added or extended
-
-- Full signed snapshot creates an authority-scoped replica projection.
-- Multi-page signed ledger catch-up converges projected quantity and sequence.
-- Replayed catch-up pages do not reapply stock or advance the cursor.
-- Unknown product deltas are rejected without persisting a prefix or advancing the cursor.
+- Signed snapshot and contiguous delta convergence.
+- Duplicate/replayed page rejection and no cursor advance on unknown product.
 - Merchant/store/authority scope isolation.
-- Tombstone delivery retains the last confirmed quantity and records the authority sequence.
-- Duplicate barcode is rejected without replacing the existing canonical product.
-- Room migration asserts the v12 table, required columns, indexes and updated ledger trigger.
+- Replica-local selling price, local stock and HPP preservation during authority identity projection.
+- Replica-local barcode conflict rejection without cursor advancement.
+- Authority-side duplicate barcode approval conflict without canonical product mutation.
+- Approved catalog update preserves authority stock, price and HPP while emitting an authority sequence event.
+- Approved catalog deletion emits a zero-delta tombstone with the last known stock quantity.
+- Existing replicas and late-joining replicas receive the tombstone.
+- Room v1→v13 migration table, columns, trigger and index assertions.
 
-## Verification actually performed
+## 5. Verification status
 
-- GitHub source inspection and commit-level diff review.
-- GitHub commit comparison confirms the Prompt 20 branch is stacked on the current Prompt 19 head.
-- No local Gradle build, JVM test, emulator test or physical multi-device test was executed in this session.
-- Prompt 20 [Android CI #48009347214](https://github.com/berkah-pos/btp/actions/runs/48009347214) is **in progress**. The authentic Room v12 KSP schema export is a gated job inside that workflow.
-- Prompt 20 [POS/Room Instrumentation #48009347276](https://github.com/berkah-pos/btp/actions/runs/48009347276) is **in progress** on the API 36 emulator.
-- Prompt 20 [CI Admission Check #48009347391](https://github.com/berkah-pos/btp/actions/runs/48009347391) **passed** after the Prompt 19 branch trigger and v12 writer allowlist were added.
-- Prompt 19 prerequisite evidence: [Android CI #48007187773](https://github.com/berkah-pos/btp/actions/runs/48007187773) **passed** its quality/build job; [CI Admission #48007193730](https://github.com/berkah-pos/btp/actions/runs/48007193730) **passed**; [POS/Room Instrumentation #48007190680](https://github.com/berkah-pos/btp/actions/runs/48007190680) **failed** six historical migration tests. Failures include missing migration paths to Room v11 from v1/v3/v5, an existing-table collision in a v6→v7 fixture, and a failed requirement in the v10 authority-sequence migration test. Prompt 19 acceptance therefore remains open.
+Current evidence is for source head `1874a60700e7ad9287460b5631a93974e3ba9db8`.
 
-## Explicit non-changes
+- [CI Admission Check #373](https://github.com/berkah-pos/btp/actions/runs/48015259712): **PASSED**. This includes the corrected exact allowlist for the Room v13 schema job and its explicit checkout credential exception.
+- [Android CI #689](https://github.com/berkah-pos/btp/actions/runs/48015259607): **IN PROGRESS** at last inspection. Its quality/build job had started runner setup; Kotlin compilation had not yet been reported.
+- [POS / Room Instrumentation #520](https://github.com/berkah-pos/btp/actions/runs/48015259594): **IN PROGRESS** at last inspection. The API 36 emulator setup had started; instrumentation tests had not yet been reported.
+- The first Prompt 20 Admission attempt, [run #372](https://github.com/berkah-pos/btp/actions/runs/48015020381), failed because the repository security checker still expected the old Room v12 schema job ID. The checker and its checkout exception were aligned to the current Room v13 job; run #373 then passed.
+- No local Gradle build or local emulator run was performed through the GitHub API session. The two active CI workflows must provide the compilation and instrumentation evidence.
+- The authentic Room v13 schema artifact job is part of Android CI and has not yet been reported as completed.
+
+## 6. Outstanding acceptance and prerequisites
+
+**Prompt 20 is not acceptance-complete yet.** Android CI, API 36 instrumentation and the authentic Room v13 KSP artifact gate are still pending. Physical multi-device Wi-Fi, interrupted-transfer/power-loss and long-outage validation also remain outstanding.
+
+Prompt 17 PR #72, Prompt 18 PR #73 and Prompt 19 PR #74 remain open Draft prerequisites. Prompt 19's migration/instrumentation acceptance issues must be resolved before any stacked PR is merged. PR #75 remains Draft and must not be merged ahead of those prerequisites.
+
+## 7. Explicit non-changes
 
 - Website repository unchanged.
-- No operational stock, products, sales, purchases, returns, expense, customer, HPP or profit data sent to the website/cloud.
+- No operational inventory, product, reservation, transaction, purchase, adjustment, return, expense, customer, HPP or financial data uploaded to website/cloud.
 - No Cloudflare settings changed.
-- No production deployment, merge, force-push or main-branch write.
-
-## Acceptance status
-
-**NOT COMPLETE.** The snapshot/delta projection and listed regression tests are implemented, but the replica-originated catalog request/approval workflow and approved catalog materialization remain outstanding. CI and instrumentation have not yet verified this branch.
+- No backup-format change.
+- No targetSdk change (remains 36).
+- No merge, production deployment, force-push or main-branch write.
