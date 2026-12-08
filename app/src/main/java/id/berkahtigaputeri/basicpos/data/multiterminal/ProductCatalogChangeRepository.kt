@@ -118,7 +118,7 @@ class ProductCatalogChangeRepository(private val database: BerkahPosDatabase) {
         failureCode: String? = null,
         nowEpochMillis: Long = System.currentTimeMillis()
     ) {
-        require(state in setOf(STATE_QUEUED, STATE_SUBMITTED, STATE_APPROVED, STATE_REJECTED, STATE_CONFLICT))
+        require(state in setOf(STATE_QUEUED, STATE_SUBMITTED, STATE_PENDING, STATE_APPROVED, STATE_REJECTED, STATE_CONFLICT))
         syncDao.updateCatalogChangeState(
             requestId, state, failureCode,
             if (state in TERMINAL_STATES) nowEpochMillis else null

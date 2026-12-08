@@ -42,7 +42,7 @@ class BerkahPosDatabaseMigrationTest {
         try {
             val migrated = room.openHelper.writableDatabase
 
-            assertEquals(12, migrated.version)
+            assertEquals(13, migrated.version)
             assertTrue("Room v7 must create the durable trust snapshot table.", tableExists(migrated, "device_trust_snapshots"))
             assertTrue("Room v7 must create the durable command sequence table.", tableExists(migrated, "device_command_sequences"))
             assertTrue("Room v7 must create the durable command inbox table.", tableExists(migrated, "device_command_inbox"))
@@ -69,6 +69,22 @@ class BerkahPosDatabaseMigrationTest {
                 "Room v12 projection must index its scoped authority sequence.",
                 "index_inventory_replica_stock_projections_merchantId_storeId_authorityDeviceId_authorityEpoch_lastAuthoritySequence" in
                     indexNames(migrated, "inventory_replica_stock_projections")
+            )
+            assertTrue("Room v13 must create durable catalog change requests.", tableExists(migrated, "inventory_catalog_change_requests"))
+            assertTrue(
+                "Room v13 catalog requests must retain authority scope and stable product identity.",
+                setOf("merchantId", "storeId", "authorityDeviceId", "authorityEpoch", "requestingDeviceId", "requestingInstallationId", "productSyncId", "operation", "requestSha256", "state")
+                    .all { it in tableColumns(migrated, "inventory_catalog_change_requests") }
+            )
+            assertTrue(
+                "Room v13 must enforce per-replica catalog request idempotency.",
+                "index_inventory_catalog_change_requests_merchantId_storeId_requestingDeviceId_idempotencyKey" in
+                    indexNames(migrated, "inventory_catalog_change_requests")
+            )
+            assertTrue(
+                "Room v13 must index pending authority reviews.",
+                "index_inventory_catalog_change_requests_merchantId_storeId_authorityDeviceId_authorityEpoch_state_createdAtEpochMillis" in
+                    indexNames(migrated, "inventory_catalog_change_requests")
             )
             assertTrue(
                 "Room v12 must replace the existing immutable-ledger insert trigger to allow only tombstone zero-delta events.",
@@ -803,6 +819,9 @@ class BerkahPosDatabaseMigrationTest {
                 BerkahPosDatabase.MIGRATION_7_8,
                 BerkahPosDatabase.MIGRATION_8_9,
                 BerkahPosDatabase.MIGRATION_9_10,
+                BerkahPosDatabase.MIGRATION_10_11,
+                BerkahPosDatabase.MIGRATION_11_12,
+                BerkahPosDatabase.MIGRATION_12_13,
             )
             .allowMainThreadQueries()
             .build()
