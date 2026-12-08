@@ -20,6 +20,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.DeviceTrustSnapshotEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.DeviceCommandSequenceEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.DeviceCommandInboxEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity
 
 @Database(
     entities = [
@@ -36,14 +37,16 @@ import id.berkahtigaputeri.basicpos.data.local.entity.DeviceCommandInboxEntity
         SalesReturnItemEntity::class,
         DeviceTrustSnapshotEntity::class,
         DeviceCommandSequenceEntity::class,
-        DeviceCommandInboxEntity::class
+        DeviceCommandInboxEntity::class,
+        InventoryLedgerEventEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 abstract class BerkahPosDatabase : RoomDatabase() {
     abstract fun posDao(): PosDao
     abstract fun deviceCommandDao(): DeviceCommandDao
+    abstract fun inventoryLedgerDao(): InventoryLedgerDao
 
     companion object {
         /**
@@ -358,6 +361,80 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                     "CREATE INDEX IF NOT EXISTS index_device_command_inbox_expiresAtEpochSeconds " +
                         "ON device_command_inbox(expiresAtEpochSeconds)"
                 )
+            }
+        }
+
+        /**
+         * Adds stable product/category synchronization identities and the append-only
+         * local inventory movement ledger. Existing stock is not backfilled as fictitious
+         * historical movements; enrollment must establish an explicit opening snapshot.
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE products ADD COLUMN syncId TEXT NOT NULL DEFAULT ''")
+                database.execSQL(
+                    "UPDATE products SET syncId = lower(hex(randomblob(16))) WHERE syncId = ''"
+                )
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_products_syncId ON products(syncId)"
+                )
+
+                database.execSQL("ALTER TABLE categories ADD COLUMN syncId TEXT NOT NULL DEFAULT ''")
+                database.execSQL(
+                    "UPDATE categories SET syncId = lower(hex(randomblob(16))) WHERE syncId = ''"
+                )
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_categories_syncId ON categories(syncId)"
+                )
+
+                database.execSQL("""
+                    CREATE TABLE inventory_ledger_events (
+                        eventId TEXT NOT NULL PRIMARY KEY,
+                        merchantId TEXT,
+                        storeId TEXT,
+                        productSyncId TEXT NOT NULL,
+                        productNameSnapshot TEXT NOT NULL,
+                        skuSnapshot TEXT,
+                        movementType TEXT NOT NULL,
+                        quantityDelta INTEGER NOT NULL,
+                        resultingStockQuantity INTEGER NOT NULL,
+                        originatingDeviceId TEXT,
+                        authorityDeviceId TEXT,
+                        authorityEpoch INTEGER,
+                        authoritySequence INTEGER,
+                        idempotencyKey TEXT NOT NULL,
+                        occurredAtEpochMillis INTEGER NOT NULL,
+                        recordedAtEpochMillis INTEGER NOT NULL,
+                        CHECK (quantityDelta != 0),
+                        CHECK (resultingStockQuantity >= 0)
+                    )
+                """.trimIndent())
+                database.execSQL(
+                    "CREATE INDEX index_inventory_ledger_events_productSyncId_recordedAtEpochMillis " +
+                        "ON inventory_ledger_events(productSyncId, recordedAtEpochMillis)"
+                )
+                database.execSQL(
+                    "CREATE UNIQUE INDEX index_inventory_ledger_events_idempotencyKey " +
+                        "ON inventory_ledger_events(idempotencyKey)"
+                )
+                database.execSQL(
+                    "CREATE UNIQUE INDEX index_inventory_ledger_events_merchantId_storeId_authorityDeviceId_authorityEpoch_authoritySequence " +
+                        "ON inventory_ledger_events(merchantId, storeId, authorityDeviceId, authorityEpoch, authoritySequence)"
+                )
+                database.execSQL("""
+                    CREATE TRIGGER inventory_ledger_events_immutable_update
+                    BEFORE UPDATE ON inventory_ledger_events
+                    BEGIN
+                        SELECT RAISE(ABORT, 'INVENTORY_LEDGER_EVENTS_ARE_IMMUTABLE');
+                    END
+                """.trimIndent())
+                database.execSQL("""
+                    CREATE TRIGGER inventory_ledger_events_immutable_delete
+                    BEFORE DELETE ON inventory_ledger_events
+                    BEGIN
+                        SELECT RAISE(ABORT, 'INVENTORY_LEDGER_EVENTS_ARE_IMMUTABLE');
+                    END
+                """.trimIndent())
             }
         }
 
