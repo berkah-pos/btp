@@ -12,7 +12,7 @@ Room schema JSON hasil ekspor KSP disimpan per versi database. Jangan menghapus 
 - Version 6: `id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/6.json` — authentic KSP export from Phase 5 Android CI. Identity hash: `02f68a4418fcb2277ea0db9800353d04`.
 - Version 7: `id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/7.json` — authentic KSP export from the Phase 08 LAN/replay PR Android CI artifact. This file is committed only after artifact provenance, SHA-256, Room version, entity inventory and replay unique-index contracts are verified.
 - Version 8: Room v8 source schema for the Prompt 16 inventory ledger. Authentic KSP export remains pending; do not hand-author an identity hash or schema JSON.
-- Version 9: `id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/9.json` — authentic KSP export from the Prompt 17 transactional outbox/inbox CI artifact. This file is committed only after artifact provenance, SHA-256, Room version, entity inventory, outbox fields/indexes and inbox request-payload contracts are verified.
+- Version 9: authentic KSP export for the Prompt 17 transactional outbox/inbox schema is **pending**. The Prompt 17 CI schema job did not validate its artifact as Room v9; do not hand-author schema JSON or an identity hash.
 - Version 10: authentic KSP export for Prompt 18 authority sequence/idempotency state is pending the Prompt 18 Android CI artifact. Do not hand-author schema JSON or identity hashes.
 
 The previously missing v5 export has now been restored without hand-authoring an identity hash. Both v5 and v6 schemas were extracted from provenance-checked CI artifacts, verified against SHA-256 and Room contracts, and committed to the Phase 5 branch.
