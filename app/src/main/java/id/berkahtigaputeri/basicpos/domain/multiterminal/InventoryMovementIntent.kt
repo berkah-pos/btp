@@ -30,7 +30,9 @@ data class InventoryMovementIntent(
         require(productSyncId.isNotBlank() && productSyncId.length <= 128) {
             "Product sync ID tidak valid."
         }
-        require(quantityDelta != 0L) { "Perubahan stok tidak boleh nol." }
+        require(quantityDelta != 0L || movementType == StockMovementType.OPENING_BALANCE) {
+            "Perubahan stok tidak boleh nol kecuali event saldo awal."
+        }
         require(occurredAtEpochMillis > 0L) { "Waktu peristiwa tidak valid." }
     }
 }
