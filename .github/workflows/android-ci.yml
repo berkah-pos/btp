@@ -440,7 +440,7 @@ jobs:
                   artifacts.add((*coord, item.get("name")))
           if len(components) != 629 or len(coords) != 629 or len(artifacts) != 1045:
               raise SystemExit(f"Unexpected inventory: {len(coords)} components, {len(artifacts)} artifacts")
-          
+
           schema = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
           database = schema.get("database", {})
           if database.get("version") != 3:
