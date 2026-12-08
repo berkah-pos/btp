@@ -69,8 +69,10 @@ The fail-closed guard is in place: a replica cannot directly create/delete a sha
 - GitHub source inspection and commit-level diff review.
 - GitHub commit comparison confirms the Prompt 20 branch is stacked on the current Prompt 19 head.
 - No local Gradle build, JVM test, emulator test or physical multi-device test was executed in this session.
-- Prompt 20 Android CI, Room/API 36 instrumentation and authentic Room v12 KSP schema export are pending the Draft PR.
-- Prompt 19 prerequisite status remains open: its latest Android CI quality/build job succeeded and CI Admission succeeded, but its POS/Room instrumentation job failed. The failure requires the detailed workflow log review; it is not an accepted prerequisite.
+- Prompt 20 [Android CI #48009347214](https://github.com/berkah-pos/btp/actions/runs/48009347214) is **in progress**. The authentic Room v12 KSP schema export is a gated job inside that workflow.
+- Prompt 20 [POS/Room Instrumentation #48009347276](https://github.com/berkah-pos/btp/actions/runs/48009347276) is **in progress** on the API 36 emulator.
+- Prompt 20 [CI Admission Check #48009347391](https://github.com/berkah-pos/btp/actions/runs/48009347391) **passed** after the Prompt 19 branch trigger and v12 writer allowlist were added.
+- Prompt 19 prerequisite evidence: [Android CI #48007187773](https://github.com/berkah-pos/btp/actions/runs/48007187773) **passed** its quality/build job; [CI Admission #48007193730](https://github.com/berkah-pos/btp/actions/runs/48007193730) **passed**; [POS/Room Instrumentation #48007190680](https://github.com/berkah-pos/btp/actions/runs/48007190680) **failed** six historical migration tests. Failures include missing migration paths to Room v11 from v1/v3/v5, an existing-table collision in a v6→v7 fixture, and a failed requirement in the v10 authority-sequence migration test. Prompt 19 acceptance therefore remains open.
 
 ## Explicit non-changes
 
