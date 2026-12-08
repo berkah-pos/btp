@@ -489,9 +489,11 @@ class PosRepositoryImpl(
     override suspend fun saveCategory(category: Category) {
         val name = category.name.trim()
         require(name.isNotEmpty()) { "Nama kategori wajib diisi." }
+        val existing = if (category.id > 0L) dao.getCategoryById(category.id) else null
         dao.upsertCategory(
             CategoryEntity(
-                id = category.id,
+                id = existing?.id ?: category.id,
+                syncId = existing?.syncId ?: UUID.randomUUID().toString(),
                 name = name,
                 createdAtEpochMillis = System.currentTimeMillis()
             )
