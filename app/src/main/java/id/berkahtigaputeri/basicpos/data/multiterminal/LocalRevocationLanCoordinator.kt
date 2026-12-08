@@ -86,6 +86,7 @@ class LocalRevocationLanCoordinator(
     @Volatile private var acceptJob: Job? = null
     @Volatile private var startJob: Job? = null
     @Volatile private var pollJob: Job? = null
+    @Volatile private var outboxJob: Job? = null
     @Volatile private var registrationListener: NsdManager.RegistrationListener? = null
     @Volatile private var discoveryListener: NsdManager.DiscoveryListener? = null
     @Volatile private var actualServiceName: String? = null
@@ -140,6 +141,18 @@ class LocalRevocationLanCoordinator(
                         }
                     }
                 }
+                outboxJob = launch {
+                    while (isActive && started) {
+                        try {
+                            flushInventoryOutbox()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            Log.w(TAG, "Foreground inventory outbox poll failed; rows remain durable.", error)
+                        }
+                        delay(OUTBOX_POLL_INTERVAL_MILLIS)
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -157,6 +170,8 @@ class LocalRevocationLanCoordinator(
         startJob = null
         pollJob?.cancel()
         pollJob = null
+        outboxJob?.cancel()
+        outboxJob = null
         // Close the listener synchronously so no new LAN session is accepted after ON_STOP.
         runCatching { serverSocket?.close() }
         acceptJob?.cancel()
@@ -176,6 +191,8 @@ class LocalRevocationLanCoordinator(
         startJob = null
         pollJob?.cancel()
         pollJob = null
+        outboxJob?.cancel()
+        outboxJob = null
         runCatching { serverSocket?.close() }
         acceptJob?.cancel()
         scope.launch {
@@ -670,7 +687,7 @@ class LocalRevocationLanCoordinator(
 
         require(frame.getInt("protocolVersion") == PROTOCOL_VERSION)
         require(frame.getInt("payloadVersion") == PAYLOAD_VERSION)
-        require(identity.role == "INVENTORY_AUTHORITY")
+        require(identity.role == "INVENTORY_AUTHORITY" && identity.canRelayTrustSnapshots)
         require(identity.deviceId == identity.trustSnapshot.authorityDeviceId)
         require(peer.status == "APPROVED" && peer.role == "POS_REPLICA")
         require(senderId == peer.deviceId && senderInstallationId == peer.installationId)
@@ -947,5 +964,6 @@ class LocalRevocationLanCoordinator(
         private const val MAX_FRAME_BYTES = 64 * 1024
         private const val MAX_MESSAGE_VALIDITY_SECONDS = 120L
         private const val POLL_INTERVAL_MILLIS = 60_000L
+        private const val OUTBOX_POLL_INTERVAL_MILLIS = 5_000L
     }
 }
