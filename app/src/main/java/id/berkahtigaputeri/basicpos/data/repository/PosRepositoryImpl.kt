@@ -564,16 +564,15 @@ class PosRepositoryImpl(
             }
             productId to quantity
         }
-        require(distinctQuantities.size <= StockReservationRepository.MAX_RESERVATION_LINES) {
-            "Keranjang melebihi batas jumlah produk untuk reservasi stok."
-        }
-
         // PREPARE is a LAN round-trip to a different device/database, so it must remain
         // outside the local Room checkout transaction.
         var reservationGrant: StockReservationGrant? = null
         var offlineStockWarning: String? = null
         var commitQueuedInLocalTransaction = false
         if (syncIdentity?.role == TerminalRole.POS_REPLICA.name) {
+            require(distinctQuantities.size <= StockReservationRepository.MAX_RESERVATION_LINES) {
+                "Keranjang melebihi batas jumlah produk untuk reservasi stok."
+            }
             val reservationLines = distinctQuantities.map { (productId, quantity) ->
                 val product = dao.getProductById(productId)
                     ?: throw IllegalArgumentException("Produk sudah tidak tersedia.")
