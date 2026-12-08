@@ -38,10 +38,35 @@ class BerkahPosDatabaseMigrationTest {
         try {
             val migrated = room.openHelper.writableDatabase
 
-            assertEquals(7, migrated.version)
+            assertEquals(8, migrated.version)
             assertTrue("Room v7 must create the durable trust snapshot table.", tableExists(migrated, "device_trust_snapshots"))
             assertTrue("Room v7 must create the durable command sequence table.", tableExists(migrated, "device_command_sequences"))
             assertTrue("Room v7 must create the durable command inbox table.", tableExists(migrated, "device_command_inbox"))
+            assertTrue("Room v8 must create the immutable stock ledger.", tableExists(migrated, "inventory_ledger_events"))
+            assertTrue(
+                "Room v8 must create stable product sync IDs.",
+                "syncId" in tableColumns(migrated, "products")
+            )
+            assertTrue(
+                "Room v8 must create stable category sync IDs.",
+                "syncId" in tableColumns(migrated, "categories")
+            )
+            assertTrue(
+                "Room v8 must prevent ledger event updates.",
+                "inventory_ledger_events_immutable_update" in triggerNames(migrated)
+            )
+            assertTrue(
+                "Room v8 must prevent ledger event deletion.",
+                "inventory_ledger_events_immutable_delete" in triggerNames(migrated)
+            )
+            assertTrue(
+                "Existing product receives a non-empty stable sync ID.",
+                scalarText(migrated, "SELECT syncId FROM products WHERE id = 20").isNotBlank()
+            )
+            assertTrue(
+                "Existing category receives a non-empty stable sync ID.",
+                scalarText(migrated, "SELECT syncId FROM categories WHERE id = 10").isNotBlank()
+            )
             assertTrue(
                 "Room v7 must enforce unique per-peer sequence numbers.",
                 "index_device_command_inbox_merchantId_storeId_senderDeviceId_recipientDeviceId_authorityEpoch_sequenceNumber" in
@@ -333,7 +358,7 @@ class BerkahPosDatabaseMigrationTest {
             BerkahPosDatabase::class.java,
             databaseName
         )
-            .addMigrations(BerkahPosDatabase.MIGRATION_6_7)
+            .addMigrations(BerkahPosDatabase.MIGRATION_6_7, BerkahPosDatabase.MIGRATION_7_8)
             .allowMainThreadQueries()
             .build()
         try {
@@ -365,6 +390,7 @@ class BerkahPosDatabaseMigrationTest {
             assertTrue(tableExists(migrated, "device_trust_snapshots"))
             assertTrue(tableExists(migrated, "device_command_sequences"))
             assertTrue(tableExists(migrated, "device_command_inbox"))
+            assertTrue(tableExists(migrated, "inventory_ledger_events"))
             assertTrue(
                 "Replay receipts must preserve the sender credential serial alongside the device key fingerprint.",
                 "senderCredentialSerial" in tableColumns(migrated, "device_command_inbox")
@@ -431,13 +457,14 @@ class BerkahPosDatabaseMigrationTest {
                 BerkahPosDatabase.MIGRATION_3_4,
                 BerkahPosDatabase.MIGRATION_4_5,
                 BerkahPosDatabase.MIGRATION_5_6,
-                BerkahPosDatabase.MIGRATION_6_7
+                BerkahPosDatabase.MIGRATION_6_7,
+                BerkahPosDatabase.MIGRATION_7_8
             )
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = room.openHelper.writableDatabase
-            assertEquals(7, migrated.version)
+            assertEquals(8, migrated.version)
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM sales_transactions"))
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM transaction_items"))
             assertEquals(25_000L, scalarLong(
@@ -608,13 +635,14 @@ class BerkahPosDatabaseMigrationTest {
         val migratedRoom = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
             .addMigrations(
                 BerkahPosDatabase.MIGRATION_5_6,
-                BerkahPosDatabase.MIGRATION_6_7
+                BerkahPosDatabase.MIGRATION_6_7,
+                BerkahPosDatabase.MIGRATION_7_8
             )
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = migratedRoom.openHelper.writableDatabase
-            assertEquals(7, migrated.version)
+            assertEquals(8, migrated.version)
             val dao = migratedRoom.posDao()
             val retainedProduct = dao.getProductById(productId)
             assertEquals(4_000L, retainedProduct?.inventoryValueRupiah)
@@ -644,7 +672,8 @@ class BerkahPosDatabaseMigrationTest {
                 BerkahPosDatabase.MIGRATION_3_4,
                 BerkahPosDatabase.MIGRATION_4_5,
                 BerkahPosDatabase.MIGRATION_5_6,
-                BerkahPosDatabase.MIGRATION_6_7
+                BerkahPosDatabase.MIGRATION_6_7,
+                BerkahPosDatabase.MIGRATION_7_8
             )
             .allowMainThreadQueries()
             .build()
@@ -817,6 +846,19 @@ class BerkahPosDatabaseMigrationTest {
             while (cursor.moveToNext()) add(cursor.getString(columnIndex))
         }
     }
+
+    private fun triggerNames(database: SupportSQLiteDatabase): Set<String> =
+        database.query("SELECT name FROM sqlite_master WHERE type = 'trigger'").use { cursor ->
+            buildSet {
+                while (cursor.moveToNext()) add(cursor.getString(0))
+            }
+        }
+
+    private fun scalarText(database: SupportSQLiteDatabase, sql: String): String =
+        database.query(sql).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            cursor.getString(0)
+        }
 
     private fun indexNames(
         database: SupportSQLiteDatabase,
