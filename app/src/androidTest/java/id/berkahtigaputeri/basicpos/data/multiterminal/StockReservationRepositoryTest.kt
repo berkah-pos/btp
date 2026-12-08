@@ -96,7 +96,7 @@ class StockReservationRepositoryTest {
             assertEquals("STOCK_RESERVATION_ALREADY_COMMITTED", duplicate.resultCode)
             assertEquals(2L, database.posDao().getProductBySyncId("product-a")!!.stockQuantity)
             assertEquals(1L, scalarLong(database, "SELECT COUNT(*) FROM inventory_ledger_events"))
-            assertEquals(1L, scalarLong(database, "SELECT COUNT(*) FROM inventory_authority_events"))
+            assertEquals(1L, scalarLong(database, "SELECT lastSequence FROM inventory_authority_sequences"))
         }
     }
 
