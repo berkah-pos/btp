@@ -9,6 +9,7 @@ import id.berkahtigaputeri.basicpos.data.local.dao.DeviceCommandDao
 import id.berkahtigaputeri.basicpos.data.local.dao.InventoryLedgerDao
 import id.berkahtigaputeri.basicpos.data.local.dao.InventoryEventOutboxDao
 import id.berkahtigaputeri.basicpos.data.local.dao.InventoryAuthoritySyncDao
+import id.berkahtigaputeri.basicpos.data.local.dao.StockReservationDao
 import id.berkahtigaputeri.basicpos.data.local.entity.CategoryEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
@@ -28,6 +29,9 @@ import id.berkahtigaputeri.basicpos.data.local.entity.InventoryEventOutboxEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthoritySequenceEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthorityEventEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaSyncStateEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.StockReservationEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.StockReservationItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.StockReservationCommandEntity
 
 @Database(
     entities = [
@@ -50,8 +54,11 @@ import id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaSyncStateE
         InventoryAuthoritySequenceEntity::class,
         InventoryAuthorityEventEntity::class,
         InventoryReplicaSyncStateEntity::class,
+        StockReservationEntity::class,
+        StockReservationItemEntity::class,
+        StockReservationCommandEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true
 )
 abstract class BerkahPosDatabase : RoomDatabase() {
@@ -60,6 +67,7 @@ abstract class BerkahPosDatabase : RoomDatabase() {
     abstract fun inventoryLedgerDao(): InventoryLedgerDao
     abstract fun inventoryEventOutboxDao(): InventoryEventOutboxDao
     abstract fun inventoryAuthoritySyncDao(): InventoryAuthoritySyncDao
+    abstract fun stockReservationDao(): StockReservationDao
 
     companion object {
         /**
@@ -615,6 +623,82 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                 )
 
 
+            }
+        }
+
+        /** Prompt 19: durable authority reservations and replica-side saga completion queue. */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("""
+                    CREATE TABLE stock_reservations (
+                        reservationId TEXT NOT NULL PRIMARY KEY,
+                        merchantId TEXT NOT NULL,
+                        storeId TEXT NOT NULL,
+                        authorityDeviceId TEXT NOT NULL,
+                        authorityEpoch INTEGER NOT NULL,
+                        senderDeviceId TEXT NOT NULL,
+                        senderInstallationId TEXT NOT NULL,
+                        idempotencyKey TEXT NOT NULL,
+                        cartFingerprint TEXT NOT NULL,
+                        reservationToken TEXT NOT NULL,
+                        reservationTokenSha256 TEXT NOT NULL,
+                        state TEXT NOT NULL,
+                        expiresAtEpochSeconds INTEGER NOT NULL,
+                        createdAtEpochMillis INTEGER NOT NULL,
+                        updatedAtEpochMillis INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                database.execSQL(
+                    "CREATE UNIQUE INDEX index_stock_reservations_merchantId_storeId_senderDeviceId_idempotencyKey " +
+                        "ON stock_reservations(merchantId, storeId, senderDeviceId, idempotencyKey)"
+                )
+                database.execSQL(
+                    "CREATE INDEX index_stock_reservations_merchantId_storeId_authorityEpoch_state_expiresAtEpochSeconds " +
+                        "ON stock_reservations(merchantId, storeId, authorityEpoch, state, expiresAtEpochSeconds)"
+                )
+                database.execSQL("""
+                    CREATE TABLE stock_reservation_items (
+                        reservationId TEXT NOT NULL,
+                        productSyncId TEXT NOT NULL,
+                        quantity INTEGER NOT NULL,
+                        PRIMARY KEY(reservationId, productSyncId),
+                        FOREIGN KEY(reservationId) REFERENCES stock_reservations(reservationId)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                database.execSQL(
+                    "CREATE INDEX index_stock_reservation_items_reservationId " +
+                        "ON stock_reservation_items(reservationId)"
+                )
+                database.execSQL(
+                    "CREATE INDEX index_stock_reservation_items_productSyncId_reservationId " +
+                        "ON stock_reservation_items(productSyncId, reservationId)"
+                )
+                database.execSQL("""
+                    CREATE TABLE stock_reservation_commands (
+                        reservationId TEXT NOT NULL PRIMARY KEY,
+                        merchantId TEXT NOT NULL,
+                        storeId TEXT NOT NULL,
+                        authorityDeviceId TEXT NOT NULL,
+                        authorityEpoch INTEGER NOT NULL,
+                        cartFingerprint TEXT NOT NULL,
+                        reservationToken TEXT NOT NULL,
+                        expiresAtEpochSeconds INTEGER NOT NULL,
+                        state TEXT NOT NULL,
+                        attemptCount INTEGER NOT NULL,
+                        nextAttemptAtEpochMillis INTEGER NOT NULL,
+                        lastFailureCode TEXT,
+                        createdAtEpochMillis INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                database.execSQL(
+                    "CREATE INDEX index_stock_reservation_commands_state_nextAttemptAtEpochMillis " +
+                        "ON stock_reservation_commands(state, nextAttemptAtEpochMillis)"
+                )
+                database.execSQL(
+                    "CREATE INDEX index_stock_reservation_commands_merchantId_storeId_authorityDeviceId_authorityEpoch " +
+                        "ON stock_reservation_commands(merchantId, storeId, authorityDeviceId, authorityEpoch)"
+                )
             }
         }
 
