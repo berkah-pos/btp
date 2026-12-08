@@ -1000,6 +1000,7 @@ class PosRepositoryImpl(
                         "Stok berubah saat retur diproses."
                     }
                     appendInventoryMovement(
+                        identity = syncIdentity,
                         product = product,
                         movementType = StockMovementType.RETURN_RESTOCK,
                         quantityDelta = input.quantity,
