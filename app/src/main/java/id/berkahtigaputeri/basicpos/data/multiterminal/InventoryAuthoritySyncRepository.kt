@@ -215,6 +215,9 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             val existing = syncDao.findReplicaEventBySequence(
                 merchantId, storeId, authorityDeviceId, epoch, event.authoritySequence
             ) ?: syncDao.findReplicaEventById(event.eventId)
+                ?: syncDao.findReplicaEventByIdempotencyKey(
+                    merchantId, storeId, event.originatingDeviceId, event.idempotencyKey
+                )
             if (existing != null) {
                 if (!replicaEventMatches(existing, event)) {
                     return@withTransaction InventoryCatchUpResult(

@@ -11,6 +11,7 @@ import id.berkahtigaputeri.basicpos.data.multiterminal.AuthorityAppendDecision
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity
 import kotlinx.coroutines.runBlocking
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry

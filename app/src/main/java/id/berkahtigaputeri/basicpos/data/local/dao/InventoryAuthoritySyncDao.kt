@@ -90,6 +90,19 @@ interface InventoryAuthoritySyncDao {
     @Query("SELECT * FROM inventory_authority_events WHERE eventId = :eventId LIMIT 1")
     suspend fun findReplicaEventById(eventId: String): InventoryAuthorityEventEntity?
 
+    @Query("""
+        SELECT * FROM inventory_authority_events
+        WHERE merchantId = :merchantId AND storeId = :storeId
+          AND originatingDeviceId = :originatingDeviceId AND idempotencyKey = :idempotencyKey
+        LIMIT 1
+    """)
+    suspend fun findReplicaEventByIdempotencyKey(
+        merchantId: String,
+        storeId: String,
+        originatingDeviceId: String,
+        idempotencyKey: String
+    ): InventoryAuthorityEventEntity?
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertReplicaEvent(row: InventoryAuthorityEventEntity): Long
 }
