@@ -18,6 +18,11 @@ import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryEventOutboxEntity
 import id.berkahtigaputeri.basicpos.data.multiterminal.LocalTransportIdentity
+import id.berkahtigaputeri.basicpos.data.multiterminal.StockReservationRepository
+import id.berkahtigaputeri.basicpos.data.multiterminal.StockReservationLine
+import id.berkahtigaputeri.basicpos.data.multiterminal.StockReservationGrant
+import id.berkahtigaputeri.basicpos.data.multiterminal.StockReservationAttempt
+import id.berkahtigaputeri.basicpos.data.multiterminal.LocalRevocationLanCoordinator
 import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryAuthoritySyncRepository
 import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryLedgerFingerprint
 import id.berkahtigaputeri.basicpos.data.multiterminal.AuthorityAppendDecision
@@ -61,6 +66,8 @@ import id.berkahtigaputeri.basicpos.domain.model.ProductVelocityInput
 import id.berkahtigaputeri.basicpos.domain.model.StoreProfile
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -78,12 +85,17 @@ import java.util.Locale
 import java.util.UUID
 import java.util.TimeZone
 
+private const val OFFLINE_STOCK_WARNING = "Terminal otoritas tidak dapat dijangkau. Penjualan tersimpan lokal; data stok mungkin sudah usang dan dapat mengalami konflik saat sinkronisasi."
+private const val COMMIT_PENDING_STOCK_WARNING = "Penjualan tersimpan di perangkat ini, tetapi COMMIT stok ke terminal otoritas belum terkonfirmasi. Status stok masih menunggu rekonsiliasi."
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class PosRepositoryImpl(
     private val database: BerkahPosDatabase,
     private val nowProvider: () -> Long = { System.currentTimeMillis() },
     private val timeZoneProvider: () -> TimeZone = { TimeZone.getDefault() },
-    private val localTransportIdentityProvider: suspend () -> LocalTransportIdentity? = { null }
+    private val localTransportIdentityProvider: suspend () -> LocalTransportIdentity? = { null },
+    private val stockReservationRepository: StockReservationRepository? = null,
+    private val reservationCoordinator: LocalRevocationLanCoordinator? = null
 ) : PosRepository {
     private val dao = database.posDao()
 
@@ -544,138 +556,231 @@ class PosRepositoryImpl(
         ) {
             "Pembayaran QRIS belum dikonfirmasi oleh kasir."
         }
-        return database.withTransaction {
-            val distinctLines = request.lines.groupBy { it.productId }.map { (productId, rows) ->
-                val quantity = rows.fold(0L) { total, line ->
-                    require(line.quantity > 0L) { "Jumlah item harus lebih dari nol." }
-                    Math.addExact(total, line.quantity)
-                }
-                productId to quantity
+
+        val distinctQuantities = request.lines.groupBy { it.productId }.map { (productId, rows) ->
+            val quantity = rows.fold(0L) { total, line ->
+                require(line.quantity > 0L) { "Jumlah item harus lebih dari nol." }
+                Math.addExact(total, line.quantity)
             }
-            val products = distinctLines.map { (productId, quantity) ->
+            productId to quantity
+        }
+        require(distinctQuantities.size <= StockReservationRepository.MAX_RESERVATION_LINES) {
+            "Keranjang melebihi batas jumlah produk untuk reservasi stok."
+        }
+
+        // PREPARE is a LAN round-trip to a different device/database, so it must remain
+        // outside the local Room checkout transaction.
+        var reservationGrant: StockReservationGrant? = null
+        var offlineStockWarning: String? = null
+        if (syncIdentity?.role == TerminalRole.POS_REPLICA.name) {
+            val reservationLines = distinctQuantities.map { (productId, quantity) ->
                 val product = dao.getProductById(productId)
                     ?: throw IllegalArgumentException("Produk sudah tidak tersedia.")
-                require(product.stockQuantity >= quantity) { "Stok ${product.name} tidak mencukupi." }
-                product to quantity
+                StockReservationLine(product.syncId, quantity)
             }
-            val receiptProfile = dao.getStoreProfileForBackup()
-            val totals = CheckoutCalculator.calculate(
-                lines = products.map { (product, quantity) ->
-                    CheckoutLineAmount(product.priceRupiah, quantity)
-                },
-                discountRupiah = request.discountRupiah,
-                taxRupiah = request.taxRupiah,
-                paidRupiah = request.paidRupiah
-            )
-            require(
-                request.paymentMethod != PaymentMethod.QRIS_STATIC ||
-                    (totals.totalRupiah > 0L && request.paidRupiah == totals.totalRupiah)
-            ) {
-                "Pembayaran QRIS harus sesuai dengan total tagihan dan lebih dari nol."
-            }
-            val paymentReference = request.paymentReference
-                ?.trim()
-                ?.takeIf(String::isNotEmpty)
-                ?.takeIf { request.paymentMethod == PaymentMethod.QRIS_STATIC }
-            val discountByLine = InventoryCostingCalculator.allocateProportionally(
-                request.discountRupiah, totals.lineTotalsRupiah
-            )
-            val netLineAmounts = totals.lineTotalsRupiah.mapIndexed { index, value ->
-                Math.subtractExact(value, discountByLine[index])
-            }
-            val taxBases = when {
-                netLineAmounts.any { it > 0L } -> netLineAmounts
-                totals.lineTotalsRupiah.any { it > 0L } -> totals.lineTotalsRupiah
-                else -> products.map { it.second }
-            }
-            val taxByLine = InventoryCostingCalculator.allocateProportionally(request.taxRupiah, taxBases)
-            val now = nowProvider()
-            val transactionNumber = createTransactionNumber(now)
-
-            val itemRows = products.mapIndexed { index, (product, quantity) ->
-                val lineCost = InventoryCostingCalculator.costOfIssue(
-                    product.inventoryValueRupiah, product.stockQuantity, quantity
-                )
-                val nextQuantity = Math.subtractExact(product.stockQuantity, quantity)
-                val nextValue = when {
-                    lineCost != null -> Math.subtractExact(product.inventoryValueRupiah!!, lineCost)
-                    nextQuantity == 0L -> 0L
-                    else -> null
+            val cartFingerprint = StockReservationRepository.fingerprint(reservationLines)
+            val reservationKey = "stock-reserve:" + UUID.randomUUID().toString()
+            when {
+                reservationCoordinator == null || stockReservationRepository == null ->
+                    offlineStockWarning = OFFLINE_STOCK_WARNING
+                else -> when (
+                    val attempt = reservationCoordinator.prepareStockReservation(
+                        identity = syncIdentity,
+                        lines = reservationLines,
+                        cartFingerprint = cartFingerprint,
+                        idempotencyKey = reservationKey
+                    )
+                ) {
+                    is StockReservationAttempt.Granted -> reservationGrant = attempt.grant
+                    is StockReservationAttempt.Rejected -> {
+                        val reason = attempt.reason
+                        throw IllegalStateException(
+                            if (reason == "STOCK_RESERVATION_INSUFFICIENT_STOCK") {
+                                "Stok di terminal otoritas tidak mencukupi."
+                            } else {
+                                "Otoritas menolak reservasi stok ($reason)."
+                            }
+                        )
+                    }
+                    StockReservationAttempt.Unavailable -> offlineStockWarning = OFFLINE_STOCK_WARNING
                 }
-                check(dao.updateProductInventory(product.id, nextQuantity, nextValue) == 1) {
-                    "Stok ${product.name} berubah. Silakan ulangi checkout."
-                }
-                appendInventoryMovement(
-                    identity = syncIdentity,
-                    product = product,
-                    movementType = StockMovementType.SALE,
-                    quantityDelta = Math.negateExact(quantity),
-                    resultingStockQuantity = nextQuantity,
-                    occurredAtEpochMillis = now
-                )
-                TransactionItemEntity(
-                    transactionId = 0L,
-                    productId = product.id,
-                    productNameSnapshot = product.name,
-                    skuSnapshot = product.sku,
-                    unitPriceRupiah = product.priceRupiah,
-                    quantity = quantity,
-                    lineTotalRupiah = totals.lineTotalsRupiah[index],
-                    lineCostRupiah = lineCost,
-                    unitCostRupiah = lineCost?.let { InventoryCostingCalculator.averageCost(it, quantity) },
-                    lineDiscountRupiah = discountByLine[index],
-                    lineTaxRupiah = taxByLine[index],
-                    costingUnitBasisSnapshot = lineCost?.let { PRODUCT_STOCK_UNIT_BASIS }
-                )
             }
-            val transactionId = dao.insertTransaction(
-                SalesTransactionEntity(
-                    transactionNumber = transactionNumber,
-                    createdAtEpochMillis = now,
-                    subtotalRupiah = totals.subtotalRupiah,
-                    discountRupiah = request.discountRupiah,
-                    taxRupiah = request.taxRupiah,
-                    totalRupiah = totals.totalRupiah,
-                    paidRupiah = request.paidRupiah,
-                    changeRupiah = totals.changeRupiah,
-                    storeNameSnapshot = receiptProfile?.storeName,
-                    storeOwnerSnapshot = receiptProfile?.ownerName,
-                    storeAddressSnapshot = receiptProfile?.address,
-                    storePhoneSnapshot = receiptProfile?.phoneNumber,
-                    receiptFooterSnapshot = receiptProfile?.receiptFooter,
-                    paymentMethod = request.paymentMethod.storageValue,
-                    paymentReference = paymentReference,
-                    paymentConfirmedAtEpochMillis = if (
-                        request.paymentMethod == PaymentMethod.QRIS_STATIC
-                    ) now else null
-                )
-            )
-            dao.insertTransactionItems(itemRows.map { it.copy(transactionId = transactionId) })
-            val receiptItems = dao.getTransactionItems(transactionId).map(::toDomain)
-            SaleReceipt(
-                sale = SaleSummary(
-                    id = transactionId,
-                    transactionNumber = transactionNumber,
-                    createdAtEpochMillis = now,
-                    subtotalRupiah = totals.subtotalRupiah,
-                    discountRupiah = request.discountRupiah,
-                    taxRupiah = request.taxRupiah,
-                    totalRupiah = totals.totalRupiah,
-                    paidRupiah = request.paidRupiah,
-                    changeRupiah = totals.changeRupiah,
-                    paymentMethod = request.paymentMethod,
-                    paymentReference = paymentReference,
-                    paymentConfirmedAtEpochMillis = if (
-                        request.paymentMethod == PaymentMethod.QRIS_STATIC
-                    ) now else null
-                ),
-                subtotalRupiah = totals.subtotalRupiah,
-                discountRupiah = request.discountRupiah,
-                taxRupiah = request.taxRupiah,
-                items = receiptItems,
-                storeProfileSnapshot = receiptProfile?.let(::toDomain)
-            )
         }
+
+        suspend fun queueReservationCancel() {
+            val grant = reservationGrant ?: return
+            val repository = stockReservationRepository ?: return
+            repository.markClientCancelPending(grant.reservationId, nowProvider())
+            val coordinator = reservationCoordinator ?: return
+            runCatching { coordinator.completeStockReservationNow(grant.reservationId) }
+        }
+
+        val receipt = try {
+            database.withTransaction {
+                val products = distinctQuantities.map { (productId, quantity) ->
+                    val product = dao.getProductById(productId)
+                        ?: throw IllegalArgumentException("Produk sudah tidak tersedia.")
+                    if (syncIdentity?.role == TerminalRole.INVENTORY_AUTHORITY.name &&
+                        stockReservationRepository != null
+                    ) {
+                        val trustedNow = syncIdentity.trustSnapshot.issuedAtEpochSeconds +
+                            ((SystemClock.elapsedRealtime() - syncIdentity.receivedElapsedRealtimeMillis)
+                                .coerceAtLeast(0L) / 1_000L)
+                        stockReservationRepository.requireAvailableForAuthoritySale(
+                            merchantId = syncIdentity.merchantId,
+                            storeId = syncIdentity.storeId,
+                            authorityEpoch = syncIdentity.trustSnapshot.authorityEpoch,
+                            productSyncId = product.syncId,
+                            currentStockQuantity = product.stockQuantity,
+                            requestedQuantity = quantity,
+                            trustedNowEpochSeconds = trustedNow,
+                            nowEpochMillis = nowProvider()
+                        )
+                    }
+                    require(product.stockQuantity >= quantity) { "Stok ${product.name} tidak mencukupi." }
+                    product to quantity
+                }
+                val receiptProfile = dao.getStoreProfileForBackup()
+                val totals = CheckoutCalculator.calculate(
+                    lines = products.map { (product, quantity) ->
+                        CheckoutLineAmount(product.priceRupiah, quantity)
+                    },
+                    discountRupiah = request.discountRupiah,
+                    taxRupiah = request.taxRupiah,
+                    paidRupiah = request.paidRupiah
+                )
+                require(
+                    request.paymentMethod != PaymentMethod.QRIS_STATIC ||
+                        (totals.totalRupiah > 0L && request.paidRupiah == totals.totalRupiah)
+                ) {
+                    "Pembayaran QRIS harus sesuai dengan total tagihan dan lebih dari nol."
+                }
+                val paymentReference = request.paymentReference
+                    ?.trim()
+                    ?.takeIf(String::isNotEmpty)
+                    ?.takeIf { request.paymentMethod == PaymentMethod.QRIS_STATIC }
+                val discountByLine = InventoryCostingCalculator.allocateProportionally(
+                    request.discountRupiah, totals.lineTotalsRupiah
+                )
+                val netLineAmounts = totals.lineTotalsRupiah.mapIndexed { index, value ->
+                    Math.subtractExact(value, discountByLine[index])
+                }
+                val taxBases = when {
+                    netLineAmounts.any { it > 0L } -> netLineAmounts
+                    totals.lineTotalsRupiah.any { it > 0L } -> totals.lineTotalsRupiah
+                    else -> products.map { it.second }
+                }
+                val taxByLine = InventoryCostingCalculator.allocateProportionally(request.taxRupiah, taxBases)
+                val now = nowProvider()
+                val transactionNumber = createTransactionNumber(now)
+
+                val itemRows = products.mapIndexed { index, (product, quantity) ->
+                    val lineCost = InventoryCostingCalculator.costOfIssue(
+                        product.inventoryValueRupiah, product.stockQuantity, quantity
+                    )
+                    val nextQuantity = Math.subtractExact(product.stockQuantity, quantity)
+                    val nextValue = when {
+                        lineCost != null -> Math.subtractExact(product.inventoryValueRupiah!!, lineCost)
+                        nextQuantity == 0L -> 0L
+                        else -> null
+                    }
+                    check(dao.updateProductInventory(product.id, nextQuantity, nextValue) == 1) {
+                        "Stok ${product.name} berubah. Silakan ulangi checkout."
+                    }
+                    appendInventoryMovement(
+                        identity = syncIdentity,
+                        product = product,
+                        movementType = StockMovementType.SALE,
+                        quantityDelta = Math.negateExact(quantity),
+                        resultingStockQuantity = nextQuantity,
+                        occurredAtEpochMillis = now
+                    )
+                    TransactionItemEntity(
+                        transactionId = 0L,
+                        productId = product.id,
+                        productNameSnapshot = product.name,
+                        skuSnapshot = product.sku,
+                        unitPriceRupiah = product.priceRupiah,
+                        quantity = quantity,
+                        lineTotalRupiah = totals.lineTotalsRupiah[index],
+                        lineCostRupiah = lineCost,
+                        unitCostRupiah = lineCost?.let { InventoryCostingCalculator.averageCost(it, quantity) },
+                        lineDiscountRupiah = discountByLine[index],
+                        lineTaxRupiah = taxByLine[index],
+                        costingUnitBasisSnapshot = lineCost?.let { PRODUCT_STOCK_UNIT_BASIS }
+                    )
+                }
+                val transactionId = dao.insertTransaction(
+                    SalesTransactionEntity(
+                        transactionNumber = transactionNumber,
+                        createdAtEpochMillis = now,
+                        subtotalRupiah = totals.subtotalRupiah,
+                        discountRupiah = request.discountRupiah,
+                        taxRupiah = request.taxRupiah,
+                        totalRupiah = totals.totalRupiah,
+                        paidRupiah = request.paidRupiah,
+                        changeRupiah = totals.changeRupiah,
+                        storeNameSnapshot = receiptProfile?.storeName,
+                        storeOwnerSnapshot = receiptProfile?.ownerName,
+                        storeAddressSnapshot = receiptProfile?.address,
+                        storePhoneSnapshot = receiptProfile?.phoneNumber,
+                        receiptFooterSnapshot = receiptProfile?.receiptFooter,
+                        paymentMethod = request.paymentMethod.storageValue,
+                        paymentReference = paymentReference,
+                        paymentConfirmedAtEpochMillis = if (
+                            request.paymentMethod == PaymentMethod.QRIS_STATIC
+                        ) now else null
+                    )
+                )
+                dao.insertTransactionItems(itemRows.map { it.copy(transactionId = transactionId) })
+                val receiptItems = dao.getTransactionItems(transactionId).map(::toDomain)
+                SaleReceipt(
+                    sale = SaleSummary(
+                        id = transactionId,
+                        transactionNumber = transactionNumber,
+                        createdAtEpochMillis = now,
+                        subtotalRupiah = totals.subtotalRupiah,
+                        discountRupiah = request.discountRupiah,
+                        taxRupiah = request.taxRupiah,
+                        totalRupiah = totals.totalRupiah,
+                        paidRupiah = request.paidRupiah,
+                        changeRupiah = totals.changeRupiah,
+                        paymentMethod = request.paymentMethod,
+                        paymentReference = paymentReference,
+                        paymentConfirmedAtEpochMillis = if (
+                            request.paymentMethod == PaymentMethod.QRIS_STATIC
+                        ) now else null
+                    ),
+                    subtotalRupiah = totals.subtotalRupiah,
+                    discountRupiah = request.discountRupiah,
+                    taxRupiah = request.taxRupiah,
+                    items = receiptItems,
+                    storeProfileSnapshot = receiptProfile?.let(::toDomain)
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            withContext(NonCancellable) { queueReservationCancel() }
+            throw cancelled
+        } catch (error: Exception) {
+            queueReservationCancel()
+            throw error
+        }
+
+        val grant = reservationGrant
+        if (grant != null) {
+            val repository = stockReservationRepository
+            val coordinator = reservationCoordinator
+            val queued = repository?.markClientCommitPending(grant.reservationId, nowProvider()) == true
+            val confirmed = if (queued && coordinator != null) {
+                runCatching { coordinator.completeStockReservationNow(grant.reservationId) }.getOrDefault(false)
+            } else {
+                false
+            }
+            if (!confirmed) return receipt.copy(stockSyncWarning = COMMIT_PENDING_STOCK_WARNING)
+        } else if (offlineStockWarning != null) {
+            return receipt.copy(stockSyncWarning = offlineStockWarning)
+        }
+        return receipt
     }
 
     override suspend fun getTransactionItems(transactionId: Long): List<SaleItem> =
