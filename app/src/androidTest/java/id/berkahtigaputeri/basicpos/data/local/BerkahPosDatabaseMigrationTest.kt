@@ -54,6 +54,22 @@ class BerkahPosDatabaseMigrationTest {
             assertTrue("Room v11 must create authority stock reservations.", tableExists(migrated, "stock_reservations"))
             assertTrue("Room v11 must create reservation line items.", tableExists(migrated, "stock_reservation_items"))
             assertTrue("Room v11 must create the replica reservation command queue.", tableExists(migrated, "stock_reservation_commands"))
+            assertTrue(
+                "Room v11 client queue must pin the original sender device and installation.",
+                setOf("senderDeviceId", "senderInstallationId").all {
+                    it in tableColumns(migrated, "stock_reservation_commands")
+                }
+            )
+            assertTrue(
+                "Room v11 must enforce per-sender reservation idempotency.",
+                "index_stock_reservations_merchantId_storeId_senderDeviceId_idempotencyKey" in
+                    indexNames(migrated, "stock_reservations")
+            )
+            assertTrue(
+                "Room v11 must index reservation expiry for bounded active-reservation queries.",
+                "index_stock_reservations_merchantId_storeId_authorityEpoch_state_expiresAtEpochSeconds" in
+                    indexNames(migrated, "stock_reservations")
+            )
             assertTrue("Room v10 must store an immutable request hash on ledger events.", "requestSha256" in tableColumns(migrated, "inventory_ledger_events"))
             assertTrue("Room v9 must preserve the original inventory request payload in the inbox.", "requestPayload" in tableColumns(migrated, "device_command_inbox"))
             assertTrue(
