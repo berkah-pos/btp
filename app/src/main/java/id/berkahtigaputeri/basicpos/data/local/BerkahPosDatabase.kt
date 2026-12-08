@@ -51,6 +51,37 @@ abstract class BerkahPosDatabase : RoomDatabase() {
 
     companion object {
         /**
+         * Triggers are not represented in Room's entity schema, so they must be installed
+         * for both fresh databases and databases opened after migration.
+         */
+        val INVENTORY_LEDGER_IMMUTABILITY_CALLBACK = object : RoomDatabase.Callback() {
+            override fun onCreate(database: SupportSQLiteDatabase) {
+                database.installInventoryLedgerImmutabilityTriggers()
+            }
+
+            override fun onOpen(database: SupportSQLiteDatabase) {
+                database.installInventoryLedgerImmutabilityTriggers()
+            }
+        }
+
+        private fun SupportSQLiteDatabase.installInventoryLedgerImmutabilityTriggers() {
+            execSQL("""
+                CREATE TRIGGER IF NOT EXISTS inventory_ledger_events_immutable_update
+                BEFORE UPDATE ON inventory_ledger_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'INVENTORY_LEDGER_EVENTS_ARE_IMMUTABLE');
+                END
+            """.trimIndent())
+            execSQL("""
+                CREATE TRIGGER IF NOT EXISTS inventory_ledger_events_immutable_delete
+                BEFORE DELETE ON inventory_ledger_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'INVENTORY_LEDGER_EVENTS_ARE_IMMUTABLE');
+                END
+            """.trimIndent())
+        }
+
+        /**
          * Room version 1 was changed without a version bump twice in the original Git history:
          * transaction_items.productId was added first, then five receipt snapshot columns.
          * Some installed version-1 databases therefore already contain either or both changes.
@@ -422,20 +453,7 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                     "CREATE UNIQUE INDEX index_inventory_ledger_events_merchantId_storeId_authorityDeviceId_authorityEpoch_authoritySequence " +
                         "ON inventory_ledger_events(merchantId, storeId, authorityDeviceId, authorityEpoch, authoritySequence)"
                 )
-                database.execSQL("""
-                    CREATE TRIGGER inventory_ledger_events_immutable_update
-                    BEFORE UPDATE ON inventory_ledger_events
-                    BEGIN
-                        SELECT RAISE(ABORT, 'INVENTORY_LEDGER_EVENTS_ARE_IMMUTABLE');
-                    END
-                """.trimIndent())
-                database.execSQL("""
-                    CREATE TRIGGER inventory_ledger_events_immutable_delete
-                    BEFORE DELETE ON inventory_ledger_events
-                    BEGIN
-                        SELECT RAISE(ABORT, 'INVENTORY_LEDGER_EVENTS_ARE_IMMUTABLE');
-                    END
-                """.trimIndent())
+                database.installInventoryLedgerImmutabilityTriggers()
             }
         }
 
