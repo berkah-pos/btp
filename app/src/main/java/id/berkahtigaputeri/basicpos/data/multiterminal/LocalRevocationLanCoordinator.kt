@@ -17,6 +17,7 @@ import android.util.Log
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustPolicy
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCommandReplayEnvelope
 import id.berkahtigaputeri.basicpos.domain.multiterminal.StockMovementType
+import id.berkahtigaputeri.basicpos.domain.multiterminal.StockCommandType
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryEventOutboxEntity
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustReceipt
 import java.io.DataInputStream
@@ -64,7 +65,8 @@ class LocalRevocationLanCoordinator(
     private val enrollmentManager: DeviceEnrollmentManager,
     private val replayRepository: DeviceCommandReplayRepository,
     private val inventoryOutboxRepository: InventoryOutboxRepository,
-    private val inventoryAuthoritySyncRepository: InventoryAuthoritySyncRepository
+    private val inventoryAuthoritySyncRepository: InventoryAuthoritySyncRepository,
+    private val stockReservationRepository: StockReservationRepository
 ) : AutoCloseable {
     private val appContext = context.applicationContext
     private val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
@@ -74,6 +76,7 @@ class LocalRevocationLanCoordinator(
     private val networkMutex = Mutex()
     private val outboxMutex = Mutex()
     private val inventoryCatchUpMutex = Mutex()
+    private val stockReservationMutex = Mutex()
     private val inboundSemaphore = Semaphore(MAX_CONCURRENT_CONNECTIONS)
     private val resolvedPeers = ConcurrentHashMap<String, NsdServiceInfo>()
     private val lastSentSnapshotByPeer = ConcurrentHashMap<String, String>()
@@ -114,6 +117,8 @@ class LocalRevocationLanCoordinator(
                     Log.w(TAG, "Initial HTTPS trust refresh failed; using the bounded durable LAN anchor.", error)
                 }
                 if (!started) return@launch
+                runCatching { stockReservationRepository.cancelAbandonedClientGrants(System.currentTimeMillis()) }
+                    .onFailure { Log.w(TAG, "Abandoned local stock reservations remain queued for cancellation.", it) }
                 refreshIdentityAndNetwork()
                 if (!started) return@launch
                 val identity = currentIdentity
@@ -123,6 +128,11 @@ class LocalRevocationLanCoordinator(
                             .coerceAtLeast(0L) / 1000L)
                     runCatching { replayRepository.pruneExpiredInbox(trustedNow) }
                         .onFailure { Log.w(TAG, "Durable replay receipt cleanup failed; no receipts were removed.", it) }
+                    if (identity.role == "INVENTORY_AUTHORITY") {
+                        runCatching {
+                            stockReservationRepository.expirePreparedReservations(trustedNow, System.currentTimeMillis())
+                        }.onFailure { Log.w(TAG, "Expired stock reservations could not be marked; expiry remains enforced by queries.", it) }
+                    }
                 }
                 if (!started) return@launch
                 pollJob = launch {
@@ -136,6 +146,16 @@ class LocalRevocationLanCoordinator(
                             if (!started) break
                             broadcastLatestSnapshot()
                             flushInventoryOutbox()
+                            flushPendingStockReservationCommands()
+                            val refreshedIdentity = currentIdentity
+                            if (refreshedIdentity?.role == "INVENTORY_AUTHORITY") {
+                                runCatching {
+                                    stockReservationRepository.expirePreparedReservations(
+                                        trustedServerNow(refreshedIdentity),
+                                        System.currentTimeMillis()
+                                    )
+                                }.onFailure { Log.w(TAG, "Reservation expiry sweep failed; active queries remain time-bounded.", it) }
+                            }
                             synchronizeInventoryFromAuthority()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -148,6 +168,7 @@ class LocalRevocationLanCoordinator(
                     while (isActive && started) {
                         try {
                             flushInventoryOutbox()
+                            flushPendingStockReservationCommands()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
@@ -588,6 +609,11 @@ class LocalRevocationLanCoordinator(
                 val peer = identifyPeer(identity, secureSocket.session.peerCertificates)
                     ?: throw SecurityException("TLS peer certificate is not in the signed same-store roster.")
                 val frame = JSONObject(readFrame(secureSocket))
+                if (frame.optString("type") == "STOCK_RESERVATION_COMMAND") {
+                    val ack = handleStockReservationCommand(identity, peer, frame)
+                    writeFrame(secureSocket, ack.toString())
+                    return
+                }
                 if (frame.optString("type") == "INVENTORY_EVENT") {
                     val ack = handleInventoryEventFrame(identity, peer, frame)
                     writeFrame(secureSocket, ack.toString())
@@ -1048,6 +1074,154 @@ class LocalRevocationLanCoordinator(
      * Stock application remains an explicit later authority saga; receiving an event is not
      * permission to mutate canonical stock in this stage.
      */
+    /**
+     * Applies one PREPARE, COMMIT or CANCEL against the authority's Room database. Replay
+     * cursor, request receipt, reservation state and any stock/ledger mutation share one
+     * database transaction before the authenticated LAN ACK is written.
+     */
+    private suspend fun handleStockReservationCommand(
+        identity: LocalTransportIdentity,
+        peer: id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustEntry,
+        frame: JSONObject
+    ): JSONObject {
+        val messageId = frame.getString("messageId")
+        val commandType = StockCommandType.valueOf(frame.getString("commandType"))
+        val senderId = frame.getString("senderDeviceId")
+        val senderInstallationId = frame.getString("senderInstallationId")
+        val senderFingerprint = frame.getString("senderKeyFingerprint")
+        val senderCredentialSerial = frame.getString("senderCredentialSerial")
+        val recipientId = frame.getString("recipientDeviceId")
+        val merchantId = frame.getString("merchantId")
+        val storeId = frame.getString("storeId")
+        val authorityEpoch = frame.getLong("authorityEpoch")
+        val sequence = frame.getLong("sequenceNumber")
+        val nonce = frame.getString("nonce")
+        val expiry = frame.getLong("expiresAtEpochSeconds")
+        val idempotencyKey = frame.getString("idempotencyKey")
+        val requestSha256 = frame.getString("requestSha256")
+        val payload = frame.getString("payloadJson")
+        val trustedNow = trustedServerNow(identity)
+
+        require(frame.getInt("protocolVersion") == PROTOCOL_VERSION)
+        require(frame.getInt("payloadVersion") == PAYLOAD_VERSION)
+        require(identity.role == "INVENTORY_AUTHORITY" && identity.deviceId == identity.trustSnapshot.authorityDeviceId)
+        require(peer.status == "APPROVED" && peer.role == "POS_REPLICA")
+        require(senderId == peer.deviceId && senderInstallationId == peer.installationId)
+        require(senderFingerprint == peer.keyFingerprint && senderCredentialSerial == peer.credentialSerial)
+        require(recipientId == identity.deviceId)
+        require(merchantId == identity.merchantId && storeId == identity.storeId)
+        require(authorityEpoch == identity.trustSnapshot.authorityEpoch)
+        require(commandType in setOf(
+            StockCommandType.RESERVE_STOCK,
+            StockCommandType.COMMIT_STOCK,
+            StockCommandType.CANCEL_RESERVATION
+        ))
+        require(messageId.matches(Regex("[A-Fa-f0-9-]{36}")))
+        require(idempotencyKey == "stock-command:$messageId")
+        require(sequence > 0L && nonce.matches(Regex("[A-Za-z0-9_-]{22,64}")))
+        require(expiry > trustedNow && expiry - trustedNow <= MAX_MESSAGE_VALIDITY_SECONDS)
+        require(payload.toByteArray(Charsets.UTF_8).size in 1..MAX_STOCK_RESERVATION_PAYLOAD_BYTES)
+        require(requestSha256 == sha256Hex(payload))
+        val body = JSONObject(payload)
+        val envelope = DeviceCommandReplayEnvelope(
+            merchantId = merchantId,
+            storeId = storeId,
+            senderDeviceId = senderId,
+            senderInstallationId = senderInstallationId,
+            authorityEpoch = authorityEpoch,
+            sequenceNumber = sequence,
+            nonce = nonce,
+            expiresAtEpochSeconds = expiry
+        )
+        val metadata = DurableMessageEnvelope(
+            messageId = messageId,
+            idempotencyKey = idempotencyKey,
+            requestSha256 = requestSha256,
+            messageType = commandType.name,
+            senderDeviceId = senderId,
+            senderInstallationId = senderInstallationId,
+            senderKeyFingerprint = senderFingerprint,
+            senderCredentialSerial = senderCredentialSerial,
+            recipientDeviceId = recipientId,
+            sequenceNumber = sequence,
+            nonce = nonce,
+            expiresAtEpochSeconds = expiry,
+            // The request hash binds the exact payload. Do not persist the short-lived bearer
+            // token from COMMIT/CANCEL in the durable generic inbox payload column.
+            requestPayload = ""
+        )
+        val result = replayRepository.acceptIncomingCommand(
+            envelope = envelope,
+            metadata = metadata,
+            snapshot = identity.trustSnapshot,
+            nowElapsedRealtimeMillis = SystemClock.elapsedRealtime(),
+            nowEpochMillis = System.currentTimeMillis()
+        ) {
+            when (commandType) {
+                StockCommandType.RESERVE_STOCK -> {
+                    val lineArray = body.getJSONArray("lines")
+                    require(lineArray.length() in 1..StockReservationRepository.MAX_RESERVATION_LINES)
+                    val lines = List(lineArray.length()) { index ->
+                        val row = lineArray.getJSONObject(index)
+                        StockReservationLine(
+                            productSyncId = row.getString("productSyncId"),
+                            quantity = row.getLong("quantity")
+                        )
+                    }
+                    stockReservationRepository.prepareWithinTransaction(
+                        merchantId = merchantId,
+                        storeId = storeId,
+                        authorityDeviceId = identity.deviceId,
+                        authorityEpoch = authorityEpoch,
+                        senderDeviceId = senderId,
+                        senderInstallationId = senderInstallationId,
+                        idempotencyKey = body.getString("idempotencyKey"),
+                        cartFingerprint = body.getString("cartFingerprint"),
+                        requestedLines = lines,
+                        trustedNowEpochSeconds = trustedNow,
+                        nowEpochMillis = System.currentTimeMillis()
+                    )
+                }
+                StockCommandType.COMMIT_STOCK -> stockReservationRepository.commitWithinTransaction(
+                    merchantId = merchantId,
+                    storeId = storeId,
+                    authorityDeviceId = identity.deviceId,
+                    authorityEpoch = authorityEpoch,
+                    senderDeviceId = senderId,
+                    reservationId = body.getString("reservationId"),
+                    reservationToken = body.getString("reservationToken"),
+                    cartFingerprint = body.getString("cartFingerprint"),
+                    trustedNowEpochSeconds = trustedNow,
+                    nowEpochMillis = System.currentTimeMillis()
+                )
+                StockCommandType.CANCEL_RESERVATION -> stockReservationRepository.cancelWithinTransaction(
+                    merchantId = merchantId,
+                    storeId = storeId,
+                    authorityDeviceId = identity.deviceId,
+                    authorityEpoch = authorityEpoch,
+                    senderDeviceId = senderId,
+                    reservationId = body.getString("reservationId"),
+                    reservationToken = body.getString("reservationToken"),
+                    cartFingerprint = body.getString("cartFingerprint"),
+                    trustedNowEpochSeconds = trustedNow,
+                    nowEpochMillis = System.currentTimeMillis()
+                )
+                else -> throw SecurityException("STOCK_COMMAND_NOT_SUPPORTED")
+            }
+        }
+        val accepted = result.decision in setOf(
+            DurableReplayDecision.ACCEPTED,
+            DurableReplayDecision.DUPLICATE
+        )
+        return JSONObject()
+            .put("ok", accepted)
+            .put("messageId", messageId)
+            .put("idempotencyKey", idempotencyKey)
+            .put("requestSha256", requestSha256)
+            .put("resultCode", result.storedResultCode ?: result.decision.name)
+            .put("resultPayload", result.storedResultPayload.orEmpty())
+    }
+
     private suspend fun handleInventoryEventFrame(
         identity: LocalTransportIdentity,
         peer: id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustEntry,
@@ -1150,6 +1324,242 @@ class LocalRevocationLanCoordinator(
      * Drains the replica outbox only while the production POS foreground LAN lifecycle is
      * active. A failed earlier sequence blocks later events for that same authority.
      */
+    /**
+     * PREPARE is attempted only against the currently trusted, owner-designated LAN Authority.
+     * An unavailable Authority leaves the offline-first checkout path available; a connected
+     * Authority's explicit stock rejection is not silently downgraded to offline mode.
+     */
+    suspend fun prepareStockReservation(
+        identity: LocalTransportIdentity,
+        lines: List<StockReservationLine>,
+        cartFingerprint: String,
+        idempotencyKey: String
+    ): StockReservationAttempt {
+        if (!started || identity.role != "POS_REPLICA" || !identity.canSubmitStockCommands ||
+            !isFreshForCommand(identity) || identity.trustSnapshot.authorityDeviceId.isNullOrBlank()
+        ) return StockReservationAttempt.Unavailable
+        val activeIdentity = currentIdentity ?: return StockReservationAttempt.Unavailable
+        if (activeIdentity.deviceId != identity.deviceId ||
+            activeIdentity.trustSnapshot.authorityEpoch != identity.trustSnapshot.authorityEpoch ||
+            activeIdentity.trustSnapshot.snapshotId != identity.trustSnapshot.snapshotId
+        ) return StockReservationAttempt.Unavailable
+        if (lines.isEmpty() || lines.size > StockReservationRepository.MAX_RESERVATION_LINES ||
+            cartFingerprint != StockReservationRepository.fingerprint(lines) ||
+            !idempotencyKey.matches(Regex("[A-Za-z0-9._:-]{8,128}"))
+        ) return StockReservationAttempt.Rejected("INVALID_STOCK_RESERVATION_REQUEST")
+
+        val payload = JSONObject()
+            .put("idempotencyKey", idempotencyKey)
+            .put("cartFingerprint", cartFingerprint)
+            .put("lines", org.json.JSONArray().apply {
+                lines.sortedBy { it.productSyncId }.forEach { line ->
+                    put(
+                        JSONObject()
+                            .put("productSyncId", line.productSyncId)
+                            .put("quantity", line.quantity)
+                    )
+                }
+            })
+            .toString()
+        val authorityId = identity.trustSnapshot.authorityDeviceId.orEmpty()
+        var receivedResponse: JSONObject? = null
+        for (service in resolvedPeers.values.toList()) {
+            try {
+                receivedResponse = exchangeStockReservationCommand(
+                    service, identity, authorityId, StockCommandType.RESERVE_STOCK, payload
+                )
+                if (receivedResponse != null) break
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "A stock PREPARE request did not reach the trusted Authority.", error)
+            }
+        }
+        val response = receivedResponse ?: return StockReservationAttempt.Unavailable
+        if (!response.optBoolean("ok", false)) {
+            return StockReservationAttempt.Rejected(
+                response.optString("resultCode", "STOCK_RESERVATION_REJECTED")
+            )
+        }
+        return when (response.optString("resultCode")) {
+            StockReservationRepository.RESULT_GRANTED -> {
+                val body = JSONObject(response.optString("resultPayload"))
+                val grant = StockReservationGrant(
+                    reservationId = body.getString("reservationId"),
+                    reservationToken = body.getString("reservationToken"),
+                    cartFingerprint = body.getString("cartFingerprint"),
+                    expiresAtEpochSeconds = body.getLong("expiresAtEpochSeconds")
+                )
+                val trustedNow = trustedServerNow(identity)
+                if (grant.cartFingerprint != cartFingerprint ||
+                    grant.expiresAtEpochSeconds <= trustedNow ||
+                    grant.expiresAtEpochSeconds - trustedNow > StockReservationRepository.RESERVATION_TTL_SECONDS
+                ) return StockReservationAttempt.Rejected("INVALID_STOCK_RESERVATION_GRANT")
+                try {
+                    stockReservationRepository.persistClientGrant(
+                        merchantId = identity.merchantId,
+                        storeId = identity.storeId,
+                        authorityDeviceId = authorityId,
+                        authorityEpoch = identity.trustSnapshot.authorityEpoch,
+                        grant = grant,
+                        nowEpochMillis = System.currentTimeMillis()
+                    )
+                } catch (error: Exception) {
+                    runCatching {
+                        exchangeStockReservationCommand(
+                            resolvedPeers.values.first(),
+                            identity,
+                            authorityId,
+                            StockCommandType.CANCEL_RESERVATION,
+                            JSONObject()
+                                .put("reservationId", grant.reservationId)
+                                .put("reservationToken", grant.reservationToken)
+                                .put("cartFingerprint", grant.cartFingerprint)
+                                .toString()
+                        )
+                    }
+                    throw error
+                }
+                StockReservationAttempt.Granted(grant)
+            }
+            else -> StockReservationAttempt.Rejected(response.optString("resultCode", "STOCK_RESERVATION_REJECTED"))
+        }
+    }
+
+    /** Tries a just-queued saga completion before returning the receipt to the cashier. */
+    suspend fun completeStockReservationNow(reservationId: String): Boolean {
+        flushPendingStockReservationCommands()
+        return stockReservationRepository.getClientCommand(reservationId) == null
+    }
+
+    private suspend fun exchangeStockReservationCommand(
+        service: NsdServiceInfo,
+        identity: LocalTransportIdentity,
+        authorityId: String,
+        commandType: StockCommandType,
+        payloadJson: String
+    ): JSONObject? {
+        var response: JSONObject? = null
+        withTrustedAuthoritySocket(service, identity, authorityId) { socket, _ ->
+            val trustedNow = trustedServerNow(identity)
+            val ownCredentialSerial = identity.trustSnapshot.entries.singleOrNull {
+                it.deviceId == identity.deviceId && it.installationId == identity.installationId
+            }?.credentialSerial ?: throw SecurityException("Replica credential serial is unavailable.")
+            val messageId = UUID.randomUUID().toString()
+            val idempotencyKey = "stock-command:$messageId"
+            val sequence = replayRepository.allocateOutboundSequence(
+                merchantId = identity.merchantId,
+                storeId = identity.storeId,
+                localDeviceId = identity.deviceId,
+                peerDeviceId = authorityId,
+                authorityEpoch = identity.trustSnapshot.authorityEpoch,
+                nowEpochMillis = System.currentTimeMillis()
+            )
+            val requestSha256 = sha256Hex(payloadJson)
+            val frame = JSONObject()
+                .put("type", "STOCK_RESERVATION_COMMAND")
+                .put("protocolVersion", PROTOCOL_VERSION)
+                .put("payloadVersion", PAYLOAD_VERSION)
+                .put("messageId", messageId)
+                .put("commandType", commandType.name)
+                .put("merchantId", identity.merchantId)
+                .put("storeId", identity.storeId)
+                .put("senderDeviceId", identity.deviceId)
+                .put("senderInstallationId", identity.installationId)
+                .put("senderKeyFingerprint", identity.keyFingerprintSha256Hex)
+                .put("senderCredentialSerial", ownCredentialSerial)
+                .put("recipientDeviceId", authorityId)
+                .put("authorityEpoch", identity.trustSnapshot.authorityEpoch)
+                .put("sequenceNumber", sequence)
+                .put("nonce", UUID.randomUUID().toString().replace("-", ""))
+                .put("idempotencyKey", idempotencyKey)
+                .put("requestSha256", requestSha256)
+                .put("expiresAtEpochSeconds", Math.addExact(trustedNow, MAX_MESSAGE_VALIDITY_SECONDS))
+                .put("payloadJson", payloadJson)
+            writeFrame(socket, frame.toString())
+            val ack = JSONObject(readFrame(socket))
+            if (ack.optString("messageId") != messageId ||
+                ack.optString("idempotencyKey") != idempotencyKey ||
+                ack.optString("requestSha256") != requestSha256
+            ) throw SecurityException("Stock reservation ACK does not match the exact request.")
+            response = ack
+        }
+        return response
+    }
+
+    private suspend fun flushPendingStockReservationCommands() = stockReservationMutex.withLock {
+        if (!started) return@withLock
+        val identity = currentIdentity ?: return@withLock
+        val authorityId = identity.trustSnapshot.authorityDeviceId ?: return@withLock
+        if (identity.role != "POS_REPLICA" || !identity.canSubmitStockCommands || !isFreshForCommand(identity)) {
+            return@withLock
+        }
+        val nowMillis = System.currentTimeMillis()
+        val batch = stockReservationRepository.dueClientCommands(nowMillis)
+        for (row in batch) {
+            if (!started) return@withLock
+            val trustedNow = trustedServerNow(identity)
+            if (row.expiresAtEpochSeconds <= trustedNow) {
+                if (row.state == StockReservationRepository.CLIENT_COMMIT_PENDING) {
+                    stockReservationRepository.markClientCommandExpired(row.reservationId)
+                } else {
+                    stockReservationRepository.completeClientCommand(row.reservationId)
+                }
+                continue
+            }
+            val commandType = if (row.state == StockReservationRepository.CLIENT_COMMIT_PENDING) {
+                StockCommandType.COMMIT_STOCK
+            } else {
+                StockCommandType.CANCEL_RESERVATION
+            }
+            val payload = JSONObject()
+                .put("reservationId", row.reservationId)
+                .put("reservationToken", row.reservationToken)
+                .put("cartFingerprint", row.cartFingerprint)
+                .toString()
+            try {
+                var ack: JSONObject? = null
+                for (service in resolvedPeers.values.toList()) {
+                    ack = exchangeStockReservationCommand(service, identity, authorityId, commandType, payload)
+                    if (ack != null) break
+                }
+                val response = ack ?: throw IOException("TRUSTED_AUTHORITY_NOT_DISCOVERED")
+                if (!response.optBoolean("ok", false)) {
+                    throw SecurityException(response.optString("resultCode", "STOCK_RESERVATION_COMMAND_REJECTED"))
+                }
+                val code = response.optString("resultCode")
+                if (commandType == StockCommandType.COMMIT_STOCK) {
+                    when (code) {
+                        "STOCK_RESERVATION_COMMITTED", "STOCK_RESERVATION_ALREADY_COMMITTED" ->
+                            stockReservationRepository.completeClientCommand(row.reservationId)
+                        "STOCK_RESERVATION_EXPIRED", "STOCK_RESERVATION_NOT_FOUND",
+                        "STOCK_RESERVATION_INVALIDATED" ->
+                            stockReservationRepository.markClientCommandExpired(row.reservationId)
+                        else -> throw SecurityException("STOCK_RESERVATION_COMMIT_UNCONFIRMED")
+                    }
+                } else {
+                    when (code) {
+                        "STOCK_RESERVATION_CANCELLED", "STOCK_RESERVATION_ALREADY_CANCELLED",
+                        "STOCK_RESERVATION_EXPIRED", "STOCK_RESERVATION_NOT_FOUND" ->
+                            stockReservationRepository.completeClientCommand(row.reservationId)
+                        "STOCK_RESERVATION_ALREADY_COMMITTED" ->
+                            stockReservationRepository.markClientCommandExpired(row.reservationId)
+                        else -> throw SecurityException("STOCK_RESERVATION_CANCEL_UNCONFIRMED")
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Stock reservation saga completion remains durable for retry.", error)
+                stockReservationRepository.scheduleClientRetry(
+                    row,
+                    System.currentTimeMillis(),
+                    safeFailureCode(error)
+                )
+            }
+        }
+    }
+
     private suspend fun flushInventoryOutbox() = outboxMutex.withLock {
         if (!started) return@withLock
         val identity = currentIdentity ?: return@withLock
@@ -1347,6 +1757,7 @@ class LocalRevocationLanCoordinator(
         private const val CONNECT_TIMEOUT_MS = 3_000
         private const val READ_TIMEOUT_MS = 4_000
         private const val MAX_FRAME_BYTES = 64 * 1024
+        private const val MAX_STOCK_RESERVATION_PAYLOAD_BYTES = 8 * 1024
         private const val MAX_MESSAGE_VALIDITY_SECONDS = 120L
         private const val POLL_INTERVAL_MILLIS = 60_000L
         private const val OUTBOX_POLL_INTERVAL_MILLIS = 5_000L
