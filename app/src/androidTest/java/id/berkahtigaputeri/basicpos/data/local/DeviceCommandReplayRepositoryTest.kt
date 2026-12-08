@@ -847,6 +847,7 @@ class DeviceCommandReplayRepositoryTest {
 
     private fun openDatabase(context: Context, name: String): BerkahPosDatabase =
         Room.databaseBuilder(context, BerkahPosDatabase::class.java, name)
+            .addCallback(BerkahPosDatabase.INVENTORY_LEDGER_IMMUTABILITY_CALLBACK)
             .addMigrations(
                 BerkahPosDatabase.MIGRATION_1_2,
                 BerkahPosDatabase.MIGRATION_2_3,
