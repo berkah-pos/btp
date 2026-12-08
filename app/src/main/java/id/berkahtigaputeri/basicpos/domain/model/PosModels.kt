@@ -104,7 +104,8 @@ data class SaleReceipt(
     val discountRupiah: Long,
     val taxRupiah: Long,
     val items: List<SaleItem>,
-    val storeProfileSnapshot: StoreProfile? = null
+    val storeProfileSnapshot: StoreProfile? = null,
+    val stockSyncWarning: String? = null
 )
 
 data class DashboardSummary(
