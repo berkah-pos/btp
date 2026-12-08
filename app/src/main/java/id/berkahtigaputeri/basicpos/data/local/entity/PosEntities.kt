@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import java.util.UUID
 
 @Entity(tableName = "store_profile")
 data class StoreProfileEntity(
@@ -17,11 +18,19 @@ data class StoreProfileEntity(
     val updatedAtEpochMillis: Long
 )
 
-@Entity(tableName = "categories", indices = [Index(value = ["name"], unique = true)])
+@Entity(
+    tableName = "categories",
+    indices = [
+        Index(value = ["name"], unique = true),
+        Index(value = ["syncId"], unique = true)
+    ]
+)
 data class CategoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
-    val createdAtEpochMillis: Long
+    val createdAtEpochMillis: Long,
+    @ColumnInfo(defaultValue = "''")
+    val syncId: String = UUID.randomUUID().toString()
 )
 
 @Entity(
@@ -37,7 +46,8 @@ data class CategoryEntity(
     indices = [
         Index(value = ["categoryId"]),
         Index(value = ["sku"], unique = true),
-        Index(value = ["barcode"], unique = true)
+        Index(value = ["barcode"], unique = true),
+        Index(value = ["syncId"], unique = true)
     ]
 )
 data class ProductEntity(
@@ -50,7 +60,10 @@ data class ProductEntity(
     val categoryId: Long? = null,
     val updatedAtEpochMillis: Long,
     /** Exact carrying value of current inventory; null means legacy stock is not yet valued. */
-    val inventoryValueRupiah: Long? = null
+    val inventoryValueRupiah: Long? = null,
+    /** Stable cross-terminal identity; never use the local Room row ID on the wire. */
+    @ColumnInfo(defaultValue = "''")
+    val syncId: String = UUID.randomUUID().toString()
 )
 
 @Entity(
