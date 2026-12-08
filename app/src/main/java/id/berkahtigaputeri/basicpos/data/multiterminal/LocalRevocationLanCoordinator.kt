@@ -743,6 +743,15 @@ class LocalRevocationLanCoordinator(
                     .put("error", "INVENTORY_LEDGER_GAP_SNAPSHOT_REQUIRED")
             }
             throw error
+        } catch (error: IllegalArgumentException) {
+            if (error.message == "REPLICA_CURSOR_AHEAD_OF_AUTHORITY") {
+                return JSONObject()
+                    .put("ok", false)
+                    .put("type", "INVENTORY_LEDGER_CATCH_UP_UNAVAILABLE")
+                    .put("messageId", frame.getString("messageId"))
+                    .put("error", "INVENTORY_LEDGER_GAP_SNAPSHOT_REQUIRED")
+            }
+            throw error
         }
         val payloadBytes = page.payloadJson.toByteArray(Charsets.UTF_8)
         require(payloadBytes.size <= InventoryAuthoritySyncRepository.MAX_CATCH_UP_PAGE_BYTES)
@@ -996,6 +1005,10 @@ class LocalRevocationLanCoordinator(
                     expectedAuthorityEpoch = identity.trustSnapshot.authorityEpoch,
                     nowEpochMillis = System.currentTimeMillis()
                 )
+                if (result.decision == InventoryCatchUpDecision.GAP) {
+                    snapshotRequired = true
+                    return@withTrustedAuthoritySocket
+                }
                 if (result.decision !in setOf(
                         InventoryCatchUpDecision.APPLIED,
                         InventoryCatchUpDecision.NO_CHANGES
