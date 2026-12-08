@@ -36,6 +36,8 @@ internal object PosBackupValidator {
 
         uniqueIds(categories.map { it.id }, "kategori")
         uniqueIds(products.map { it.id }, "produk")
+        uniqueOpaqueIds(categories.map { it.syncId }, "identitas sinkronisasi kategori")
+        uniqueOpaqueIds(products.map { it.syncId }, "identitas sinkronisasi produk")
         uniqueIds(transactions.map { it.id }, "transaksi")
         uniqueIds(items.map { it.id }, "item transaksi")
         uniqueIds(purchases.map { it.id }, "pembelian")
@@ -45,7 +47,10 @@ internal object PosBackupValidator {
         uniqueIds(returns.map { it.id }, "retur")
         uniqueIds(returnItems.map { it.id }, "item retur")
 
-        require(categories.all { it.name.isNotBlank() && it.createdAtEpochMillis >= 0 } &&
+        require(categories.all {
+            it.name.isNotBlank() && it.createdAtEpochMillis >= 0L &&
+                it.syncId.length in 8..128
+        } &&
             categories.map { it.name.trim() }.toSet().size == categories.size
         ) { "Nama kategori kosong atau ganda." }
 
@@ -54,6 +59,7 @@ internal object PosBackupValidator {
             it.name.isNotBlank() && it.priceRupiah >= 0L && it.stockQuantity >= 0L &&
                 (it.inventoryValueRupiah == null || it.inventoryValueRupiah >= 0L) &&
                 it.updatedAtEpochMillis >= 0L &&
+                it.syncId.length in 8..128 &&
                 (it.categoryId == null || it.categoryId in categoryIds) &&
                 (it.sku == null || it.sku.isNotBlank()) &&
                 (it.barcode == null || it.barcode.isNotBlank())
@@ -252,5 +258,11 @@ internal object PosBackupValidator {
         require(ids.all { it > 0L } && ids.toSet().size == ids.size) {
             "ID $label tidak valid atau ganda."
         }
+    }
+
+    private fun uniqueOpaqueIds(ids: List<String>, label: String) {
+        require(ids.all { it.length in 8..128 && it.none(Char::isWhitespace) } &&
+            ids.toSet().size == ids.size
+        ) { "ID $label tidak valid atau ganda." }
     }
 }
