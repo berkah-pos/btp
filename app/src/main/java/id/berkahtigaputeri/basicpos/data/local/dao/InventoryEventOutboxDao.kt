@@ -13,21 +13,21 @@ interface InventoryEventOutboxDao {
 
     @Query(
         """
-        SELECT current.* FROM inventory_event_outbox AS current
-        WHERE current.state != 'ACKNOWLEDGED'
-          AND current.nextAttemptAtEpochMillis <= :nowEpochMillis
-          AND (current.leaseExpiresAtEpochMillis IS NULL
-               OR current.leaseExpiresAtEpochMillis <= :nowEpochMillis)
+        SELECT candidate.* FROM inventory_event_outbox AS candidate
+        WHERE candidate.state != 'ACKNOWLEDGED'
+          AND candidate.nextAttemptAtEpochMillis <= :nowEpochMillis
+          AND (candidate.leaseExpiresAtEpochMillis IS NULL
+               OR candidate.leaseExpiresAtEpochMillis <= :nowEpochMillis)
           AND NOT EXISTS (
               SELECT 1 FROM inventory_event_outbox AS earlier
-              WHERE earlier.merchantId = current.merchantId
-                AND earlier.storeId = current.storeId
-                AND earlier.recipientDeviceId = current.recipientDeviceId
-                AND earlier.authorityEpoch = current.authorityEpoch
-                AND earlier.sequenceNumber < current.sequenceNumber
+              WHERE earlier.merchantId = candidate.merchantId
+                AND earlier.storeId = candidate.storeId
+                AND earlier.recipientDeviceId = candidate.recipientDeviceId
+                AND earlier.authorityEpoch = candidate.authorityEpoch
+                AND earlier.sequenceNumber < candidate.sequenceNumber
                 AND earlier.state != 'ACKNOWLEDGED'
           )
-        ORDER BY current.sequenceNumber ASC, current.createdAtEpochMillis ASC
+        ORDER BY candidate.sequenceNumber ASC, candidate.createdAtEpochMillis ASC
         LIMIT :limit
         """
     )
