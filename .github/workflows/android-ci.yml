@@ -1977,7 +1977,7 @@ jobs:
           from pathlib import Path
           schema = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
           database = schema.get("database", {})
-          if database.get("version") != 10:
+          if database.get("version") != 11:
               raise SystemExit("KSP artifact is not Room schema version 11")
           if not re.fullmatch(r"[0-9a-f]{32}", database.get("identityHash", "")):
               raise SystemExit("Room v11 schema has no authentic KSP identity hash")
