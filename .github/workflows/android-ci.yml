@@ -1864,3 +1864,264 @@ jobs:
             echo "Dispatched Android CI, Room instrumentation and CI Admission against the authentic Room v10 schema head."
           fi
 
+
+  commit-room-v11-schema:
+    name: Commit authentic Room v11 schema for authority sequence and catch-up
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/ocde-prompt-19-stock-reservation-saga' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == 'feat/ocde-prompt-18-authority-sequence-idempotency' && github.event.pull_request.base.repo.full_name == github.repository }}
+    needs: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - name: Checkout exact PR head for schema commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Commit authentic Room v11 schema from verified KSP artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_BRANCH: ${{ github.head_ref }}
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/current-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/current-artifacts.json"
+
+          python3 - "$RUNNER_TEMP/current-run.json" "$RUNNER_TEMP/current-artifacts.json" > "$RUNNER_TEMP/room-v11-artifact.tsv" <<'PY'
+          import json, os, re, sys
+          run = json.loads(open(sys.argv[1], encoding="utf-8").read())
+          artifacts = json.loads(open(sys.argv[2], encoding="utf-8").read()).get("artifacts", [])
+          if run.get("id") != int(os.environ["GITHUB_RUN_ID"]):
+              raise SystemExit("Current workflow run ID mismatch")
+          if run.get("workflow_id") != 432452966 or run.get("event") != "pull_request":
+              raise SystemExit("Unexpected workflow/event for Room v11 schema export")
+          if run.get("head_branch") != os.environ["TARGET_BRANCH"]:
+              raise SystemExit("Room v11 workflow branch mismatch")
+          if run.get("head_sha") != os.environ["EXPECTED_HEAD_SHA"]:
+              raise SystemExit("Room v11 artifact is not from the exact PR source head")
+          if run.get("repository", {}).get("full_name") != os.environ["GITHUB_REPOSITORY"]:
+              raise SystemExit("Workflow repository mismatch")
+          pull_requests = run.get("pull_requests", [])
+          if len(pull_requests) != 1:
+              raise SystemExit("Expected exactly one pull request associated with the schema run")
+          pull_request = pull_requests[0]
+          source = pull_request.get("head", {})
+          base = pull_request.get("base", {})
+          if source.get("sha") != os.environ["EXPECTED_HEAD_SHA"] or source.get("ref") != os.environ["TARGET_BRANCH"]:
+              raise SystemExit("Room v11 artifact does not belong to the exact PR source head")
+          if base.get("ref") != "feat/ocde-prompt-18-authority-sequence-idempotency":
+              raise SystemExit("Room v11 PR base branch mismatch")
+          name = f"berkah-pos-debug-{run['run_number']}"
+          matches = [a for a in artifacts if a.get("name") == name]
+          if len(matches) != 1:
+              raise SystemExit(f"Expected exactly one artifact named {name}")
+          artifact = matches[0]
+          digest = artifact.get("digest", "")
+          if artifact.get("expired") is not False or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+              raise SystemExit("Debug artifact is expired or has no SHA-256 digest")
+          provenance = artifact.get("workflow_run", {})
+          if provenance.get("id") != int(os.environ["GITHUB_RUN_ID"]) or provenance.get("head_sha") != run.get("head_sha"):
+              raise SystemExit("Debug artifact provenance mismatch")
+          print(f"{artifact['id']}\t{digest}")
+          PY
+
+          ARTIFACT_ID="$(cut -f1 "$RUNNER_TEMP/room-v11-artifact.tsv")"
+          ARTIFACT_DIGEST="$(cut -f2 "$RUNNER_TEMP/room-v11-artifact.tsv")"
+          test -n "$ARTIFACT_ID" && test -n "$ARTIFACT_DIGEST"
+
+          HEADERS="$RUNNER_TEMP/room-v11-artifact.headers"
+          ARCHIVE="$RUNNER_TEMP/room-v11-artifact.zip"
+          curl --fail --silent --show-error --dump-header "$HEADERS" --output /dev/null \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip"
+          STATUS="$(awk '$1 ~ /^HTTP\// { code=$2 } END { print code }' "$HEADERS")"
+          test "$STATUS" = "302"
+          LOCATION="$(grep -i '^location:' "$HEADERS" | tail -n 1 | sed -E 's/^[^:]*:[[:space:]]*//; s/\r$//')"
+          case "$LOCATION" in https://*) ;; *) echo "Artifact redirect was not HTTPS."; exit 1 ;; esac
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$LOCATION" --output "$ARCHIVE"
+          printf '%s  %s\n' "${ARTIFACT_DIGEST#sha256:}" "$ARCHIVE" | sha256sum --check
+
+          SCHEMA="$RUNNER_TEMP/room-v11-schema/11.json"
+          python3 - "$ARCHIVE" "$SCHEMA" <<'PY'
+          import sys
+          import zipfile
+          from pathlib import Path
+          archive_path = Path(sys.argv[1])
+          output_path = Path(sys.argv[2])
+          expected = "app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/11.json"
+          with zipfile.ZipFile(archive_path) as archive:
+              matches = [entry for entry in archive.infolist() if entry.filename == expected]
+              if len(matches) != 1:
+                  raise SystemExit("Expected exactly one authentic Room v11 KSP schema file in artifact")
+              entry = matches[0]
+              if entry.file_size <= 0 or entry.file_size > 1_048_576:
+                  raise SystemExit("Room v11 schema JSON is empty or exceeds the 1 MiB limit")
+              if entry.is_dir() or (entry.external_attr >> 16) & 0o170000 == 0o120000:
+                  raise SystemExit("Room v11 schema artifact entry must be a regular file")
+              payload = archive.read(entry)
+              if len(payload) != entry.file_size:
+                  raise SystemExit("Room v11 schema extracted size mismatch")
+          output_path.parent.mkdir(parents=True, exist_ok=True)
+          output_path.write_bytes(payload)
+          PY
+          test -s "$SCHEMA"
+
+          python3 - "$SCHEMA" <<'PY'
+          import json, re, sys
+          from pathlib import Path
+          schema = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          database = schema.get("database", {})
+          if database.get("version") != 10:
+              raise SystemExit("KSP artifact is not Room schema version 11")
+          if not re.fullmatch(r"[0-9a-f]{32}", database.get("identityHash", "")):
+              raise SystemExit("Room v11 schema has no authentic KSP identity hash")
+          entities = database.get("entities", [])
+          by_table = {entity.get("tableName"): entity for entity in entities}
+          expected_tables = {
+              "store_profile", "categories", "products", "sales_transactions", "transaction_items",
+              "inventory_purchases", "inventory_purchase_items", "operating_expenses",
+              "inventory_adjustments", "sales_returns", "sales_return_items",
+              "device_trust_snapshots", "device_command_sequences", "device_command_inbox",
+              "inventory_ledger_events", "inventory_event_outbox", "inventory_authority_sequences",
+              "inventory_authority_events", "inventory_replica_sync_states",
+              "stock_reservations", "stock_reservation_items", "stock_reservation_commands",
+          }
+          if set(by_table) != expected_tables or len(entities) != len(expected_tables):
+              raise SystemExit(f"Unexpected Room v11 table inventory: {sorted(by_table)}")
+          def fields(table):
+              return {field.get("columnName"): field for field in by_table[table].get("fields", [])}
+          required_fields = {
+              "inventory_ledger_events": {"requestSha256", "resultCode", "resultPayload"},
+              "inventory_event_outbox": {"messageId", "sequenceNumber", "payloadJson", "state", "leaseExpiresAtEpochMillis"},
+              "device_command_inbox": {"requestPayload", "requestSha256", "idempotencyKey", "resultCode", "resultPayload"},
+              "inventory_authority_sequences": {"merchantId", "storeId", "authorityEpoch", "authorityDeviceId", "lastSequence"},
+              "inventory_authority_events": {
+                  "eventId", "merchantId", "storeId", "productSyncId", "originatingDeviceId",
+                  "authorityDeviceId", "authorityEpoch", "authoritySequence", "idempotencyKey",
+                  "requestSha256", "resultCode", "resultPayload",
+              },
+              "inventory_replica_sync_states": {
+                  "merchantId", "storeId", "authorityDeviceId", "authorityEpoch",
+                  "lastAppliedAuthoritySequence", "lastSnapshotSha256", "lastSnapshotPayload",
+              },
+              "stock_reservations": {
+                  "reservationId", "merchantId", "storeId", "authorityDeviceId", "authorityEpoch",
+                  "senderDeviceId", "senderInstallationId", "idempotencyKey", "cartFingerprint",
+                  "reservationToken", "reservationTokenSha256", "state", "expiresAtEpochSeconds",
+                  "createdAtEpochMillis", "updatedAtEpochMillis",
+              },
+              "stock_reservation_items": {"reservationId", "productSyncId", "quantity"},
+              "stock_reservation_commands": {
+                  "reservationId", "merchantId", "storeId", "authorityDeviceId", "authorityEpoch",
+                  "cartFingerprint", "reservationToken", "expiresAtEpochSeconds", "state",
+                  "attemptCount", "nextAttemptAtEpochMillis", "lastFailureCode", "createdAtEpochMillis",
+              },
+          }
+          for table, columns in required_fields.items():
+              missing = columns - set(fields(table))
+              if missing:
+                  raise SystemExit(f"Room v11 {table} is missing fields: {sorted(missing)}")
+          indices = {
+              table: {index.get("name"): index for index in entity.get("indices", [])}
+              for table, entity in by_table.items()
+          }
+          required_unique = {
+              "inventory_ledger_events": {
+                  "index_inventory_ledger_events_idempotencyKey",
+                  "index_inventory_ledger_events_merchantId_storeId_authorityEpoch_authoritySequence",
+              },
+              "inventory_authority_events": {
+                  "index_inventory_authority_events_merchantId_storeId_authorityEpoch_authoritySequence",
+                  "index_inventory_authority_events_merchantId_storeId_originatingDeviceId_idempotencyKey",
+              },
+              "stock_reservations": {
+                  "index_stock_reservations_merchantId_storeId_senderDeviceId_idempotencyKey",
+              },
+          }
+          for table, names in required_unique.items():
+              for name in names:
+                  if name not in indices[table] or indices[table][name].get("unique") is not True:
+                      raise SystemExit(f"Room v11 unique index missing or invalid: {table}.{name}")
+          required_indices = {
+              "stock_reservations": {
+                  "index_stock_reservations_merchantId_storeId_authorityEpoch_state_expiresAtEpochSeconds",
+              },
+              "stock_reservation_items": {
+                  "index_stock_reservation_items_reservationId",
+                  "index_stock_reservation_items_productSyncId_reservationId",
+              },
+              "stock_reservation_commands": {
+                  "index_stock_reservation_commands_state_nextAttemptAtEpochMillis",
+                  "index_stock_reservation_commands_merchantId_storeId_authorityDeviceId_authorityEpoch",
+              },
+          }
+          for table, names in required_indices.items():
+              missing = names - set(indices[table])
+              if missing:
+                  raise SystemExit(f"Room v11 reservation index missing: {table}.{sorted(missing)}")
+          print(f"Verified authentic KSP Room v11 schema {database['identityHash']} with {len(entities)} entities and reservation indexes.")
+          PY
+
+          git fetch origin "+refs/heads/$TARGET_BRANCH:refs/remotes/origin/$TARGET_BRANCH"
+          CURRENT_BRANCH_SHA="$(git rev-parse "refs/remotes/origin/$TARGET_BRANCH")"
+          if [[ "$CURRENT_BRANCH_SHA" != "$EXPECTED_HEAD_SHA" ]]; then
+            echo "PR branch advanced while Room v11 schema was generated; refusing a stale commit."
+            exit 1
+          fi
+          git reset --hard "$CURRENT_BRANCH_SHA"
+          install -D "$SCHEMA" app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/11.json
+
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("app/schemas/README.md")
+          content = path.read_text(encoding="utf-8")
+          pending = next((line for line in content.splitlines() if line.startswith("- Version 11:")), None)
+          if pending is None:
+              raise SystemExit("Room schema README is missing the Prompt 19 version 11 pending line.")
+          tick = chr(96)
+          line = "- Version 11: " + tick + "id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/11.json" + tick + " — authentic KSP export from the Prompt 19 reservation CI artifact; verified by artifact provenance, SHA-256, Room version, entity inventory, reservation fields and indexes."
+          content = content.replace(pending, line)
+          migration = "- Adds short-lived LAN stock reservations and a durable replica COMMIT/CANCEL queue. Reservation records are authority-local; the replica persists only the opaque short-lived completion token and retry state in its own Room database."
+          anchor = "- Adds bounded same-Wi-Fi catch-up pages containing authority epoch, after-sequence, high-water sequence, immutable event hashes and a SHA-256 checksum."
+          if migration not in content and anchor in content:
+              content = content.replace(anchor, anchor + "\n" + migration)
+          path.write_text(content, encoding="utf-8")
+          PY
+
+          git add -- \
+            app/schemas/README.md \
+            app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/11.json
+          git diff --cached --check
+          STAGED_PATHS="$(git diff --cached --name-only | sort)"
+          EXPECTED_PATHS="$(printf '%s\n' \
+            app/schemas/README.md \
+            app/schemas/id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/11.json | sort)"
+          if [[ "$STAGED_PATHS" != "$EXPECTED_PATHS" ]]; then
+            echo "Refusing unexpected paths in Room v11 schema commit:"
+            printf '%s\n' "$STAGED_PATHS"
+            exit 1
+          fi
+          if git diff --cached --quiet; then
+            echo "Authentic Room v11 KSP schema and README already match the verified artifact."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "build: commit authentic Room v11 KSP schema baseline"
+            git push origin "HEAD:$TARGET_BRANCH"
+            gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/android-ci.yml/dispatches" \
+              -f "ref=$TARGET_BRANCH" \
+              -f "inputs[build_release]=false" \
+              -f "inputs[commit_dependency_baseline]=false"
+            gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/room-migration-tests.yml/dispatches" \
+              -f "ref=$TARGET_BRANCH"
+            gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/ci-admission-check.yml/dispatches" \
+              -f "ref=$TARGET_BRANCH"
+            echo "Dispatched Android CI, Room instrumentation and CI Admission against the authentic Room v11 schema head."
+          fi
+
