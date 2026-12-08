@@ -16,7 +16,8 @@ data class Product(
     /** Authority stock is a read-only LAN projection and never replaces local stock/cost values. */
     val authorityStockQuantity: Long? = null,
     val authorityStockSequence: Long? = null,
-    val authorityStockAtEpochMillis: Long? = null
+    val authorityStockAtEpochMillis: Long? = null,
+    val authorityCatalogTombstoned: Boolean = false
 ) {
     /** Nullable current unit HPP derived from exact carrying value; null remains unknown. */
     val currentUnitCostRupiah: Long?

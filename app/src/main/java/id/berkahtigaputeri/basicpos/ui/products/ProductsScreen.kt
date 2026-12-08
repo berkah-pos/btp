@@ -296,6 +296,13 @@ private fun ProductCard(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
+            if (product.authorityCatalogTombstoned) {
+                Text(
+                    text = "Produk telah dihapus oleh Inventory Authority.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             product.barcode?.let { value ->
                 Text(
                     text = "Barcode: $value",

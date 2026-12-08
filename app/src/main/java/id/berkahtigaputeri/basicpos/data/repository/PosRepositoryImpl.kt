@@ -117,9 +117,10 @@ class PosRepositoryImpl(
                     rows.map { row ->
                         val projection = bySyncId[row.syncId]
                         toDomain(row).copy(
-                            authorityStockQuantity = projection?.stockQuantity,
+                            authorityStockQuantity = projection?.takeUnless { it.isTombstoned }?.stockQuantity,
                             authorityStockSequence = projection?.lastAuthoritySequence,
-                            authorityStockAtEpochMillis = projection?.authorityRecordedAtEpochMillis
+                            authorityStockAtEpochMillis = projection?.authorityRecordedAtEpochMillis,
+                            authorityCatalogTombstoned = projection?.isTombstoned == true
                         )
                     }
                 }
