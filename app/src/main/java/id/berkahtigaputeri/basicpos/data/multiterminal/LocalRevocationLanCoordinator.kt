@@ -1510,7 +1510,10 @@ class LocalRevocationLanCoordinator(
                 row.senderInstallationId != identity.installationId
             ) {
                 if (row.state == StockReservationRepository.CLIENT_COMMIT_PENDING) {
-                    stockReservationRepository.markClientCommandExpired(row.reservationId)
+                    stockReservationRepository.markClientCommandExpired(
+                        row.reservationId,
+                        "AUTHORITY_SCOPE_CHANGED"
+                    )
                 } else {
                     stockReservationRepository.completeClientCommand(row.reservationId)
                 }
