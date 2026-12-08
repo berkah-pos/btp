@@ -79,7 +79,7 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         val sequence = syncDao.getAuthoritySequence(
             merchantId, storeId, authorityDeviceId, authorityEpoch
         ) ?: throw IllegalStateException("AUTHORITY_SEQUENCE_CHECKPOINT_MISSING")
-        val resultPayload = "$${request.eventId}:$$sequence:$${request.resultingStockQuantity}"
+        val resultPayload = "${request.eventId}:${sequence}:${request.resultingStockQuantity}"
         val committed = request.copy(
             authoritySequence = sequence,
             requestSha256 = requestHash,
@@ -291,10 +291,7 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         left: InventoryAuthorityEventEntity,
         right: InventoryAuthorityEventEntity
     ): Boolean =
-        left.eventId == right.eventId &&
-            left.requestSha256 == right.requestSha256 &&
-            left.authoritySequence == right.authoritySequence &&
-            left.idempotencyKey == right.idempotencyKey
+        left == right
 
     private fun sha256Hex(value: String): String =
         MessageDigest.getInstance("SHA-256")

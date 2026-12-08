@@ -533,6 +533,15 @@ class DeviceEnrollmentManager(
         clearTrustSnapshot()
     }
 
+    /** Sign a bounded inventory checkpoint using the enrolled authority's Android Keystore key. */
+    fun signLocalAuthorityPayload(identity: LocalTransportIdentity, payload: ByteArray): ByteArray {
+        require(identity.role == "INVENTORY_AUTHORITY")
+        require(identity.deviceId == identity.trustSnapshot.authorityDeviceId)
+        require(identity.canRelayTrustSnapshots)
+        require(payload.isNotEmpty() && payload.size <= 60 * 1024)
+        return keyStore.sign(identity.keyAlias, payload)
+    }
+
     suspend fun localTransportIdentity(): LocalTransportIdentity? = withContext(Dispatchers.IO) {
         if (!restoreDurableTrustSnapshot()) return@withContext null
         if (preferences.getString(KEY_STATUS, "") != "APPROVED") return@withContext null

@@ -10,6 +10,7 @@ import id.berkahtigaputeri.basicpos.data.multiterminal.DeviceCommandReplayReposi
 import id.berkahtigaputeri.basicpos.data.multiterminal.DeviceEnrollmentManager
 import id.berkahtigaputeri.basicpos.data.multiterminal.LocalRevocationLanCoordinator
 import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryOutboxRepository
+import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryAuthoritySyncRepository
 import id.berkahtigaputeri.basicpos.data.preferences.AppearancePreferencesRepository
 import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
@@ -41,6 +42,9 @@ open class BerkahPosApplication : Application() {
     lateinit var inventoryOutboxRepository: InventoryOutboxRepository
         private set
 
+    lateinit var inventoryAuthoritySyncRepository: InventoryAuthoritySyncRepository
+        private set
+
     override fun onCreate() {
         super.onCreate()
         appearancePreferences = AppearancePreferencesRepository(applicationContext)
@@ -60,6 +64,7 @@ open class BerkahPosApplication : Application() {
                 BerkahPosDatabase.MIGRATION_6_7,
                 BerkahPosDatabase.MIGRATION_7_8,
                 BerkahPosDatabase.MIGRATION_8_9,
+                BerkahPosDatabase.MIGRATION_9_10,
             )
             .build()
 
@@ -69,11 +74,13 @@ open class BerkahPosApplication : Application() {
             replayRepository = deviceCommandReplayRepository
         )
         inventoryOutboxRepository = InventoryOutboxRepository(database)
+        inventoryAuthoritySyncRepository = InventoryAuthoritySyncRepository(database)
         localRevocationLanCoordinator = LocalRevocationLanCoordinator(
             context = applicationContext,
             enrollmentManager = deviceEnrollmentManager,
             replayRepository = deviceCommandReplayRepository,
-            inventoryOutboxRepository = inventoryOutboxRepository
+            inventoryOutboxRepository = inventoryOutboxRepository,
+            inventoryAuthoritySyncRepository = inventoryAuthoritySyncRepository
         )
 
         // The demo database has a distinct filename, independent Room instance, preferences,
@@ -93,6 +100,7 @@ open class BerkahPosApplication : Application() {
                 BerkahPosDatabase.MIGRATION_6_7,
                 BerkahPosDatabase.MIGRATION_7_8,
                 BerkahPosDatabase.MIGRATION_8_9,
+                BerkahPosDatabase.MIGRATION_9_10,
             )
             .build()
 

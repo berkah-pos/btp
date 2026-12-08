@@ -1248,6 +1248,8 @@ class PosRepositoryImpl(
      * The authority's monotonic sequence is allocated from the existing ledger in
      * that same transaction, so a failed balance write cannot consume a sequence.
      */
+    private val inventoryAuthoritySyncRepository = InventoryAuthoritySyncRepository(database)
+
     private suspend fun appendInventoryMovement(
         identity: LocalTransportIdentity?,
         product: ProductEntity,
@@ -1264,19 +1266,6 @@ class PosRepositoryImpl(
             identity.role == TerminalRole.INVENTORY_AUTHORITY.name &&
             identity.deviceId == authorityId &&
             authorityEpoch != null
-        val authoritySequence = if (isLocalAuthority) {
-            Math.addExact(
-                database.inventoryLedgerDao().lastAuthoritySequence(
-                    merchantId = identity!!.merchantId,
-                    storeId = identity.storeId,
-                    authorityDeviceId = identity.deviceId,
-                    authorityEpoch = authorityEpoch!!
-                ) ?: 0L,
-                1L
-            )
-        } else {
-            null
-        }
         val eventId = UUID.randomUUID().toString()
         val event = InventoryLedgerEventEntity(
             eventId = eventId,
@@ -1291,13 +1280,31 @@ class PosRepositoryImpl(
             originatingDeviceId = identity?.deviceId,
             authorityDeviceId = authorityId,
             authorityEpoch = authorityEpoch,
-            authoritySequence = authoritySequence,
+            authoritySequence = null,
             idempotencyKey = "inventory-event:$eventId",
             occurredAtEpochMillis = occurredAtEpochMillis,
             recordedAtEpochMillis = nowProvider()
         )
-        database.inventoryLedgerDao().append(event)
-        enqueueReplicaInventoryMovement(identity, event)
+        val persistedEvent = if (isLocalAuthority) {
+            val result = inventoryAuthoritySyncRepository.appendAuthorityEventWithinTransaction(event)
+            check(result.decision != AuthorityAppendDecision.IDEMPOTENCY_CONFLICT) {
+                "INVENTORY_EVENT_IDEMPOTENCY_CONFLICT"
+            }
+            result.event
+        } else {
+            val localEvent = event.copy(
+                requestSha256 = InventoryLedgerFingerprint.sha256(event),
+                resultCode = if (identity?.role == TerminalRole.POS_REPLICA.name) {
+                    "INVENTORY_EVENT_PENDING_AUTHORITY"
+                } else {
+                    "LOCAL_INVENTORY_EVENT_RECORDED"
+                },
+                resultPayload = eventId
+            )
+            database.inventoryLedgerDao().append(localEvent)
+            localEvent
+        }
+        enqueueReplicaInventoryMovement(identity, persistedEvent)
     }
 
     /**
