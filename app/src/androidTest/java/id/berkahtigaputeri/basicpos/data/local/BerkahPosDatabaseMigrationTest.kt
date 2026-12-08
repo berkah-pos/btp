@@ -71,6 +71,13 @@ class BerkahPosDatabaseMigrationTest {
                     indexNames(migrated, "inventory_replica_stock_projections")
             )
             assertTrue(
+                "Room v12 must replace the existing immutable-ledger insert trigger to allow only tombstone zero-delta events.",
+                scalarText(
+                    migrated,
+                    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'inventory_ledger_events_validate_insert'"
+                ).contains("PRODUCT_TOMBSTONE")
+            )
+            assertTrue(
                 "Room v11 client queue must pin the original sender device and installation.",
                 setOf("senderDeviceId", "senderInstallationId").all {
                     it in tableColumns(migrated, "stock_reservation_commands")

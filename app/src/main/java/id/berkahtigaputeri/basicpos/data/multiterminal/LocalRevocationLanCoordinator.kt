@@ -1273,7 +1273,10 @@ class LocalRevocationLanCoordinator(
         require(body.optString("skuSnapshot").length <= 128)
         require(body.getString("movementType") in StockMovementType.entries.map { it.name })
         require(body.getLong("quantityDelta") != 0L ||
-            body.getString("movementType") == StockMovementType.OPENING_BALANCE.name)
+            body.getString("movementType") in setOf(
+                StockMovementType.OPENING_BALANCE.name,
+                StockMovementType.PRODUCT_TOMBSTONE.name
+            ))
         require(body.getLong("occurredAtEpochMillis") > 0L)
 
         val envelope = DeviceCommandReplayEnvelope(
