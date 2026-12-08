@@ -33,6 +33,12 @@ data class SignedInventoryLedgerPage(
     val hasMore: Boolean
 )
 
+data class SignedInventoryStockSnapshot(
+    val payloadJson: String,
+    val payloadSha256: String,
+    val highWaterSequence: Long
+)
+
 /**
  * Authority sequence, canonical event append and immutable idempotency result share the caller's
  * Room transaction. Replica catch-up pages are persisted atomically with their epoch-scoped cursor.
@@ -114,6 +120,143 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         merchantId, storeId, authorityDeviceId, authorityEpoch
     )?.lastAppliedAuthoritySequence ?: 0L
 
+    suspend fun needsSignedSnapshot(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long
+    ): Boolean = syncDao.getReplicaSyncState(
+        merchantId, storeId, authorityDeviceId, authorityEpoch
+    )?.lastSnapshotPayload.isNullOrBlank()
+
+    /**
+     * Captures a signed-projection payload and its high-water sequence from one Room read
+     * transaction. Only cross-terminal catalog identity and stock quantities are included.
+     */
+    suspend fun createSignedStockSnapshot(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long
+    ): SignedInventoryStockSnapshot = database.withTransaction {
+        val owner = syncDao.authoritySequenceOwner(merchantId, storeId, authorityEpoch)
+        require(owner == null || owner == authorityDeviceId) {
+            "AUTHORITY_IDENTITY_CHANGED_WITHOUT_EPOCH_INCREMENT"
+        }
+        val highWater = syncDao.getAuthoritySequence(
+            merchantId, storeId, authorityDeviceId, authorityEpoch
+        ) ?: 0L
+        val ledgerHighWater = ledgerDao.lastAuthoritySequence(
+            merchantId, storeId, authorityEpoch
+        ) ?: 0L
+        require(highWater == ledgerHighWater) { "AUTHORITY_SEQUENCE_CHECKPOINT_MISMATCH" }
+        val products = database.posDao().getAllProductsForBackup()
+        require(products.size <= MAX_STOCK_SNAPSHOT_PRODUCTS) { "STOCK_SNAPSHOT_TOO_LARGE_USE_CATCH_UP" }
+        val productRows = JSONArray()
+        products.forEach { product ->
+            require(product.syncId.isNotBlank() && product.syncId.length <= 128)
+            require(product.name.isNotBlank() && product.name.length <= 256)
+            require(product.sku == null || product.sku.length <= 128)
+            require(product.stockQuantity >= 0L)
+            productRows.put(
+                JSONObject()
+                    .put("productSyncId", product.syncId)
+                    .put("productNameSnapshot", product.name)
+                    .put("skuSnapshot", product.sku ?: JSONObject.NULL)
+                    .put("stockQuantity", product.stockQuantity)
+            )
+        }
+        val body = JSONObject()
+            .put("schemaVersion", 1)
+            .put("snapshotType", "INVENTORY_STOCK_PROJECTION")
+            .put("merchantId", merchantId)
+            .put("storeId", storeId)
+            .put("authorityDeviceId", authorityDeviceId)
+            .put("authorityEpoch", authorityEpoch)
+            .put("highWaterSequence", highWater)
+            .put("productCount", products.size)
+            .put("products", productRows)
+        val payload = body.toString()
+        require(payload.toByteArray(Charsets.UTF_8).size in 1..MAX_STOCK_SNAPSHOT_BYTES) {
+            "STOCK_SNAPSHOT_TOO_LARGE_USE_CATCH_UP"
+        }
+        SignedInventoryStockSnapshot(payload, sha256Hex(payload), highWater)
+    }
+
+    /**
+     * Persists the signed stock projection as a cutover anchor without mutating the replica's
+     * products table. Prompt 20 consumes this staged snapshot to build the read-only projection.
+     */
+    suspend fun applySignedStockSnapshot(
+        payloadJson: String,
+        payloadSha256: String,
+        expectedMerchantId: String,
+        expectedStoreId: String,
+        expectedAuthorityDeviceId: String,
+        expectedAuthorityEpoch: Long,
+        nowEpochMillis: Long
+    ): InventoryCatchUpResult = database.withTransaction {
+        if (!sha256Hex(payloadJson).equals(payloadSha256, ignoreCase = true) ||
+            payloadJson.toByteArray(Charsets.UTF_8).size !in 1..MAX_STOCK_SNAPSHOT_BYTES
+        ) return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, 0L, false)
+        val body = runCatching { JSONObject(payloadJson) }.getOrNull()
+            ?: return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, 0L, false)
+        val merchantId = body.optString("merchantId")
+        val storeId = body.optString("storeId")
+        val authorityDeviceId = body.optString("authorityDeviceId")
+        val epoch = body.optLong("authorityEpoch", -1L)
+        val highWater = body.optLong("highWaterSequence", -1L)
+        if (body.optInt("schemaVersion") != 1 ||
+            body.optString("snapshotType") != "INVENTORY_STOCK_PROJECTION" ||
+            merchantId != expectedMerchantId || storeId != expectedStoreId ||
+            authorityDeviceId != expectedAuthorityDeviceId || epoch != expectedAuthorityEpoch ||
+            highWater < 0L
+        ) return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
+        val products = body.optJSONArray("products")
+            ?: return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
+        if (products.length() > MAX_STOCK_SNAPSHOT_PRODUCTS ||
+            body.optInt("productCount", -1) != products.length()
+        ) return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
+        for (index in 0 until products.length()) {
+            val product = runCatching { products.getJSONObject(index) }.getOrNull()
+                ?: return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
+            val syncId = product.optString("productSyncId")
+            val name = product.optString("productNameSnapshot")
+            val sku = if (product.isNull("skuSnapshot")) null else product.optString("skuSnapshot")
+            val quantity = product.optLong("stockQuantity", -1L)
+            if (syncId.isBlank() || syncId.length > 128 || name.isBlank() || name.length > 256 ||
+                (sku?.length ?: 0) > 128 || quantity < 0L
+            ) return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
+        }
+        val current = syncDao.getReplicaSyncState(
+            merchantId, storeId, authorityDeviceId, epoch
+        )
+        val currentSequence = current?.lastAppliedAuthoritySequence ?: 0L
+        if (highWater < currentSequence) {
+            return@withTransaction InventoryCatchUpResult(
+                InventoryCatchUpDecision.GAP, currentSequence, highWater, false
+            )
+        }
+        syncDao.putReplicaSyncState(
+            InventoryReplicaSyncStateEntity(
+                merchantId = merchantId,
+                storeId = storeId,
+                authorityDeviceId = authorityDeviceId,
+                authorityEpoch = epoch,
+                lastAppliedAuthoritySequence = highWater,
+                lastSnapshotSha256 = payloadSha256,
+                lastSnapshotPayload = payloadJson,
+                updatedAtEpochMillis = nowEpochMillis
+            )
+        )
+        InventoryCatchUpResult(
+            InventoryCatchUpDecision.APPLIED,
+            highWater,
+            highWater,
+            false
+        )
+    }
+
     /** A signed page carries the authority epoch, high-water sequence and SHA-256 checksum. */
     suspend fun createSignedPage(
         merchantId: String,
@@ -122,7 +265,7 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         authorityEpoch: Long,
         afterSequence: Long,
         requestedPageSize: Int
-    ): SignedInventoryLedgerPage {
+    ): SignedInventoryLedgerPage = database.withTransaction {
         require(requestedPageSize in 1..InventoryAuthoritySequencePolicy.MAX_CATCH_UP_PAGE_SIZE)
         require(afterSequence >= 0L)
         val checkpointOwner = syncDao.authoritySequenceOwner(merchantId, storeId, authorityEpoch)
@@ -165,7 +308,7 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             .put("events", JSONArray().apply { events.forEach { put(eventToJson(it)) } })
         val payload = body.toString()
         val hash = sha256Hex(payload)
-        return SignedInventoryLedgerPage(payload, hash, highWater, events.lastOrNull()?.authoritySequence?.let { it < highWater } ?: false)
+        SignedInventoryLedgerPage(payload, hash, highWater, events.lastOrNull()?.authoritySequence?.let { it < highWater } ?: false)
     }
 
     /**
@@ -195,9 +338,10 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         if (body.optInt("schemaVersion") != 1 || merchantId != expectedMerchantId ||
             storeId != expectedStoreId || authorityDeviceId != expectedAuthorityDeviceId
         ) return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
-        val cursor = syncDao.getReplicaSyncState(
+        val currentState = syncDao.getReplicaSyncState(
             merchantId, storeId, authorityDeviceId, expectedAuthorityEpoch
-        )?.lastAppliedAuthoritySequence ?: 0L
+        )
+        val cursor = currentState?.lastAppliedAuthoritySequence ?: 0L
         if (epoch != expectedAuthorityEpoch) {
             return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.WRONG_EPOCH, cursor, highWater, false)
         }
@@ -263,7 +407,14 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         val last = events.lastOrNull()?.authoritySequence ?: cursor
         syncDao.putReplicaSyncState(
             InventoryReplicaSyncStateEntity(
-                merchantId, storeId, authorityDeviceId, epoch, last, payloadSha256, nowEpochMillis
+                merchantId = merchantId,
+                storeId = storeId,
+                authorityDeviceId = authorityDeviceId,
+                authorityEpoch = epoch,
+                lastAppliedAuthoritySequence = last,
+                lastSnapshotSha256 = currentState?.lastSnapshotSha256.orEmpty(),
+                lastSnapshotPayload = currentState?.lastSnapshotPayload.orEmpty(),
+                updatedAtEpochMillis = nowEpochMillis
             )
         )
         InventoryCatchUpResult(
@@ -334,4 +485,9 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    companion object {
+        const val MAX_STOCK_SNAPSHOT_PRODUCTS = 500
+        const val MAX_STOCK_SNAPSHOT_BYTES = 48 * 1024
+    }
 }
