@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.util.UUID
 
 class PosBackupService(
     private val database: BerkahPosDatabase,
@@ -231,7 +232,8 @@ class PosBackupService(
         .put("updatedAtEpochMillis", updatedAtEpochMillis)
 
     private fun CategoryEntity.toJson() = JSONObject()
-        .put("id", id).put("name", name).put("createdAtEpochMillis", createdAtEpochMillis)
+        .put("id", id).put("name", name).put("syncId", syncId)
+        .put("createdAtEpochMillis", createdAtEpochMillis)
 
     private fun ProductEntity.toJson() = JSONObject()
         .put("id", id).put("name", name).put("sku", sku ?: JSONObject.NULL)
@@ -239,6 +241,7 @@ class PosBackupService(
         .put("priceRupiah", priceRupiah).put("stockQuantity", stockQuantity)
         .put("categoryId", categoryId ?: JSONObject.NULL)
         .put("inventoryValueRupiah", inventoryValueRupiah ?: JSONObject.NULL)
+        .put("syncId", syncId)
         .put("updatedAtEpochMillis", updatedAtEpochMillis)
 
     private fun SalesTransactionEntity.toJson() = JSONObject()
@@ -280,7 +283,10 @@ class PosBackupService(
     )
 
     private fun JSONObject.toCategory() = CategoryEntity(
-        id = long("id"), name = getString("name"), createdAtEpochMillis = long("createdAtEpochMillis")
+        id = long("id"),
+        name = getString("name"),
+        createdAtEpochMillis = long("createdAtEpochMillis"),
+        syncId = optionalString("syncId")?.takeIf(String::isNotBlank) ?: UUID.randomUUID().toString()
     )
 
     private fun JSONObject.toProduct() = ProductEntity(
@@ -289,7 +295,8 @@ class PosBackupService(
         priceRupiah = long("priceRupiah"), stockQuantity = long("stockQuantity"),
         categoryId = optionalLong("categoryId"),
         updatedAtEpochMillis = long("updatedAtEpochMillis"),
-        inventoryValueRupiah = optionalLong("inventoryValueRupiah")
+        inventoryValueRupiah = optionalLong("inventoryValueRupiah"),
+        syncId = optionalString("syncId")?.takeIf(String::isNotBlank) ?: UUID.randomUUID().toString()
     )
 
     private fun JSONObject.toTransaction() = SalesTransactionEntity(
@@ -466,10 +473,10 @@ class PosBackupService(
 
     companion object {
         private const val FORMAT_NAME = "BERKAH_POS_BACKUP"
-        private const val SCHEMA_VERSION = 7
-        // Versions 2-4 predate finance ledgers; v5 predates payment metadata and v6 predates
-        // Profit Intelligence costing-basis and expense audit fields.
-        private val SUPPORTED_SCHEMA_VERSIONS = setOf(2L, 3L, 4L, 5L, 6L, SCHEMA_VERSION.toLong())
+        private const val SCHEMA_VERSION = 8
+        // Versions 2-4 predate finance ledgers; v5 predates payment metadata, v6 predates
+        // Profit Intelligence costing-basis/audit fields, and v7 predates stable sync IDs.
+        private val SUPPORTED_SCHEMA_VERSIONS = setOf(2L, 3L, 4L, 5L, 6L, 7L, SCHEMA_VERSION.toLong())
         private const val MAX_BACKUP_BYTES = 25 * 1024 * 1024
         private const val MAX_CATEGORIES = 5_000
         private const val MAX_PRODUCTS = 50_000
