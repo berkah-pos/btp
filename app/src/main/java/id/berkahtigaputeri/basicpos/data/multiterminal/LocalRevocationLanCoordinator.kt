@@ -1403,6 +1403,8 @@ class LocalRevocationLanCoordinator(
                         storeId = identity.storeId,
                         authorityDeviceId = authorityId,
                         authorityEpoch = identity.trustSnapshot.authorityEpoch,
+                        senderDeviceId = identity.deviceId,
+                        senderInstallationId = identity.installationId,
                         grant = grant,
                         nowEpochMillis = System.currentTimeMillis()
                     )
@@ -1500,6 +1502,20 @@ class LocalRevocationLanCoordinator(
         val batch = stockReservationRepository.dueClientCommands(nowMillis)
         for (row in batch) {
             if (!started) return@withLock
+            if (row.merchantId != identity.merchantId ||
+                row.storeId != identity.storeId ||
+                row.authorityDeviceId != authorityId ||
+                row.authorityEpoch != identity.trustSnapshot.authorityEpoch ||
+                row.senderDeviceId != identity.deviceId ||
+                row.senderInstallationId != identity.installationId
+            ) {
+                if (row.state == StockReservationRepository.CLIENT_COMMIT_PENDING) {
+                    stockReservationRepository.markClientCommandExpired(row.reservationId)
+                } else {
+                    stockReservationRepository.completeClientCommand(row.reservationId)
+                }
+                continue
+            }
             val trustedNow = trustedServerNow(identity)
             if (row.expiresAtEpochSeconds <= trustedNow) {
                 if (row.state == StockReservationRepository.CLIENT_COMMIT_PENDING) {
