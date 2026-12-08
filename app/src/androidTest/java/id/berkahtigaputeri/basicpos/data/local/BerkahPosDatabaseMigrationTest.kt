@@ -57,7 +57,7 @@ class BerkahPosDatabaseMigrationTest {
             assertTrue("Room v12 must create replica stock projections.", tableExists(migrated, "inventory_replica_stock_projections"))
             assertTrue(
                 "Room v12 projection must retain its authority scope and sequence.",
-                setOf("merchantId", "storeId", "authorityDeviceId", "authorityEpoch", "productSyncId", "lastAuthoritySequence")
+                setOf("merchantId", "storeId", "authorityDeviceId", "authorityEpoch", "productSyncId", "barcodeSnapshot", "isTombstoned", "lastAuthoritySequence")
                     .all { it in tableColumns(migrated, "inventory_replica_stock_projections") }
             )
             assertTrue(

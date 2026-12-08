@@ -534,8 +534,27 @@ class PosRepositoryImpl(
     }
 
     override suspend fun deleteProduct(productId: Long) {
-        val existing = dao.getProductById(productId) ?: return
-        dao.deleteProduct(existing)
+        val identity = safeLocalTransportIdentity()
+        require(identity?.role != TerminalRole.POS_REPLICA.name) {
+            "Produk bersama harus dihapus melalui persetujuan Inventory Authority."
+        }
+        database.withTransaction {
+            val existing = dao.getProductById(productId) ?: return@withTransaction
+            if (
+                identity?.role == TerminalRole.INVENTORY_AUTHORITY.name &&
+                identity.deviceId == identity.trustSnapshot.authorityDeviceId
+            ) {
+                appendInventoryMovement(
+                    identity = identity,
+                    product = existing,
+                    movementType = StockMovementType.PRODUCT_TOMBSTONE,
+                    quantityDelta = 0L,
+                    resultingStockQuantity = existing.stockQuantity,
+                    occurredAtEpochMillis = nowProvider()
+                )
+            }
+            dao.deleteProduct(existing)
+        }
     }
 
     override suspend fun saveCategory(category: Category) {
@@ -1399,7 +1418,7 @@ class PosRepositoryImpl(
         resultingStockQuantity: Long,
         occurredAtEpochMillis: Long
     ) {
-        require((quantityDelta != 0L || movementType == StockMovementType.OPENING_BALANCE) &&
+        require((quantityDelta != 0L || movementType in setOf(StockMovementType.OPENING_BALANCE, StockMovementType.PRODUCT_TOMBSTONE)) &&
             resultingStockQuantity >= 0L)
         val authorityId = identity?.trustSnapshot?.authorityDeviceId
         val authorityEpoch = identity?.trustSnapshot?.authorityEpoch

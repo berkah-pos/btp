@@ -287,6 +287,7 @@ class InventoryAuthoritySyncRepositoryTest {
                     sku = "KOPI-01",
                     priceRupiah = 15_000L,
                     stockQuantity = 7L,
+                    barcode = "0123456789012",
                     updatedAtEpochMillis = 1_000L,
                     syncId = syncId
                 )
@@ -329,6 +330,8 @@ class InventoryAuthoritySyncRepositoryTest {
             ).single()
             assertEquals(syncId, snapshotProjection.productSyncId)
             assertEquals(7L, snapshotProjection.stockQuantity)
+            assertEquals("0123456789012", snapshotProjection.barcodeSnapshot)
+            assertFalse(snapshotProjection.isTombstoned)
             assertEquals(5L, snapshotProjection.lastAuthoritySequence)
             assertEquals(1_000L, snapshotProjection.authorityRecordedAtEpochMillis)
 

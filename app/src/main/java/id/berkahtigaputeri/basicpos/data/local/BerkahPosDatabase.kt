@@ -92,9 +92,9 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                 BEFORE INSERT ON inventory_ledger_events
                 WHEN NEW.movementType NOT IN (
                     'SALE', 'PURCHASE_RECEIPT', 'MANUAL_ADJUSTMENT', 'LOSS',
-                    'RETURN_RESTOCK', 'OPENING_BALANCE', 'OWNER_CORRECTION'
+                    'RETURN_RESTOCK', 'OPENING_BALANCE', 'OWNER_CORRECTION', 'PRODUCT_TOMBSTONE'
                 )
-                OR (NEW.quantityDelta = 0 AND NEW.movementType != 'OPENING_BALANCE')
+                OR (NEW.quantityDelta = 0 AND NEW.movementType NOT IN ('OPENING_BALANCE', 'PRODUCT_TOMBSTONE'))
                 OR NEW.resultingStockQuantity < 0
                 BEGIN
                     SELECT RAISE(ABORT, 'INVALID_INVENTORY_LEDGER_EVENT');
@@ -718,7 +718,9 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                         productSyncId TEXT NOT NULL,
                         productNameSnapshot TEXT NOT NULL,
                         skuSnapshot TEXT,
+                        barcodeSnapshot TEXT,
                         stockQuantity INTEGER NOT NULL,
+                        isTombstoned INTEGER NOT NULL,
                         lastAuthoritySequence INTEGER NOT NULL,
                         authorityRecordedAtEpochMillis INTEGER NOT NULL,
                         appliedAtEpochMillis INTEGER NOT NULL,

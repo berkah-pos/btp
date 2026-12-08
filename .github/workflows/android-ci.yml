@@ -2287,7 +2287,7 @@ jobs:
               },
               "inventory_replica_stock_projections": {
                   "merchantId", "storeId", "authorityDeviceId", "authorityEpoch", "productSyncId",
-                  "productNameSnapshot", "skuSnapshot", "stockQuantity", "lastAuthoritySequence",
+                  "productNameSnapshot", "skuSnapshot", "barcodeSnapshot", "stockQuantity", "isTombstoned", "lastAuthoritySequence",
                   "authorityRecordedAtEpochMillis", "appliedAtEpochMillis",
               },
           }
