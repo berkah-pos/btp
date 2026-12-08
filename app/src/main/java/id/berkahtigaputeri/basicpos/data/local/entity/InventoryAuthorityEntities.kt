@@ -22,7 +22,7 @@ data class InventoryAuthoritySequenceEntity(
     tableName = "inventory_authority_events",
     indices = [
         Index(
-            value = ["merchantId", "storeId", "authorityDeviceId", "authorityEpoch", "authoritySequence"],
+            value = ["merchantId", "storeId", "authorityEpoch", "authoritySequence"],
             unique = true
         ),
         Index(
@@ -66,5 +66,6 @@ data class InventoryReplicaSyncStateEntity(
     val authorityEpoch: Long,
     val lastAppliedAuthoritySequence: Long,
     val lastSnapshotSha256: String,
+    @androidx.room.ColumnInfo(defaultValue = "''") val lastSnapshotPayload: String = "",
     val updatedAtEpochMillis: Long
 )

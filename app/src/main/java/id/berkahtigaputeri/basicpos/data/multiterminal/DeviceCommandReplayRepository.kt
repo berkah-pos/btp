@@ -354,6 +354,9 @@ class DeviceCommandReplayRepository(
                     existing.senderCredentialSerial == metadata.senderCredentialSerial &&
                     existing.recipientDeviceId == metadata.recipientDeviceId &&
                     existing.authorityEpoch == envelope.authorityEpoch &&
+                    existing.sequenceNumber == metadata.sequenceNumber &&
+                    existing.messageId == metadata.messageId &&
+                    existing.nonce == metadata.nonce &&
                     existing.messageType == metadata.messageType &&
                     existing.requestSha256.equals(metadata.requestSha256, ignoreCase = true)
             return@withTransaction if (exactIdempotentRetry) {

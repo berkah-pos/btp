@@ -442,17 +442,17 @@ abstract class BerkahPosDatabase : RoomDatabase() {
          */
         val MIGRATION_7_8 = object : Migration(7, 8) {
             override fun migrate(database: SupportSQLiteDatabase) {
-                database.execSQL("ALTER TABLE products ADD COLUMN syncId TEXT NOT NULL DEFAULT ''")
+                database.ensureColumn("products", "syncId", "TEXT NOT NULL DEFAULT ''")
                 database.execSQL(
-                    "UPDATE products SET syncId = lower(hex(randomblob(16))) WHERE syncId = ''"
+                    "UPDATE products SET syncId = lower(hex(randomblob(16))) WHERE syncId IS NULL OR syncId = ''"
                 )
                 database.execSQL(
                     "CREATE UNIQUE INDEX IF NOT EXISTS index_products_syncId ON products(syncId)"
                 )
 
-                database.execSQL("ALTER TABLE categories ADD COLUMN syncId TEXT NOT NULL DEFAULT ''")
+                database.ensureColumn("categories", "syncId", "TEXT NOT NULL DEFAULT ''")
                 database.execSQL(
-                    "UPDATE categories SET syncId = lower(hex(randomblob(16))) WHERE syncId = ''"
+                    "UPDATE categories SET syncId = lower(hex(randomblob(16))) WHERE syncId IS NULL OR syncId = ''"
                 )
                 database.execSQL(
                     "CREATE UNIQUE INDEX IF NOT EXISTS index_categories_syncId ON categories(syncId)"
@@ -608,6 +608,11 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                         PRIMARY KEY(merchantId, storeId, authorityDeviceId, authorityEpoch)
                     )
                 """.trimIndent())
+                database.ensureColumn(
+                    "inventory_replica_sync_states",
+                    "lastSnapshotPayload",
+                    "TEXT NOT NULL DEFAULT ''"
+                )
 
 
             }
