@@ -1129,10 +1129,10 @@ class LocalRevocationLanCoordinator(
         require(nonce.matches(Regex("[A-Za-z0-9_-]{22,64}")))
         require(sequence > 0L && expiry > trustedNow && expiry - trustedNow <= MAX_MESSAGE_VALIDITY_SECONDS)
         require(payload.toByteArray(Charsets.UTF_8).size in 1..MAX_CATALOG_CHANGE_PAYLOAD_BYTES)
-        require(idempotencyKey.startsWith("catalog-change:"))
+        require(idempotencyKey == "catalog-wire:$messageId")
         require(requestSha256 == sha256Hex(payload))
         val body = JSONObject(payload)
-        require(body.getString("idempotencyKey") == idempotencyKey)
+        require(body.getString("idempotencyKey").startsWith("catalog-change:"))
 
         val envelope = DeviceCommandReplayEnvelope(
             merchantId = merchantId,
@@ -1551,8 +1551,13 @@ class LocalRevocationLanCoordinator(
         requestId: String
     ): Boolean {
         flushPendingProductCatalogChangeRequests()
-        return productCatalogChangeRepository.getRequest(requestId)?.state ==
-            ProductCatalogChangeRepository.STATE_SUBMITTED
+        return productCatalogChangeRepository.getRequest(requestId)?.state in setOf(
+            ProductCatalogChangeRepository.STATE_SUBMITTED,
+            ProductCatalogChangeRepository.STATE_PENDING,
+            ProductCatalogChangeRepository.STATE_APPROVED,
+            ProductCatalogChangeRepository.STATE_REJECTED,
+            ProductCatalogChangeRepository.STATE_CONFLICT
+        )
     }
 
     private suspend fun sendProductCatalogChangeRequest(
@@ -1620,6 +1625,7 @@ class LocalRevocationLanCoordinator(
                 ProductCatalogChangeRepository.STATE_CONFLICT -> ProductCatalogChangeRepository.STATE_CONFLICT
                 ProductCatalogChangeRepository.STATE_APPROVED -> ProductCatalogChangeRepository.STATE_APPROVED
                 ProductCatalogChangeRepository.STATE_REJECTED -> ProductCatalogChangeRepository.STATE_REJECTED
+                ProductCatalogChangeRepository.STATE_PENDING -> ProductCatalogChangeRepository.STATE_PENDING
                 else -> ProductCatalogChangeRepository.STATE_SUBMITTED
             }
             productCatalogChangeRepository.markReplicaRequestState(
@@ -2007,7 +2013,7 @@ class LocalRevocationLanCoordinator(
         private const val CONNECT_TIMEOUT_MS = 3_000
         private const val READ_TIMEOUT_MS = 4_000
         private const val MAX_FRAME_BYTES = 64 * 1024
-        private const val MAX_CATALOG_CHANGE_PAYLOAD_BYTES = 16 * 1024
+        private const val MAX_CATALOG_CHANGE_PAYLOAD_BYTES = 8 * 1024
         private const val MAX_STOCK_RESERVATION_PAYLOAD_BYTES = 16 * 1024
         private const val MAX_MESSAGE_VALIDITY_SECONDS = 120L
         private const val POLL_INTERVAL_MILLIS = 60_000L
