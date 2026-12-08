@@ -76,6 +76,7 @@ Migration ini adalah baseline historis pada main yang menambahkan metadata pemba
 - Adds immutable request SHA-256 and stored outcome fields to the ledger. Existing immutable rows retain their original contents; legacy fingerprints are derived in memory when needed and are never backfilled through an UPDATE.
 - Adds an append-only replica-side authority-event store and an epoch-scoped catch-up cursor.
 - Adds bounded same-Wi-Fi catch-up pages containing authority epoch, after-sequence, high-water sequence, immutable event hashes and a SHA-256 checksum. The authority signs the canonical page bytes with its enrolled Android Keystore key; the replica verifies the signature/checksum and commits the page plus cursor atomically.
+- Adds a signed stock-only snapshot cutover with authority epoch, sequence high-water mark and checksum. The replica stores the snapshot as a staging anchor without mutating its product table; Prompt 20 consumes it when applying the read-only stock projection.
 - A sequence gap, epoch mismatch, checksum/signature failure or conflicting duplicate is rejected without advancing the cursor. Catch-up is bounded to 50 events per page and five pages per foreground session.
 - Does not mutate replica product stock, implement reservation/commit, or send operational data to the website/cloud; those remain later OCDE stages.
 
