@@ -759,17 +759,17 @@ class LocalRevocationLanCoordinator(
             val secure = sslContext.socketFactory.createSocket(
                 raw, host.hostAddress ?: host.hostName, port, true
             ) as SSLSocket
-            secure.use { socket ->
+            secure.use socketUse@ { socket ->
                 socket.soTimeout = READ_TIMEOUT_MS
                 socket.enabledProtocols = supportedTlsProtocols(socket.supportedProtocols)
                 socket.startHandshake()
                 val certificates = socket.session.peerCertificates
-                val peer = identifyPeer(identity, certificates) ?: return@use
+                val peer = identifyPeer(identity, certificates) ?: return@socketUse
                 val authorityCertificate = certificates.firstOrNull() as? X509Certificate
                     ?: throw SecurityException("Authority TLS certificate is unavailable.")
                 if (peer.deviceId != authorityId || peer.status != "APPROVED" ||
                     peer.role != "INVENTORY_AUTHORITY" || peer.authorityEpoch != identity.trustSnapshot.authorityEpoch
-                ) return@use
+                ) return@socketUse
 
                 var afterSequence = inventoryAuthoritySyncRepository.currentReplicaSequence(
                     identity.merchantId,
@@ -778,7 +778,7 @@ class LocalRevocationLanCoordinator(
                     identity.trustSnapshot.authorityEpoch
                 )
                 repeat(MAX_CATCH_UP_PAGES_PER_SESSION) {
-                    if (!started) return@use
+                    if (!started) return@socketUse
                     val trustedNow = trustedServerNow(identity)
                     val messageId = UUID.randomUUID().toString()
                     val request = JSONObject()
@@ -834,7 +834,7 @@ class LocalRevocationLanCoordinator(
                         )
                     ) throw SecurityException("Inventory catch-up rejected: ${result.decision}")
                     afterSequence = result.lastAppliedSequence
-                    if (!result.hasMore) return@use
+                    if (!result.hasMore) return@socketUse
                 }
             }
         }

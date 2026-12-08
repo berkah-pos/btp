@@ -28,7 +28,6 @@ import id.berkahtigaputeri.basicpos.data.local.entity.InventoryEventOutboxEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthoritySequenceEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthorityEventEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaSyncStateEntity
-import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryLedgerFingerprint
 
 @Database(
     entities = [
@@ -103,6 +102,20 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                 BEFORE DELETE ON inventory_ledger_events
                 BEGIN
                     SELECT RAISE(ABORT, 'INVENTORY_LEDGER_EVENTS_ARE_IMMUTABLE');
+                END
+            """.trimIndent())
+            execSQL("""
+                CREATE TRIGGER IF NOT EXISTS inventory_authority_events_immutable_update
+                BEFORE UPDATE ON inventory_authority_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'INVENTORY_AUTHORITY_EVENTS_ARE_IMMUTABLE');
+                END
+            """.trimIndent())
+            execSQL("""
+                CREATE TRIGGER IF NOT EXISTS inventory_authority_events_immutable_delete
+                BEFORE DELETE ON inventory_authority_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'INVENTORY_AUTHORITY_EVENTS_ARE_IMMUTABLE');
                 END
             """.trimIndent())
         }
@@ -578,53 +591,7 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                     )
                 """.trimIndent())
 
-                database.query("""
-                    SELECT eventId, merchantId, storeId, productSyncId, productNameSnapshot, skuSnapshot,
-                           movementType, quantityDelta, resultingStockQuantity, originatingDeviceId, authorityDeviceId,
-                           authorityEpoch, authoritySequence, idempotencyKey, occurredAtEpochMillis, recordedAtEpochMillis
-                    FROM inventory_ledger_events
-                """.trimIndent()).use { cursor ->
-                    val eventId = cursor.getColumnIndexOrThrow("eventId")
-                    val merchantId = cursor.getColumnIndexOrThrow("merchantId")
-                    val storeId = cursor.getColumnIndexOrThrow("storeId")
-                    val productSyncId = cursor.getColumnIndexOrThrow("productSyncId")
-                    val productName = cursor.getColumnIndexOrThrow("productNameSnapshot")
-                    val sku = cursor.getColumnIndexOrThrow("skuSnapshot")
-                    val movement = cursor.getColumnIndexOrThrow("movementType")
-                    val delta = cursor.getColumnIndexOrThrow("quantityDelta")
-                    val resulting = cursor.getColumnIndexOrThrow("resultingStockQuantity")
-                    val origin = cursor.getColumnIndexOrThrow("originatingDeviceId")
-                    val authority = cursor.getColumnIndexOrThrow("authorityDeviceId")
-                    val epoch = cursor.getColumnIndexOrThrow("authorityEpoch")
-                    val sequence = cursor.getColumnIndexOrThrow("authoritySequence")
-                    val idempotency = cursor.getColumnIndexOrThrow("idempotencyKey")
-                    val occurred = cursor.getColumnIndexOrThrow("occurredAtEpochMillis")
-                    val recorded = cursor.getColumnIndexOrThrow("recordedAtEpochMillis")
-                    while (cursor.moveToNext()) {
-                        val row = InventoryLedgerEventEntity(
-                            eventId = cursor.getString(eventId),
-                            merchantId = if (cursor.isNull(merchantId)) null else cursor.getString(merchantId),
-                            storeId = if (cursor.isNull(storeId)) null else cursor.getString(storeId),
-                            productSyncId = cursor.getString(productSyncId),
-                            productNameSnapshot = cursor.getString(productName),
-                            skuSnapshot = if (cursor.isNull(sku)) null else cursor.getString(sku),
-                            movementType = cursor.getString(movement),
-                            quantityDelta = cursor.getLong(delta),
-                            resultingStockQuantity = cursor.getLong(resulting),
-                            originatingDeviceId = if (cursor.isNull(origin)) null else cursor.getString(origin),
-                            authorityDeviceId = if (cursor.isNull(authority)) null else cursor.getString(authority),
-                            authorityEpoch = if (cursor.isNull(epoch)) null else cursor.getLong(epoch),
-                            authoritySequence = if (cursor.isNull(sequence)) null else cursor.getLong(sequence),
-                            idempotencyKey = cursor.getString(idempotency),
-                            occurredAtEpochMillis = cursor.getLong(occurred),
-                            recordedAtEpochMillis = cursor.getLong(recorded)
-                        )
-                        database.execSQL(
-                            "UPDATE inventory_ledger_events SET requestSha256 = ?, resultPayload = ? WHERE eventId = ?",
-                            arrayOf(InventoryLedgerFingerprint.sha256(row), row.eventId + ":" + (row.authoritySequence?.toString() ?: ""), row.eventId)
-                        )
-                    }
-                }
+
             }
         }
 

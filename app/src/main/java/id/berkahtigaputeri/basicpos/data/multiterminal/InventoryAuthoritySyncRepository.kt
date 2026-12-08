@@ -55,7 +55,10 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         val requestHash = InventoryLedgerFingerprint.sha256(request)
         val existing = ledgerDao.findByIdempotencyKey(request.idempotencyKey)
         if (existing != null) {
-            return if (existing.requestSha256.equals(requestHash, ignoreCase = true)) {
+            // Legacy immutable rows predate requestSha256; derive the fingerprint without
+            // writing back into the protected ledger.
+            val existingHash = existing.requestSha256.ifBlank { InventoryLedgerFingerprint.sha256(existing) }
+            return if (existingHash.equals(requestHash, ignoreCase = true)) {
                 AuthorityAppendResult(AuthorityAppendDecision.DUPLICATE, existing)
             } else {
                 AuthorityAppendResult(AuthorityAppendDecision.IDEMPOTENCY_CONFLICT, existing)
@@ -253,9 +256,9 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             .put("idempotencyKey", event.idempotencyKey)
             .put("occurredAtEpochMillis", event.occurredAtEpochMillis)
             .put("recordedAtEpochMillis", event.recordedAtEpochMillis)
-            .put("requestSha256", event.requestSha256)
+            .put("requestSha256", event.requestSha256.ifBlank { InventoryLedgerFingerprint.sha256(event) })
             .put("resultCode", event.resultCode)
-            .put("resultPayload", event.resultPayload)
+            .put("resultPayload", event.resultPayload.ifBlank { "${event.eventId}:${event.authoritySequence}:${event.resultingStockQuantity}" })
 
     private fun eventFromJson(json: JSONObject): InventoryAuthorityEventEntity =
         InventoryAuthorityEventEntity(

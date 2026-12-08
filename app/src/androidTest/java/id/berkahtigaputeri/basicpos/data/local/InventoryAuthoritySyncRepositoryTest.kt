@@ -170,7 +170,7 @@ class InventoryAuthoritySyncRepositoryTest {
             assertEquals(5L, third.lastAppliedSequence)
             assertFalse(third.hasMore)
 
-            assertEquals(5L, replicaDb.query("SELECT COUNT(*) FROM inventory_authority_events").use {
+            assertEquals(5L, replicaDb.openHelper.writableDatabase.query("SELECT COUNT(*) FROM inventory_authority_events").use {
                 it.moveToFirst()
                 it.getLong(0)
             })
