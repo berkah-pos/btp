@@ -198,6 +198,9 @@ interface PosDao {
     @Query("SELECT * FROM products WHERE id = :productId LIMIT 1")
     suspend fun getProductById(productId: Long): ProductEntity?
 
+    @Query("SELECT * FROM products WHERE syncId = :syncId LIMIT 1")
+    suspend fun getProductBySyncId(syncId: String): ProductEntity?
+
     @Query("SELECT * FROM products WHERE barcode = :barcode LIMIT 1")
     suspend fun getProductByBarcode(barcode: String): ProductEntity?
 
