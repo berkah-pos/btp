@@ -95,7 +95,10 @@ open class BerkahPosApplication : Application() {
 
         container = AppContainer(
             production = PosRuntime(
-                posRepository = PosRepositoryImpl(database),
+                posRepository = PosRepositoryImpl(
+                    database = database,
+                    localTransportIdentityProvider = deviceEnrollmentManager::localTransportIdentity
+                ),
                 profitIntelligence = ProfitIntelligenceUseCases(
                     ProfitIntelligenceRepositoryImpl(database)
                 ),
