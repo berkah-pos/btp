@@ -23,4 +23,17 @@ interface InventoryLedgerDao {
 
     @Query("SELECT * FROM inventory_ledger_events ORDER BY recordedAtEpochMillis ASC, eventId ASC")
     suspend fun allEvents(): List<InventoryLedgerEventEntity>
+
+    /** Canonical per-store sequence is derived from committed immutable ledger events. */
+    @Query(
+        """SELECT MAX(authoritySequence) FROM inventory_ledger_events
+           WHERE merchantId = :merchantId AND storeId = :storeId
+             AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch"""
+    )
+    suspend fun lastAuthoritySequence(
+        merchantId: String,
+        storeId: String,
+        authorityDeviceId: String,
+        authorityEpoch: Long
+    ): Long?
 }
