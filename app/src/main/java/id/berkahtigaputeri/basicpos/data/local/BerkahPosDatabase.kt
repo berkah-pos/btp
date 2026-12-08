@@ -7,6 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import id.berkahtigaputeri.basicpos.data.local.dao.PosDao
 import id.berkahtigaputeri.basicpos.data.local.dao.DeviceCommandDao
 import id.berkahtigaputeri.basicpos.data.local.dao.InventoryLedgerDao
+import id.berkahtigaputeri.basicpos.data.local.dao.InventoryEventOutboxDao
 import id.berkahtigaputeri.basicpos.data.local.entity.CategoryEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
@@ -22,6 +23,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.DeviceTrustSnapshotEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.DeviceCommandSequenceEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.DeviceCommandInboxEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryEventOutboxEntity
 
 @Database(
     entities = [
@@ -40,14 +42,16 @@ import id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity
         DeviceCommandSequenceEntity::class,
         DeviceCommandInboxEntity::class,
         InventoryLedgerEventEntity::class,
+        InventoryEventOutboxEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class BerkahPosDatabase : RoomDatabase() {
     abstract fun posDao(): PosDao
     abstract fun deviceCommandDao(): DeviceCommandDao
     abstract fun inventoryLedgerDao(): InventoryLedgerDao
+    abstract fun inventoryEventOutboxDao(): InventoryEventOutboxDao
 
     companion object {
         /**
@@ -467,6 +471,47 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                         "ON inventory_ledger_events(merchantId, storeId, authorityDeviceId, authorityEpoch, authoritySequence)"
                 )
                 database.installInventoryLedgerImmutabilityTriggers()
+            }
+        }
+
+        /** Adds a bounded, durable per-recipient outbox and preserves the original inbox request. */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.ensureColumn("device_command_inbox", "requestPayload", "TEXT NOT NULL DEFAULT ''")
+                database.execSQL("""
+                    CREATE TABLE inventory_event_outbox (
+                        outboxId TEXT NOT NULL PRIMARY KEY,
+                        eventId TEXT NOT NULL,
+                        merchantId TEXT NOT NULL,
+                        storeId TEXT NOT NULL,
+                        senderDeviceId TEXT NOT NULL,
+                        senderInstallationId TEXT NOT NULL,
+                        senderKeyFingerprint TEXT NOT NULL,
+                        senderCredentialSerial TEXT NOT NULL,
+                        recipientDeviceId TEXT NOT NULL,
+                        authorityEpoch INTEGER NOT NULL,
+                        idempotencyKey TEXT NOT NULL,
+                        messageId TEXT NOT NULL,
+                        sequenceNumber INTEGER NOT NULL,
+                        nonce TEXT NOT NULL,
+                        expiresAtEpochSeconds INTEGER NOT NULL,
+                        payloadVersion INTEGER NOT NULL,
+                        payloadJson TEXT NOT NULL,
+                        state TEXT NOT NULL,
+                        attemptCount INTEGER NOT NULL,
+                        nextAttemptAtEpochMillis INTEGER NOT NULL,
+                        lastAttemptAtEpochMillis INTEGER,
+                        leaseExpiresAtEpochMillis INTEGER,
+                        acknowledgedAtEpochMillis INTEGER,
+                        resultCode TEXT,
+                        resultPayload TEXT,
+                        lastFailureCode TEXT,
+                        createdAtEpochMillis INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                database.execSQL("CREATE UNIQUE INDEX index_inventory_event_outbox_eventId_recipientDeviceId ON inventory_event_outbox(eventId, recipientDeviceId)")
+                database.execSQL("CREATE INDEX index_inventory_event_outbox_state_nextAttemptAtEpochMillis_leaseExpiresAtEpochMillis ON inventory_event_outbox(state, nextAttemptAtEpochMillis, leaseExpiresAtEpochMillis)")
+                database.execSQL("CREATE INDEX index_inventory_event_outbox_merchantId_storeId_recipientDeviceId_authorityEpoch ON inventory_event_outbox(merchantId, storeId, recipientDeviceId, authorityEpoch)")
             }
         }
 

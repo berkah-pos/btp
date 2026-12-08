@@ -87,5 +87,7 @@ data class DeviceCommandInboxEntity(
     val resultCode: String,
     val resultPayload: String,
     val receivedAtEpochMillis: Long,
-    val expiresAtEpochSeconds: Long
+    val expiresAtEpochSeconds: Long,
+    /** Exact, bounded inventory-only request bytes retained for durable processing. */
+    val requestPayload: String = ""
 )
