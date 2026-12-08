@@ -18,7 +18,7 @@ EXPECTED_JOB_WRITES = {
         "commit-room-v9-schema": {"actions": "write", "contents": "write"},
         "commit-room-v10-schema": {"actions": "write", "contents": "write"},
         "commit-room-v11-schema": {"actions": "write", "contents": "write"},
-        "commit-room-v12-schema": {"actions": "write", "contents": "write"},
+        "commit-room-v13-schema": {"actions": "write", "contents": "write"},
     },
     ".github/workflows/cleanup-historical-artifacts.yml": {
         "cleanup": {"actions": "write"},
@@ -34,7 +34,7 @@ CHECKOUT_PERSISTENCE_EXCEPTIONS = {
         "commit-room-v9-schema",
         "commit-room-v10-schema",
         "commit-room-v11-schema",
-        "commit-room-v12-schema",
+        "commit-room-v13-schema",
     },
 }
 
