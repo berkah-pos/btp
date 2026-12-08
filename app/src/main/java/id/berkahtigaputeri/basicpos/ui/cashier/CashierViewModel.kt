@@ -200,7 +200,7 @@ class CashierViewModel(
                 )
                 mutableCart.value = emptyList()
                 mutableReceipt.value = savedReceipt
-                mutableMessage.value = if (paymentMethod == PaymentMethod.QRIS_STATIC) {
+                mutableMessage.value = savedReceipt.stockSyncWarning ?: if (paymentMethod == PaymentMethod.QRIS_STATIC) {
                     "Pembayaran QRIS yang telah Anda verifikasi berhasil dicatat."
                 } else {
                     "Transaksi berhasil disimpan."
