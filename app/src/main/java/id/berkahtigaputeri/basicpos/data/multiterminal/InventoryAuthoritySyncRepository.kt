@@ -188,8 +188,8 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
     }
 
     /**
-     * Persists the signed stock projection as a cutover anchor without mutating the replica's
-     * products table. Prompt 20 consumes this staged snapshot to build the read-only projection.
+     * Applies the signed stock projection to the replica's scoped, read-only projection table.
+     * Local product rows, prices and carrying values remain independently owned by the replica.
      */
     suspend fun applySignedStockSnapshot(
         payloadJson: String,
@@ -244,7 +244,11 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             if (syncId.isBlank() || syncId.length > 128 || name.isBlank() || name.length > 256 ||
                 (sku?.length ?: 0) > 128 || quantity < 0L || !seenProductSyncIds.add(syncId)
             ) return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
-            val barcode = if (product.isNull("barcodeSnapshot")) null else product.optString("barcodeSnapshot")
+            val barcode = if (!product.has("barcodeSnapshot") || product.isNull("barcodeSnapshot")) {
+                null
+            } else {
+                product.optString("barcodeSnapshot")
+            }
             if ((barcode?.length ?: 0) > 128) {
                 return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
             }
@@ -430,6 +434,7 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         // Validate the entire page before the first insert. A conflict late in a page
         // must not commit an earlier prefix while leaving the cursor unchanged.
         val existingRows = mutableMapOf<String, InventoryAuthorityEventEntity>()
+        val productProjections = mutableMapOf<String, id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity>()
         for (event in events) {
             if (event.authorityDeviceId != authorityDeviceId ||
                 event.merchantId != merchantId || event.storeId != storeId ||
@@ -446,6 +451,7 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
                     InventoryCatchUpDecision.UNKNOWN_PRODUCT, cursor, highWater, false
                 )
             }
+            productProjections[event.productSyncId] = productProjection
             val existing = syncDao.findReplicaEventBySequence(
                 merchantId, storeId, epoch, event.authoritySequence
             ) ?: syncDao.findReplicaEventById(event.eventId)
@@ -479,7 +485,7 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
                     productSyncId = event.productSyncId,
                     productNameSnapshot = event.productNameSnapshot,
                     skuSnapshot = event.skuSnapshot,
-                    barcodeSnapshot = productProjection.barcodeSnapshot,
+                    barcodeSnapshot = productProjections.getValue(event.productSyncId).barcodeSnapshot,
                     stockQuantity = event.resultingStockQuantity,
                     isTombstoned = event.movementType == "PRODUCT_TOMBSTONE",
                     lastAuthoritySequence = event.authoritySequence,

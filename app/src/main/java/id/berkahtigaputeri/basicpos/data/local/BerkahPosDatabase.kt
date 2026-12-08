@@ -709,6 +709,22 @@ abstract class BerkahPosDatabase : RoomDatabase() {
         /** Prompt 20: replica-local authority stock projection, isolated from local product rows. */
         val MIGRATION_11_12 = object : Migration(11, 12) {
             override fun migrate(database: SupportSQLiteDatabase) {
+                // Existing installations already have this trigger; replace its allow-list
+                // deliberately so PRODUCT_TOMBSTONE is accepted without weakening other checks.
+                database.execSQL("DROP TRIGGER IF EXISTS inventory_ledger_events_validate_insert")
+                database.execSQL("""
+                    CREATE TRIGGER inventory_ledger_events_validate_insert
+                    BEFORE INSERT ON inventory_ledger_events
+                    WHEN NEW.movementType NOT IN (
+                        'SALE', 'PURCHASE_RECEIPT', 'MANUAL_ADJUSTMENT', 'LOSS',
+                        'RETURN_RESTOCK', 'OPENING_BALANCE', 'OWNER_CORRECTION', 'PRODUCT_TOMBSTONE'
+                    )
+                    OR (NEW.quantityDelta = 0 AND NEW.movementType NOT IN ('OPENING_BALANCE', 'PRODUCT_TOMBSTONE'))
+                    OR NEW.resultingStockQuantity < 0
+                    BEGIN
+                        SELECT RAISE(ABORT, 'INVALID_INVENTORY_LEDGER_EVENT');
+                    END
+                """.trimIndent())
                 database.execSQL("""
                     CREATE TABLE inventory_replica_stock_projections (
                         merchantId TEXT NOT NULL,
