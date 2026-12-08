@@ -35,6 +35,7 @@ class ProductsScreenHppTest {
     fun setUp() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         database = Room.inMemoryDatabaseBuilder(context, BerkahPosDatabase::class.java)
+            .addCallback(BerkahPosDatabase.INVENTORY_LEDGER_IMMUTABILITY_CALLBACK)
             .allowMainThreadQueries()
             .build()
         repository = PosRepositoryImpl(database)
