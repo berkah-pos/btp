@@ -60,7 +60,6 @@ open class BerkahPosApplication : Application() {
                 BerkahPosDatabase.MIGRATION_6_7,
                 BerkahPosDatabase.MIGRATION_7_8,
                 BerkahPosDatabase.MIGRATION_8_9,
-                BerkahPosDatabase.MIGRATION_8_9,
             )
             .build()
 

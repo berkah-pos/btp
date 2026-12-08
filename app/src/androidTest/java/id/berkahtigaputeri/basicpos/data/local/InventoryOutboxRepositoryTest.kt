@@ -36,7 +36,7 @@ class InventoryOutboxRepositoryTest {
             try {
                 val repository = InventoryOutboxRepository(database)
                 assertEquals(1L, repository.pendingCount())
-                val first = repository.claimDueBatch(now = 10_000L).single()
+                val first = repository.claimDueBatch(nowEpochMillis = 10_000L).single()
                 assertEquals(1, first.attemptCount)
                 assertEquals(InventoryEventOutboxEntity.STATE_IN_FLIGHT, first.state)
 

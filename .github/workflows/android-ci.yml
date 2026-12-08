@@ -967,6 +967,17 @@ jobs:
           """
           if "## Migration 7 → 8" not in content:
               marker = "## Migration verification"
+          if "## Migration 8 → 9" not in content:
+              migration8 = """## Migration 8 → 9
+
+          - Adds a per-recipient inventory event outbox with persistent attempt count, delivery lease, retry time, acknowledgement result and bounded inventory-only payload.
+          - Adds the original bounded request payload to the durable inbox so authority-side event receipts can be replayed or processed after restart.
+          - Keeps outbox message ID, sequence, nonce and idempotency key stable across retries; the sender renews only the short-lived envelope expiry.
+          - Does not upload operational events to the website or cloud.
+          """
+              if "## Migration verification" not in content:
+                  raise SystemExit("Room schema README is missing the migration verification anchor.")
+              content = content.replace("## Migration verification", migration8 + "\\n## Migration verification")
               if marker not in content:
                   raise SystemExit("Migration verification README heading was not found.")
               content = content.replace(marker, migration + "\n" + marker)
