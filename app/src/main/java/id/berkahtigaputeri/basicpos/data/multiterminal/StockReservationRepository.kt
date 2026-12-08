@@ -354,6 +354,8 @@ class StockReservationRepository(
     suspend fun cancelAbandonedClientGrants(nowEpochMillis: Long): Int =
         dao.cancelAbandonedClientCommands(nowEpochMillis)
 
+    suspend fun getClientCommand(reservationId: String) = dao.getClientCommand(reservationId)
+
     suspend fun dueClientCommands(nowEpochMillis: Long, limit: Int = CLIENT_BATCH_SIZE) =
         dao.dueClientCommands(nowEpochMillis, limit.coerceIn(1, CLIENT_BATCH_SIZE))
 
