@@ -457,7 +457,7 @@ class StockReservationRepository(
         const val CLIENT_EXPIRED_UNRESOLVED = "EXPIRED_UNRESOLVED"
         const val RESULT_GRANTED = "STOCK_RESERVATION_GRANTED"
         const val RESERVATION_TTL_SECONDS = 90L
-        const val MAX_RESERVATION_LINES = 32
+        const val MAX_RESERVATION_LINES = 64
         const val CLIENT_BATCH_SIZE = 16
         private const val CLIENT_BASE_BACKOFF_MILLIS = 1_000L
         private const val CLIENT_MAX_BACKOFF_MILLIS = 60_000L
