@@ -1188,6 +1188,7 @@ class LocalRevocationLanCoordinator(
                     authorityDeviceId = identity.deviceId,
                     authorityEpoch = authorityEpoch,
                     senderDeviceId = senderId,
+                    senderInstallationId = senderInstallationId,
                     reservationId = body.getString("reservationId"),
                     reservationToken = body.getString("reservationToken"),
                     cartFingerprint = body.getString("cartFingerprint"),
