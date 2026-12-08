@@ -817,7 +817,8 @@ class LocalRevocationLanCoordinator(
                 merchantId = identity.merchantId,
                 storeId = identity.storeId,
                 authorityDeviceId = identity.deviceId,
-                authorityEpoch = identity.trustSnapshot.authorityEpoch
+                authorityEpoch = identity.trustSnapshot.authorityEpoch,
+                requestingDeviceId = peer.deviceId
             )
         } catch (error: IllegalArgumentException) {
             if (error.message == "STOCK_SNAPSHOT_TOO_LARGE_USE_CATCH_UP") {
@@ -942,7 +943,8 @@ class LocalRevocationLanCoordinator(
                 expectedStoreId = identity.storeId,
                 expectedAuthorityDeviceId = authorityId,
                 expectedAuthorityEpoch = identity.trustSnapshot.authorityEpoch,
-                nowEpochMillis = System.currentTimeMillis()
+                nowEpochMillis = System.currentTimeMillis(),
+                expectedRequestingDeviceId = identity.deviceId
             )
             if (result.decision != InventoryCatchUpDecision.APPLIED) {
                 throw SecurityException("Inventory stock snapshot rejected: ${result.decision}")
@@ -1592,6 +1594,7 @@ class LocalRevocationLanCoordinator(
             )
             val payload = productCatalogChangeRepository.requestPayload(row)
             val payloadHash = sha256Hex(payload)
+            val wireIdempotencyKey = "catalog-wire:$messageId"
             val frame = JSONObject()
                 .put("type", "PRODUCT_CATALOG_CHANGE_REQUEST")
                 .put("protocolVersion", PROTOCOL_VERSION)
@@ -1608,13 +1611,13 @@ class LocalRevocationLanCoordinator(
                 .put("sequenceNumber", sequence)
                 .put("nonce", UUID.randomUUID().toString().replace("-", ""))
                 .put("expiresAtEpochSeconds", Math.addExact(trustedNow, MAX_MESSAGE_VALIDITY_SECONDS))
-                .put("idempotencyKey", row.idempotencyKey)
+                .put("idempotencyKey", wireIdempotencyKey)
                 .put("requestSha256", payloadHash)
                 .put("payloadJson", payload)
             writeFrame(socket, frame.toString())
             val ack = JSONObject(readFrame(socket))
             if (ack.optString("messageId") != messageId ||
-                ack.optString("idempotencyKey") != row.idempotencyKey ||
+                ack.optString("idempotencyKey") != wireIdempotencyKey ||
                 ack.optString("requestSha256") != payloadHash
             ) throw SecurityException("Catalog change ACK does not match the exact request.")
             if (!ack.optBoolean("ok", false)) {

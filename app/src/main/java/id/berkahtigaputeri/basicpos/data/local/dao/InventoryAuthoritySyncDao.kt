@@ -326,6 +326,7 @@ interface InventoryAuthoritySyncDao {
           AND requestingDeviceId = :requestingDeviceId
           AND state IN ('APPROVED', 'REJECTED', 'CONFLICT')
         ORDER BY reviewedAtEpochMillis ASC, requestId ASC
+        LIMIT 100
     """)
     suspend fun completedCatalogChangeRequests(
         merchantId: String,

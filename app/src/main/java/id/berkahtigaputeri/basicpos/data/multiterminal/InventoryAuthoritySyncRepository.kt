@@ -144,7 +144,8 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         merchantId: String,
         storeId: String,
         authorityDeviceId: String,
-        authorityEpoch: Long
+        authorityEpoch: Long,
+        requestingDeviceId: String? = null
     ): SignedInventoryStockSnapshot = database.withTransaction {
         val owner = syncDao.authoritySequenceOwner(merchantId, storeId, authorityEpoch)
         require(owner == null || owner == authorityDeviceId) {
@@ -196,6 +197,22 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
                     .put("stockQuantity", tombstone.stockQuantity)
             )
         }
+        val catalogRequestResults = JSONArray()
+        if (!requestingDeviceId.isNullOrBlank()) {
+            syncDao.completedCatalogChangeRequests(
+                merchantId, storeId, requestingDeviceId
+            ).forEach { request ->
+                if (request.authorityDeviceId == authorityDeviceId && request.authorityEpoch == authorityEpoch) {
+                    catalogRequestResults.put(
+                        JSONObject()
+                            .put("requestId", request.requestId)
+                            .put("state", request.state)
+                            .put("lastFailureCode", request.lastFailureCode ?: JSONObject.NULL)
+                            .put("reviewedAtEpochMillis", request.reviewedAtEpochMillis ?: JSONObject.NULL)
+                    )
+                }
+            }
+        }
         val body = JSONObject()
             .put("schemaVersion", 1)
             .put("snapshotType", "INVENTORY_STOCK_PROJECTION")
@@ -209,6 +226,7 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             .put("products", productRows)
             .put("tombstoneCount", tombstones.size)
             .put("tombstones", tombstoneRows)
+            .put("catalogRequestResults", catalogRequestResults)
         val payload = body.toString()
         require(payload.toByteArray(Charsets.UTF_8).size in 1..MAX_STOCK_SNAPSHOT_BYTES) {
             "STOCK_SNAPSHOT_TOO_LARGE_USE_CATCH_UP"
@@ -227,7 +245,8 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         expectedStoreId: String,
         expectedAuthorityDeviceId: String,
         expectedAuthorityEpoch: Long,
-        nowEpochMillis: Long
+        nowEpochMillis: Long,
+        expectedRequestingDeviceId: String? = null
     ): InventoryCatchUpResult = database.withTransaction {
         if (!sha256Hex(payloadJson).equals(payloadSha256, ignoreCase = true) ||
             payloadJson.toByteArray(Charsets.UTF_8).size !in 1..MAX_STOCK_SNAPSHOT_BYTES
@@ -413,6 +432,41 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             }
         }
         if (nextProjections.isNotEmpty()) syncDao.putReplicaStockProjections(nextProjections)
+
+        val catalogResults = body.optJSONArray("catalogRequestResults") ?: JSONArray()
+        if (catalogResults.length() > 100) {
+            return@withTransaction InventoryCatchUpResult(
+                InventoryCatchUpDecision.INVALID, currentSequence, highWater, false
+            )
+        }
+        if (!expectedRequestingDeviceId.isNullOrBlank()) {
+            for (index in 0 until catalogResults.length()) {
+                val result = runCatching { catalogResults.getJSONObject(index) }.getOrNull()
+                    ?: return@withTransaction InventoryCatchUpResult(
+                        InventoryCatchUpDecision.INVALID, currentSequence, highWater, false
+                    )
+                val requestId = result.optString("requestId")
+                val state = result.optString("state")
+                if (requestId.isBlank() || state !in setOf("APPROVED", "REJECTED", "CONFLICT")) {
+                    return@withTransaction InventoryCatchUpResult(
+                        InventoryCatchUpDecision.INVALID, currentSequence, highWater, false
+                    )
+                }
+                val localRequest = syncDao.getCatalogChangeRequest(requestId) ?: continue
+                if (localRequest.merchantId == merchantId &&
+                    localRequest.storeId == storeId &&
+                    localRequest.authorityDeviceId == authorityDeviceId &&
+                    localRequest.authorityEpoch == epoch &&
+                    localRequest.requestingDeviceId == expectedRequestingDeviceId
+                ) {
+                    val failureCode = if (result.isNull("lastFailureCode")) null
+                        else result.optString("lastFailureCode")
+                    val reviewedAt = result.optLong("reviewedAtEpochMillis", nowEpochMillis)
+                        .takeIf { it > 0L }
+                    syncDao.updateCatalogChangeState(requestId, state, failureCode, reviewedAt)
+                }
+            }
+        }
         syncDao.putReplicaSyncState(
             InventoryReplicaSyncStateEntity(
                 merchantId = merchantId,
