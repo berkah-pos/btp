@@ -18,6 +18,9 @@ import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryEventOutboxEntity
 import id.berkahtigaputeri.basicpos.data.multiterminal.LocalTransportIdentity
+import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryAuthoritySyncRepository
+import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryLedgerFingerprint
+import id.berkahtigaputeri.basicpos.data.multiterminal.AuthorityAppendDecision
 import id.berkahtigaputeri.basicpos.domain.multiterminal.StockMovementType
 import id.berkahtigaputeri.basicpos.domain.multiterminal.TerminalRole
 import id.berkahtigaputeri.basicpos.domain.model.InventoryCostingCalculator
