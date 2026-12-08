@@ -239,7 +239,7 @@ class StockReservationRepository(
                 authorityDeviceId = authorityDeviceId,
                 authorityEpoch = authorityEpoch,
                 authoritySequence = null,
-                idempotencyKey = "reservation:${sha256Hex("$reservationId:${item.productSyncId}")}",
+                idempotencyKey = "reservation:${sha256Hex(reservationId + ":" + item.productSyncId)}",
                 occurredAtEpochMillis = nowEpochMillis,
                 recordedAtEpochMillis = nowEpochMillis
             )
