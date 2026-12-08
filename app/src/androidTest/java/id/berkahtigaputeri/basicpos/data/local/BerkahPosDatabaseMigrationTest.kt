@@ -363,7 +363,7 @@ class BerkahPosDatabaseMigrationTest {
             .build()
         try {
             val migrated = migratedRoom.openHelper.writableDatabase
-            assertEquals("Installed Room v6 must migrate directly to v7.", 7, migrated.version)
+            assertEquals("Installed Room v6 must migrate through v8 without data loss.", 8, migrated.version)
             assertEquals(1L, scalarLong(
                 migrated,
                 "SELECT COUNT(*) FROM products WHERE id = $productId AND sku = 'V6-001'"
