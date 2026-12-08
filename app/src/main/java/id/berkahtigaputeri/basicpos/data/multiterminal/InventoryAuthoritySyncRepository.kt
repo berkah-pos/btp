@@ -307,6 +307,9 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             .put("highWaterSequence", highWater)
             .put("events", JSONArray().apply { events.forEach { put(eventToJson(it)) } })
         val payload = body.toString()
+        require(payload.toByteArray(Charsets.UTF_8).size in 1..MAX_CATCH_UP_PAGE_BYTES) {
+            "INVENTORY_CATCH_UP_PAGE_TOO_LARGE"
+        }
         val hash = sha256Hex(payload)
         SignedInventoryLedgerPage(payload, hash, highWater, events.lastOrNull()?.authoritySequence?.let { it < highWater } ?: false)
     }
@@ -324,7 +327,9 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         expectedAuthorityEpoch: Long,
         nowEpochMillis: Long
     ): InventoryCatchUpResult = database.withTransaction {
-        if (!sha256Hex(payloadJson).equals(payloadSha256, ignoreCase = true)) {
+        if (payloadJson.toByteArray(Charsets.UTF_8).size !in 1..MAX_CATCH_UP_PAGE_BYTES ||
+            !sha256Hex(payloadJson).equals(payloadSha256, ignoreCase = true)
+        ) {
             return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, 0L, false)
         }
         val body = runCatching { JSONObject(payloadJson) }.getOrNull()
@@ -487,6 +492,7 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     companion object {
+        const val MAX_CATCH_UP_PAGE_BYTES = 48 * 1024
         const val MAX_STOCK_SNAPSHOT_PRODUCTS = 500
         const val MAX_STOCK_SNAPSHOT_BYTES = 48 * 1024
     }

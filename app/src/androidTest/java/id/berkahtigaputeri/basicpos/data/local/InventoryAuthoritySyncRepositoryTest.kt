@@ -6,6 +6,7 @@ import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.multiterminal.AuthorityAppendDecision
 import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryAuthoritySyncRepository
 import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryCatchUpDecision
@@ -189,10 +190,7 @@ class InventoryAuthoritySyncRepositoryTest {
             assertEquals(5L, third.lastAppliedSequence)
             assertFalse(third.hasMore)
 
-            assertEquals(5L, replicaDb.openHelper.writableDatabase.query("SELECT COUNT(*) FROM inventory_authority_events").use {
-                it.moveToFirst()
-                it.getLong(0)
-            })
+            assertEquals(5L, replicaDb.inventoryAuthoritySyncDao().countReplicaEvents())
             assertEquals(
                 5L,
                 replicaRepo.currentReplicaSequence(merchantId, storeId, authorityId, authorityEpoch)
@@ -203,6 +201,103 @@ class InventoryAuthoritySyncRepositoryTest {
             )
             assertEquals(InventoryCatchUpDecision.INVALID, badDigest.decision)
             assertEquals(5L, replicaRepo.currentReplicaSequence(merchantId, storeId, authorityId, authorityEpoch))
+        } finally {
+            authorityDb.close()
+            replicaDb.close()
+            context.deleteDatabase(authorityName)
+            context.deleteDatabase(replicaName)
+        }
+    }
+
+    @Test
+    fun signedStockSnapshotCutsOverEpochCursorAndStaysStagedUntilPromptTwenty() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val authorityName = databaseName()
+        val replicaName = databaseName()
+        val authorityDb = openDatabase(context, authorityName)
+        val replicaDb = openDatabase(context, replicaName)
+        try {
+            val authorityRepo = InventoryAuthoritySyncRepository(authorityDb)
+            (1..5).forEach { index ->
+                authorityDb.withTransaction {
+                    authorityRepo.appendAuthorityEventWithinTransaction(
+                        movement("snapshot-event-${index.toString().padStart(8, '0')}")
+                    )
+                }
+            }
+            val syncId = "snapshot-product-sync-0001"
+            authorityDb.posDao().insertProductAndGetId(
+                ProductEntity(
+                    name = "Kopi",
+                    sku = "KOPI-01",
+                    priceRupiah = 15_000L,
+                    stockQuantity = 7L,
+                    updatedAtEpochMillis = 1_000L,
+                    syncId = syncId
+                )
+            )
+
+            val snapshot = authorityRepo.createSignedStockSnapshot(
+                merchantId, storeId, authorityId, authorityEpoch
+            )
+            assertTrue(snapshot.payloadSha256.matches(Regex("[a-f0-9]{64}")))
+            assertTrue(snapshot.payloadJson.contains(syncId))
+            assertTrue(snapshot.payloadJson.contains("\"stockQuantity\":7"))
+
+            val replicaRepo = InventoryAuthoritySyncRepository(replicaDb)
+            val applied = replicaRepo.applySignedStockSnapshot(
+                snapshot.payloadJson,
+                snapshot.payloadSha256,
+                merchantId,
+                storeId,
+                authorityId,
+                authorityEpoch,
+                nowEpochMillis = 20_000L
+            )
+            assertEquals(InventoryCatchUpDecision.APPLIED, applied.decision)
+            assertEquals(5L, applied.lastAppliedSequence)
+            assertEquals(
+                5L,
+                replicaRepo.currentReplicaSequence(merchantId, storeId, authorityId, authorityEpoch)
+            )
+            assertEquals(
+                "A signed cutover is staged for Prompt 20; it must not mutate the replica's product table.",
+                0L,
+                replicaDb.posDao().getProductCountOnce()
+            )
+            val storedSnapshot = replicaDb.inventoryAuthoritySyncDao().getReplicaSyncState(
+                merchantId, storeId, authorityId, authorityEpoch
+            )
+            assertEquals(snapshot.payloadJson, storedSnapshot?.lastSnapshotPayload)
+
+            authorityDb.withTransaction {
+                authorityRepo.appendAuthorityEventWithinTransaction(movement("snapshot-event-00000006"))
+            }
+            val page = authorityRepo.createSignedPage(
+                merchantId, storeId, authorityId, authorityEpoch,
+                afterSequence = applied.lastAppliedSequence, requestedPageSize = 2
+            )
+            val caughtUp = replicaRepo.applySignedPage(
+                page.payloadJson, page.payloadSha256,
+                merchantId, storeId, authorityId, authorityEpoch, nowEpochMillis = 21_000L
+            )
+            assertEquals(InventoryCatchUpDecision.APPLIED, caughtUp.decision)
+            assertEquals(6L, caughtUp.lastAppliedSequence)
+            assertFalse(caughtUp.hasMore)
+            assertEquals(snapshot.payloadJson, replicaDb.inventoryAuthoritySyncDao().getReplicaSyncState(
+                merchantId, storeId, authorityId, authorityEpoch
+            )?.lastSnapshotPayload)
+
+            val badEpoch = replicaRepo.applySignedStockSnapshot(
+                snapshot.payloadJson,
+                snapshot.payloadSha256,
+                merchantId,
+                storeId,
+                authorityId,
+                authorityEpoch + 1L,
+                nowEpochMillis = 22_000L
+            )
+            assertEquals(InventoryCatchUpDecision.INVALID, badEpoch.decision)
         } finally {
             authorityDb.close()
             replicaDb.close()

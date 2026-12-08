@@ -113,6 +113,9 @@ interface InventoryAuthoritySyncDao {
         idempotencyKey: String
     ): InventoryAuthorityEventEntity?
 
+    @Query("SELECT COUNT(*) FROM inventory_authority_events")
+    suspend fun countReplicaEvents(): Long
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertReplicaEvent(row: InventoryAuthorityEventEntity): Long
 }
