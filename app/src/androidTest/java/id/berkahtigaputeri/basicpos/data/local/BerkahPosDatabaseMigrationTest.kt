@@ -537,7 +537,7 @@ class BerkahPosDatabaseMigrationTest {
                 }
             }
             assertEquals(AuthorityAppendDecision.DUPLICATE, duplicate.decision)
-            assertEquals(12L, duplicate.event.authoritySequence)
+            assertEquals(12L, duplicate.event.authoritySequence!!)
         } finally {
             room.close()
             context.deleteDatabase(databaseName)

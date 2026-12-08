@@ -73,11 +73,11 @@ class InventoryAuthoritySyncRepositoryTest {
             assertEquals(AuthorityAppendDecision.IDEMPOTENCY_CONFLICT, conflict.decision)
             assertEquals(20L, database.inventoryAuthoritySyncDao().getAuthoritySequence(
                 merchantId, storeId, authorityId, authorityEpoch
-            ))
+            )!!)
             val next = database.withTransaction {
                 repository.appendAuthorityEventWithinTransaction(movement("event-00000021"))
             }
-            assertEquals(21L, next.event.authoritySequence)
+            assertEquals(21L, next.event.authoritySequence!!)
         } finally {
             database.close()
             context.deleteDatabase(name)
@@ -100,12 +100,9 @@ class InventoryAuthoritySyncRepositoryTest {
                 // Expected rollback.
             }
             assertTrue(database.inventoryLedgerDao().allEvents().isEmpty())
-            assertEquals(
-                null,
-                database.inventoryAuthoritySyncDao().getAuthoritySequence(
-                    merchantId, storeId, authorityId, authorityEpoch
-                )
-            )
+            assertTrue(database.inventoryAuthoritySyncDao().getAuthoritySequence(
+                merchantId, storeId, authorityId, authorityEpoch
+            ) == null)
             val next = database.withTransaction {
                 repository.appendAuthorityEventWithinTransaction(movement("event-after-rollback"))
             }
