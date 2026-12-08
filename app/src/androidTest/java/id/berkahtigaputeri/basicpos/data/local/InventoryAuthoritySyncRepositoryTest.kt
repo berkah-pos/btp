@@ -452,6 +452,36 @@ class InventoryAuthoritySyncRepositoryTest {
             assertEquals("0123456789012", projection.barcodeSnapshot)
             assertEquals("Kopi", replicaDb.posDao().getProductBySyncId("product-sync-000001")?.name)
             assertEquals(1L, replicaDb.posDao().getProductCountOnce())
+
+            // A replica joining after deletion must receive the tombstone in its first snapshot.
+            val lateReplicaName = databaseName()
+            val lateReplicaDb = openDatabase(context, lateReplicaName)
+            try {
+                val lateReplicaRepo = InventoryAuthoritySyncRepository(lateReplicaDb)
+                val tombstoneSnapshot = authorityRepo.createSignedStockSnapshot(
+                    merchantId, storeId, authorityId, authorityEpoch
+                )
+                val lateResult = lateReplicaRepo.applySignedStockSnapshot(
+                    tombstoneSnapshot.payloadJson,
+                    tombstoneSnapshot.payloadSha256,
+                    merchantId,
+                    storeId,
+                    authorityId,
+                    authorityEpoch,
+                    nowEpochMillis = 12_000L
+                )
+                assertEquals(InventoryCatchUpDecision.APPLIED, lateResult.decision)
+                val lateProjection = lateReplicaDb.inventoryAuthoritySyncDao().allReplicaStockProjections(
+                    merchantId, storeId, authorityId, authorityEpoch
+                ).single()
+                assertTrue(lateProjection.isTombstoned)
+                assertEquals(7L, lateProjection.stockQuantity)
+                assertEquals(1L, lateProjection.lastAuthoritySequence)
+                assertEquals(0L, lateReplicaDb.posDao().getProductCountOnce())
+            } finally {
+                lateReplicaDb.close()
+                context.deleteDatabase(lateReplicaName)
+            }
         } finally {
             authorityDb.close()
             replicaDb.close()
