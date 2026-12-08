@@ -409,7 +409,7 @@ class PosRepositoryImpl(
                 inventoryValueRupiah = inventoryValue
             )
             val savedId = dao.upsertProductWithUniqueIdentifiers(entity)
-            if (existing == null && product.stockQuantity > 0L) {
+            if (existing == null) {
                 appendInventoryMovement(
                     identity = syncIdentity,
                     product = dao.getProductById(savedId)
@@ -419,18 +419,20 @@ class PosRepositoryImpl(
                     resultingStockQuantity = product.stockQuantity,
                     occurredAtEpochMillis = timestamp
                 )
-                dao.insertInventoryAdjustment(
-                    InventoryAdjustmentEntity(
-                        productId = savedId,
-                        productNameSnapshot = product.name.trim(),
-                        adjustmentType = "OPENING",
-                        quantity = product.stockQuantity,
-                        inventoryValueChangeRupiah = inventoryValue,
-                        financialLossRupiah = null,
-                        note = "Saldo awal persediaan",
-                        createdAtEpochMillis = timestamp
+                if (product.stockQuantity > 0L) {
+                    dao.insertInventoryAdjustment(
+                        InventoryAdjustmentEntity(
+                            productId = savedId,
+                            productNameSnapshot = product.name.trim(),
+                            adjustmentType = "OPENING",
+                            quantity = product.stockQuantity,
+                            inventoryValueChangeRupiah = inventoryValue,
+                            financialLossRupiah = null,
+                            note = "Saldo awal persediaan",
+                            createdAtEpochMillis = timestamp
+                        )
                     )
-                )
+                }
             }
         }
     }
@@ -1251,7 +1253,8 @@ class PosRepositoryImpl(
         resultingStockQuantity: Long,
         occurredAtEpochMillis: Long
     ) {
-        require(quantityDelta != 0L && resultingStockQuantity >= 0L)
+        require((quantityDelta != 0L || movementType == StockMovementType.OPENING_BALANCE) &&
+            resultingStockQuantity >= 0L)
         val authorityId = identity?.trustSnapshot?.authorityDeviceId
         val authorityEpoch = identity?.trustSnapshot?.authorityEpoch
         val isLocalAuthority = identity != null &&
