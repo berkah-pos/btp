@@ -518,7 +518,7 @@ class BerkahPosDatabaseMigrationTest {
                     authorityDeviceId, authorityEpoch, authoritySequence, idempotencyKey,
                     occurredAtEpochMillis, recordedAtEpochMillis, requestSha256, resultCode, resultPayload
                 ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'LEGACY_EVENT_COMMITTED', '')""",
-                arrayOf(
+                arrayOf<Any?>(
                     row.eventId, row.merchantId, row.storeId, row.productSyncId, row.productNameSnapshot,
                     row.skuSnapshot, row.movementType, row.quantityDelta, row.resultingStockQuantity,
                     row.originatingDeviceId, row.authorityDeviceId, row.authorityEpoch,
