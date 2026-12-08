@@ -13,6 +13,7 @@ data class InventoryStockSnapshotProduct(
     val productSyncId: String,
     val productNameSnapshot: String,
     val skuSnapshot: String?,
+    val barcodeSnapshot: String?,
     val stockQuantity: Long
 )
 

@@ -23,7 +23,9 @@ data class InventoryReplicaStockProjectionEntity(
     val productSyncId: String,
     val productNameSnapshot: String,
     val skuSnapshot: String?,
+    val barcodeSnapshot: String?,
     val stockQuantity: Long,
+    val isTombstoned: Boolean = false,
     val lastAuthoritySequence: Long,
     val authorityRecordedAtEpochMillis: Long,
     val appliedAtEpochMillis: Long
