@@ -572,6 +572,7 @@ class PosRepositoryImpl(
         // outside the local Room checkout transaction.
         var reservationGrant: StockReservationGrant? = null
         var offlineStockWarning: String? = null
+        var commitQueuedInLocalTransaction = false
         if (syncIdentity?.role == TerminalRole.POS_REPLICA.name) {
             val reservationLines = distinctQuantities.map { (productId, quantity) ->
                 val product = dao.getProductById(productId)
@@ -733,6 +734,13 @@ class PosRepositoryImpl(
                     )
                 )
                 dao.insertTransactionItems(itemRows.map { it.copy(transactionId = transactionId) })
+                if (reservationGrant != null) {
+                    commitQueuedInLocalTransaction =
+                        stockReservationRepository?.markClientCommitPending(reservationGrant!!.reservationId, now) == true
+                    check(commitQueuedInLocalTransaction) {
+                        "STOCK_RESERVATION_COMMIT_QUEUE_MISSING"
+                    }
+                }
                 val receiptItems = dao.getTransactionItems(transactionId).map(::toDomain)
                 SaleReceipt(
                     sale = SaleSummary(
@@ -770,8 +778,7 @@ class PosRepositoryImpl(
         if (grant != null) {
             val repository = stockReservationRepository
             val coordinator = reservationCoordinator
-            val queued = repository?.markClientCommitPending(grant.reservationId, nowProvider()) == true
-            val confirmed = if (queued && coordinator != null) {
+            val confirmed = if (commitQueuedInLocalTransaction && coordinator != null) {
                 runCatching { coordinator.completeStockReservationNow(grant.reservationId) }.getOrDefault(false)
             } else {
                 false
