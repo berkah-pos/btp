@@ -303,6 +303,18 @@ class InventoryAuthoritySyncRepositoryTest {
             assertTrue(snapshot.payloadJson.contains(syncId))
             assertTrue(snapshot.payloadJson.contains("\"stockQuantity\":7"))
 
+            replicaDb.posDao().insertProductAndGetId(
+                ProductEntity(
+                    name = "Replica local name",
+                    sku = "LOCAL-SKU",
+                    barcode = "LOCAL-BARCODE",
+                    priceRupiah = 29_000L,
+                    stockQuantity = 3L,
+                    updatedAtEpochMillis = 2_000L,
+                    inventoryValueRupiah = 9_000L,
+                    syncId = syncId
+                )
+            )
             val replicaRepo = InventoryAuthoritySyncRepository(replicaDb)
             val applied = replicaRepo.applySignedStockSnapshot(
                 snapshot.payloadJson,
@@ -319,11 +331,14 @@ class InventoryAuthoritySyncRepositoryTest {
                 5L,
                 replicaRepo.currentReplicaSequence(merchantId, storeId, authorityId, authorityEpoch)
             )
-            assertEquals(
-                "A signed cutover is staged for Prompt 20; it must not mutate the replica's product table.",
-                0L,
-                replicaDb.posDao().getProductCountOnce()
-            )
+            assertEquals(1L, replicaDb.posDao().getProductCountOnce())
+            val replicaLocalProduct = replicaDb.posDao().getProductBySyncId(syncId)!!
+            assertEquals("Kopi", replicaLocalProduct.name)
+            assertEquals("KOPI-01", replicaLocalProduct.sku)
+            assertEquals("0123456789012", replicaLocalProduct.barcode)
+            assertEquals(29_000L, replicaLocalProduct.priceRupiah)
+            assertEquals(3L, replicaLocalProduct.stockQuantity)
+            assertEquals(9_000L, replicaLocalProduct.inventoryValueRupiah)
             val storedSnapshot = replicaDb.inventoryAuthoritySyncDao().getReplicaSyncState(
                 merchantId, storeId, authorityId, authorityEpoch
             )
@@ -435,7 +450,62 @@ class InventoryAuthoritySyncRepositoryTest {
             assertEquals(7L, projection.stockQuantity)
             assertEquals(1L, projection.lastAuthoritySequence)
             assertEquals("0123456789012", projection.barcodeSnapshot)
-            assertEquals(0L, replicaDb.posDao().getProductCountOnce())
+            assertEquals("Kopi", replicaDb.posDao().getProductBySyncId("product-sync-000001")?.name)
+            assertEquals(1L, replicaDb.posDao().getProductCountOnce())
+        } finally {
+            authorityDb.close()
+            replicaDb.close()
+            context.deleteDatabase(authorityName)
+            context.deleteDatabase(replicaName)
+        }
+    }
+
+    @Test
+    fun signedSnapshotRejectsReplicaLocalBarcodeConflictWithoutAdvancingCursor() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val authorityName = databaseName()
+        val replicaName = databaseName()
+        val authorityDb = openDatabase(context, authorityName)
+        val replicaDb = openDatabase(context, replicaName)
+        try {
+            authorityDb.posDao().insertProductAndGetId(
+                ProductEntity(
+                    name = "Authority Kopi",
+                    sku = "AUTH-KOPI",
+                    barcode = "0123456789012",
+                    priceRupiah = 15_000L,
+                    stockQuantity = 5L,
+                    updatedAtEpochMillis = 1_000L,
+                    syncId = "authority-product-sync"
+                )
+            )
+            replicaDb.posDao().insertProductAndGetId(
+                ProductEntity(
+                    name = "Replica Teh",
+                    sku = "LOCAL-TEH",
+                    barcode = "0123456789012",
+                    priceRupiah = 8_000L,
+                    stockQuantity = 2L,
+                    updatedAtEpochMillis = 2_000L,
+                    inventoryValueRupiah = 4_000L,
+                    syncId = "replica-local-product"
+                )
+            )
+            val authorityRepo = InventoryAuthoritySyncRepository(authorityDb)
+            val replicaRepo = InventoryAuthoritySyncRepository(replicaDb)
+            val snapshot = authorityRepo.createSignedStockSnapshot(
+                merchantId, storeId, authorityId, authorityEpoch
+            )
+            val result = replicaRepo.applySignedStockSnapshot(
+                snapshot.payloadJson, snapshot.payloadSha256,
+                merchantId, storeId, authorityId, authorityEpoch, nowEpochMillis = 3_000L
+            )
+            assertEquals(InventoryCatchUpDecision.CONFLICT, result.decision)
+            assertEquals(0L, replicaRepo.currentReplicaSequence(merchantId, storeId, authorityId, authorityEpoch))
+            assertTrue(replicaDb.inventoryAuthoritySyncDao().allReplicaStockProjections(
+                merchantId, storeId, authorityId, authorityEpoch
+            ).isEmpty())
+            assertEquals("Replica Teh", replicaDb.posDao().getProductBySyncId("replica-local-product")?.name)
         } finally {
             authorityDb.close()
             replicaDb.close()
