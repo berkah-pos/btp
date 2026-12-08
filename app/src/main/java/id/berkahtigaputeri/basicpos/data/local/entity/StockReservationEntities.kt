@@ -76,6 +76,8 @@ data class StockReservationCommandEntity(
     val storeId: String,
     val authorityDeviceId: String,
     val authorityEpoch: Long,
+    val senderDeviceId: String,
+    val senderInstallationId: String,
     val cartFingerprint: String,
     val reservationToken: String,
     val expiresAtEpochSeconds: Long,
