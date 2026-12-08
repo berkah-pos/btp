@@ -140,6 +140,15 @@ class PosRepositoryCheckoutTest {
         assertEquals(4L, purchase.quantityDelta)
         assertEquals(7L, purchase.resultingStockQuantity)
         assertTrue(events.all { it.eventId.isNotBlank() && it.idempotencyKey.isNotBlank() })
+        val duplicateIdempotency = runCatching {
+            ledgerDao.append(
+                opening.copy(
+                    eventId = "duplicate-event-0001",
+                    idempotencyKey = opening.idempotencyKey
+                )
+            )
+        }
+        assertTrue("Inventory ledger idempotency keys must be unique.", duplicateIdempotency.isFailure)
 
         val update = runCatching {
             database.openHelper.writableDatabase.execSQL(
@@ -154,6 +163,24 @@ class PosRepositoryCheckoutTest {
         }
         assertTrue("Inventory ledger events must reject deletions.", delete.isFailure)
         assertEquals(3, ledgerDao.eventsForProduct(persistedProduct.syncId).size)
+    }
+
+    @Test
+    fun zeroStockProductStillGetsAnExplicitOpeningBaselineEvent() = runBlocking {
+        repository.saveProduct(
+            Product(
+                name = "Produk Tanpa Stok",
+                sku = "ZERO-OPENING",
+                priceRupiah = 1_000L,
+                stockQuantity = 0L
+            )
+        )
+        val product = repository.observeProducts().first().single()
+        val persisted = database.posDao().getProductById(product.id)!!
+        val event = database.inventoryLedgerDao().eventsForProduct(persisted.syncId).single()
+        assertEquals("OPENING_BALANCE", event.movementType)
+        assertEquals(0L, event.quantityDelta)
+        assertEquals(0L, event.resultingStockQuantity)
     }
 
     @Test
