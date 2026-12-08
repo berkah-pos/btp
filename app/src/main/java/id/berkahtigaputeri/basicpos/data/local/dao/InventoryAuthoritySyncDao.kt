@@ -23,7 +23,8 @@ data class InventoryStockSnapshotProduct(
 data class InventoryCatalogSnapshotTombstone(
     val productSyncId: String,
     val productNameSnapshot: String,
-    val skuSnapshot: String?
+    val skuSnapshot: String?,
+    val stockQuantity: Long
 )
 
 @Dao
@@ -43,7 +44,8 @@ interface InventoryAuthoritySyncDao {
     @Query("""
         SELECT e.productSyncId AS productSyncId,
                e.productNameSnapshot AS productNameSnapshot,
-               e.skuSnapshot AS skuSnapshot
+               e.skuSnapshot AS skuSnapshot,
+               MAX(e.resultingStockQuantity) AS stockQuantity
         FROM inventory_ledger_events AS e
         WHERE e.merchantId = :merchantId AND e.storeId = :storeId
           AND e.authorityDeviceId = :authorityDeviceId AND e.authorityEpoch = :authorityEpoch

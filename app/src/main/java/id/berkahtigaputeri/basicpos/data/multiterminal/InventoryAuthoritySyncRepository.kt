@@ -193,6 +193,7 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
                     .put("productSyncId", tombstone.productSyncId)
                     .put("productNameSnapshot", tombstone.productNameSnapshot)
                     .put("skuSnapshot", tombstone.skuSnapshot ?: JSONObject.NULL)
+                    .put("stockQuantity", tombstone.stockQuantity)
             )
         }
         val body = JSONObject()
@@ -306,8 +307,10 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             val syncId = row.optString("productSyncId")
             val name = row.optString("productNameSnapshot")
             val sku = if (row.isNull("skuSnapshot")) null else row.optString("skuSnapshot")
+            val stockQuantity = row.optLong("stockQuantity", -1L)
             if (syncId.isBlank() || syncId.length > 128 || name.isBlank() || name.length > 256 ||
-                (sku?.length ?: 0) > 128 || syncId in seenProductSyncIds || !tombstoneSyncIds.add(syncId)
+                (sku?.length ?: 0) > 128 || stockQuantity < 0L ||
+                syncId in seenProductSyncIds || !tombstoneSyncIds.add(syncId)
             ) return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
             val prior = syncDao.findReplicaStockProjection(merchantId, storeId, authorityDeviceId, epoch, syncId)
             tombstoneRows += (prior ?: id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity(
@@ -319,7 +322,7 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
                 productNameSnapshot = name,
                 skuSnapshot = sku,
                 barcodeSnapshot = null,
-                stockQuantity = 0L,
+                stockQuantity = stockQuantity,
                 isTombstoned = true,
                 lastAuthoritySequence = highWater,
                 authorityRecordedAtEpochMillis = snapshotAtEpochMillis,
@@ -327,6 +330,7 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             )).copy(
                 productNameSnapshot = name,
                 skuSnapshot = sku,
+                stockQuantity = stockQuantity,
                 isTombstoned = true,
                 lastAuthoritySequence = highWater,
                 authorityRecordedAtEpochMillis = snapshotAtEpochMillis,

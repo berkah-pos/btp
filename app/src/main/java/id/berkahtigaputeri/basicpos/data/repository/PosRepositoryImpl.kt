@@ -662,15 +662,12 @@ class PosRepositoryImpl(
                 identity.role == TerminalRole.INVENTORY_AUTHORITY.name &&
                 identity.deviceId == identity.trustSnapshot.authorityDeviceId
             ) {
-                require(current.stockQuantity == 0L) {
-                    "Stok harus nol sebelum produk dihapus dari katalog bersama."
-                }
                 appendInventoryMovement(
                     identity = identity,
                     product = current,
                     movementType = StockMovementType.PRODUCT_TOMBSTONE,
                     quantityDelta = 0L,
-                    resultingStockQuantity = 0L,
+                    resultingStockQuantity = current.stockQuantity,
                     occurredAtEpochMillis = nowProvider()
                 )
             }

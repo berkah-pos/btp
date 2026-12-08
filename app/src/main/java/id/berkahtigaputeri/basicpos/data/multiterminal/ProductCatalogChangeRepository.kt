@@ -258,11 +258,9 @@ class ProductCatalogChangeRepository(private val database: BerkahPosDatabase) {
                         row, STATE_CONFLICT, "PRODUCT_NOT_FOUND",
                         CatalogChangeReviewDecision.PRODUCT_NOT_FOUND
                     )
-                    if (product.stockQuantity != 0L) return@withTransaction finishConflict(
-                        row, STATE_CONFLICT, "PRODUCT_STOCK_NOT_ZERO",
-                        CatalogChangeReviewDecision.PRODUCT_STOCK_NOT_ZERO
+                    appendCatalogMovement(
+                        identity, product, "PRODUCT_TOMBSTONE", 0L, product.stockQuantity
                     )
-                    appendCatalogMovement(identity, product, "PRODUCT_TOMBSTONE", 0L, 0L)
                     posDao.deleteProduct(product)
                 }
                 else -> return@withTransaction CatalogChangeReviewDecision.INVALID_SCOPE
