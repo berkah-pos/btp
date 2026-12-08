@@ -20,6 +20,7 @@ on:
       - feat/ocde-prompts-16-23-inventory-sync
       - feat/ocde-prompt-17-transactional-outbox
       - feat/ocde-prompt-18-authority-sequence-idempotency
+      - feat/ocde-prompt-19-stock-reservation-saga
     paths:
       - "app/**"
       - "gradle/**"
@@ -2238,7 +2239,7 @@ jobs:
           from pathlib import Path
           schema = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
           database = schema.get("database", {})
-          if database.get("version") != 11:
+          if database.get("version") != 12:
               raise SystemExit("KSP artifact is not Room schema version 12")
           if not re.fullmatch(r"[0-9a-f]{32}", database.get("identityHash", "")):
               raise SystemExit("Room v12 schema has no authentic KSP identity hash")
