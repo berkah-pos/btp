@@ -90,6 +90,64 @@ class PosRepositoryCheckoutTest {
     }
 
     @Test
+    fun stockLedgerRecordsOpeningSaleAndPurchaseAndRejectsMutation() = runBlocking {
+        repository.saveProduct(
+            Product(
+                name = "Kopi Ledger",
+                sku = "LEDGER-01",
+                priceRupiah = 4_000L,
+                stockQuantity = 5L,
+                inputAverageCostRupiah = 1_000L
+            )
+        )
+        val product = repository.observeProducts().first().single()
+        val persistedProduct = database.posDao().getProductById(product.id)!!
+        val ledgerDao = database.inventoryLedgerDao()
+
+        val opening = ledgerDao.eventsForProduct(persistedProduct.syncId).single()
+        assertEquals("OPENING_BALANCE", opening.movementType)
+        assertEquals(5L, opening.quantityDelta)
+        assertEquals(5L, opening.resultingStockQuantity)
+        assertEquals(persistedProduct.syncId, opening.productSyncId)
+
+        repository.checkout(
+            CheckoutRequest(
+                lines = listOf(CheckoutLine(product.id, 2L)),
+                paidRupiah = 8_000L
+            )
+        )
+        repository.recordPurchase(
+            PurchaseRequest(
+                lines = listOf(PurchaseLineInput(product.id, 4L, 2_000L))
+            )
+        )
+
+        val events = ledgerDao.eventsForProduct(persistedProduct.syncId)
+        assertEquals(3, events.size)
+        val sale = events.single { it.movementType == "SALE" }
+        assertEquals(-2L, sale.quantityDelta)
+        assertEquals(3L, sale.resultingStockQuantity)
+        val purchase = events.single { it.movementType == "PURCHASE_RECEIPT" }
+        assertEquals(4L, purchase.quantityDelta)
+        assertEquals(7L, purchase.resultingStockQuantity)
+        assertTrue(events.all { it.eventId.isNotBlank() && it.idempotencyKey.isNotBlank() })
+
+        val update = runCatching {
+            database.openHelper.writableDatabase.execSQL(
+                "UPDATE inventory_ledger_events SET quantityDelta = 99 WHERE eventId = '${opening.eventId}'"
+            )
+        }
+        assertTrue("Inventory ledger events must reject updates.", update.isFailure)
+        val delete = runCatching {
+            database.openHelper.writableDatabase.execSQL(
+                "DELETE FROM inventory_ledger_events WHERE eventId = '${opening.eventId}'"
+            )
+        }
+        assertTrue("Inventory ledger events must reject deletions.", delete.isFailure)
+        assertEquals(3, ledgerDao.eventsForProduct(persistedProduct.syncId).size)
+    }
+
+    @Test
     fun unknownHppKeepsBothHistoricalCostAndBasisNull() = runBlocking {
         val product = insertProduct("Produk HPP tidak diketahui", "HPP-UNKNOWN", 5_000L, 2L)
         val receipt = repository.checkout(
@@ -270,6 +328,8 @@ class PosRepositoryCheckoutTest {
         assertEquals(5L, dao.getProductById(first.id)?.stockQuantity)
         assertEquals(5L, dao.getProductById(second.id)?.stockQuantity)
         assertEquals(0L, dao.observeTransactionCount().first())
+        assertTrue("A rolled-back checkout must not leave inventory ledger events.",
+            database.inventoryLedgerDao().allEvents().isEmpty())
     }
 
     @Test
@@ -311,6 +371,8 @@ class PosRepositoryCheckoutTest {
             cursor.getLong(0)
         }
         assertEquals(0L, itemCount)
+        assertTrue("A rolled-back checkout must roll back its stock ledger entries.",
+            database.inventoryLedgerDao().allEvents().isEmpty())
     }
 
     @Test
