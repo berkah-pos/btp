@@ -2355,13 +2355,12 @@ jobs:
           content = path.read_text(encoding="utf-8")
           pending = next((line for line in content.splitlines() if line.startswith("- Version 12:")), None)
           if pending is None:
-              raise SystemExit("Room schema README is missing the Prompt 19 version 12 pending line.")
+              raise SystemExit("Room schema README is missing the Prompt 20 version 12 pending line.")
           tick = chr(96)
           line = "- Version 12: " + tick + "id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/12.json" + tick + " — authentic KSP export from the Prompt 20 replica projection CI artifact; verified by artifact provenance, SHA-256, Room version, entity inventory, projection fields and indexes."
           content = content.replace(pending, line)
           migration = "- Adds a scoped replica-local stock projection. Signed snapshots establish its baseline; contiguous authority ledger pages update quantity and last-applied sequence in the same Room transaction as the catch-up cursor. Local product stock, price and carrying value remain unchanged."
           anchor = "- Adds bounded same-Wi-Fi catch-up pages containing authority epoch, after-sequence, high-water sequence, immutable event hashes and a SHA-256 checksum."
-          if migration not in content and anchor in content:
           if migration not in content and anchor in content:
               content = content.replace(anchor, anchor + "\n" + migration)
           path.write_text(content, encoding="utf-8")
