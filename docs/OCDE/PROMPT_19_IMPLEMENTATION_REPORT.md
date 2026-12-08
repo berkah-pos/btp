@@ -1,6 +1,6 @@
 # Prompt 19 — Stock Reservation Prepare/Commit Saga
 
-**Status:** Implementation committed on a dedicated branch; acceptance is pending Android CI, Room instrumentation, and authentic Room v11 KSP schema verification. This report does not declare Prompt 19 acceptance complete.
+**Status:** Implemented and submitted as Draft PR [#74](https://github.com/berkah-pos/btp/pull/74). Branch: `feat/ocde-prompt-19-stock-reservation-saga`. Parent: Draft PR [#73](https://github.com/berkah-pos/btp/pull/73). Acceptance is pending Android CI, Room instrumentation, and authentic Room v11 KSP schema verification. This report does not declare Prompt 19 acceptance complete.
 
 ## Scope and architecture
 
@@ -87,7 +87,8 @@ The Room migration instrumentation test now asserts database version 11, the thr
 ## Verification record
 
 - Local Gradle build/test commands: **not run** in this implementation session.
-- GitHub Actions: **pending PR creation and execution**. Run IDs and URLs will be added here only after they exist.
+- Draft PR: [#74 — Prompt 19 stock reservation PREPARE/COMMIT saga](https://github.com/berkah-pos/btp/pull/74); initial submitted head `84834bf9d7faa0ef1211c3710dea7a9b7b4e0b23`.
+- GitHub Actions: **pending workflow discovery at the submitted head**. Run IDs and URLs are recorded only after they are returned by GitHub.
 - Authentic KSP Room v11 schema: **pending Android CI artifact**; no schema JSON or identity hash has been fabricated.
 - CI admission, Android build/quality, and API 36 Room/POS instrumentation remain acceptance gates.
 
