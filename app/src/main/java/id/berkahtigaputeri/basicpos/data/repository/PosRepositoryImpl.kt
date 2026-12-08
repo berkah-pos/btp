@@ -15,7 +15,6 @@ import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity
-import id.berkahtigaputeri.basicpos.data.local.entity.InventoryOutboxEntity
 import id.berkahtigaputeri.basicpos.data.multiterminal.LocalTransportIdentity
 import id.berkahtigaputeri.basicpos.domain.multiterminal.StockMovementType
 import id.berkahtigaputeri.basicpos.domain.multiterminal.TerminalRole
@@ -69,8 +68,6 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import java.util.TimeZone
-import java.security.MessageDigest
-import org.json.JSONObject
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PosRepositoryImpl(
@@ -1151,14 +1148,9 @@ class PosRepositoryImpl(
     }
 
     /**
-     * The local stock balance update and ledger append are always part of the caller's
-     * Room transaction. Missing enrollment metadata does not disable the local POS;
-     * those events remain local until the installation is enrolled and synchronized.
-     */
-    /**
-     * Appends a stock-only event and its target-specific delivery work inside the same
-     * Room transaction as the local balance mutation. No receipt, payment, customer,
-     * HPP or profit facts are serialized into the LAN payload.
+     * Appends an immutable stock event in the caller's Room transaction.
+     * The authority's monotonic sequence is allocated from the existing ledger in
+     * that same transaction, so a failed balance write cannot consume a sequence.
      */
     private suspend fun appendInventoryMovement(
         identity: LocalTransportIdentity?,
@@ -1169,14 +1161,12 @@ class PosRepositoryImpl(
         occurredAtEpochMillis: Long
     ) {
         require(quantityDelta != 0L && resultingStockQuantity >= 0L)
-        val eventId = UUID.randomUUID().toString()
         val authorityId = identity?.trustSnapshot?.authorityDeviceId
         val authorityEpoch = identity?.trustSnapshot?.authorityEpoch
         val isLocalAuthority = identity != null &&
             identity.role == TerminalRole.INVENTORY_AUTHORITY.name &&
             identity.deviceId == authorityId &&
             authorityEpoch != null
-
         val authoritySequence = if (isLocalAuthority) {
             Math.addExact(
                 database.inventoryLedgerDao().lastAuthoritySequence(
@@ -1190,104 +1180,27 @@ class PosRepositoryImpl(
         } else {
             null
         }
-
-        val event = InventoryLedgerEventEntity(
-            eventId = eventId,
-            merchantId = identity?.merchantId,
-            storeId = identity?.storeId,
-            productSyncId = product.syncId,
-            productNameSnapshot = product.name,
-            skuSnapshot = product.sku,
-            movementType = movementType.name,
-            quantityDelta = quantityDelta,
-            resultingStockQuantity = resultingStockQuantity,
-            originatingDeviceId = identity?.deviceId,
-            authorityDeviceId = authorityId,
-            authorityEpoch = authorityEpoch,
-            authoritySequence = authoritySequence,
-            idempotencyKey = "inventory-event:$eventId",
-            occurredAtEpochMillis = occurredAtEpochMillis,
-            recordedAtEpochMillis = nowProvider()
-        )
-        database.inventoryLedgerDao().append(event)
-
-        if (identity == null || authorityId.isNullOrBlank() || authorityEpoch == null) return
-
-        val messageType: String
-        val targets: List<String>
-        when {
-            isLocalAuthority -> {
-                messageType = "CANONICAL_STOCK_EVENT"
-                targets = identity.trustSnapshot.entries.asSequence()
-                    .filter {
-                        it.status == "APPROVED" &&
-                            it.role == TerminalRole.POS_REPLICA.name &&
-                            it.deviceId != identity.deviceId &&
-                            it.authorityEpoch == authorityEpoch
-                    }
-                    .map { it.deviceId }
-                    .distinct()
-                    .toList()
-            }
-            identity.role == TerminalRole.POS_REPLICA.name &&
-                authorityId != identity.deviceId -> {
-                messageType = "APPLY_STOCK_MOVEMENT"
-                targets = listOf(authorityId)
-            }
-            else -> return
-        }
-
-        val payload = JSONObject()
-            .put("eventId", event.eventId)
-            .put("merchantId", identity.merchantId)
-            .put("storeId", identity.storeId)
-            .put("productSyncId", event.productSyncId)
-            .put("productNameSnapshot", event.productNameSnapshot)
-            .put("skuSnapshot", event.skuSnapshot ?: JSONObject.NULL)
-            .put("movementType", event.movementType)
-            .put("quantityDelta", event.quantityDelta)
-            .put("occurredAtEpochMillis", event.occurredAtEpochMillis)
-            .put("authorityDeviceId", authorityId)
-            .put("authorityEpoch", authorityEpoch)
-        if (authoritySequence != null) {
-            payload.put("authoritySequence", authoritySequence)
-            payload.put("resultingStockQuantity", resultingStockQuantity)
-        }
-        val payloadJson = payload.toString()
-        val requestSha256 = MessageDigest.getInstance("SHA-256")
-            .digest(payloadJson.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        val now = nowProvider()
-        targets.forEach { targetDeviceId ->
-            database.inventoryOutboxDao().enqueue(
-                InventoryOutboxEntity(
-                    outboxId = UUID.randomUUID().toString(),
-                    eventId = event.eventId,
-                    merchantId = identity.merchantId,
-                    storeId = identity.storeId,
-                    sourceDeviceId = identity.deviceId,
-                    targetDeviceId = targetDeviceId,
-                    authorityDeviceId = authorityId,
-                    authorityEpoch = authorityEpoch,
-                    messageType = messageType,
-                    payloadJson = payloadJson,
-                    requestSha256 = requestSha256,
-                    idempotencyKey = event.idempotencyKey,
-                    status = "PENDING",
-                    attemptCount = 0,
-                    nextAttemptAtEpochMillis = now,
-                    activeMessageId = null,
-                    activeSequenceNumber = null,
-                    activeNonce = null,
-                    activeExpiresAtEpochSeconds = null,
-                    lastError = null,
-                    lastResultCode = null,
-                    lastResultPayload = null,
-                    createdAtEpochMillis = now,
-                    updatedAtEpochMillis = now
-                )
+        val eventId = UUID.randomUUID().toString()
+        database.inventoryLedgerDao().append(
+            InventoryLedgerEventEntity(
+                eventId = eventId,
+                merchantId = identity?.merchantId,
+                storeId = identity?.storeId,
+                productSyncId = product.syncId,
+                productNameSnapshot = product.name,
+                skuSnapshot = product.sku,
+                movementType = movementType.name,
+                quantityDelta = quantityDelta,
+                resultingStockQuantity = resultingStockQuantity,
+                originatingDeviceId = identity?.deviceId,
+                authorityDeviceId = authorityId,
+                authorityEpoch = authorityEpoch,
+                authoritySequence = authoritySequence,
+                idempotencyKey = "inventory-event:$eventId",
+                occurredAtEpochMillis = occurredAtEpochMillis,
+                recordedAtEpochMillis = nowProvider()
             )
-        }
+        )
     }
 
     companion object {
