@@ -207,6 +207,9 @@ interface PosDao {
     @Query("SELECT * FROM products WHERE stockQuantity <= :threshold ORDER BY stockQuantity ASC, name ASC LIMIT :limit")
     fun observeLowStockProducts(threshold: Long, limit: Int): Flow<List<ProductEntity>>
 
+    @Query("SELECT * FROM categories WHERE id = :categoryId LIMIT 1")
+    suspend fun getCategoryById(categoryId: Long): CategoryEntity?
+
     @Query("SELECT * FROM categories ORDER BY name COLLATE NOCASE ASC")
     fun observeCategories(): Flow<List<CategoryEntity>>
 
