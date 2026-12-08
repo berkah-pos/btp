@@ -229,6 +229,8 @@ class DeviceCommandReplayRepository(
         snapshot: DeviceTrustSnapshot,
         nowElapsedRealtimeMillis: Long,
         nowEpochMillis: Long,
+        expectedSenderRole: TerminalRole = TerminalRole.POS_REPLICA,
+        expectedRecipientRole: TerminalRole = TerminalRole.INVENTORY_AUTHORITY,
         applyCommand: suspend () -> DurableCommandResult
     ): DurableReplayResult {
         return try {
@@ -282,7 +284,18 @@ class DeviceCommandReplayRepository(
 
         val commandType = runCatching { StockCommandType.valueOf(metadata.messageType) }.getOrNull()
             ?: return@withTransaction DurableReplayResult(DurableReplayDecision.INVALID_ENVELOPE)
-        if (!DeviceCapabilityPolicy.isAllowed(TerminalRole.POS_REPLICA, DeviceCapability.SUBMIT_STOCK_COMMAND)) {
+        val requiredCapability = when (expectedSenderRole) {
+            TerminalRole.POS_REPLICA -> DeviceCapability.SUBMIT_STOCK_COMMAND
+            TerminalRole.INVENTORY_AUTHORITY -> DeviceCapability.WRITE_CANONICAL_STOCK
+        }
+        if (!DeviceCapabilityPolicy.isAllowed(expectedSenderRole, requiredCapability)) {
+            return@withTransaction DurableReplayResult(DurableReplayDecision.WRONG_SCOPE)
+        }
+        val allowedDirection = when (expectedSenderRole) {
+            TerminalRole.POS_REPLICA -> commandType != StockCommandType.CANONICAL_STOCK_EVENT
+            TerminalRole.INVENTORY_AUTHORITY -> commandType == StockCommandType.CANONICAL_STOCK_EVENT
+        }
+        if (!allowedDirection) {
             return@withTransaction DurableReplayResult(DurableReplayDecision.WRONG_SCOPE)
         }
 
@@ -295,14 +308,20 @@ class DeviceCommandReplayRepository(
         }
         if (sender == null || recipient == null ||
             sender.status != "APPROVED" ||
-            sender.role != "POS_REPLICA" ||
+            sender.role != expectedSenderRole.name ||
+            (expectedSenderRole == TerminalRole.INVENTORY_AUTHORITY &&
+                snapshot.authorityDeviceId != sender.deviceId) ||
             sender.keyFingerprint != metadata.senderKeyFingerprint ||
             sender.credentialSerial.isNullOrBlank() ||
             sender.credentialSerial != metadata.senderCredentialSerial ||
             sender.authorityEpoch != snapshot.authorityEpoch ||
             recipient.status != "APPROVED" ||
-            recipient.role != "INVENTORY_AUTHORITY" ||
-            snapshot.authorityDeviceId != metadata.recipientDeviceId
+            recipient.role != expectedRecipientRole.name ||
+            (expectedRecipientRole == TerminalRole.INVENTORY_AUTHORITY &&
+                snapshot.authorityDeviceId != metadata.recipientDeviceId) ||
+            (expectedRecipientRole == TerminalRole.POS_REPLICA &&
+                (snapshot.authorityDeviceId == metadata.recipientDeviceId ||
+                    recipient.authorityEpoch != snapshot.authorityEpoch))
         ) return@withTransaction DurableReplayResult(DurableReplayDecision.WRONG_SCOPE)
 
         // Message ID is an independent replay key. Check it before invoking the business
@@ -381,7 +400,13 @@ class DeviceCommandReplayRepository(
         val state = DeviceCommandReplayState(
             lastSequenceByDevice = mapOf(envelope.senderDeviceId to (cursor?.lastSequence ?: 0L))
         )
-        val policy = DeviceCommandReplayPolicy.evaluate(state, envelope, snapshot, trustedNowEpochSeconds)
+        val policy = DeviceCommandReplayPolicy.evaluate(
+            state = state,
+            envelope = envelope,
+            snapshot = snapshot,
+            trustedNowEpochSeconds = trustedNowEpochSeconds,
+            expectedSenderRole = expectedSenderRole
+        )
         if (policy.decision != id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCommandReplayDecision.ACCEPT) {
             return@withTransaction DurableReplayResult(DurableReplayDecision.REPLAYED_SEQUENCE)
         }
