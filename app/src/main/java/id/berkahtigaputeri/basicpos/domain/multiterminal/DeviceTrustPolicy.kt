@@ -533,7 +533,8 @@ object DeviceCommandReplayPolicy {
         state: DeviceCommandReplayState,
         envelope: DeviceCommandReplayEnvelope,
         snapshot: DeviceTrustSnapshot,
-        trustedNowEpochSeconds: Long
+        trustedNowEpochSeconds: Long,
+        expectedSenderRole: TerminalRole = TerminalRole.POS_REPLICA
     ): DeviceCommandReplayResult {
         fun reject(reason: DeviceCommandReplayDecision) =
             DeviceCommandReplayResult(reason, null)
@@ -559,9 +560,12 @@ object DeviceCommandReplayPolicy {
             it.deviceId == envelope.senderDeviceId &&
                 it.installationId == envelope.senderInstallationId
         } ?: return reject(DeviceCommandReplayDecision.WRONG_SENDER)
-        if (sender.status != "APPROVED" || sender.role != "POS_REPLICA") {
+        if (sender.status != "APPROVED" || sender.role != expectedSenderRole.name) {
             return reject(DeviceCommandReplayDecision.WRONG_SENDER)
         }
+        if (expectedSenderRole == TerminalRole.INVENTORY_AUTHORITY &&
+            snapshot.authorityDeviceId != sender.deviceId
+        ) return reject(DeviceCommandReplayDecision.WRONG_SENDER)
         if (sender.authorityEpoch != snapshot.authorityEpoch) {
             return reject(DeviceCommandReplayDecision.WRONG_AUTHORITY_EPOCH)
         }
