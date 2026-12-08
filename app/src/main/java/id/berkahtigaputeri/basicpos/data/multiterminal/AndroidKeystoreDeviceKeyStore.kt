@@ -44,10 +44,6 @@ data class DevicePublicKey(
 /**
  * Per-installation EC P-256 signing identity backed by Android Keystore.
  *
- * SHA-256 is authorized for application ES256 signatures. DIGEST_NONE is also authorized
- * because Android TLS implementations can pre-hash handshake data and ask Keystore to
- * perform the raw ECDSA operation for mutual-TLS client/server authentication.
- *
  * Creation and lookup are intentionally separate. A missing alias is a recovery condition;
  * it must never silently become a new key under an already-enrolled installation identity.
  */
@@ -282,7 +278,7 @@ class AndroidKeystoreDeviceKeyStore {
             KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
         )
             .setAlgorithmParameterSpec(ECGenParameterSpec(EC_CURVE))
-            .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_NONE)
+            .setDigests(KeyProperties.DIGEST_SHA256)
             .setUserAuthenticationRequired(false)
 
         if (strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -293,10 +289,8 @@ class AndroidKeystoreDeviceKeyStore {
     }
 
     private fun isStrongBoxUnavailable(error: Throwable): Boolean =
-        generateSequence(error) { it.cause }.any { cause ->
-            cause.javaClass.name == STRONGBOX_UNAVAILABLE_EXCEPTION ||
-                cause.message?.contains("incompatible digest", ignoreCase = true) == true ||
-                cause.message?.contains("unsupported digest", ignoreCase = true) == true
+        generateSequence(error) { it.cause }.any {
+            it.javaClass.name == STRONGBOX_UNAVAILABLE_EXCEPTION
         }
 
     private fun deleteEntryQuietly(keyAlias: String) {

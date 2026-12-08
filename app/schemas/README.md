@@ -10,11 +10,10 @@ Room schema JSON hasil ekspor KSP disimpan per versi database. Jangan menghapus 
 - Version 4: `id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/4.json`.
 - Version 5: `id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/5.json` — authentic KSP export from the exact `main` baseline commit `398d800f8b862a82b086ba935f22179a17977019`. Identity hash: `8588b238c67cbf373da89df6ebf5721d`.
 - Version 6: `id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/6.json` — authentic KSP export from Phase 5 Android CI. Identity hash: `02f68a4418fcb2277ea0db9800353d04`.
-- Version 7: `id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/7.json` — authentic KSP export from the Phase 08 LAN/replay PR Android CI artifact. This file is committed only after artifact provenance, SHA-256, Room version, entity inventory and replay unique-index contracts are verified.
 
 The previously missing v5 export has now been restored without hand-authoring an identity hash. Both v5 and v6 schemas were extracted from provenance-checked CI artifacts, verified against SHA-256 and Room contracts, and committed to the Phase 5 branch.
 
-Room runtime is now version **7**. Migration 5→6 adds nullable `transaction_items.costingUnitBasisSnapshot`, makes operating-expense description nullable, and adds nullable creation/update audit timestamps. Existing expense rows retain their IDs, category, description, amount, expense date and void state; their new audit timestamps remain NULL because historical creation/update times were never stored. Known legacy category labels are normalized to the stable storage keys; unknown category strings remain untouched.
+Room runtime is now version **6**. Migration 5→6 adds nullable `transaction_items.costingUnitBasisSnapshot`, makes operating-expense description nullable, and adds nullable creation/update audit timestamps. Existing expense rows retain their IDs, category, description, amount, expense date and void state; their new audit timestamps remain NULL because historical creation/update times were never stored. Known legacy category labels are normalized to the stable storage keys; unknown category strings remain untouched.
 
 ## Migration 1 → 2
 
@@ -44,14 +43,6 @@ Migration ini adalah baseline historis pada main yang menambahkan metadata pemba
 - Mempertahankan seluruh nilai dan primary key expense lama. Timestamp audit lama tetap NULL.
 - Mengonversi label lama untuk tujuh kategori yang dikenal ke key stabil: `SEWA`, `LISTRIK_AIR`, `GAJI`, `TRANSPORTASI`, `PEMASARAN`, `PEMELIHARAAN`, `LAINNYA`. Kategori lain tidak diubah.
 - Menambah unit basis hanya pada checkout baru saat exact `lineCostRupiah` diketahui; baris historis dan HPP tidak diketahui tetap NULL.
-
-## Migration 6 → 7
-
-- Adds the issuer-signed same-store trust snapshot table.
-- Adds durable per-peer/per-authority-epoch sequence cursors.
-- Adds command inbox receipts with sender credential-serial binding and unique message ID, sequence, nonce and idempotency indexes.
-- Does not modify or rebuild existing POS, sale, inventory, HPP, expense, payment or receipt tables.
-- Inbox idempotency/result receipts are retained for 90 days; sequence cursors remain durable per authority epoch.
 
 ## Migration verification
 

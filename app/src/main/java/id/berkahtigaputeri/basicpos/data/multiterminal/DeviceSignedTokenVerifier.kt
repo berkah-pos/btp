@@ -5,7 +5,6 @@ import android.util.JsonReader
 import android.util.JsonToken
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCredentialClaims
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustEntry
-import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceRevocationStatement
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustPolicy
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustSnapshot
 import org.json.JSONObject
@@ -155,84 +154,63 @@ internal object DeviceSignedTokenVerifier : DeviceCredentialVerifier {
         snapshot
     }.getOrNull()
 
-    fun verifyCachedTrustSnapshot(jws: String, issuerPublicJwk: String, expectedKeyId: String): DeviceTrustSnapshot? = runCatching {
+    fun verifyCachedTrustSnapshot(
+        jws: String,
+        issuerPublicJwk: String,
+        expectedKeyId: String
+    ): DeviceTrustSnapshot? = runCatching {
         val claims = verifiedClaims(jws, issuerPublicJwk, expectedKeyId, "ocde-trust-snapshot+jwt")
-        requireExactKeys(claims, setOf("iss", "aud", "sub", "jti", "merchant_id", "store_id", "requester_installation_id", "challenge_id", "challenge_nonce_sha256", "authority_device_id", "authority_epoch", "trust_version", "revocation_version", "revocation_statements", "protocol_version", "iat", "nbf", "exp", "devices"))
-        val revocationVersion = requiredLong(claims, "revocation_version")
-        val trustVersion = requiredLong(claims, "trust_version")
-        require(revocationVersion >= 0L && revocationVersion == trustVersion)
-        val issuedAt = requiredLong(claims, "iat"); val notBefore = requiredLong(claims, "nbf"); val expiresAt = requiredLong(claims, "exp"); val authorityEpoch = requiredLong(claims, "authority_epoch")
-        require(issuedAt > 0L && notBefore > 0L && expiresAt > issuedAt && authorityEpoch >= 0L)
-        require(requiredString(claims, "iss", 1, 128) == DeviceTrustPolicy.EXPECTED_ISSUER)
-        require(requiredString(claims, "aud", 1, 64) == DeviceTrustPolicy.SNAPSHOT_AUDIENCE && requiredLong(claims, "protocol_version") == 1L)
-        require(opaqueIdPattern.matches(requiredString(claims, "sub", 8, 128)))
-        require(opaqueIdPattern.matches(requiredString(claims, "jti", 8, 128)))
-        require(opaqueIdPattern.matches(requiredString(claims, "merchant_id", 8, 128)) && opaqueIdPattern.matches(requiredString(claims, "store_id", 8, 128)))
-        require(opaqueIdPattern.matches(requiredString(claims, "requester_installation_id", 8, 128)) && opaqueIdPattern.matches(requiredString(claims, "challenge_id", 8, 128)))
-        require(Regex("[A-Za-z0-9_-]{43}").matches(requiredString(claims, "challenge_nonce_sha256", 43, 43)))
-        require(notBefore in (issuedAt - 30L)..(issuedAt + 30L) && expiresAt - issuedAt <= DeviceTrustPolicy.MAX_SNAPSHOT_LIFETIME_SECONDS)
-        val authorityDeviceId = if (claims.opt("authority_device_id") == JSONObject.NULL) null else requiredString(claims, "authority_device_id", 8, 128).also { require(opaqueIdPattern.matches(it)) }
-        val entriesJson = claims.getJSONArray("devices"); require(entriesJson.length() <= 128)
+        val entriesJson = claims.getJSONArray("devices")
+        require(entriesJson.length() <= 128)
         val entries = buildList {
             for (index in 0 until entriesJson.length()) {
                 val item = entriesJson.getJSONObject(index)
-                requireExactKeys(item, setOf("device_id", "installation_id", "status", "device_role", "authority_epoch", "device_key_sha256", "credential_serial", "credential_version"))
-                val deviceId = requiredString(item, "device_id", 8, 128); val installationId = requiredString(item, "installation_id", 8, 128)
-                val status = requiredString(item, "status", 7, 16); val role = requiredString(item, "device_role", 1, 32); val fingerprint = requiredString(item, "device_key_sha256", 64, 64)
-                require(opaqueIdPattern.matches(deviceId) && opaqueIdPattern.matches(installationId))
-                require(status in setOf("APPROVED", "SUSPENDED", "REVOKED") && role in setOf("INVENTORY_AUTHORITY", "POS_REPLICA"))
-                require(Regex("[a-f0-9]{64}").matches(fingerprint))
-                val serialValue = item.opt("credential_serial")
-                val credentialSerial = if (serialValue == JSONObject.NULL) null else requiredString(item, "credential_serial", 32, 64).also { require(serialPattern.matches(it)) }
-                val entryEpoch = requiredLong(item, "authority_epoch"); val credentialVersion = requiredLong(item, "credential_version")
-                require(entryEpoch >= 0L && credentialVersion >= 0L)
-                add(DeviceTrustEntry(deviceId, installationId, status, role, entryEpoch, fingerprint, credentialSerial, credentialVersion))
-            }
-        }
-        val statementsJson = claims.getJSONArray("revocation_statements"); require(statementsJson.length() <= 128)
-        val statements = buildList {
-            for (index in 0 until statementsJson.length()) {
-                val statementJws = statementsJson.getString(index)
-                val sc = verifiedClaims(statementJws, issuerPublicJwk, expectedKeyId, "ocde-revocation-statement+jwt")
-                requireExactKeys(sc, setOf("iss", "aud", "sub", "jti", "merchant_id", "store_id", "device_id", "installation_id", "credential_serial", "device_key_sha256", "revocation_status", "reason_code", "revocation_version", "authority_epoch", "credential_authority_epoch", "protocol_version", "effective_at", "iat", "nbf"))
-                val sh = strictJsonObject(String(decode(statementJws.substringBefore('.')), Charsets.UTF_8)); requireExactKeys(sh, setOf("alg", "typ", "kid"))
-                val status = requiredString(sc, "revocation_status", 7, 16); val effectiveAt = requiredLong(sc, "effective_at")
-                val statement = DeviceRevocationStatement(
-                    issuer = requiredString(sc, "iss", 1, 128), audience = requiredString(sc, "aud", 1, 64),
-                    statementId = requiredString(sc, "jti", 8, 128), merchantId = requiredString(sc, "merchant_id", 8, 128),
-                    storeId = requiredString(sc, "store_id", 8, 128), deviceId = requiredString(sc, "device_id", 8, 128),
-                    installationId = requiredString(sc, "installation_id", 8, 128), credentialSerial = requiredString(sc, "credential_serial", 32, 64),
-                    deviceKeyFingerprint = requiredString(sc, "device_key_sha256", 64, 64), status = status,
-                    reasonCode = requiredString(sc, "reason_code", 1, 64), revocationVersion = requiredLong(sc, "revocation_version"),
-                    authorityEpoch = requiredLong(sc, "authority_epoch"), credentialAuthorityEpoch = requiredLong(sc, "credential_authority_epoch"),
-                    issuedAtEpochSeconds = requiredLong(sc, "iat"), effectiveAtEpochSeconds = effectiveAt, issuerKeyId = requiredString(sh, "kid", 1, 64)
+                add(
+                    DeviceTrustEntry(
+                        deviceId = item.getString("device_id"),
+                        installationId = item.getString("installation_id"),
+                        status = item.getString("status"),
+                        role = item.getString("device_role"),
+                        authorityEpoch = item.getLong("authority_epoch"),
+                        keyFingerprint = item.getString("device_key_sha256"),
+                        credentialSerial = if (item.isNull("credential_serial")) null else item.getString("credential_serial"),
+                        credentialVersion = item.getLong("credential_version")
+                    )
                 )
-                require(sh.getString("alg") == "ES256" && sh.getString("typ") == "ocde-revocation-statement+jwt")
-                require(statement.issuer == DeviceTrustPolicy.EXPECTED_ISSUER && statement.audience == DeviceTrustPolicy.REVOCATION_AUDIENCE)
-                require(opaqueIdPattern.matches(statement.statementId) && opaqueIdPattern.matches(statement.deviceId) && opaqueIdPattern.matches(statement.installationId))
-                require(sc.getString("sub") == statement.deviceId && serialPattern.matches(statement.credentialSerial))
-                require(Regex("[a-f0-9]{64}").matches(statement.deviceKeyFingerprint))
-                require(statement.status in setOf("SUSPENDED", "REVOKED"))
-                require(statement.reasonCode == if (statement.status == "REVOKED") "OWNER_REVOKED_TERMINAL" else "OWNER_SUSPENDED_TERMINAL")
-                require(statement.merchantId == requiredString(claims, "merchant_id", 8, 128) && statement.storeId == requiredString(claims, "store_id", 8, 128))
-                require(statement.revocationVersion in 1L..revocationVersion && statement.authorityEpoch == authorityEpoch)
-                require(statement.credentialAuthorityEpoch in 0L..statement.authorityEpoch)
-                require(statement.issuedAtEpochSeconds == issuedAt && statement.effectiveAtEpochSeconds <= issuedAt)
-                require(requiredLong(sc, "nbf") == effectiveAt && statement.issuerKeyId == expectedKeyId)
-                add(statement)
             }
         }
         val snapshot = DeviceTrustSnapshot(
-            issuer = requiredString(claims, "iss", 1, 128), audience = requiredString(claims, "aud", 1, 64),
-            snapshotId = requiredString(claims, "jti", 8, 128), merchantId = requiredString(claims, "merchant_id", 8, 128), storeId = requiredString(claims, "store_id", 8, 128),
-            requesterDeviceId = requiredString(claims, "sub", 8, 128), requesterInstallationId = requiredString(claims, "requester_installation_id", 8, 128),
-            challengeId = requiredString(claims, "challenge_id", 8, 128), challengeNonceSha256 = requiredString(claims, "challenge_nonce_sha256", 43, 43),
-            authorityDeviceId = authorityDeviceId, authorityEpoch = authorityEpoch, trustVersion = trustVersion, issuedAtEpochSeconds = issuedAt,
-            notBeforeEpochSeconds = notBefore, expiresAtEpochSeconds = expiresAt, entries = entries, revocationVersion = revocationVersion, revocationStatements = statements
+            issuer = claims.getString("iss"),
+            audience = claims.getString("aud"),
+            merchantId = claims.getString("merchant_id"),
+            storeId = claims.getString("store_id"),
+            requesterDeviceId = claims.getString("sub"),
+            requesterInstallationId = claims.getString("requester_installation_id"),
+            challengeId = claims.getString("challenge_id"),
+            challengeNonceSha256 = claims.getString("challenge_nonce_sha256"),
+            authorityDeviceId = if (claims.isNull("authority_device_id")) null else claims.getString("authority_device_id"),
+            authorityEpoch = claims.getLong("authority_epoch"),
+            trustVersion = claims.getLong("trust_version"),
+            issuedAtEpochSeconds = claims.getLong("iat"),
+            notBeforeEpochSeconds = claims.getLong("nbf"),
+            expiresAtEpochSeconds = claims.getLong("exp"),
+            entries = entries
         )
-        require(DeviceTrustPolicy.validateOnlineSnapshot(snapshot, snapshot.merchantId, snapshot.storeId, snapshot.requesterDeviceId, snapshot.requesterInstallationId, snapshot.challengeId, snapshot.challengeNonceSha256, snapshot.issuedAtEpochSeconds * 1000L))
+        require(claims.getString("aud") == DeviceTrustPolicy.SNAPSHOT_AUDIENCE)
+        require(claims.getInt("protocol_version") == 1)
+        require(DeviceTrustPolicy.validateOnlineSnapshot(
+            snapshot = snapshot,
+            expectedMerchantId = snapshot.merchantId,
+            expectedStoreId = snapshot.storeId,
+            expectedDeviceId = snapshot.requesterDeviceId,
+            expectedInstallationId = snapshot.requesterInstallationId,
+            expectedChallengeId = snapshot.challengeId,
+            expectedNonceSha256 = snapshot.challengeNonceSha256,
+            challengeIssuedAtEpochMillis = snapshot.issuedAtEpochSeconds * 1000
+        ))
         snapshot
     }.getOrNull()
+
     private fun verifiedClaims(
         jws: String,
         issuerPublicJwk: String,
