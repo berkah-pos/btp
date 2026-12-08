@@ -23,6 +23,8 @@ import id.berkahtigaputeri.basicpos.domain.model.PurchaseRequest
 import id.berkahtigaputeri.basicpos.domain.model.PurchaseRecord
 import id.berkahtigaputeri.basicpos.domain.model.OperatingExpense
 import id.berkahtigaputeri.basicpos.domain.model.StockLossRequest
+import id.berkahtigaputeri.basicpos.domain.model.StockAdjustmentRequest
+import id.berkahtigaputeri.basicpos.domain.model.StockAdjustmentKind
 import id.berkahtigaputeri.basicpos.domain.model.SalesReturnRequest
 import id.berkahtigaputeri.basicpos.domain.model.ProfitLossPeriod
 import id.berkahtigaputeri.basicpos.domain.model.ProfitLossSummary
@@ -53,6 +55,7 @@ import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitOperatingExpenseIn
 import id.berkahtigaputeri.basicpos.domain.model.ProductVelocityInput
 import id.berkahtigaputeri.basicpos.domain.model.StoreProfile
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -325,7 +328,7 @@ class PosRepositoryImpl(
             "Harga Pokok (HPP) tidak boleh negatif."
         }
         val timestamp = nowProvider()
-        val syncIdentity = runCatching { localTransportIdentityProvider() }.getOrNull()
+        val syncIdentity = safeLocalTransportIdentity()
         database.withTransaction {
             val existing = if (product.id > 0L) {
                 dao.getProductById(product.id)
@@ -520,7 +523,7 @@ class PosRepositoryImpl(
     }
 
     override suspend fun checkout(request: CheckoutRequest): SaleReceipt {
-        val syncIdentity = runCatching { localTransportIdentityProvider() }.getOrNull()
+        val syncIdentity = safeLocalTransportIdentity()
         require(request.lines.isNotEmpty()) { "Keranjang masih kosong." }
         require(request.discountRupiah >= 0) { "Diskon tidak boleh negatif." }
         require(request.taxRupiah >= 0) { "Pajak tidak boleh negatif." }
@@ -689,7 +692,7 @@ class PosRepositoryImpl(
         dao.observePurchases().map { rows -> rows.map(::toDomain) }
 
     override suspend fun recordPurchase(request: PurchaseRequest): PurchaseRecord {
-        val syncIdentity = runCatching { localTransportIdentityProvider() }.getOrNull()
+        val syncIdentity = safeLocalTransportIdentity()
         require(request.lines.isNotEmpty()) { "Minimal satu produk harus ada pada pembelian." }
         require(request.additionalCostRupiah >= 0L) { "Biaya perolehan tambahan tidak boleh negatif." }
         require(request.lines.map { it.productId }.toSet().size == request.lines.size) {
@@ -776,8 +779,88 @@ class PosRepositoryImpl(
         }
     }
 
+    override suspend fun recordStockAdjustment(request: StockAdjustmentRequest) {
+        require(request.productId > 0L && request.quantityDelta != 0L) {
+            "Produk dan perubahan stok tidak valid."
+        }
+        require(request.note.isNotBlank()) { "Alasan penyesuaian stok wajib diisi." }
+        val syncIdentity = safeLocalTransportIdentity()
+        val movementType = when (request.kind) {
+            StockAdjustmentKind.MANUAL_ADJUSTMENT -> StockMovementType.MANUAL_ADJUSTMENT
+            StockAdjustmentKind.OWNER_CORRECTION -> StockMovementType.OWNER_CORRECTION
+        }
+        database.withTransaction {
+            val product = dao.getProductById(request.productId)
+                ?: throw IllegalArgumentException("Produk tidak ditemukan.")
+            val nextQuantity = Math.addExact(product.stockQuantity, request.quantityDelta)
+            require(nextQuantity >= 0L) { "Penyesuaian stok tidak boleh membuat stok negatif." }
+
+            val inventoryValueChange: Long?
+            val nextValue: Long?
+            if (request.quantityDelta < 0L) {
+                val issueQuantity = Math.negateExact(request.quantityDelta)
+                val issueValue = InventoryCostingCalculator.costOfIssue(
+                    product.inventoryValueRupiah,
+                    product.stockQuantity,
+                    issueQuantity
+                )
+                inventoryValueChange = issueValue
+                nextValue = when {
+                    issueValue != null -> Math.subtractExact(product.inventoryValueRupiah!!, issueValue)
+                    nextQuantity == 0L -> 0L
+                    else -> null
+                }
+            } else {
+                val addedValue = if (
+                    product.stockQuantity > 0L && product.inventoryValueRupiah != null
+                ) {
+                    val averageCost = InventoryCostingCalculator.averageCost(
+                        product.inventoryValueRupiah,
+                        product.stockQuantity
+                    ) ?: throw IllegalStateException("HPP rata-rata stok tidak tersedia.")
+                    Math.multiplyExact(request.quantityDelta, averageCost)
+                } else {
+                    null
+                }
+                inventoryValueChange = addedValue
+                nextValue = addedValue?.let {
+                    Math.addExact(product.inventoryValueRupiah!!, it)
+                }
+            }
+
+            check(dao.updateProductInventory(product.id, nextQuantity, nextValue) == 1) {
+                "Stok berubah saat penyesuaian diproses."
+            }
+            val now = nowProvider()
+            dao.insertInventoryAdjustment(
+                InventoryAdjustmentEntity(
+                    productId = product.id,
+                    productNameSnapshot = product.name,
+                    adjustmentType = request.kind.name,
+                    quantity = if (request.quantityDelta < 0L) {
+                        Math.negateExact(request.quantityDelta)
+                    } else {
+                        request.quantityDelta
+                    },
+                    inventoryValueChangeRupiah = inventoryValueChange,
+                    financialLossRupiah = null,
+                    note = request.note.trim(),
+                    createdAtEpochMillis = now
+                )
+            )
+            appendInventoryMovement(
+                identity = syncIdentity,
+                product = product,
+                movementType = movementType,
+                quantityDelta = request.quantityDelta,
+                resultingStockQuantity = nextQuantity,
+                occurredAtEpochMillis = now
+            )
+        }
+    }
+
     override suspend fun recordStockLoss(request: StockLossRequest) {
-        val syncIdentity = runCatching { localTransportIdentityProvider() }.getOrNull()
+        val syncIdentity = safeLocalTransportIdentity()
         require(request.productId > 0L && request.quantity > 0L) {
             "Produk dan jumlah kehilangan stok tidak valid."
         }
@@ -894,7 +977,7 @@ class PosRepositoryImpl(
     }
 
     override suspend fun returnSaleItems(request: SalesReturnRequest) {
-        val syncIdentity = runCatching { localTransportIdentityProvider() }.getOrNull()
+        val syncIdentity = safeLocalTransportIdentity()
         require(request.sourceTransactionId > 0L && request.lines.isNotEmpty()) {
             "Transaksi asal dan minimal satu item retur wajib dipilih."
         }
@@ -1145,6 +1228,14 @@ class PosRepositoryImpl(
     private fun createTransactionNumber(epochMillis: Long): String {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date(epochMillis))
         return "BTP-$stamp-${UUID.randomUUID().toString().take(8).uppercase(Locale.ROOT)}"
+    }
+
+    private suspend fun safeLocalTransportIdentity(): LocalTransportIdentity? = try {
+        localTransportIdentityProvider()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
     }
 
     /**
