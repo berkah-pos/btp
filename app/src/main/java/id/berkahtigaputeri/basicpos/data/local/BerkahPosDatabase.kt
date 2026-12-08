@@ -681,6 +681,8 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                         storeId TEXT NOT NULL,
                         authorityDeviceId TEXT NOT NULL,
                         authorityEpoch INTEGER NOT NULL,
+                        senderDeviceId TEXT NOT NULL,
+                        senderInstallationId TEXT NOT NULL,
                         cartFingerprint TEXT NOT NULL,
                         reservationToken TEXT NOT NULL,
                         expiresAtEpochSeconds INTEGER NOT NULL,
