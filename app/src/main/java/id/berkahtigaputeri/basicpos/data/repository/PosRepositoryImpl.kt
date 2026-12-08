@@ -542,7 +542,8 @@ class PosRepositoryImpl(
         database.withTransaction {
             val existing = dao.getProductById(productId) ?: return@withTransaction
             if (
-                identity?.role == TerminalRole.INVENTORY_AUTHORITY.name &&
+                identity != null &&
+                identity.role == TerminalRole.INVENTORY_AUTHORITY.name &&
                 identity.deviceId == identity.trustSnapshot.authorityDeviceId
             ) {
                 appendInventoryMovement(
