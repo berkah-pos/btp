@@ -15,12 +15,16 @@ import android.os.ext.SdkExtensions
 import android.util.Base64
 import android.util.Log
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustPolicy
+import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceCommandReplayEnvelope
+import id.berkahtigaputeri.basicpos.domain.multiterminal.StockMovementType
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryEventOutboxEntity
 import id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustReceipt
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.io.IOException
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
@@ -33,6 +37,7 @@ import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,7 +62,8 @@ import org.json.JSONObject
 class LocalRevocationLanCoordinator(
     context: Context,
     private val enrollmentManager: DeviceEnrollmentManager,
-    private val replayRepository: DeviceCommandReplayRepository
+    private val replayRepository: DeviceCommandReplayRepository,
+    private val inventoryOutboxRepository: InventoryOutboxRepository
 ) : AutoCloseable {
     private val appContext = context.applicationContext
     private val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
@@ -65,6 +71,7 @@ class LocalRevocationLanCoordinator(
     private val wifiManager = appContext.getSystemService(WifiManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val networkMutex = Mutex()
+    private val outboxMutex = Mutex()
     private val inboundSemaphore = Semaphore(MAX_CONCURRENT_CONNECTIONS)
     private val resolvedPeers = ConcurrentHashMap<String, NsdServiceInfo>()
     private val lastSentSnapshotByPeer = ConcurrentHashMap<String, String>()
@@ -125,6 +132,7 @@ class LocalRevocationLanCoordinator(
                             refreshIdentityAndNetwork()
                             if (!started) break
                             broadcastLatestSnapshot()
+                            flushInventoryOutbox()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
@@ -555,6 +563,11 @@ class LocalRevocationLanCoordinator(
                 val peer = identifyPeer(identity, secureSocket.session.peerCertificates)
                     ?: throw SecurityException("TLS peer certificate is not in the signed same-store roster.")
                 val frame = JSONObject(readFrame(secureSocket))
+                if (frame.optString("type") == "INVENTORY_EVENT") {
+                    val ack = handleInventoryEventFrame(identity, peer, frame)
+                    writeFrame(secureSocket, ack.toString())
+                    return
+                }
                 val messageId = frame.getString("messageId")
                 val snapshotJws = frame.getString("trustSnapshotJws")
                 val senderId = frame.getString("senderDeviceId")
@@ -626,6 +639,240 @@ class LocalRevocationLanCoordinator(
             }
         }
     }
+
+    /**
+     * Accepts an inventory-only event from an enrolled replica. The inbox stores the exact
+     * bounded request and its deterministic receipt in one Room transaction before ACK.
+     * Stock application remains an explicit later authority saga; receiving an event is not
+     * permission to mutate canonical stock in this stage.
+     */
+    private suspend fun handleInventoryEventFrame(
+        identity: LocalTransportIdentity,
+        peer: id.berkahtigaputeri.basicpos.domain.multiterminal.DeviceTrustEntry,
+        frame: JSONObject
+    ): JSONObject {
+        val messageId = frame.getString("messageId")
+        val senderId = frame.getString("senderDeviceId")
+        val senderInstallationId = frame.getString("senderInstallationId")
+        val senderFingerprint = frame.getString("senderKeyFingerprint")
+        val senderCredentialSerial = frame.getString("senderCredentialSerial")
+        val recipientId = frame.getString("recipientDeviceId")
+        val merchantId = frame.getString("merchantId")
+        val storeId = frame.getString("storeId")
+        val eventId = frame.getString("eventId")
+        val idempotencyKey = frame.getString("idempotencyKey")
+        val requestSha256 = frame.getString("requestSha256")
+        val payload = frame.getString("payloadJson")
+        val sequence = frame.getLong("sequenceNumber")
+        val authorityEpoch = frame.getLong("authorityEpoch")
+        val nonce = frame.getString("nonce")
+        val expiry = frame.getLong("expiresAtEpochSeconds")
+
+        require(frame.getInt("protocolVersion") == PROTOCOL_VERSION)
+        require(frame.getInt("payloadVersion") == PAYLOAD_VERSION)
+        require(identity.role == "INVENTORY_AUTHORITY")
+        require(identity.deviceId == identity.trustSnapshot.authorityDeviceId)
+        require(peer.status == "APPROVED" && peer.role == "POS_REPLICA")
+        require(senderId == peer.deviceId && senderInstallationId == peer.installationId)
+        require(senderFingerprint == peer.keyFingerprint && senderCredentialSerial == peer.credentialSerial)
+        require(recipientId == identity.deviceId)
+        require(merchantId == identity.merchantId && storeId == identity.storeId)
+        require(authorityEpoch == identity.trustSnapshot.authorityEpoch)
+        require(messageId.matches(Regex("[A-Fa-f0-9-]{36}")))
+        require(eventId.matches(Regex("[A-Fa-f0-9-]{36}")))
+        require(idempotencyKey == "inventory-event:$eventId")
+        require(sequence > 0L && nonce.matches(Regex("[A-Za-z0-9_-]{22,64}")))
+        require(payload.toByteArray(Charsets.UTF_8).size in 1..InventoryEventOutboxEntity.MAX_PAYLOAD_BYTES)
+        require(requestSha256 == sha256Hex(payload))
+        val body = JSONObject(payload)
+        require(body.getString("eventId") == eventId)
+        require(body.getString("productSyncId").length in 1..128)
+        require(body.getString("productNameSnapshot").length in 1..256)
+        require(body.optString("skuSnapshot").length <= 128)
+        require(body.getString("movementType") in StockMovementType.entries.map { it.name })
+        require(body.getLong("quantityDelta") != 0L ||
+            body.getString("movementType") == StockMovementType.OPENING_BALANCE.name)
+        require(body.getLong("occurredAtEpochMillis") > 0L)
+
+        val envelope = DeviceCommandReplayEnvelope(
+            merchantId = merchantId,
+            storeId = storeId,
+            senderDeviceId = senderId,
+            senderInstallationId = senderInstallationId,
+            authorityEpoch = authorityEpoch,
+            sequenceNumber = sequence,
+            nonce = nonce,
+            expiresAtEpochSeconds = expiry
+        )
+        val metadata = DurableMessageEnvelope(
+            messageId = messageId,
+            idempotencyKey = idempotencyKey,
+            requestSha256 = requestSha256,
+            messageType = InventoryEventOutboxEntity.MESSAGE_TYPE,
+            senderDeviceId = senderId,
+            senderInstallationId = senderInstallationId,
+            senderKeyFingerprint = senderFingerprint,
+            senderCredentialSerial = senderCredentialSerial,
+            recipientDeviceId = recipientId,
+            sequenceNumber = sequence,
+            nonce = nonce,
+            expiresAtEpochSeconds = expiry,
+            requestPayload = payload
+        )
+        val result = replayRepository.acceptIncomingCommand(
+            envelope = envelope,
+            metadata = metadata,
+            snapshot = identity.trustSnapshot,
+            nowElapsedRealtimeMillis = SystemClock.elapsedRealtime(),
+            nowEpochMillis = System.currentTimeMillis()
+        ) {
+            DurableCommandResult(
+                resultCode = "INVENTORY_EVENT_STORED",
+                resultPayload = eventId
+            )
+        }
+        val accepted = result.decision in setOf(
+            DurableReplayDecision.ACCEPTED,
+            DurableReplayDecision.DUPLICATE
+        )
+        return JSONObject()
+            .put("ok", accepted)
+            .put("messageId", messageId)
+            .put("idempotencyKey", idempotencyKey)
+            .put("requestSha256", requestSha256)
+            .put("resultCode", result.storedResultCode ?: result.decision.name)
+            .put("resultPayload", result.storedResultPayload.orEmpty())
+    }
+
+    /**
+     * Drains the replica outbox only while the production POS foreground LAN lifecycle is
+     * active. A failed earlier sequence blocks later events for that same authority.
+     */
+    private suspend fun flushInventoryOutbox() = outboxMutex.withLock {
+        if (!started) return@withLock
+        val identity = currentIdentity ?: return@withLock
+        if (identity.role != "POS_REPLICA" || !identity.canSubmitStockCommands ||
+            identity.trustSnapshot.authorityDeviceId.isNullOrBlank() ||
+            !isFreshForCommand(identity)
+        ) return@withLock
+
+        val batch = inventoryOutboxRepository.claimDueBatch(System.currentTimeMillis())
+        for (claimed in batch) {
+            if (!started) {
+                inventoryOutboxRepository.scheduleRetry(claimed, System.currentTimeMillis(), "LIFECYCLE_STOP")
+                return@withLock
+            }
+            try {
+                val trustedNow = trustedServerNow(identity)
+                val event = inventoryOutboxRepository.renewExpiredEnvelope(claimed.outboxId, trustedNow)
+                    ?: throw IllegalStateException("OUTBOX_CLAIM_LOST")
+                var ack: JSONObject? = null
+                for (service in resolvedPeers.values.toList()) {
+                    ack = sendInventoryEventToPeer(service, identity, event)
+                    if (ack != null) break
+                }
+                val acceptedAck = ack ?: throw IOException("TRUSTED_AUTHORITY_NOT_DISCOVERED")
+                val resultCode = acceptedAck.getString("resultCode")
+                val resultPayload = acceptedAck.getString("resultPayload")
+                if (!inventoryOutboxRepository.acknowledge(
+                        event,
+                        System.currentTimeMillis(),
+                        resultCode,
+                        resultPayload
+                    )
+                ) throw IllegalStateException("OUTBOX_ACK_STATE_CHANGED")
+            } catch (cancelled: CancellationException) {
+                withContext(NonCancellable) {
+                    runCatching {
+                        inventoryOutboxRepository.scheduleRetry(
+                            claimed, System.currentTimeMillis(), "DELIVERY_CANCELLED"
+                        )
+                    }
+                }
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Inventory event remains in the durable outbox for retry.", error)
+                inventoryOutboxRepository.scheduleRetry(
+                    claimed,
+                    System.currentTimeMillis(),
+                    safeFailureCode(error)
+                )
+            }
+        }
+    }
+
+    private suspend fun sendInventoryEventToPeer(
+        service: NsdServiceInfo,
+        identity: LocalTransportIdentity,
+        event: InventoryEventOutboxEntity
+    ): JSONObject? {
+        if (!started || identity.deviceId != event.senderDeviceId ||
+            identity.installationId != event.senderInstallationId ||
+            identity.merchantId != event.merchantId || identity.storeId != event.storeId ||
+            event.authorityEpoch != identity.trustSnapshot.authorityEpoch
+        ) return null
+        val network = activeWifiBinding()?.network ?: return null
+        val host = service.host ?: return null
+        val port = service.port.takeIf { it in 1..65535 } ?: return null
+        val sslContext = DeviceLanTlsContextFactory.create { currentIdentity }
+        val rawSocket = network.socketFactory.createSocket()
+        rawSocket.use { raw ->
+            raw.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
+            val secure = sslContext.socketFactory.createSocket(
+                raw, host.hostAddress ?: host.hostName, port, true
+            ) as SSLSocket
+            secure.use { socket ->
+                socket.soTimeout = READ_TIMEOUT_MS
+                socket.enabledProtocols = supportedTlsProtocols(socket.supportedProtocols)
+                socket.startHandshake()
+                val peer = identifyPeer(identity, socket.session.peerCertificates) ?: return null
+                if (peer.deviceId != event.recipientDeviceId ||
+                    peer.status != "APPROVED" ||
+                    peer.role != "INVENTORY_AUTHORITY" ||
+                    peer.deviceId != identity.trustSnapshot.authorityDeviceId ||
+                    peer.authorityEpoch != event.authorityEpoch
+                ) return null
+                val frame = JSONObject()
+                    .put("type", "INVENTORY_EVENT")
+                    .put("protocolVersion", PROTOCOL_VERSION)
+                    .put("payloadVersion", event.payloadVersion)
+                    .put("messageId", event.messageId)
+                    .put("merchantId", event.merchantId)
+                    .put("storeId", event.storeId)
+                    .put("senderDeviceId", event.senderDeviceId)
+                    .put("senderInstallationId", event.senderInstallationId)
+                    .put("senderKeyFingerprint", event.senderKeyFingerprint)
+                    .put("senderCredentialSerial", event.senderCredentialSerial)
+                    .put("recipientDeviceId", event.recipientDeviceId)
+                    .put("authorityEpoch", event.authorityEpoch)
+                    .put("sequenceNumber", event.sequenceNumber)
+                    .put("nonce", event.nonce)
+                    .put("expiresAtEpochSeconds", event.expiresAtEpochSeconds)
+                    .put("eventId", event.eventId)
+                    .put("idempotencyKey", event.idempotencyKey)
+                    .put("requestSha256", sha256Hex(event.payloadJson))
+                    .put("payloadJson", event.payloadJson)
+                writeFrame(socket, frame.toString())
+                val ack = JSONObject(readFrame(socket))
+                if (!ack.optBoolean("ok", false) ||
+                    ack.optString("messageId") != event.messageId ||
+                    ack.optString("idempotencyKey") != event.idempotencyKey ||
+                    ack.optString("requestSha256") != sha256Hex(event.payloadJson) ||
+                    ack.optString("resultCode").isBlank() ||
+                    ack.optString("resultPayload").toByteArray(Charsets.UTF_8).size >
+                        InventoryOutboxRepository.MAX_ACK_RESULT_BYTES
+                ) throw SecurityException("Inventory event was not durably acknowledged.")
+                return ack
+            }
+        }
+    }
+
+    private fun safeFailureCode(error: Exception): String =
+        when (error) {
+            is SocketTimeoutException -> "LAN_TIMEOUT"
+            is SecurityException -> "ACK_OR_TRUST_REJECTED"
+            else -> "LAN_DELIVERY_FAILED"
+        }
 
     private fun identifyPeer(
         identity: LocalTransportIdentity,

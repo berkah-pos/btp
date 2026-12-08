@@ -9,6 +9,7 @@ import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.multiterminal.DeviceCommandReplayRepository
 import id.berkahtigaputeri.basicpos.data.multiterminal.DeviceEnrollmentManager
 import id.berkahtigaputeri.basicpos.data.multiterminal.LocalRevocationLanCoordinator
+import id.berkahtigaputeri.basicpos.data.multiterminal.InventoryOutboxRepository
 import id.berkahtigaputeri.basicpos.data.preferences.AppearancePreferencesRepository
 import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
@@ -37,6 +38,9 @@ open class BerkahPosApplication : Application() {
     lateinit var localRevocationLanCoordinator: LocalRevocationLanCoordinator
         private set
 
+    lateinit var inventoryOutboxRepository: InventoryOutboxRepository
+        private set
+
     override fun onCreate() {
         super.onCreate()
         appearancePreferences = AppearancePreferencesRepository(applicationContext)
@@ -55,6 +59,7 @@ open class BerkahPosApplication : Application() {
                 BerkahPosDatabase.MIGRATION_5_6,
                 BerkahPosDatabase.MIGRATION_6_7,
                 BerkahPosDatabase.MIGRATION_7_8,
+                BerkahPosDatabase.MIGRATION_8_9,
             )
             .build()
 
@@ -63,10 +68,12 @@ open class BerkahPosApplication : Application() {
             context = applicationContext,
             replayRepository = deviceCommandReplayRepository
         )
+        inventoryOutboxRepository = InventoryOutboxRepository(database)
         localRevocationLanCoordinator = LocalRevocationLanCoordinator(
             context = applicationContext,
             enrollmentManager = deviceEnrollmentManager,
-            replayRepository = deviceCommandReplayRepository
+            replayRepository = deviceCommandReplayRepository,
+            inventoryOutboxRepository = inventoryOutboxRepository
         )
 
         // The demo database has a distinct filename, independent Room instance, preferences,
