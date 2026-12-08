@@ -129,10 +129,13 @@ interface StockReservationDao {
 
     @Query("""
         UPDATE stock_reservation_commands SET state = 'EXPIRED_UNRESOLVED',
-            lastFailureCode = 'RESERVATION_EXPIRED'
+            lastFailureCode = :failureCode
         WHERE reservationId = :reservationId AND state = 'COMMIT_PENDING'
     """)
-    suspend fun markClientCommandExpired(reservationId: String): Int
+    suspend fun markClientCommandExpired(
+        reservationId: String,
+        failureCode: String
+    ): Int
 
     @Query("DELETE FROM stock_reservation_commands WHERE reservationId = :reservationId")
     suspend fun deleteClientCommand(reservationId: String): Int
