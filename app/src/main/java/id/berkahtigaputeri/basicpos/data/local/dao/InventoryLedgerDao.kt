@@ -31,12 +31,11 @@ interface InventoryLedgerDao {
     @Query(
         """SELECT MAX(authoritySequence) FROM inventory_ledger_events
            WHERE merchantId = :merchantId AND storeId = :storeId
-             AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch"""
+             AND authorityEpoch = :authorityEpoch"""
     )
     suspend fun lastAuthoritySequence(
         merchantId: String,
         storeId: String,
-        authorityDeviceId: String,
         authorityEpoch: Long
     ): Long?
 }

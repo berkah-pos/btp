@@ -6,7 +6,7 @@ import androidx.room.Index
 /** Durable authority sequence checkpoint; a new epoch gets a distinct row and never reuses an old sequence. */
 @Entity(
     tableName = "inventory_authority_sequences",
-    primaryKeys = ["merchantId", "storeId", "authorityDeviceId", "authorityEpoch"]
+    primaryKeys = ["merchantId", "storeId", "authorityEpoch"]
 )
 data class InventoryAuthoritySequenceEntity(
     val merchantId: String,

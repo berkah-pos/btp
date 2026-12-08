@@ -20,6 +20,10 @@ import androidx.room.PrimaryKey
         Index(
             value = ["merchantId", "storeId", "authorityDeviceId", "authorityEpoch", "authoritySequence"],
             unique = true
+        ),
+        Index(
+            value = ["merchantId", "storeId", "authorityEpoch", "authoritySequence"],
+            unique = true
         )
     ]
 )

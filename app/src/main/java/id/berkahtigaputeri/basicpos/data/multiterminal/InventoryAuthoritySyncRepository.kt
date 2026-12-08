@@ -113,10 +113,14 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
     ): SignedInventoryLedgerPage {
         require(requestedPageSize in 1..InventoryAuthoritySequencePolicy.MAX_CATCH_UP_PAGE_SIZE)
         require(afterSequence >= 0L)
+        val checkpointOwner = syncDao.authoritySequenceOwner(merchantId, storeId, authorityEpoch)
+        require(checkpointOwner == null || checkpointOwner == authorityDeviceId) {
+            "AUTHORITY_IDENTITY_CHANGED_WITHOUT_EPOCH_INCREMENT"
+        }
         val highWater = syncDao.getAuthoritySequence(
             merchantId, storeId, authorityDeviceId, authorityEpoch
         ) ?: (ledgerDao.lastAuthoritySequence(
-            merchantId, storeId, authorityDeviceId, authorityEpoch
+            merchantId, storeId, authorityEpoch
         ) ?: 0L)
         require(afterSequence <= highWater) { "REPLICA_CURSOR_AHEAD_OF_AUTHORITY" }
         val events = syncDao.authorityEventsAfter(
@@ -213,7 +217,7 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
                 InventoryCatchUpDecision.INVALID, cursor, highWater, false
             )
             val existing = syncDao.findReplicaEventBySequence(
-                merchantId, storeId, authorityDeviceId, epoch, event.authoritySequence
+                merchantId, storeId, epoch, event.authoritySequence
             ) ?: syncDao.findReplicaEventById(event.eventId)
                 ?: syncDao.findReplicaEventByIdempotencyKey(
                     merchantId, storeId, event.originatingDeviceId, event.idempotencyKey

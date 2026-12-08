@@ -17,7 +17,7 @@ interface InventoryAuthoritySyncDao {
         UPDATE inventory_authority_sequences
         SET lastSequence = lastSequence + 1, updatedAtEpochMillis = :updatedAtEpochMillis
         WHERE merchantId = :merchantId AND storeId = :storeId
-          AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch
+          AND authorityEpoch = :authorityEpoch AND authorityDeviceId = :authorityDeviceId
           AND lastSequence < 9223372036854775807
     """)
     suspend fun incrementAuthoritySequence(
@@ -40,6 +40,18 @@ interface InventoryAuthoritySyncDao {
         authorityDeviceId: String,
         authorityEpoch: Long
     ): Long?
+
+
+    @Query("""
+        SELECT authorityDeviceId FROM inventory_authority_sequences
+        WHERE merchantId = :merchantId AND storeId = :storeId AND authorityEpoch = :authorityEpoch
+        LIMIT 1
+    """)
+    suspend fun authoritySequenceOwner(
+        merchantId: String,
+        storeId: String,
+        authorityEpoch: Long
+    ): String?
 
     @Query("""
         SELECT * FROM inventory_ledger_events
@@ -76,13 +88,11 @@ interface InventoryAuthoritySyncDao {
     @Query("""
         SELECT * FROM inventory_authority_events
         WHERE merchantId = :merchantId AND storeId = :storeId
-          AND authorityDeviceId = :authorityDeviceId AND authorityEpoch = :authorityEpoch
-          AND authoritySequence = :authoritySequence LIMIT 1
+          AND authorityEpoch = :authorityEpoch AND authoritySequence = :authoritySequence LIMIT 1
     """)
     suspend fun findReplicaEventBySequence(
         merchantId: String,
         storeId: String,
-        authorityDeviceId: String,
         authorityEpoch: Long,
         authoritySequence: Long
     ): InventoryAuthorityEventEntity?

@@ -545,24 +545,42 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                 database.ensureColumn("inventory_ledger_events", "resultCode", "TEXT NOT NULL DEFAULT 'LEGACY_EVENT_COMMITTED'")
                 database.ensureColumn("inventory_ledger_events", "resultPayload", "TEXT NOT NULL DEFAULT ''")
 
+                database.query("""
+                    SELECT merchantId, storeId, authorityEpoch
+                    FROM inventory_ledger_events
+                    WHERE merchantId IS NOT NULL AND storeId IS NOT NULL
+                      AND authorityDeviceId IS NOT NULL AND authorityEpoch IS NOT NULL
+                      AND authoritySequence IS NOT NULL
+                    GROUP BY merchantId, storeId, authorityEpoch
+                    HAVING COUNT(DISTINCT authorityDeviceId) > 1
+                    LIMIT 1
+                """.trimIndent()).use { cursor ->
+                    check(!cursor.moveToFirst()) {
+                        "CONFLICTING_AUTHORITY_IDENTITIES_WITHIN_EPOCH"
+                    }
+                }
+                database.execSQL("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS index_inventory_ledger_events_merchantId_storeId_authorityEpoch_authoritySequence
+                    ON inventory_ledger_events(merchantId, storeId, authorityEpoch, authoritySequence)
+                """.trimIndent())
                 database.execSQL("""
                     CREATE TABLE IF NOT EXISTS inventory_authority_sequences (
-                        merchantId TEXT NOT NULL, storeId TEXT NOT NULL, authorityDeviceId TEXT NOT NULL,
-                        authorityEpoch INTEGER NOT NULL, lastSequence INTEGER NOT NULL, updatedAtEpochMillis INTEGER NOT NULL,
-                        PRIMARY KEY(merchantId, storeId, authorityDeviceId, authorityEpoch)
+                        merchantId TEXT NOT NULL, storeId TEXT NOT NULL, authorityEpoch INTEGER NOT NULL,
+                        authorityDeviceId TEXT NOT NULL, lastSequence INTEGER NOT NULL, updatedAtEpochMillis INTEGER NOT NULL,
+                        PRIMARY KEY(merchantId, storeId, authorityEpoch)
                     )
                 """.trimIndent())
                 database.execSQL("""
                     INSERT OR IGNORE INTO inventory_authority_sequences(
-                        merchantId, storeId, authorityDeviceId, authorityEpoch, lastSequence, updatedAtEpochMillis
+                        merchantId, storeId, authorityEpoch, authorityDeviceId, lastSequence, updatedAtEpochMillis
                     )
-                    SELECT merchantId, storeId, authorityDeviceId, authorityEpoch,
+                    SELECT merchantId, storeId, authorityEpoch, MAX(authorityDeviceId),
                            MAX(authoritySequence), MAX(recordedAtEpochMillis)
                     FROM inventory_ledger_events
                     WHERE merchantId IS NOT NULL AND storeId IS NOT NULL
                       AND authorityDeviceId IS NOT NULL AND authorityEpoch IS NOT NULL
                       AND authoritySequence IS NOT NULL
-                    GROUP BY merchantId, storeId, authorityDeviceId, authorityEpoch
+                    GROUP BY merchantId, storeId, authorityEpoch
                 """.trimIndent())
 
                 database.execSQL("""
@@ -578,7 +596,7 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                         CHECK (resultingStockQuantity >= 0)
                     )
                 """.trimIndent())
-                database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_inventory_authority_events_merchantId_storeId_authorityDeviceId_authorityEpoch_authoritySequence ON inventory_authority_events(merchantId, storeId, authorityDeviceId, authorityEpoch, authoritySequence)")
+                database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_inventory_authority_events_merchantId_storeId_authorityEpoch_authoritySequence ON inventory_authority_events(merchantId, storeId, authorityEpoch, authoritySequence)")
                 database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_inventory_authority_events_merchantId_storeId_originatingDeviceId_idempotencyKey ON inventory_authority_events(merchantId, storeId, originatingDeviceId, idempotencyKey)")
                 database.execSQL("CREATE INDEX IF NOT EXISTS index_inventory_authority_events_productSyncId_authorityEpoch_authoritySequence ON inventory_authority_events(productSyncId, authorityEpoch, authoritySequence)")
 
