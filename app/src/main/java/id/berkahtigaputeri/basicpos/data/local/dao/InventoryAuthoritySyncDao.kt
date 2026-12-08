@@ -24,6 +24,7 @@ interface InventoryAuthoritySyncDao {
         SELECT syncId AS productSyncId,
                name AS productNameSnapshot,
                sku AS skuSnapshot,
+               barcode AS barcodeSnapshot,
                stockQuantity
         FROM products
         ORDER BY syncId ASC
