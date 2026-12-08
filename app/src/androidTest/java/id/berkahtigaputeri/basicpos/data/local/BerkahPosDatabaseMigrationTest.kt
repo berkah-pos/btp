@@ -365,12 +365,16 @@ class BerkahPosDatabaseMigrationTest {
             BerkahPosDatabase::class.java,
             databaseName
         )
-            .addMigrations(BerkahPosDatabase.MIGRATION_6_7, BerkahPosDatabase.MIGRATION_7_8,
+            .addMigrations(
+                BerkahPosDatabase.MIGRATION_6_7,
+                BerkahPosDatabase.MIGRATION_7_8,
+                BerkahPosDatabase.MIGRATION_8_9,
+            )
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = migratedRoom.openHelper.writableDatabase
-            assertEquals("Installed Room v6 must migrate through v9 without data loss.", 8, migrated.version)
+            assertEquals("Installed Room v6 must migrate through v9 without data loss.", 9, migrated.version)
             assertEquals(1L, scalarLong(
                 migrated,
                 "SELECT COUNT(*) FROM products WHERE id = $productId AND sku = 'V6-001'"
