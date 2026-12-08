@@ -39,6 +39,25 @@ data class StockLossRequest(
     val note: String
 )
 
+enum class StockAdjustmentKind {
+    MANUAL_ADJUSTMENT,
+    OWNER_CORRECTION
+}
+
+/** Signed, whole-unit stock delta; negative values reduce current stock. */
+data class StockAdjustmentRequest(
+    val productId: Long,
+    val quantityDelta: Long,
+    val kind: StockAdjustmentKind,
+    val note: String
+) {
+    init {
+        require(productId > 0L)
+        require(quantityDelta != 0L)
+        require(note.isNotBlank())
+    }
+}
+
 data class SalesReturnLineInput(
     val sourceTransactionItemId: Long,
     val quantity: Long,
