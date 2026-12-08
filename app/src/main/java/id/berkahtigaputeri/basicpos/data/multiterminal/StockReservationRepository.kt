@@ -154,6 +154,7 @@ class StockReservationRepository(
         authorityDeviceId: String,
         authorityEpoch: Long,
         senderDeviceId: String,
+        senderInstallationId: String,
         reservationId: String,
         reservationToken: String,
         cartFingerprint: String,
@@ -163,7 +164,7 @@ class StockReservationRepository(
         val reservation = dao.getReservation(reservationId)
             ?: return DurableCommandResult("STOCK_RESERVATION_NOT_FOUND", reservationId)
         if (!matchesScope(
-                reservation, merchantId, storeId, authorityDeviceId, authorityEpoch, senderDeviceId
+                reservation, merchantId, storeId, authorityDeviceId, authorityEpoch, senderDeviceId, senderInstallationId
             ) || !reservation.cartFingerprint.equals(cartFingerprint, ignoreCase = true) ||
             !tokenMatches(reservation, reservationToken)
         ) return DurableCommandResult("STOCK_RESERVATION_INVALID_TOKEN_OR_SCOPE", reservationId)
@@ -403,13 +404,15 @@ class StockReservationRepository(
         storeId: String,
         authorityDeviceId: String,
         authorityEpoch: Long,
-        senderDeviceId: String
+        senderDeviceId: String,
+        senderInstallationId: String
     ): Boolean =
         row.merchantId == merchantId &&
             row.storeId == storeId &&
             row.authorityDeviceId == authorityDeviceId &&
             row.authorityEpoch == authorityEpoch &&
-            row.senderDeviceId == senderDeviceId
+            row.senderDeviceId == senderDeviceId &&
+            row.senderInstallationId == senderInstallationId
 
     private fun tokenMatches(row: StockReservationEntity, token: String): Boolean {
         if (token.isBlank()) return false
