@@ -4,8 +4,10 @@ import androidx.room.withTransaction
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryCatalogChangeRequestEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity
 import id.berkahtigaputeri.basicpos.domain.model.ProductCatalogChangeRequest
 import id.berkahtigaputeri.basicpos.domain.multiterminal.TerminalRole
+import id.berkahtigaputeri.basicpos.data.multiterminal.AuthorityAppendDecision
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.flow.map
@@ -24,6 +26,7 @@ enum class CatalogChangeReviewDecision { APPROVED, REJECTED, BARCODE_CONFLICT, S
 class ProductCatalogChangeRepository(private val database: BerkahPosDatabase) {
     private val syncDao = database.inventoryAuthoritySyncDao()
     private val posDao = database.posDao()
+    private val inventorySyncRepository = InventoryAuthoritySyncRepository(database)
 
     suspend fun createReplicaRequest(
         identity: LocalTransportIdentity,
@@ -228,6 +231,9 @@ class ProductCatalogChangeRepository(private val database: BerkahPosDatabase) {
                             inventoryValueRupiah = 0L
                         )
                     )
+                    val created = posDao.getProductBySyncId(row.productSyncId)
+                        ?: throw IllegalStateException("CATALOG_PRODUCT_CREATE_FAILED")
+                    appendCatalogMovement(identity, created, "OPENING_BALANCE", 0L, 0L)
                 }
                 OP_UPDATE -> {
                     val product = existing ?: return@withTransaction finishConflict(
@@ -256,6 +262,7 @@ class ProductCatalogChangeRepository(private val database: BerkahPosDatabase) {
                         row, STATE_CONFLICT, "PRODUCT_STOCK_NOT_ZERO",
                         CatalogChangeReviewDecision.PRODUCT_STOCK_NOT_ZERO
                     )
+                    appendCatalogMovement(identity, product, "PRODUCT_TOMBSTONE", 0L, 0L)
                     posDao.deleteProduct(product)
                 }
                 else -> return@withTransaction CatalogChangeReviewDecision.INVALID_SCOPE
@@ -293,6 +300,38 @@ class ProductCatalogChangeRepository(private val database: BerkahPosDatabase) {
                     requestId, state, code, System.currentTimeMillis()
                 )
             }
+        }
+    }
+
+    private suspend fun appendCatalogMovement(
+        identity: LocalTransportIdentity,
+        product: ProductEntity,
+        movementType: String,
+        quantityDelta: Long,
+        resultingStockQuantity: Long
+    ) {
+        val eventId = UUID.randomUUID().toString()
+        val event = InventoryLedgerEventEntity(
+            eventId = eventId,
+            merchantId = identity.merchantId,
+            storeId = identity.storeId,
+            productSyncId = product.syncId,
+            productNameSnapshot = product.name,
+            skuSnapshot = product.sku,
+            movementType = movementType,
+            quantityDelta = quantityDelta,
+            resultingStockQuantity = resultingStockQuantity,
+            originatingDeviceId = identity.deviceId,
+            authorityDeviceId = identity.deviceId,
+            authorityEpoch = identity.trustSnapshot.authorityEpoch,
+            authoritySequence = null,
+            idempotencyKey = "catalog-event:$eventId",
+            occurredAtEpochMillis = System.currentTimeMillis(),
+            recordedAtEpochMillis = System.currentTimeMillis()
+        )
+        val appended = inventorySyncRepository.appendAuthorityEventWithinTransaction(event)
+        check(appended.decision != AuthorityAppendDecision.IDEMPOTENCY_CONFLICT) {
+            "CATALOG_EVENT_IDEMPOTENCY_CONFLICT"
         }
     }
 

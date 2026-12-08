@@ -6,6 +6,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthorityEventEnt
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAuthoritySequenceEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryLedgerEventEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaSyncStateEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
@@ -127,7 +128,13 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         authorityEpoch: Long
     ): Boolean = syncDao.getReplicaSyncState(
         merchantId, storeId, authorityDeviceId, authorityEpoch
-    )?.lastSnapshotPayload.isNullOrBlank()
+    )?.let { state ->
+        val snapshotAt = runCatching {
+            JSONObject(state.lastSnapshotPayload).optLong("snapshotCreatedAtEpochMillis", 0L)
+        }.getOrDefault(0L)
+        state.lastSnapshotPayload.isBlank() || snapshotAt <= 0L ||
+            System.currentTimeMillis() - snapshotAt >= STOCK_SNAPSHOT_REFRESH_INTERVAL_MILLIS
+    } ?: true
 
     /**
      * Captures a signed-projection payload and its high-water sequence from one Room read
@@ -153,6 +160,13 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         // Fetch only one row beyond the cap so the product catalogue is never loaded unbounded.
         val products = syncDao.stockSnapshotProducts(MAX_STOCK_SNAPSHOT_PRODUCTS + 1)
         require(products.size <= MAX_STOCK_SNAPSHOT_PRODUCTS) { "STOCK_SNAPSHOT_TOO_LARGE_USE_CATCH_UP" }
+        val tombstones = syncDao.catalogSnapshotTombstones(
+            merchantId, storeId, authorityDeviceId, authorityEpoch,
+            MAX_STOCK_SNAPSHOT_PRODUCTS + 1
+        )
+        require(products.size + tombstones.size <= MAX_STOCK_SNAPSHOT_PRODUCTS) {
+            "STOCK_SNAPSHOT_TOO_LARGE_USE_CATCH_UP"
+        }
         val productRows = JSONArray()
         products.forEach { product ->
             require(product.productSyncId.isNotBlank() && product.productSyncId.length <= 128)
@@ -169,6 +183,18 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
                     .put("stockQuantity", product.stockQuantity)
             )
         }
+        val tombstoneRows = JSONArray()
+        tombstones.forEach { tombstone ->
+            require(tombstone.productSyncId.isNotBlank() && tombstone.productSyncId.length <= 128)
+            require(tombstone.productNameSnapshot.isNotBlank() && tombstone.productNameSnapshot.length <= 256)
+            require(tombstone.skuSnapshot == null || tombstone.skuSnapshot.length <= 128)
+            tombstoneRows.put(
+                JSONObject()
+                    .put("productSyncId", tombstone.productSyncId)
+                    .put("productNameSnapshot", tombstone.productNameSnapshot)
+                    .put("skuSnapshot", tombstone.skuSnapshot ?: JSONObject.NULL)
+            )
+        }
         val body = JSONObject()
             .put("schemaVersion", 1)
             .put("snapshotType", "INVENTORY_STOCK_PROJECTION")
@@ -180,6 +206,8 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             .put("snapshotCreatedAtEpochMillis", System.currentTimeMillis())
             .put("productCount", products.size)
             .put("products", productRows)
+            .put("tombstoneCount", tombstones.size)
+            .put("tombstones", tombstoneRows)
         val payload = body.toString()
         require(payload.toByteArray(Charsets.UTF_8).size in 1..MAX_STOCK_SNAPSHOT_BYTES) {
             "STOCK_SNAPSHOT_TOO_LARGE_USE_CATCH_UP"
@@ -225,8 +253,10 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         ) return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
         val products = body.optJSONArray("products")
             ?: return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
-        if (products.length() > MAX_STOCK_SNAPSHOT_PRODUCTS ||
-            body.optInt("productCount", -1) != products.length()
+        val tombstoneArray = body.optJSONArray("tombstones") ?: JSONArray()
+        if (products.length() + tombstoneArray.length() > MAX_STOCK_SNAPSHOT_PRODUCTS ||
+            body.optInt("productCount", -1) != products.length() ||
+            body.optInt("tombstoneCount", 0) != tombstoneArray.length()
         ) return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
         val projectionRows = mutableListOf<id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity>()
         val seenProductSyncIds = mutableSetOf<String>()
@@ -268,6 +298,41 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
                 appliedAtEpochMillis = nowEpochMillis
             )
         }
+        val tombstoneSyncIds = mutableSetOf<String>()
+        val tombstoneRows = mutableListOf<id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity>()
+        for (index in 0 until tombstoneArray.length()) {
+            val row = runCatching { tombstoneArray.getJSONObject(index) }.getOrNull()
+                ?: return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
+            val syncId = row.optString("productSyncId")
+            val name = row.optString("productNameSnapshot")
+            val sku = if (row.isNull("skuSnapshot")) null else row.optString("skuSnapshot")
+            if (syncId.isBlank() || syncId.length > 128 || name.isBlank() || name.length > 256 ||
+                (sku?.length ?: 0) > 128 || syncId in seenProductSyncIds || !tombstoneSyncIds.add(syncId)
+            ) return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.INVALID, 0L, highWater, false)
+            val prior = syncDao.findReplicaStockProjection(merchantId, storeId, authorityDeviceId, epoch, syncId)
+            tombstoneRows += (prior ?: id.berkahtigaputeri.basicpos.data.local.entity.InventoryReplicaStockProjectionEntity(
+                merchantId = merchantId,
+                storeId = storeId,
+                authorityDeviceId = authorityDeviceId,
+                authorityEpoch = epoch,
+                productSyncId = syncId,
+                productNameSnapshot = name,
+                skuSnapshot = sku,
+                barcodeSnapshot = null,
+                stockQuantity = 0L,
+                isTombstoned = true,
+                lastAuthoritySequence = highWater,
+                authorityRecordedAtEpochMillis = snapshotAtEpochMillis,
+                appliedAtEpochMillis = nowEpochMillis
+            )).copy(
+                productNameSnapshot = name,
+                skuSnapshot = sku,
+                isTombstoned = true,
+                lastAuthoritySequence = highWater,
+                authorityRecordedAtEpochMillis = snapshotAtEpochMillis,
+                appliedAtEpochMillis = nowEpochMillis
+            )
+        }
         val current = syncDao.getReplicaSyncState(
             merchantId, storeId, authorityDeviceId, epoch
         )
@@ -281,8 +346,9 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
             merchantId, storeId, authorityDeviceId, epoch
         )
         val activeSyncIds = projectionRows.mapTo(mutableSetOf()) { it.productSyncId }
-        val tombstones = previousProjections
-            .filterNot { it.productSyncId in activeSyncIds }
+        val explicitTombstoneIds = tombstoneRows.mapTo(mutableSetOf()) { it.productSyncId }
+        val inferredTombstones = previousProjections
+            .filterNot { it.productSyncId in activeSyncIds || it.productSyncId in explicitTombstoneIds }
             .map { previous ->
                 previous.copy(
                     isTombstoned = true,
@@ -291,7 +357,57 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
                     appliedAtEpochMillis = nowEpochMillis
                 )
             }
-        val nextProjections = projectionRows + tombstones
+        val nextProjections = projectionRows + tombstoneRows + inferredTombstones
+
+        // Validate uniqueness against the replica's local catalogue before any writes.
+        // Local-only prices, stock and carrying values are never part of the authority snapshot.
+        val duplicateSkus = projectionRows.mapNotNull { it.skuSnapshot?.takeIf(String::isNotBlank) }
+            .groupingBy { it }.eachCount().any { it.value > 1 }
+        val duplicateBarcodes = projectionRows.mapNotNull { it.barcodeSnapshot?.takeIf(String::isNotBlank) }
+            .groupingBy { it }.eachCount().any { it.value > 1 }
+        if (duplicateSkus || duplicateBarcodes) {
+            return@withTransaction InventoryCatchUpResult(InventoryCatchUpDecision.CONFLICT, currentSequence, highWater, false)
+        }
+        for (projection in projectionRows) {
+            if ((projection.skuSnapshot?.let {
+                    syncDao.countProductsWithSkuConflict(it, projection.productSyncId) > 0
+                } == true) ||
+                (projection.barcodeSnapshot?.let {
+                    syncDao.countProductsWithBarcodeConflict(it, projection.productSyncId) > 0
+                } == true)
+            ) return@withTransaction InventoryCatchUpResult(
+                InventoryCatchUpDecision.CONFLICT, currentSequence, highWater, false
+            )
+        }
+        // Project canonical product identity into the replica's local product table; preserve
+        // every device-owned field (selling price, local quantity, category and HPP/carrying value).
+        projectionRows.forEach { projection ->
+            val existingProduct = database.posDao().getProductBySyncId(projection.productSyncId)
+            if (existingProduct == null) {
+                database.posDao().upsertProductWithUniqueIdentifiers(
+                    ProductEntity(
+                        syncId = projection.productSyncId,
+                        name = projection.productNameSnapshot,
+                        sku = projection.skuSnapshot,
+                        barcode = projection.barcodeSnapshot,
+                        priceRupiah = 0L,
+                        stockQuantity = 0L,
+                        categoryId = null,
+                        updatedAtEpochMillis = nowEpochMillis,
+                        inventoryValueRupiah = 0L
+                    )
+                )
+            } else {
+                database.posDao().upsertProductWithUniqueIdentifiers(
+                    existingProduct.copy(
+                        name = projection.productNameSnapshot,
+                        sku = projection.skuSnapshot,
+                        barcode = projection.barcodeSnapshot,
+                        updatedAtEpochMillis = nowEpochMillis
+                    )
+                )
+            }
+        }
         if (nextProjections.isNotEmpty()) syncDao.putReplicaStockProjections(nextProjections)
         syncDao.putReplicaSyncState(
             InventoryReplicaSyncStateEntity(
@@ -601,5 +717,6 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         const val MAX_CATCH_UP_PAGE_BYTES = 48 * 1024
         const val MAX_STOCK_SNAPSHOT_PRODUCTS = 500
         const val MAX_STOCK_SNAPSHOT_BYTES = 48 * 1024
+        const val STOCK_SNAPSHOT_REFRESH_INTERVAL_MILLIS = 60_000L
     }
 }
