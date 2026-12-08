@@ -69,11 +69,23 @@ class InventoryAuthoritySyncRepository(private val database: BerkahPosDatabase) 
         val storeId = request.storeId!!
         val authorityDeviceId = request.authorityDeviceId!!
         val authorityEpoch = request.authorityEpoch!!
+        // If a checkpoint row is missing, resume from the immutable ledger high-water mark.
+        // Never initialize a non-empty epoch at zero or infer order from event timestamps.
+        val ledgerHighWater = ledgerDao.lastAuthoritySequence(
+            merchantId, storeId, authorityEpoch
+        ) ?: 0L
         syncDao.ensureAuthoritySequence(
             InventoryAuthoritySequenceEntity(
-                merchantId, storeId, authorityDeviceId, authorityEpoch, 0L, request.recordedAtEpochMillis
+                merchantId, storeId, authorityDeviceId, authorityEpoch,
+                ledgerHighWater, request.recordedAtEpochMillis
             )
         )
+        val currentCheckpoint = syncDao.getAuthoritySequence(
+            merchantId, storeId, authorityDeviceId, authorityEpoch
+        ) ?: throw IllegalStateException("AUTHORITY_SEQUENCE_OWNER_CONFLICT")
+        check(currentCheckpoint == ledgerHighWater) {
+            "AUTHORITY_SEQUENCE_CHECKPOINT_MISMATCH"
+        }
         check(
             syncDao.incrementAuthoritySequence(
                 merchantId, storeId, authorityDeviceId, authorityEpoch, request.recordedAtEpochMillis
