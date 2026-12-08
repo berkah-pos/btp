@@ -1866,7 +1866,7 @@ jobs:
 
 
   commit-room-v11-schema:
-    name: Commit authentic Room v11 schema for authority sequence and catch-up
+    name: Commit authentic Room v11 schema for stock reservation saga
     if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/ocde-prompt-19-stock-reservation-saga' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == 'feat/ocde-prompt-18-authority-sequence-idempotency' && github.event.pull_request.base.repo.full_name == github.repository }}
     needs: quality
     runs-on: ubuntu-24.04
