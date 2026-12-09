@@ -210,7 +210,7 @@ object QrisStatementCsvParser {
 
             validRecords += QrisStatementCsvRecord(
                 rowNumber = row.startLine,
-                providerTransactionId = providerTransactionId,
+                providerTransactionId = providerTransactionId!!,
                 retrievalReferenceNumber = retrievalReferenceNumber,
                 merchantId = merchantId,
                 amountRupiah = amountRupiah!!,
