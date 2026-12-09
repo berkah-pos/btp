@@ -993,6 +993,20 @@ class PosRepositoryImpl(
                     require(sale.paymentStatus == PaymentStatus.PAID.name) {
                         "Catatan rekonsiliasi sudah ada tetapi status transaksi tidak konsisten."
                     }
+                    require(sale.paymentMethod == PaymentMethod.QRIS_STATIC.storageValue) {
+                        "Catatan rekonsiliasi terhubung ke transaksi non-QRIS."
+                    }
+                    require(existingForSale.verificationMethod == reconciliation.verificationMethod.name) {
+                        "Metode verifikasi pada permintaan ulang tidak sesuai dengan catatan tersimpan."
+                    }
+                    val entry = dao.getQrisStatementEntryById(reconciliation.statementEntryId)
+                        ?: throw IllegalArgumentException("Catatan mutasi QRIS tidak ditemukan.")
+                    require(sale.totalRupiah == entry.amountRupiah) {
+                        "Nominal transaksi dan catatan mutasi tidak lagi konsisten."
+                    }
+                    require(sale.paymentReference == entry.providerTransactionReference) {
+                        "Referensi provider pada transaksi tidak sesuai dengan catatan mutasi."
+                    }
                     QrisReconciliationResult(
                         success = true,
                         reconciledTransaction = toDomain(sale),
@@ -1053,8 +1067,11 @@ class PosRepositoryImpl(
                     require(reconciliation.verificationMethod == expectedMethod) {
                         "Metode verifikasi tidak sesuai dengan sumber catatan mutasi."
                     }
-                    require(entry.providerTransactionReference.length <= 100) {
-                        "Referensi provider melebihi batas penyimpanan transaksi."
+                    require(
+                        entry.providerTransactionReference.isNotBlank() &&
+                            entry.providerTransactionReference.length <= 100
+                    ) {
+                        "Referensi provider wajib diisi dan maksimal 100 karakter."
                     }
 
                     val confirmedAt = nowProvider()
@@ -1067,10 +1084,17 @@ class PosRepositoryImpl(
                             ?.trim()
                             ?.takeIf(String::isNotEmpty)
                     )
-                    val recordId = dao.insertQrisReconciliationRecord(
-                        reconciliation = record,
+                    // The repository owns all payment-state rules. Both writes run inside
+                    // this Room transaction; a failed conditional transition rolls the record back.
+                    val recordId = dao.insertQrisReconciliationRecordUnchecked(record)
+                    val updatedRows = dao.updatePosQrisPaymentStatusToPaid(
+                        transactionId = sale.id,
+                        paymentConfirmedAtEpochMillis = confirmedAt,
                         paymentReference = entry.providerTransactionReference
                     )
+                    check(updatedRows == 1) {
+                        "Pembayaran QRIS berubah sebelum rekonsiliasi dapat diselesaikan."
+                    }
                     val updatedSale = dao.getTransactionById(sale.id)
                         ?: throw IllegalStateException("Transaksi POS hilang setelah rekonsiliasi.")
                     QrisReconciliationResult(
