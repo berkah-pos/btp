@@ -381,7 +381,7 @@ fun QrisReconciliationScreen(
                         ) {
                             Text("Validasi batch terpilih", style = MaterialTheme.typography.titleSmall)
                             Text("Provider: ${batch.provider}")
-                            Text("File: ${batch.fileName}")
+                            Text("File: ${batch.fileName.orEmpty()}")
                             Text("Baris tersiapkan: ${batch.totalEntries}")
                             state.validationResults?.let { result ->
                                 Text(
@@ -586,7 +586,7 @@ fun QrisReconciliationScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(batch.provider, style = MaterialTheme.typography.titleSmall)
-                            Text(batch.fileName)
+                            Text(batch.fileName.orEmpty())
                             Text("Diimpor: ${formatQrisDate(batch.importedAtEpochMillis)}")
                             Text(
                                 "Entri: ${batch.totalEntries} • Valid: ${batch.validEntries} • " +
