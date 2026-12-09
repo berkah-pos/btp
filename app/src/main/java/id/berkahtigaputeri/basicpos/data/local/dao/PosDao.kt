@@ -347,6 +347,9 @@ interface PosDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertQrisStatementBatch(batch: QrisStatementBatchEntity): Long
 
+    @Query("SELECT * FROM qris_statement_batches ORDER BY importedAtEpochMillis DESC, id DESC")
+    fun observeQrisStatementBatches(): Flow<List<QrisStatementBatchEntity>>
+
     @Query("SELECT * FROM qris_statement_batches WHERE id = :batchId LIMIT 1")
     suspend fun getQrisStatementBatchById(batchId: Long): QrisStatementBatchEntity?
 
@@ -435,16 +438,29 @@ interface PosDao {
         SELECT * FROM sales_transactions
         WHERE paymentMethod = 'QRIS_STATIC'
           AND paymentStatus = 'PENDING_VERIFICATION'
+          AND paymentReference = :providerTransactionReference
+        ORDER BY createdAtEpochMillis ASC, id ASC
+        """
+    )
+    suspend fun getPendingQrisTransactionsByPaymentReference(
+        providerTransactionReference: String
+    ): List<SalesTransactionEntity>
+
+    @Query(
+        """
+        SELECT * FROM sales_transactions
+        WHERE paymentMethod = 'QRIS_STATIC'
+          AND paymentStatus = 'PENDING_VERIFICATION'
           AND totalRupiah = :amountRupiah
           AND createdAtEpochMillis >= :startInclusive
-          AND createdAtEpochMillis < :endExclusive
+          AND createdAtEpochMillis <= :endInclusive
         ORDER BY createdAtEpochMillis ASC, id ASC
         """
     )
     suspend fun getPendingQrisTransactionCandidates(
         amountRupiah: Long,
         startInclusive: Long,
-        endExclusive: Long
+        endInclusive: Long
     ): List<SalesTransactionEntity>
 
     @Query("SELECT * FROM qris_statement_entries WHERE id = :statementEntryId LIMIT 1")
@@ -653,6 +669,47 @@ interface PosDao {
     )
     suspend fun getQrisReconciliationHistoryWithDetails():
         List<QrisReconciliationHistoryProjection>
+
+    @Query(
+        """
+        SELECT
+            reconciliation.id AS reconciliationId,
+            sale.id AS posTransactionId,
+            sale.transactionNumber AS transactionNumber,
+            sale.createdAtEpochMillis AS transactionCreatedAtEpochMillis,
+            sale.totalRupiah AS totalRupiah,
+            sale.paymentStatus AS paymentStatus,
+            sale.paymentReference AS paymentReference,
+            entry.id AS statementEntryId,
+            entry.provider AS provider,
+            entry.providerTransactionReference AS providerTransactionReference,
+            entry.rrn AS rrn,
+            entry.merchantId AS merchantId,
+            entry.amountRupiah AS amountRupiah,
+            entry.currencyCode AS currencyCode,
+            entry.providerTransactionDateEpochMillis AS providerTransactionDateEpochMillis,
+            entry.providerTransactionStatus AS providerTransactionStatus,
+            entry.originalProviderStatusText AS originalProviderStatusText,
+            reconciliation.verificationMethod AS verificationMethod,
+            reconciliation.reconciledAtEpochMillis AS reconciledAtEpochMillis,
+            reconciliation.reconciledByLabel AS reconciledByLabel,
+            batch.id AS batchId,
+            batch.sourceType AS sourceType,
+            batch.fileName AS fileName,
+            batch.importedAtEpochMillis AS importedAtEpochMillis
+        FROM qris_reconciliations AS reconciliation
+        INNER JOIN sales_transactions AS sale
+            ON sale.id = reconciliation.posTransactionId
+        INNER JOIN qris_statement_entries AS entry
+            ON entry.id = reconciliation.statementEntryId
+        INNER JOIN qris_statement_batches AS batch
+            ON batch.id = entry.batchId
+           AND batch.provider = entry.provider
+        ORDER BY reconciliation.reconciledAtEpochMillis DESC, reconciliation.id DESC
+        """
+    )
+    fun observeQrisReconciliationHistoryWithDetails():
+        Flow<List<QrisReconciliationHistoryProjection>>
 
     @Query(
         """
