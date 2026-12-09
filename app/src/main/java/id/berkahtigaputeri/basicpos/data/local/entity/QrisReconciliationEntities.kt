@@ -8,6 +8,7 @@ import androidx.room.PrimaryKey
 @Entity(
     tableName = "qris_statement_batches",
     indices = [
+        Index(value = ["id", "provider"], unique = true),
         Index(value = ["contentHash"]),
         Index(value = ["importedAtEpochMillis"]),
         Index(value = ["provider", "importedAtEpochMillis"])
@@ -34,8 +35,8 @@ data class QrisStatementBatchEntity(
     foreignKeys = [
         ForeignKey(
             entity = QrisStatementBatchEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["batchId"],
+            parentColumns = ["id", "provider"],
+            childColumns = ["batchId", "provider"],
             onDelete = ForeignKey.RESTRICT
         )
     ],
