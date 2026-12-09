@@ -296,6 +296,49 @@ class OfflineQrisReconciliationTest {
         assertEquals(1, database.posDao().getQrisReconciliationHistory().size)
     }
 
+
+    @Test
+    fun candidateLookupRejectsStatementsOutsideDateWindowAndAlreadyReconciledEntries() = runBlocking {
+        val product = insertProduct("QRIS Date Window", "QRIS-DATE-01", 5_000L, 4L)
+        val pending = repository.createPendingQrisTransaction(
+            pendingRequest(product.id, 1L, 0L)
+        )
+
+        val outsideWindow = repository.importQrisStatementBatch(
+            batch = statementBatch("hash-date-window-outside", total = 1),
+            entries = listOf(
+                statementEntry("BRI-OUTSIDE-DATE", 5_000L).copy(
+                    transactionAtEpochMillis = now + (3L * 24L * 60L * 60L * 1_000L)
+                )
+            )
+        ).validEntries.single()
+        assertTrue(repository.findMatchingPosTransactionCandidates(outsideWindow).isEmpty())
+        assertEquals(
+            PaymentStatus.PENDING_VERIFICATION,
+            repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
+        )
+
+        val matchingEntry = repository.importQrisStatementBatch(
+            batch = statementBatch("hash-date-window-inside", total = 1),
+            entries = listOf(statementEntry("BRI-INSIDE-DATE", 5_000L))
+        ).validEntries.single()
+        assertEquals(
+            pending.sale.id,
+            repository.findMatchingPosTransactionCandidates(matchingEntry).single().saleId
+        )
+        val confirmed = repository.confirmQrisReconciliation(
+            QrisReconciliation(
+                id = 0L,
+                saleId = pending.sale.id,
+                statementEntryId = matchingEntry.id,
+                verificationMethod = VerificationMethod.STATEMENT_IMPORT,
+                reconciledAtEpochMillis = now
+            )
+        )
+        assertTrue(confirmed.error.orEmpty(), confirmed.success)
+        assertTrue(repository.findMatchingPosTransactionCandidates(matchingEntry).isEmpty())
+    }
+
     @Test
     fun providerStatusAndMerchantMismatchCannotConfirmPayment() = runBlocking {
         val product = insertProduct("Susu QRIS", "QRIS-STATUS-01", 8_000L, 3L)
@@ -303,7 +346,7 @@ class OfflineQrisReconciliationTest {
             pendingRequest(product.id, 1L, 0L)
         )
         val imported = repository.importQrisStatementBatch(
-            batch = statementBatch("hash-status-001", total = 2),
+            batch = statementBatch("hash-status-001", total = 6),
             entries = listOf(
                 statementEntry(
                     reference = "BRI-FAILED-001",
@@ -318,12 +361,30 @@ class OfflineQrisReconciliationTest {
                 statementEntry(
                     reference = "BRI-WRONG-AMOUNT-001",
                     amount = 8_001L
+                ),
+                statementEntry(
+                    reference = "BRI-REVERSED-001",
+                    amount = 8_000L,
+                    status = ProviderTransactionStatus.REVERSED
+                ),
+                statementEntry(
+                    reference = "BRI-PENDING-001",
+                    amount = 8_000L,
+                    status = ProviderTransactionStatus.PENDING
+                ),
+                statementEntry(
+                    reference = "BRI-UNKNOWN-001",
+                    amount = 8_000L,
+                    status = ProviderTransactionStatus.UNKNOWN
                 )
             )
         )
         val failedProvider = imported.validEntries[0]
         val badMerchant = imported.validEntries[1]
         val wrongAmount = imported.validEntries[2]
+        val reversedProvider = imported.validEntries[3]
+        val pendingProvider = imported.validEntries[4]
+        val unknownProvider = imported.validEntries[5]
         assertTrue(repository.findMatchingPosTransactionCandidates(wrongAmount).isEmpty())
 
         val providerResult = repository.confirmQrisReconciliation(
@@ -357,6 +418,21 @@ class OfflineQrisReconciliationTest {
             )
         )
         assertFalse(wrongAmountResult.success)
+        listOf(reversedProvider, pendingProvider, unknownProvider).forEach { invalidProvider ->
+            val invalidResult = repository.confirmQrisReconciliation(
+                QrisReconciliation(
+                    id = 0L,
+                    saleId = pending.sale.id,
+                    statementEntryId = invalidProvider.id,
+                    verificationMethod = VerificationMethod.STATEMENT_IMPORT,
+                    reconciledAtEpochMillis = now
+                )
+            )
+            assertFalse(
+                "Provider status ${invalidProvider.providerStatus} must not confirm payment.",
+                invalidResult.success
+            )
+        }
         assertEquals(
             PaymentStatus.PENDING_VERIFICATION,
             repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
