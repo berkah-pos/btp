@@ -920,7 +920,7 @@ class PosRepositoryImpl(
         entry: QrisStatementEntry
     ): QrisStatementEntry = database.withTransaction {
         require(entry.id == 0L) { "Catatan mutasi manual baru tidak boleh menggunakan ID lain." }
-        val provider = entry.provider.trim().uppercase(Locale.ROOT)
+        val provider = entry.provider?.trim()?.uppercase(Locale.ROOT).orEmpty()
         val reference = entry.providerTransactionId.trim()
         val rrn = entry.retrievalReferenceNumber?.trim()?.takeIf(String::isNotEmpty)
         val merchantId = entry.merchantId?.trim()?.takeIf(String::isNotEmpty)

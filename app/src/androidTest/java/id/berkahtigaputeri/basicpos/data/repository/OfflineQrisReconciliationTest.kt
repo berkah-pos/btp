@@ -421,6 +421,22 @@ class OfflineQrisReconciliationTest {
     }
 
     @Test
+    fun manualStatementEntryRejectsMissingProvider() = runBlocking {
+        val missingProvider = statementEntry(
+            reference = "NO-PROVIDER-REF",
+            amount = 5_000L
+        ).copy(provider = null)
+
+        val result = runCatching {
+            repository.createManualQrisStatementEntry(missingProvider)
+        }
+
+        assertTrue("A manual statement entry must identify its actual provider.", result.isFailure)
+        assertTrue(repository.observeImportedQrisStatementEntries().first().isEmpty())
+        assertTrue(repository.observeImportedQrisStatementBatches().first().isEmpty())
+    }
+
+    @Test
     fun manualStatementEntryIsPersistedAndCanBeReconciledWithManualVerificationMethod() = runBlocking {
         val product = insertProduct("Air QRIS", "QRIS-MANUAL-01", 3_000L, 3L)
         val pending = repository.createPendingQrisTransaction(
@@ -430,12 +446,12 @@ class OfflineQrisReconciliationTest {
             reference = "MANUAL-REF-001",
             amount = 3_000L,
             status = ProviderTransactionStatus.SUCCESS
-        )
+        ).copy(provider = "BRI")
         val manualEntry = repository.createManualQrisStatementEntry(input)
         val repeatedManualEntry = repository.createManualQrisStatementEntry(input)
 
         assertEquals(manualEntry.id, repeatedManualEntry.id)
-        assertEquals("MANUAL", manualEntry.provider)
+        assertEquals("BRI", manualEntry.provider)
         assertEquals(1, repository.observeImportedQrisStatementEntries().first().size)
 
         val result = repository.confirmQrisReconciliation(

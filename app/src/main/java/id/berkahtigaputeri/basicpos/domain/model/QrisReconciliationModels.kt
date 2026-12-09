@@ -68,8 +68,8 @@ data class QrisStatementEntry(
     val transactionAtEpochMillis: Long,
     val providerStatus: ProviderTransactionStatus,
     val matchingStatus: ReconciliationStatus,
-    /** The provider selected for a manually entered statement row. */
-    val provider: String = "MANUAL",
+    /** Required provider identifier for both imported and manually entered statement rows. */
+    val provider: String? = null,
     /** BERKAH POS stores QRIS amounts as whole Rupiah; other currencies fail validation. */
     val currencyCode: String = "IDR",
     val validationStatus: QrisStatementEntryValidationStatus =
