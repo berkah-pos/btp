@@ -358,7 +358,7 @@ object QrisStatementCsvParser {
         if (allColumns.any { it !in 0 until headerCount } ||
             structuralColumns.distinct().size != structuralColumns.size ||
             mapping.providerTransactionIdColumn in structuralColumns ||
-            mapping.retrievalReferenceNumberColumn in structuralColumns ||
+            mapping.retrievalReferenceNumberColumn?.let { it in structuralColumns } == true ||
             !duplicateColumnsAreAllowedOnlyForIdAndRrn
         ) {
             throw UnsupportedQrisStatementCsvFormatException(
