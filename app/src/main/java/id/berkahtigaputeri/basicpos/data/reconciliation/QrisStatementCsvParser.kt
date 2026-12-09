@@ -7,13 +7,22 @@ import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.text.Normalizer
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.TimeZone
+
+enum class QrisStatementCsvReportType {
+    TRANSACTION,
+    SETTLEMENT
+}
 
 /**
  * Identifies the columns required to interpret one provider's statement format.
  *
- * The indices refer to [QrisStatementCsvProviderAdapter.mapHeaders]'s normalized header list.
- * Optional columns must be null when that provider's documented export does not contain them.
+ * Indices refer to the normalized header row selected by the provider adapter. A separate
+ * time column is optional; when present, its value is appended to the date column before
+ * provider-specific date parsing.
  */
 data class QrisStatementCsvHeaderMapping(
     val providerTransactionIdColumn: Int,
@@ -21,30 +30,31 @@ data class QrisStatementCsvHeaderMapping(
     val transactionDateTimeColumn: Int,
     val providerStatusColumn: Int,
     val retrievalReferenceNumberColumn: Int? = null,
-    val merchantIdColumn: Int? = null
+    val merchantIdColumn: Int? = null,
+    val transactionTimeColumn: Int? = null,
+    val reportType: QrisStatementCsvReportType? = null
 )
 
 /**
  * Explicit provider-specific interpretation of a CSV export.
  *
- * Implementations must map only documented column names/positions for that provider and
- * must parse dates using the provider's documented format and timezone. Return null for
- * malformed values. Header names passed to [mapHeaders] have already been normalized.
+ * Implementations map only known header aliases and parse dates with an explicit timezone.
+ * Header rows passed to these methods have already been normalized (lowercase, NFKC,
+ * punctuation and whitespace removed).
  */
 interface QrisStatementCsvProviderAdapter {
-    /** Stable provider key stored with imported reconciliation records, e.g. BRI. */
     val providerId: String
+
+    /** Defaults to the first non-empty row; providers may skip known metadata rows. */
+    fun findHeaderRow(normalizedRows: List<List<String>>): Int = 0
 
     @Throws(UnsupportedQrisStatementCsvFormatException::class)
     fun mapHeaders(normalizedHeaders: List<String>): QrisStatementCsvHeaderMapping
 
-    /** Converts a provider amount into whole Rupiah, or null when it is malformed. */
     fun parseAmountRupiah(rawValue: String): Long?
 
-    /** Converts the provider's transaction date/time into epoch milliseconds, or null. */
     fun parseTransactionDateTime(rawValue: String): Long?
 
-    /** Maps the provider's status to the domain status, or null when it is malformed. */
     fun parseProviderStatus(rawValue: String): ProviderTransactionStatus?
 }
 
@@ -59,21 +69,22 @@ data class QrisStatementCsvRecord(
     val providerStatus: ProviderTransactionStatus
 )
 
-/** A rejected data row. Reasons intentionally do not include the source cell contents. */
+/** A rejected data row. Reasons intentionally do not include source cell contents. */
 data class QrisStatementCsvInvalidRecord(
     val rowNumber: Int,
     val reason: String
 )
 
 /**
- * Parse output contains only validated values, row-level rejection reasons and a digest.
+ * Parse output contains validated values, row-level rejection reasons and a digest only.
  * It deliberately has no field capable of retaining the original CSV or a raw row.
  */
 data class QrisStatementCsvParseResult(
     val provider: String,
     val contentHash: String,
     val validRecords: List<QrisStatementCsvRecord>,
-    val invalidRecords: List<QrisStatementCsvInvalidRecord>
+    val invalidRecords: List<QrisStatementCsvInvalidRecord>,
+    val reportType: QrisStatementCsvReportType? = null
 ) {
     val totalRecords: Int
         get() = validRecords.size + invalidRecords.size
@@ -89,16 +100,15 @@ class MalformedQrisStatementCsvException(
 ) : IllegalArgumentException(message, cause)
 
 /**
- * Offline CSV parser for statement files selected through Android's Storage Access Framework.
+ * Offline CSV parser for files selected through Android's Storage Access Framework.
  *
  * Pass the InputStream returned by ContentResolver.openInputStream(uri). The caller owns and
  * closes that stream (normally with use { ... }); this parser does not close it. No Android
  * permission, ContentResolver, network client or third-party CSV library is required here.
  *
- * The parser hashes the exact input bytes (including a UTF-8 BOM, when present), decodes strict
- * UTF-8, normalizes only the header labels, then delegates the explicit column mapping and
- * provider-specific value parsing to the selected adapter. File contents are never persisted
- * or included in the returned result.
+ * The parser hashes the exact input bytes (including a UTF-8 BOM), decodes strict UTF-8,
+ * auto-detects comma or semicolon delimiters, normalizes headers, then delegates column mapping
+ * and provider-specific value parsing to the selected adapter. Source content is never persisted.
  */
 object QrisStatementCsvParser {
     private const val MAX_PROVIDER_FIELD_LENGTH = 100
@@ -121,15 +131,22 @@ object QrisStatementCsvParser {
 
         val contentHash = sha256Hex(contentBytes)
         val csvText = decodeUtf8(contentBytes)
-        val rows = parseCsvRows(csvText)
+        val rows = parseCsvRows(csvText, detectDelimiter(csvText))
         if (rows.isEmpty()) {
             throw UnsupportedQrisStatementCsvFormatException(
                 "CSV file is empty or does not contain a header row."
             )
         }
 
-        val headerRow = rows.first()
-        val normalizedHeaders = headerRow.cells.map(::normalizeHeader)
+        val normalizedRows = rows.map { row -> row.cells.map(::normalizeHeader) }
+        val headerRowIndex = adapter.findHeaderRow(normalizedRows)
+        if (headerRowIndex !in normalizedRows.indices) {
+            throw UnsupportedQrisStatementCsvFormatException(
+                "Provider adapter could not identify a supported CSV header row."
+            )
+        }
+
+        val normalizedHeaders = normalizedRows[headerRowIndex]
         if (normalizedHeaders.isEmpty() || normalizedHeaders.all(String::isEmpty)) {
             throw UnsupportedQrisStatementCsvFormatException(
                 "CSV file does not contain recognizable column headers."
@@ -142,7 +159,7 @@ object QrisStatementCsvParser {
         val validRecords = mutableListOf<QrisStatementCsvRecord>()
         val invalidRecords = mutableListOf<QrisStatementCsvInvalidRecord>()
 
-        rows.drop(1).forEach { row ->
+        rows.drop(headerRowIndex + 1).forEach { row ->
             if (row.cells.size != normalizedHeaders.size) {
                 invalidRecords += QrisStatementCsvInvalidRecord(
                     rowNumber = row.startLine,
@@ -159,14 +176,21 @@ object QrisStatementCsvParser {
                 ?.let { cell(row, it)?.takeIf(String::isNotEmpty) }
             val rawAmount = cell(row, mapping.amountColumn)
                 ?.takeIf(String::isNotEmpty)
-            val rawDateTime = cell(row, mapping.transactionDateTimeColumn)
+            val rawDate = cell(row, mapping.transactionDateTimeColumn)
                 ?.takeIf(String::isNotEmpty)
+            val rawTime = mapping.transactionTimeColumn
+                ?.let { cell(row, it)?.takeIf(String::isNotEmpty) }
+            val rawDateTime = when {
+                rawDate == null -> null
+                rawTime == null -> rawDate
+                else -> rawDate + " " + rawTime
+            }
             val rawStatus = cell(row, mapping.providerStatusColumn)
                 ?.takeIf(String::isNotEmpty)
 
             val invalidReason = when {
                 providerTransactionId == null ->
-                    "ID transaksi provider wajib diisi."
+                    "ID transaksi atau referensi unik provider wajib diisi."
                 providerTransactionId.length > MAX_PROVIDER_FIELD_LENGTH ->
                     "ID transaksi provider melebihi batas panjang."
                 retrievalReferenceNumber?.length?.let { it > MAX_PROVIDER_FIELD_LENGTH } == true ->
@@ -223,18 +247,18 @@ object QrisStatementCsvParser {
             provider = provider,
             contentHash = contentHash,
             validRecords = validRecords,
-            invalidRecords = invalidRecords
+            invalidRecords = invalidRecords,
+            reportType = mapping.reportType
         )
     }
 
     /**
      * Parses whole-Rupiah values without floating-point arithmetic.
      *
-     * Supports plain digits, Indonesian thousands grouping (1.234 or 1.234.567),
-     * English thousands grouping (1,234), and an explicit zero fractional part
-     * (1.234,00 or 1,234.00). Fractional Rupiah, signs, malformed grouping and overflow
-     * are rejected. Provider adapters remain responsible for confirming the provider's
-     * documented amount convention before using this helper.
+     * Supports plain digits, Indonesian thousands grouping (1.234), English thousands
+     * grouping (1,234), and an explicit zero fractional part (1.234,00 or 1,234.00).
+     * Fractional Rupiah, signs, malformed grouping and overflow are rejected. An adapter
+     * should use this helper only when it accepts these amount conventions.
      */
     fun parseRupiahAmount(rawValue: String): Long? {
         var value = rawValue.trim()
@@ -318,20 +342,24 @@ object QrisStatementCsvParser {
         mapping: QrisStatementCsvHeaderMapping,
         headerCount: Int
     ) {
-        val required = listOf(
-            mapping.providerTransactionIdColumn,
+        val structuralColumns = listOf(
             mapping.amountColumn,
             mapping.transactionDateTimeColumn,
             mapping.providerStatusColumn
-        )
-        val allColumns = required + listOfNotNull(
-            mapping.retrievalReferenceNumberColumn,
-            mapping.merchantIdColumn
-        )
+        ) + listOfNotNull(mapping.merchantIdColumn, mapping.transactionTimeColumn)
 
-        if (required.any { it !in 0 until headerCount } ||
-            allColumns.any { it !in 0 until headerCount } ||
-            allColumns.distinct().size != allColumns.size
+        val allColumns = listOf(mapping.providerTransactionIdColumn) +
+            listOfNotNull(mapping.retrievalReferenceNumberColumn) + structuralColumns
+
+        val duplicateColumnsAreAllowedOnlyForIdAndRrn =
+            mapping.providerTransactionIdColumn == mapping.retrievalReferenceNumberColumn ||
+                allColumns.distinct().size == allColumns.size
+
+        if (allColumns.any { it !in 0 until headerCount } ||
+            structuralColumns.distinct().size != structuralColumns.size ||
+            mapping.providerTransactionIdColumn in structuralColumns ||
+            mapping.retrievalReferenceNumberColumn in structuralColumns ||
+            !duplicateColumnsAreAllowedOnlyForIdAndRrn
         ) {
             throw UnsupportedQrisStatementCsvFormatException(
                 "Provider adapter returned an invalid or ambiguous CSV column mapping."
@@ -364,6 +392,51 @@ object QrisStatementCsvParser {
         }
     }
 
+    /**
+     * Chooses the delimiter with the highest number of unquoted separators in one logical row.
+     * Looking at a row maximum instead of total file counts prevents large text values in
+     * descriptions from outvoting the actual header delimiter.
+     */
+    private fun detectDelimiter(text: String): Char {
+        var inQuotes = false
+        var commaCount = 0
+        var semicolonCount = 0
+        var maxCommaCount = 0
+        var maxSemicolonCount = 0
+        var index = 0
+        var completedRows = 0
+
+        while (index < text.length && completedRows < 12) {
+            when (val character = text[index]) {
+                '"' -> {
+                    if (inQuotes && text.getOrNull(index + 1) == '"') {
+                        index++
+                    } else {
+                        inQuotes = !inQuotes
+                    }
+                }
+
+                ',' -> if (!inQuotes) commaCount++
+                ';' -> if (!inQuotes) semicolonCount++
+                '\r', '\n' -> if (!inQuotes) {
+                    maxCommaCount = maxOf(maxCommaCount, commaCount)
+                    maxSemicolonCount = maxOf(maxSemicolonCount, semicolonCount)
+                    commaCount = 0
+                    semicolonCount = 0
+                    completedRows++
+                    if (character == '\r' && text.getOrNull(index + 1) == '\n') {
+                        index++
+                    }
+                }
+            }
+            index++
+        }
+
+        maxCommaCount = maxOf(maxCommaCount, commaCount)
+        maxSemicolonCount = maxOf(maxSemicolonCount, semicolonCount)
+        return if (maxSemicolonCount > maxCommaCount) ';' else ','
+    }
+
     private data class CsvRow(
         val cells: List<String>,
         val startLine: Int
@@ -376,12 +449,8 @@ object QrisStatementCsvParser {
         AFTER_QUOTE
     }
 
-    /**
-     * Small RFC-4180-style state machine. It preserves commas and line breaks inside quoted
-     * cells, supports doubled quote escapes, and rejects quotes in unquoted cells or
-     * non-whitespace characters after a closing quote.
-     */
-    private fun parseCsvRows(text: String): List<CsvRow> {
+    /** RFC-4180-style state machine with configurable comma/semicolon field delimiters. */
+    private fun parseCsvRows(text: String, delimiter: Char): List<CsvRow> {
         if (text.isEmpty()) return emptyList()
 
         val rows = mutableListOf<CsvRow>()
@@ -413,7 +482,7 @@ object QrisStatementCsvParser {
             val character = text[index]
             when (state) {
                 CsvState.FIELD_START -> when (character) {
-                    ',' -> {
+                    delimiter -> {
                         rowTouched = true
                         finishField()
                     }
@@ -437,9 +506,9 @@ object QrisStatementCsvParser {
                 }
 
                 CsvState.UNQUOTED -> when (character) {
-                    ',' -> finishField()
+                    delimiter -> finishField()
                     '"' -> throw MalformedQrisStatementCsvException(
-                        "CSV contains a quote inside an unquoted field at line $line."
+                        "CSV contains a quote inside an unquoted field at line " + line + "."
                     )
                     '\r', '\n' -> {
                         finishRow()
@@ -477,7 +546,7 @@ object QrisStatementCsvParser {
                 }
 
                 CsvState.AFTER_QUOTE -> when (character) {
-                    ',' -> finishField()
+                    delimiter -> finishField()
                     '\r', '\n' -> {
                         finishRow()
                         if (character == '\r' && text.getOrNull(index + 1) == '\n') {
@@ -488,7 +557,8 @@ object QrisStatementCsvParser {
                     }
                     ' ', '\t' -> Unit
                     else -> throw MalformedQrisStatementCsvException(
-                        "CSV contains unexpected characters after a quoted field at line $line."
+                        "CSV contains unexpected characters after a quoted field at line " +
+                            line + "."
                     )
                 }
             }
@@ -497,7 +567,7 @@ object QrisStatementCsvParser {
 
         if (state == CsvState.QUOTED) {
             throw MalformedQrisStatementCsvException(
-                "CSV contains an unterminated quoted field beginning before line $line."
+                "CSV contains an unterminated quoted field beginning before line " + line + "."
             )
         }
 
@@ -510,28 +580,250 @@ object QrisStatementCsvParser {
 }
 
 /**
- * BRI Merchant reports can be downloaded as CSV, but the actual export header/column schema
- * is not documented in the available official material and no sanitized BRI export sample
- * is present in this project. Do not infer mappings from BRIAPI or generic report descriptions.
+ * BRImerchant report adapter.
  *
- * This adapter intentionally fails closed until a real, reviewed BRI CSV sample or a
- * provider-published CSV schema is added with verified field mapping and parsing rules.
+ * BRI's public material describes transaction and settlement report functionality, but does
+ * not publish a formal CSV column specification. The aliases below are therefore explicit
+ * compatibility candidates supplied for sample-free import, not a guarantee that every BRI
+ * channel/export uses these labels. Unknown layouts fail closed.
+ *
+ * Only per-transaction identifiers are accepted. MID, TID and Batch No are never promoted
+ * to transaction identifiers. The parser imports gross transaction value, not MDR or net
+ * settlement amount, so it cannot accidentally reconcile a transaction against a payout.
  */
 object BriQrisStatementCsvAdapter : QrisStatementCsvProviderAdapter {
     override val providerId: String = "BRI"
 
+    private val transactionIdAliases = listOf(
+        "transactionid",
+        "idtransaksi",
+        "notransaksi",
+        "transactionno",
+        "notransaction",
+        "orderno",
+        "noorder"
+    )
+
+    private val rrnAliases = listOf(
+        "rrn",
+        "retrievalreferencenumber"
+    )
+
+    private val referenceAliases = listOf(
+        "noreferensi",
+        "referenceno",
+        "approvalcode",
+        "traceno",
+        "invoiceno"
+    )
+
+    private val grossAmountAliases = listOf(
+        "grossamount",
+        "nominaltransaksi",
+        "nominalkotor",
+        "transactionamount",
+        "amount",
+        "nominal",
+        "total"
+    )
+
+    private val combinedDateTimeAliases = listOf(
+        "tanggalwaktu",
+        "tanggaldanwaktu",
+        "transactiondatetime",
+        "datetime"
+    )
+
+    private val dateAliases = listOf(
+        "tanggaltransaksi",
+        "transactiondate",
+        "tanggalsettlement",
+        "settlementdate",
+        "postingdate",
+        "tanggal",
+        "tgl",
+        "date"
+    )
+
+    private val timeAliases = listOf(
+        "waktutransaksi",
+        "transactiontime",
+        "jam",
+        "waktu",
+        "time"
+    )
+
+    private val transactionStatusAliases = listOf(
+        "statustransaksi",
+        "transactionstatus",
+        "status"
+    )
+
+    private val settlementStatusAliases = listOf(
+        "statussettlement",
+        "settlementstatus",
+        "status"
+    )
+
+    override fun findHeaderRow(normalizedRows: List<List<String>>): Int =
+        normalizedRows.indices
+            .take(4)
+            .firstOrNull { isRecognizableHeader(normalizedRows[it]) }
+            ?: throw UnsupportedQrisStatementCsvFormatException(
+                "Header CSV BRI Merchant tidak ditemukan pada empat baris non-kosong pertama."
+            )
+
     override fun mapHeaders(
         normalizedHeaders: List<String>
     ): QrisStatementCsvHeaderMapping {
-        throw UnsupportedQrisStatementCsvFormatException(
-            "Format CSV BRI Merchant belum didukung: header dan pemetaan kolom ekspor " +
-                "belum terdokumentasi dan belum tersedia sampel CSV tersanitasi."
+        val reportType = detectReportType(normalizedHeaders)
+        val transactionIdColumn = findColumn(normalizedHeaders, transactionIdAliases)
+            ?: findColumn(normalizedHeaders, referenceAliases)
+            ?: findColumn(normalizedHeaders, rrnAliases)
+            ?: throw unsupported(
+                "kolom ID transaksi, RRN, atau referensi transaksi tidak ditemukan"
+            )
+
+        val rrnColumn = findColumn(normalizedHeaders, rrnAliases)
+        val amountColumn = findColumn(normalizedHeaders, grossAmountAliases)
+            ?: throw unsupported(
+                "kolom nominal kotor/transaksi tidak ditemukan; nominal bersih tidak dapat dipakai"
+            )
+
+        val combinedDateTimeColumn = findColumn(normalizedHeaders, combinedDateTimeAliases)
+        val dateColumn = combinedDateTimeColumn
+            ?: findColumn(normalizedHeaders, dateAliases)
+            ?: throw unsupported("kolom tanggal transaksi/settlement tidak ditemukan")
+        val timeColumn = if (combinedDateTimeColumn == null) {
+            findColumn(normalizedHeaders, timeAliases)
+        } else {
+            null
+        }
+
+        val statusAliases = if (reportType == QrisStatementCsvReportType.SETTLEMENT) {
+            settlementStatusAliases
+        } else {
+            transactionStatusAliases
+        }
+        val statusColumn = findColumn(normalizedHeaders, statusAliases)
+            ?: throw unsupported("kolom status transaksi/settlement tidak ditemukan")
+
+        val merchantIdColumn = findColumn(
+            normalizedHeaders,
+            listOf("mid", "merchantid", "tid", "terminalid")
+        )
+
+        return QrisStatementCsvHeaderMapping(
+            providerTransactionIdColumn = transactionIdColumn,
+            retrievalReferenceNumberColumn = rrnColumn,
+            merchantIdColumn = merchantIdColumn,
+            amountColumn = amountColumn,
+            transactionDateTimeColumn = dateColumn,
+            providerStatusColumn = statusColumn,
+            transactionTimeColumn = timeColumn,
+            reportType = reportType
         )
     }
 
-    override fun parseAmountRupiah(rawValue: String): Long? = null
+    override fun parseAmountRupiah(rawValue: String): Long? =
+        QrisStatementCsvParser.parseRupiahAmount(rawValue)
 
-    override fun parseTransactionDateTime(rawValue: String): Long? = null
+    override fun parseTransactionDateTime(rawValue: String): Long? =
+        parseBriDateTime(rawValue)
 
-    override fun parseProviderStatus(rawValue: String): ProviderTransactionStatus? = null
+    override fun parseProviderStatus(rawValue: String): ProviderTransactionStatus? =
+        when (rawValue.trim().uppercase(Locale.ROOT)) {
+            "BERHASIL", "SUKSES", "SUCCESS", "SETTLED", "PAID" ->
+                ProviderTransactionStatus.SUCCESS
+            "GAGAL", "FAILED", "VOID", "REFUND", "EXPIRED" ->
+                ProviderTransactionStatus.FAILED
+            "PENDING", "PROSES", "PROCESSING" ->
+                ProviderTransactionStatus.PENDING
+            "REVERSED", "REVERSAL" ->
+                ProviderTransactionStatus.REVERSED
+            else -> null
+        }
+
+    private fun isRecognizableHeader(headers: List<String>): Boolean {
+        val hasIdentifier = findColumn(headers, transactionIdAliases) != null ||
+            findColumn(headers, referenceAliases) != null ||
+            findColumn(headers, rrnAliases) != null
+        val hasGrossAmount = findColumn(headers, grossAmountAliases) != null
+        val hasDate = findColumn(headers, combinedDateTimeAliases) != null ||
+            findColumn(headers, dateAliases) != null
+        val hasStatus = findColumn(headers, transactionStatusAliases) != null ||
+            findColumn(headers, settlementStatusAliases) != null
+
+        return hasIdentifier && hasGrossAmount && hasDate && hasStatus
+    }
+
+    private fun detectReportType(headers: List<String>): QrisStatementCsvReportType {
+        val settlementMarkers = setOf(
+            "mdr",
+            "netamount",
+            "nominalbersih",
+            "tanggalsettlement",
+            "settlementdate",
+            "settlementamount",
+            "statussettlement",
+            "settlementstatus"
+        )
+        return if (headers.any { it in settlementMarkers }) {
+            QrisStatementCsvReportType.SETTLEMENT
+        } else {
+            QrisStatementCsvReportType.TRANSACTION
+        }
+    }
+
+    private fun findColumn(
+        headers: List<String>,
+        aliases: List<String>
+    ): Int? {
+        aliases.forEach { alias ->
+            val index = headers.indexOf(alias)
+            if (index >= 0) return index
+        }
+        return null
+    }
+
+    private fun parseBriDateTime(rawValue: String): Long? {
+        var value = rawValue.trim()
+        if (value.isEmpty()) return null
+
+        listOf(" WIB", " WITA", " WIT").forEach { suffix ->
+            if (value.endsWith(suffix, ignoreCase = true)) {
+                value = value.dropLast(suffix.length).trimEnd()
+                return@forEach
+            }
+        }
+
+        val formats = listOf(
+            "dd/MM/yyyy HH:mm:ss",
+            "yyyy-MM-dd HH:mm:ss",
+            "dd/MM/yyyy HH:mm",
+            "yyyy-MM-dd HH:mm",
+            "dd/MM/yyyy",
+            "yyyy-MM-dd",
+            "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "yyyy-MM-dd'T'HH:mm:ssX"
+        )
+
+        formats.forEach { pattern ->
+            val formatter = SimpleDateFormat(pattern, Locale.ROOT).apply {
+                isLenient = false
+                timeZone = TimeZone.getTimeZone("Asia/Jakarta")
+            }
+            val position = ParsePosition(0)
+            val parsed = formatter.parse(value, position)
+            if (parsed != null && position.index == value.length) {
+                return parsed.time
+            }
+        }
+        return null
+    }
+
+    private fun unsupported(detail: String) =
+        UnsupportedQrisStatementCsvFormatException(
+            "Format CSV BRI Merchant belum didukung: " + detail + "."
+        )
 }
