@@ -37,6 +37,17 @@ class BerkahPosDatabaseMigrationTest {
         val room = openMigratedDatabase(context, databaseName)
         try {
             val migrated = room.openHelper.writableDatabase
+            assertEquals(7, migrated.version)
+            assertEquals(
+                "PAID",
+                migrated.query("SELECT paymentStatus FROM sales_transactions WHERE id = 30").use {
+                    assertTrue(it.moveToFirst())
+                    it.getString(0)
+                }
+            )
+            assertTrue(tableExists(migrated, "qris_statement_batches"))
+            assertTrue(tableExists(migrated, "qris_statement_entries"))
+            assertTrue(tableExists(migrated, "qris_reconciliations"))
 
             val sale = migrated.query(
                 "SELECT transactionNumber, totalRupiah, storeNameSnapshot " +
@@ -224,7 +235,7 @@ class BerkahPosDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesRealVersionThreeDatabaseToSixAndPreservesExistingSales() {
+    fun migratesRealVersionThreeDatabaseToSevenAndPreservesExistingSales() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val databaseName = "room-real-v3-to-v6.db"
         createLegacyDatabase(
@@ -235,7 +246,7 @@ class BerkahPosDatabaseMigrationTest {
         )
 
         // Bring the authentic historical v1 fixture to the exact v3 layout, then stamp the
-        // exported v3 Room identity hash. Opening the v6 Room database executes 3→4→5→6.
+        // exported v3 Room identity hash. Opening the v7 Room database executes 3→4→5→6→7.
         val versionThree = context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null)
         try {
             versionThree.execSQL("ALTER TABLE products ADD COLUMN barcode TEXT")
@@ -252,13 +263,14 @@ class BerkahPosDatabaseMigrationTest {
             .addMigrations(
                 BerkahPosDatabase.MIGRATION_3_4,
                 BerkahPosDatabase.MIGRATION_4_5,
-                BerkahPosDatabase.MIGRATION_5_6
+                BerkahPosDatabase.MIGRATION_5_6,
+                BerkahPosDatabase.MIGRATION_6_7
             )
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = room.openHelper.writableDatabase
-            assertEquals(6, migrated.version)
+            assertEquals(7, migrated.version)
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM sales_transactions"))
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM transaction_items"))
             assertEquals(25_000L, scalarLong(
@@ -277,6 +289,13 @@ class BerkahPosDatabaseMigrationTest {
                     "SELECT lineCostRupiah, costingUnitBasisSnapshot FROM transaction_items WHERE id = 40"
                 ).use { cursor ->
                     cursor.moveToFirst() && cursor.isNull(0) && cursor.isNull(1)
+                }
+            )
+            assertEquals(
+                "PAID",
+                migrated.query("SELECT paymentStatus FROM sales_transactions WHERE id = 30").use {
+                    assertTrue(it.moveToFirst())
+                    it.getString(0)
                 }
             )
             assertEquals(
@@ -304,6 +323,30 @@ class BerkahPosDatabaseMigrationTest {
             assertTrue(tableExists(migrated, "inventory_adjustments"))
             assertTrue(tableExists(migrated, "sales_returns"))
             assertTrue(tableExists(migrated, "sales_return_items"))
+            assertTrue(tableExists(migrated, "qris_statement_batches"))
+            assertTrue(tableExists(migrated, "qris_statement_entries"))
+            assertTrue(tableExists(migrated, "qris_reconciliations"))
+            assertEquals(
+                setOf(
+                    "index_qris_statement_batches_id_provider",
+                    "index_qris_statement_batches_contentHash",
+                    "index_qris_statement_batches_importedAtEpochMillis",
+                    "index_qris_statement_batches_provider_importedAtEpochMillis"
+                ),
+                indexNames(migrated, "qris_statement_batches")
+            )
+            assertEquals(
+                setOf(
+                    "index_qris_statement_entries_batchId",
+                    "index_qris_statement_entries_provider_merchantScopeKey_providerTransactionReference",
+                    "index_qris_statement_entries_rrn",
+                    "index_qris_statement_entries_provider_providerTransactionDateEpochMillis",
+                    "index_qris_statement_entries_providerTransactionStatus"
+                ),
+                indexNames(migrated, "qris_statement_entries")
+            )
+            assertEquals(1, foreignKeyCount(migrated, "qris_statement_entries"))
+            assertEquals(2, foreignKeyCount(migrated, "qris_reconciliations"))
             assertEquals(1L, scalarLong(
                 migrated,
                 "SELECT COUNT(*) FROM sqlite_master WHERE type='index' " +
@@ -379,8 +422,8 @@ class BerkahPosDatabaseMigrationTest {
             seed.close()
         }
 
-        // Reconstruct the exact v5 shape by removing only the two v6 additions from a
-        // Room-generated v6 database. This avoids inventing a Room schema JSON or identity hash.
+        // Reconstruct the exact v5 shape by removing the v6 and v7 additions from a
+        // Room-generated database. This avoids inventing a Room schema JSON or identity hash.
         val legacy = SQLiteDatabase.openDatabase(
             context.getDatabasePath(databaseName).absolutePath,
             null,
@@ -390,6 +433,10 @@ class BerkahPosDatabaseMigrationTest {
             legacy.beginTransaction()
             try {
                 legacy.execSQL("ALTER TABLE transaction_items DROP COLUMN costingUnitBasisSnapshot")
+                legacy.execSQL("ALTER TABLE sales_transactions DROP COLUMN paymentStatus")
+                legacy.execSQL("DROP TABLE qris_reconciliations")
+                legacy.execSQL("DROP TABLE qris_statement_entries")
+                legacy.execSQL("DROP TABLE qris_statement_batches")
                 legacy.execSQL("""
                     CREATE TABLE operating_expenses_v5 (
                         id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -427,12 +474,15 @@ class BerkahPosDatabaseMigrationTest {
         }
 
         val migratedRoom = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
-            .addMigrations(BerkahPosDatabase.MIGRATION_5_6)
+            .addMigrations(
+                BerkahPosDatabase.MIGRATION_5_6,
+                BerkahPosDatabase.MIGRATION_6_7
+            )
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = migratedRoom.openHelper.writableDatabase
-            assertEquals(6, migrated.version)
+            assertEquals(7, migrated.version)
             val dao = migratedRoom.posDao()
             val retainedProduct = dao.getProductById(productId)
             assertEquals(4_000L, retainedProduct?.inventoryValueRupiah)
@@ -461,7 +511,8 @@ class BerkahPosDatabaseMigrationTest {
                 BerkahPosDatabase.MIGRATION_2_3,
                 BerkahPosDatabase.MIGRATION_3_4,
                 BerkahPosDatabase.MIGRATION_4_5,
-                BerkahPosDatabase.MIGRATION_5_6
+                BerkahPosDatabase.MIGRATION_5_6,
+                BerkahPosDatabase.MIGRATION_6_7
             )
             .allowMainThreadQueries()
             .build()
@@ -643,6 +694,13 @@ class BerkahPosDatabaseMigrationTest {
             val nameIndex = cursor.getColumnIndexOrThrow("name")
             while (cursor.moveToNext()) add(cursor.getString(nameIndex))
         }
+    }
+
+    private fun foreignKeyCount(
+        database: SupportSQLiteDatabase,
+        tableName: String
+    ): Int = database.query("PRAGMA foreign_key_list(`$tableName`)").use { cursor ->
+        cursor.count
     }
 
     private fun scalarLong(
