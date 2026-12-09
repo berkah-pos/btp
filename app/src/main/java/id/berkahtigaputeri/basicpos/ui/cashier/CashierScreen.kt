@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
@@ -20,6 +21,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,13 +41,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.Product
 import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
+import id.berkahtigaputeri.basicpos.domain.model.PaymentStatus
 import id.berkahtigaputeri.basicpos.ui.payment.LocalQrisImage
 import id.berkahtigaputeri.basicpos.ui.barcode.BarcodeScannerDialog
+
+private enum class QrisCheckoutMode {
+    CONFIRM_NOW,
+    PENDING_VERIFICATION
+}
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -68,6 +77,7 @@ fun CashierScreen(
     var paidText by remember { mutableStateOf("") }
     var paymentReferenceText by remember { mutableStateOf("") }
     var paymentMethod by remember { mutableStateOf(PaymentMethod.CASH) }
+    var qrisCheckoutMode by remember { mutableStateOf(QrisCheckoutMode.CONFIRM_NOW) }
     var qrisPaymentVerified by remember { mutableStateOf(false) }
 
     androidx.compose.runtime.LaunchedEffect(staticQris.enabled, staticQris.isConfigured) {
@@ -75,6 +85,7 @@ fun CashierScreen(
             paymentMethod = PaymentMethod.CASH
             paymentReferenceText = ""
             qrisPaymentVerified = false
+            qrisCheckoutMode = QrisCheckoutMode.CONFIRM_NOW
         }
     }
 
@@ -106,8 +117,26 @@ fun CashierScreen(
     androidx.compose.runtime.LaunchedEffect(total, cart) {
         qrisPaymentVerified = false
     }
-    val paid = if (paymentMethod == PaymentMethod.QRIS_STATIC) total else paidText.toLongOrNull()
-    val change = if (total != null && paid != null && paid >= total) paid - total else null
+    val isPendingQris =
+        paymentMethod == PaymentMethod.QRIS_STATIC &&
+            qrisCheckoutMode == QrisCheckoutMode.PENDING_VERIFICATION
+    val paid = when {
+        paymentMethod == PaymentMethod.CASH -> paidText.toLongOrNull()
+        isPendingQris -> 0L
+        else -> total
+    }
+    val change = if (
+        !isPendingQris &&
+        total != null &&
+        paid != null &&
+        paid >= total
+    ) {
+        paid - total
+    } else {
+        null
+    }
+    val paymentAmountIsValid = isPendingQris ||
+        (total != null && paid != null && paid >= total)
 
     Scaffold(
         topBar = { BerkahPosTopAppBar(pageTitle = "Kasir") }
@@ -306,7 +335,48 @@ fun CashierScreen(
                         ) {
                             Text("QRIS Statis • ${staticQris.merchantName}", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "Minta pelanggan memindai QRIS ini dan memasukkan nominal persis seperti total tagihan.",
+                                "Memindai QRIS tidak mengonfirmasi pembayaran. Pembayaran hanya dapat dinyatakan berhasil setelah kasir memeriksa dana pada aplikasi atau kanal resmi merchant BRI.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Text(
+                                "Cara menyimpan pembayaran",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            QrisCheckoutModeOption(
+                                title = "Konfirmasi sekarang",
+                                description = "Kasir memeriksa kanal resmi merchant dan mencentang konfirmasi sebelum transaksi disimpan sebagai PAID.",
+                                selected = qrisCheckoutMode == QrisCheckoutMode.CONFIRM_NOW,
+                                enabled = !isSubmitting && total != null,
+                                testTag = "cashier.qris.mode.immediate",
+                                onClick = {
+                                    qrisCheckoutMode = QrisCheckoutMode.CONFIRM_NOW
+                                    qrisPaymentVerified = false
+                                }
+                            )
+                            QrisCheckoutModeOption(
+                                title = "Simpan menunggu verifikasi",
+                                description = "Simpan transaksi sekarang tanpa menyatakan pembayaran berhasil. Verifikasi dapat dilakukan kemudian.",
+                                selected = qrisCheckoutMode == QrisCheckoutMode.PENDING_VERIFICATION,
+                                enabled = !isSubmitting && total != null,
+                                testTag = "cashier.qris.mode.pending",
+                                onClick = {
+                                    qrisCheckoutMode = QrisCheckoutMode.PENDING_VERIFICATION
+                                    qrisPaymentVerified = false
+                                    paymentReferenceText = ""
+                                }
+                            )
+                            Text(
+                                text = when (qrisCheckoutMode) {
+                                    QrisCheckoutMode.CONFIRM_NOW -> if (qrisPaymentVerified) {
+                                        "Status yang akan disimpan: PAID."
+                                    } else {
+                                        "Status yang akan disimpan: PAID (memerlukan konfirmasi kasir)."
+                                    }
+                                    QrisCheckoutMode.PENDING_VERIFICATION ->
+                                        "Status yang akan disimpan: PENDING_VERIFICATION — pembayaran belum dinyatakan berhasil."
+                                },
+                                modifier = Modifier.testTag("cashier.qris.selected_status"),
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Text(
@@ -319,29 +389,37 @@ fun CashierScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 testTag = "cashier.qris.image"
                             )
-                            OutlinedTextField(
-                                value = paymentReferenceText,
-                                onValueChange = { paymentReferenceText = it.take(100) },
-                                modifier = Modifier.fillMaxWidth().testTag("cashier.qris.reference"),
-                                singleLine = true,
-                                enabled = !isSubmitting,
-                                label = { Text("Nomor referensi BRI (opsional)") }
-                            )
-                            Text(
-                                "Penting: periksa pembayaran berhasil pada aplikasi atau kanal resmi merchant BRI. Jangan mengandalkan screenshot pelanggan. BERKAH POS tidak memverifikasi dana secara otomatis.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Checkbox(
-                                    checked = qrisPaymentVerified,
-                                    onCheckedChange = { qrisPaymentVerified = it },
-                                    modifier = Modifier.testTag("cashier.qris.confirmation"),
-                                    enabled = !isSubmitting && total != null
+                            if (qrisCheckoutMode == QrisCheckoutMode.CONFIRM_NOW) {
+                                OutlinedTextField(
+                                    value = paymentReferenceText,
+                                    onValueChange = { paymentReferenceText = it.take(100) },
+                                    modifier = Modifier.fillMaxWidth().testTag("cashier.qris.reference"),
+                                    singleLine = true,
+                                    enabled = !isSubmitting,
+                                    label = { Text("Nomor referensi BRI (opsional)") }
                                 )
                                 Text(
-                                    "Saya sudah memeriksa kanal merchant BRI dan memastikan dana dengan nominal ini diterima.",
-                                    style = MaterialTheme.typography.bodySmall
+                                    "Periksa transaksi pada kanal resmi merchant BRI. Jangan mengandalkan screenshot pelanggan. BERKAH POS tidak memverifikasi dana secara otomatis.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = qrisPaymentVerified,
+                                        onCheckedChange = { qrisPaymentVerified = it },
+                                        modifier = Modifier.testTag("cashier.qris.confirmation"),
+                                        enabled = !isSubmitting && total != null
+                                    )
+                                    Text(
+                                        "Saya sudah memeriksa kanal merchant BRI dan memastikan dana dengan nominal ini diterima.",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    "Tidak diperlukan centang konfirmasi atau nomor referensi. Pembayaran belum tercatat dan transaksi akan disimpan dengan nilai dibayar Rp 0 serta kembalian Rp 0.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -352,7 +430,11 @@ fun CashierScreen(
                 PaymentSummaryRow("Diskon", discount?.let { Rupiah.from(it).formatIdr() } ?: "Nominal tidak valid")
                 PaymentSummaryRow("Pajak", tax?.let { Rupiah.from(it).formatIdr() } ?: "Nominal tidak valid")
                 PaymentSummaryRow("Total", total?.let { Rupiah.from(it).formatIdr() } ?: "Periksa diskon/pajak")
-                PaymentSummaryRow("Kembalian", change?.let { Rupiah.from(it).formatIdr() } ?: "—")
+                PaymentSummaryRow(
+                    "Kembalian",
+                    if (isPendingQris) "Belum berlaku — menunggu verifikasi"
+                    else change?.let { Rupiah.from(it).formatIdr() } ?: "—"
+                )
                 Spacer(modifier = Modifier.height(8.dp))
                 Button(
                     onClick = {
@@ -362,8 +444,12 @@ fun CashierScreen(
                                 tax!!,
                                 paid,
                                 paymentMethod,
-                                paymentReferenceText.takeIf { paymentMethod == PaymentMethod.QRIS_STATIC },
-                                paymentConfirmedByCashier = paymentMethod == PaymentMethod.CASH || qrisPaymentVerified
+                                paymentReferenceText.takeIf {
+                                    paymentMethod == PaymentMethod.QRIS_STATIC && !isPendingQris
+                                },
+                                paymentConfirmedByCashier = paymentMethod == PaymentMethod.CASH ||
+                                    (!isPendingQris && qrisPaymentVerified),
+                                saveQrisAsPendingVerification = isPendingQris
                             )
                         }
                     },
@@ -376,8 +462,8 @@ fun CashierScreen(
                         tax != null &&
                         total != null &&
                         paid != null &&
-                        paid >= total &&
-                        (paymentMethod == PaymentMethod.CASH || qrisPaymentVerified)
+                        paymentAmountIsValid &&
+                        (paymentMethod == PaymentMethod.CASH || isPendingQris || qrisPaymentVerified)
                 ) {
                     if (isSubmitting) {
                         CircularProgressIndicator(
@@ -387,10 +473,11 @@ fun CashierScreen(
                         )
                     } else {
                         Text(
-                            if (paymentMethod == PaymentMethod.QRIS_STATIC) {
-                                "Konfirmasi QRIS & simpan transaksi"
-                            } else {
-                                "Simpan transaksi"
+                            when {
+                                isPendingQris -> "Simpan menunggu verifikasi"
+                                paymentMethod == PaymentMethod.QRIS_STATIC ->
+                                    "Konfirmasi QRIS & simpan transaksi"
+                                else -> "Simpan transaksi"
                             }
                         )
                     }
@@ -450,11 +537,36 @@ fun CashierScreen(
                         modifier = Modifier.testTag("cashier.receipt.total")
                     )
                     Text("Metode pembayaran: ${saved.sale.paymentMethod.label}")
+                    Text(
+                        text = if (saved.sale.paymentStatus == PaymentStatus.PENDING_VERIFICATION) {
+                            "Status pembayaran: PENDING_VERIFICATION — Menunggu verifikasi"
+                        } else {
+                            "Status pembayaran: PAID — Lunas"
+                        },
+                        modifier = Modifier.testTag("cashier.receipt.payment_status")
+                    )
                     saved.sale.paymentReference?.takeIf(String::isNotBlank)?.let {
                         Text("Referensi BRI: $it")
                     }
-                    Text("Dibayar: ${Rupiah.from(saved.sale.paidRupiah).formatIdr()}")
-                    Text("Kembalian: ${Rupiah.from(saved.sale.changeRupiah).formatIdr()}")
+                    if (saved.sale.paymentStatus == PaymentStatus.PENDING_VERIFICATION) {
+                        Text(
+                            "Pembayaran diterima: Belum diverifikasi",
+                            modifier = Modifier.testTag("cashier.receipt.payment_amount")
+                        )
+                        Text(
+                            "Kembalian: Belum berlaku sebelum verifikasi",
+                            modifier = Modifier.testTag("cashier.receipt.change")
+                        )
+                    } else {
+                        Text(
+                            "Dibayar: ${Rupiah.from(saved.sale.paidRupiah).formatIdr()}",
+                            modifier = Modifier.testTag("cashier.receipt.payment_amount")
+                        )
+                        Text(
+                            "Kembalian: ${Rupiah.from(saved.sale.changeRupiah).formatIdr()}",
+                            modifier = Modifier.testTag("cashier.receipt.change")
+                        )
+                    }
                     Text("${saved.items.size} jenis produk")
                     receiptProfile?.receiptFooter?.takeIf(String::isNotBlank)?.let { Text(it) }
                 }
@@ -468,9 +580,51 @@ fun CashierScreen(
                     paymentReferenceText = ""
                     paymentMethod = PaymentMethod.CASH
                     qrisPaymentVerified = false
+                    qrisCheckoutMode = QrisCheckoutMode.CONFIRM_NOW
                 }, modifier = Modifier.testTag("cashier.receipt.done")) { Text("Selesai") }
             }
         )
+    }
+}
+
+@Composable
+private fun QrisCheckoutModeOption(
+    title: String,
+    description: String,
+    selected: Boolean,
+    enabled: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(
+                selected = selected,
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = onClick
+            )
+            .testTag(testTag)
+            .padding(vertical = 4.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            enabled = enabled
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
