@@ -76,13 +76,17 @@ class SettingsViewModel(
         }
     }
 
-    fun saveStaticQris(uri: Uri, merchantName: String) {
+    fun saveStaticQris(uri: Uri, merchantName: String, merchantId: String? = null) {
         if (mutableSaving.value || mutableBackupBusy.value) return
         viewModelScope.launch {
             mutableSaving.value = true
             try {
                 backupService.runExclusiveSettingsOperation {
-                    preferencesRepository.saveStaticQris(merchantName, uri)
+                    preferencesRepository.saveStaticQris(
+                        merchantName = merchantName,
+                        sourceUri = uri,
+                        merchantId = merchantId
+                    )
                 }
                 mutableMessage.value =
                     "QRIS Statis disimpan secara lokal dan dinonaktifkan sementara. Periksa nama merchant sebelum mengaktifkannya."
