@@ -181,7 +181,7 @@ class QrisReconciliationViewModel(
                         lastReconciliationResult = null,
                         importProgress = QrisStatementImportProgress(
                             stage = QrisStatementImportStage.FILE_READY,
-                            totalEntries = normalizedEntries.size
+                            totalEntries = batch.totalEntries
                         ),
                         operationSuccess = "File mutasi siap divalidasi.",
                         errorMessage = null
@@ -224,8 +224,8 @@ class QrisReconciliationViewModel(
                         ),
                         importProgress = QrisStatementImportProgress(
                             stage = QrisStatementImportStage.VALIDATED,
-                            processedEntries = entries.size,
-                            totalEntries = entries.size
+                            processedEntries = batch.totalEntries,
+                            totalEntries = batch.totalEntries
                         ),
                         operationSuccess = buildValidationMessage(result),
                         errorMessage = null
@@ -260,8 +260,8 @@ class QrisReconciliationViewModel(
                         validationResults = localValidation,
                         importProgress = QrisStatementImportProgress(
                             stage = QrisStatementImportStage.SAVING,
-                            processedEntries = entries.size,
-                            totalEntries = entries.size
+                            processedEntries = (batch.totalEntries - entries.size).coerceAtLeast(0),
+                            totalEntries = batch.totalEntries
                         )
                     )
                 }
@@ -288,8 +288,8 @@ class QrisReconciliationViewModel(
                         validationResults = result,
                         importProgress = QrisStatementImportProgress(
                             stage = QrisStatementImportStage.COMPLETED,
-                            processedEntries = entries.size,
-                            totalEntries = entries.size
+                            processedEntries = batch.totalEntries,
+                            totalEntries = batch.totalEntries
                         ),
                         operationSuccess = buildImportMessage(result),
                         errorMessage = null
@@ -517,6 +517,7 @@ class QrisReconciliationViewModel(
         val duplicateEntries = mutableListOf<QrisStatementEntry>()
         val seenReferences = mutableSetOf<String>()
         val provider = batch.provider.trim().uppercase(Locale.ROOT)
+        val parserRejectedCount = (batch.totalEntries - entries.size).coerceAtLeast(0)
 
         entries.forEachIndexed { index, input ->
             val reference = input.providerTransactionId.trim()
@@ -559,8 +560,8 @@ class QrisReconciliationViewModel(
                     it.copy(
                         importProgress = QrisStatementImportProgress(
                             stage = QrisStatementImportStage.VALIDATING,
-                            processedEntries = index + 1,
-                            totalEntries = entries.size
+                            processedEntries = parserRejectedCount + index + 1,
+                            totalEntries = batch.totalEntries
                         )
                     )
                 }
