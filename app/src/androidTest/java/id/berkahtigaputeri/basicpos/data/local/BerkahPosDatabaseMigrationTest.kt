@@ -356,7 +356,7 @@ class BerkahPosDatabaseMigrationTest {
             )
             assertEquals(
                 setOf(
-                    "index_qris_statement_entries_batchId",
+                    "index_qris_statement_entries_batchId_provider",
                     "index_qris_statement_entries_provider_merchantScopeKey_providerTransactionReference",
                     "index_qris_statement_entries_rrn",
                     "index_qris_statement_entries_provider_providerTransactionDateEpochMillis",
