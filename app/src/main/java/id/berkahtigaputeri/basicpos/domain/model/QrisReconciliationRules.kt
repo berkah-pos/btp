@@ -150,7 +150,7 @@ object QrisReconciliationRules {
         val normalizedCurrency = providerTransaction.currency
             ?.trim()
             ?.uppercase()
-        if (normalizedCurrency !in supportedCurrencies) {
+        if (normalizedCurrency == null || normalizedCurrency !in supportedCurrencies) {
             violations += QrisReconciliationViolation.UNSUPPORTED_CURRENCY
         }
 
