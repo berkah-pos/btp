@@ -25,9 +25,7 @@ class QrisStatementCsvParserTest {
 
         assertEquals("TEST", result.provider)
         assertEquals(1, result.validRecords.size)
-        assertEquals(1, result.invalidRecords.size)
-        assertEquals(6, result.invalidRecords.single().rowNumber)
-        assertTrue(result.invalidRecords.single().reason.contains("bukan transaksi QRIS"))
+        assertTrue(result.invalidRecords.isEmpty())
         val record = result.validRecords.single()
         assertEquals(2, record.rowNumber)
         assertEquals("TX,001", record.providerTransactionId)
@@ -36,7 +34,6 @@ class QrisStatementCsvParserTest {
         assertEquals(12_345L, record.amountRupiah)
         assertEquals(Instant.parse("2026-12-09T03:15:00Z").toEpochMilli(), record.transactionAtEpochMillis)
         assertEquals(ProviderTransactionStatus.SUCCESS, record.providerStatus)
-        assertEquals("QRIS", record.paymentMethod)
         assertEquals(sha256(bytes), result.contentHash)
         assertEquals(1, result.totalRecords)
     }
@@ -126,7 +123,9 @@ class QrisStatementCsvParserTest {
 
         assertEquals(QrisStatementCsvReportType.TRANSACTION, result.reportType)
         assertEquals(1, result.validRecords.size)
-        assertTrue(result.invalidRecords.isEmpty())
+        assertEquals(1, result.invalidRecords.size)
+        assertEquals(6, result.invalidRecords.single().rowNumber)
+        assertTrue(result.invalidRecords.single().reason.contains("bukan transaksi QRIS"))
         val record = result.validRecords.single()
         assertEquals(5, record.rowNumber)
         assertEquals("123456789012", record.providerTransactionId)
@@ -141,6 +140,7 @@ class QrisStatementCsvParserTest {
             record.transactionAtEpochMillis
         )
         assertEquals(ProviderTransactionStatus.SUCCESS, record.providerStatus)
+        assertEquals("QRIS", record.paymentMethod)
     }
 
     @Test
