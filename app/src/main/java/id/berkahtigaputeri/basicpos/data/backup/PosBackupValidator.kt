@@ -173,6 +173,7 @@ internal object PosBackupValidator {
                 sale.paymentReference == entry.providerTransactionReference &&
                 entry.providerTransactionStatus == "SUCCESS" &&
                 entry.validationStatus == "VALID" && batch.importStatus == "IMPORTED" &&
+                batch.validationStatus != "INVALID" &&
                 reconciliation.verificationMethod == (
                     if (batch.sourceType == "MANUAL") {
                         "MANUAL_STATEMENT_ENTRY"
