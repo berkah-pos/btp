@@ -1,5 +1,6 @@
 package id.berkahtigaputeri.basicpos.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -27,7 +28,13 @@ data class QrisStatementBatchEntity(
     val importedByLabel: String? = null,
     val totalEntries: Int,
     val validEntries: Int,
-    val invalidEntries: Int
+    val invalidEntries: Int,
+    val statementStartAtEpochMillis: Long? = null,
+    val statementEndAtEpochMillis: Long? = null,
+    @ColumnInfo(defaultValue = "'VALID'")
+    val validationStatus: String = "VALID",
+    @ColumnInfo(defaultValue = "'IMPORTED'")
+    val importStatus: String = "IMPORTED"
 )
 
 @Entity(
@@ -71,7 +78,12 @@ data class QrisStatementEntryEntity(
     val amountRupiah: Long,
     val providerTransactionDateEpochMillis: Long,
     /** Provider status as reported by the statement, stored without lossy enum coercion. */
-    val providerTransactionStatus: String
+    val providerTransactionStatus: String,
+    @ColumnInfo(defaultValue = "'IDR'")
+    val currencyCode: String = "IDR",
+    @ColumnInfo(defaultValue = "'VALID'")
+    val validationStatus: String = "VALID",
+    val validationMessage: String? = null
 ) {
     init {
         require(merchantScopeKey == merchantId.orEmpty()) {

@@ -5,6 +5,23 @@ enum class StatementSourceType {
     MANUAL
 }
 
+enum class QrisStatementBatchValidationStatus {
+    PENDING,
+    VALID,
+    PARTIALLY_VALID,
+    INVALID
+}
+
+enum class QrisStatementImportStatus {
+    PENDING,
+    IMPORTED
+}
+
+enum class QrisStatementEntryValidationStatus {
+    VALID,
+    INVALID
+}
+
 enum class ProviderTransactionStatus {
     SUCCESS,
     FAILED,
@@ -33,7 +50,12 @@ data class QrisStatementBatch(
     val importedByLabel: String? = null,
     val totalEntries: Int,
     val validEntries: Int,
-    val invalidEntries: Int
+    val invalidEntries: Int,
+    val statementStartAtEpochMillis: Long? = null,
+    val statementEndAtEpochMillis: Long? = null,
+    val validationStatus: QrisStatementBatchValidationStatus =
+        QrisStatementBatchValidationStatus.PENDING,
+    val importStatus: QrisStatementImportStatus = QrisStatementImportStatus.PENDING
 )
 
 data class QrisStatementEntry(
@@ -45,7 +67,14 @@ data class QrisStatementEntry(
     val amountRupiah: Long,
     val transactionAtEpochMillis: Long,
     val providerStatus: ProviderTransactionStatus,
-    val matchingStatus: ReconciliationStatus
+    val matchingStatus: ReconciliationStatus,
+    /** The provider selected for a manually entered statement row. */
+    val provider: String = "MANUAL",
+    /** BERKAH POS stores QRIS amounts as whole Rupiah; other currencies fail validation. */
+    val currencyCode: String = "IDR",
+    val validationStatus: QrisStatementEntryValidationStatus =
+        QrisStatementEntryValidationStatus.VALID,
+    val validationMessage: String? = null
 )
 
 data class QrisReconciliation(

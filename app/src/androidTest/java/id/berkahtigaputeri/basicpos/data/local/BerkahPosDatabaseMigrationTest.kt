@@ -3,6 +3,8 @@ package id.berkahtigaputeri.basicpos.data.local
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementBatchEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementEntryEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
@@ -29,6 +31,126 @@ import org.junit.runner.RunWith
 class BerkahPosDatabaseMigrationTest {
 
     @Test
+    fun migratesVersionSevenQrisRecordsAndBackfillsNewAuditFields() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val databaseName = "room-v7-qris-to-v8.db"
+        context.deleteDatabase(databaseName)
+
+        val originalRoom = Room.databaseBuilder(
+            context,
+            BerkahPosDatabase::class.java,
+            databaseName
+        ).allowMainThreadQueries().build()
+        val batchId: Long
+        val statementEntryId: Long
+        try {
+            val dao = originalRoom.posDao()
+            batchId = dao.insertQrisStatementBatch(
+                QrisStatementBatchEntity(
+                    provider = "BRI",
+                    sourceType = "CSV",
+                    fileName = "riwayat-bri-v7.csv",
+                    contentHash = "v7-audit-content-hash",
+                    importedAtEpochMillis = 500L,
+                    totalEntries = 2,
+                    validEntries = 1,
+                    invalidEntries = 1
+                )
+            )
+            statementEntryId = dao.insertQrisStatementEntries(
+                listOf(
+                    QrisStatementEntryEntity(
+                        batchId = batchId,
+                        provider = "BRI",
+                        providerTransactionReference = "BRI-V7-REF-01",
+                        rrn = "BRI-V7-RRN-01",
+                        merchantId = "MID-V7",
+                        merchantScopeKey = "MID-V7",
+                        amountRupiah = 12_000L,
+                        providerTransactionDateEpochMillis = 1_700L,
+                        providerTransactionStatus = "SUCCESS"
+                    )
+                )
+            ).single()
+        } finally {
+            originalRoom.close()
+        }
+
+        val legacy = SQLiteDatabase.openDatabase(
+            context.getDatabasePath(databaseName).absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READWRITE
+        )
+        try {
+            legacy.beginTransaction()
+            try {
+                legacy.execSQL(
+                    "ALTER TABLE qris_statement_batches DROP COLUMN statementStartAtEpochMillis"
+                )
+                legacy.execSQL(
+                    "ALTER TABLE qris_statement_batches DROP COLUMN statementEndAtEpochMillis"
+                )
+                legacy.execSQL(
+                    "ALTER TABLE qris_statement_batches DROP COLUMN validationStatus"
+                )
+                legacy.execSQL(
+                    "ALTER TABLE qris_statement_batches DROP COLUMN importStatus"
+                )
+                legacy.execSQL(
+                    "ALTER TABLE qris_statement_entries DROP COLUMN currencyCode"
+                )
+                legacy.execSQL(
+                    "ALTER TABLE qris_statement_entries DROP COLUMN validationStatus"
+                )
+                legacy.execSQL(
+                    "ALTER TABLE qris_statement_entries DROP COLUMN validationMessage"
+                )
+                legacy.execSQL("DROP TABLE room_master_table")
+                legacy.version = 7
+                legacy.setTransactionSuccessful()
+            } finally {
+                legacy.endTransaction()
+            }
+        } finally {
+            legacy.close()
+        }
+
+        val migratedRoom = Room.databaseBuilder(
+            context,
+            BerkahPosDatabase::class.java,
+            databaseName
+        )
+            .addMigrations(BerkahPosDatabase.MIGRATION_7_8)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val migratedDatabase = migratedRoom.openHelper.writableDatabase
+            assertEquals(8, migratedDatabase.version)
+
+            val batch = migratedRoom.posDao().getQrisStatementBatchById(batchId)
+            assertNotNull(batch)
+            assertEquals("riwayat-bri-v7.csv", batch?.fileName)
+            assertEquals(2, batch?.totalEntries)
+            assertEquals(1, batch?.validEntries)
+            assertEquals(1, batch?.invalidEntries)
+            assertEquals(1_700L, batch?.statementStartAtEpochMillis)
+            assertEquals(1_700L, batch?.statementEndAtEpochMillis)
+            assertEquals("PARTIALLY_VALID", batch?.validationStatus)
+            assertEquals("IMPORTED", batch?.importStatus)
+
+            val entry = migratedRoom.posDao().getQrisStatementEntryById(statementEntryId)
+            assertNotNull(entry)
+            assertEquals("BRI-V7-REF-01", entry?.providerTransactionReference)
+            assertEquals("IDR", entry?.currencyCode)
+            assertEquals("VALID", entry?.validationStatus)
+            assertEquals(null, entry?.validationMessage)
+        } finally {
+            migratedRoom.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+    @Test
     fun migratesOriginalKspVersionOneAndPreservesSalesAndReceiptItems() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val databaseName = ORIGINAL_V1_DATABASE
@@ -37,7 +159,7 @@ class BerkahPosDatabaseMigrationTest {
         val room = openMigratedDatabase(context, databaseName)
         try {
             val migrated = room.openHelper.writableDatabase
-            assertEquals(7, migrated.version)
+            assertEquals(8, migrated.version)
             assertEquals(
                 "PAID",
                 migrated.query("SELECT paymentStatus FROM sales_transactions WHERE id = 30").use {
@@ -48,6 +170,20 @@ class BerkahPosDatabaseMigrationTest {
             assertTrue(tableExists(migrated, "qris_statement_batches"))
             assertTrue(tableExists(migrated, "qris_statement_entries"))
             assertTrue(tableExists(migrated, "qris_reconciliations"))
+            assertTrue(
+                "Migration 7→8 must add statement batch audit metadata.",
+                setOf(
+                    "statementStartAtEpochMillis",
+                    "statementEndAtEpochMillis",
+                    "validationStatus",
+                    "importStatus"
+                ).all { it in tableColumns(migrated, "qris_statement_batches") }
+            )
+            assertTrue(
+                "Migration 7→8 must add statement currency and validation metadata.",
+                setOf("currencyCode", "validationStatus", "validationMessage")
+                    .all { it in tableColumns(migrated, "qris_statement_entries") }
+            )
 
             val sale = migrated.query(
                 "SELECT transactionNumber, totalRupiah, storeNameSnapshot " +
@@ -235,7 +371,7 @@ class BerkahPosDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesRealVersionThreeDatabaseToSevenAndPreservesExistingSales() {
+    fun migratesRealVersionThreeDatabaseToEightAndPreservesExistingSales() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val databaseName = "room-real-v3-to-v7.db"
         createLegacyDatabase(
@@ -246,7 +382,7 @@ class BerkahPosDatabaseMigrationTest {
         )
 
         // Bring the authentic historical v1 fixture to the exact v3 layout, then stamp the
-        // exported v3 Room identity hash. Opening the v7 Room database executes 3→4→5→6→7.
+        // exported v3 Room identity hash. Opening the v8 Room database executes 3→4→5→6→7→8.
         val versionThree = context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null)
         try {
             versionThree.execSQL("ALTER TABLE products ADD COLUMN barcode TEXT")
@@ -264,13 +400,14 @@ class BerkahPosDatabaseMigrationTest {
                 BerkahPosDatabase.MIGRATION_3_4,
                 BerkahPosDatabase.MIGRATION_4_5,
                 BerkahPosDatabase.MIGRATION_5_6,
-                BerkahPosDatabase.MIGRATION_6_7
+                BerkahPosDatabase.MIGRATION_6_7,
+                BerkahPosDatabase.MIGRATION_7_8
             )
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = room.openHelper.writableDatabase
-            assertEquals(7, migrated.version)
+            assertEquals(8, migrated.version)
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM sales_transactions"))
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM transaction_items"))
             assertEquals(25_000L, scalarLong(
@@ -495,13 +632,14 @@ class BerkahPosDatabaseMigrationTest {
         val migratedRoom = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
             .addMigrations(
                 BerkahPosDatabase.MIGRATION_5_6,
-                BerkahPosDatabase.MIGRATION_6_7
+                BerkahPosDatabase.MIGRATION_6_7,
+                BerkahPosDatabase.MIGRATION_7_8
             )
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = migratedRoom.openHelper.writableDatabase
-            assertEquals(7, migrated.version)
+            assertEquals(8, migrated.version)
             val dao = migratedRoom.posDao()
             val retainedProduct = dao.getProductById(productId)
             assertEquals(4_000L, retainedProduct?.inventoryValueRupiah)
@@ -531,7 +669,8 @@ class BerkahPosDatabaseMigrationTest {
                 BerkahPosDatabase.MIGRATION_3_4,
                 BerkahPosDatabase.MIGRATION_4_5,
                 BerkahPosDatabase.MIGRATION_5_6,
-                BerkahPosDatabase.MIGRATION_6_7
+                BerkahPosDatabase.MIGRATION_6_7,
+                BerkahPosDatabase.MIGRATION_7_8
             )
             .allowMainThreadQueries()
             .build()

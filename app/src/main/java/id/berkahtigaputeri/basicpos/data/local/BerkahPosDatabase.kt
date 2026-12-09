@@ -37,7 +37,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.QrisReconciliationEntity
         QrisStatementEntryEntity::class,
         QrisReconciliationEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 abstract class BerkahPosDatabase : RoomDatabase() {
@@ -402,6 +402,60 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                 database.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_qris_reconciliations_verificationMethod " +
                         "ON qris_reconciliations(verificationMethod)"
+                )
+            }
+        }
+
+        /**
+         * Adds statement-period, validation/import status and currency metadata without
+         * rebuilding any existing table. Existing QRIS entries are backfilled as IDR and
+         * valid because v7 persisted only rows that passed repository validation.
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.ensureColumn("qris_statement_batches", "statementStartAtEpochMillis", "INTEGER")
+                database.ensureColumn("qris_statement_batches", "statementEndAtEpochMillis", "INTEGER")
+                database.ensureColumn(
+                    "qris_statement_batches",
+                    "validationStatus",
+                    "TEXT NOT NULL DEFAULT 'VALID'"
+                )
+                database.ensureColumn(
+                    "qris_statement_batches",
+                    "importStatus",
+                    "TEXT NOT NULL DEFAULT 'IMPORTED'"
+                )
+                database.ensureColumn(
+                    "qris_statement_entries",
+                    "currencyCode",
+                    "TEXT NOT NULL DEFAULT 'IDR'"
+                )
+                database.ensureColumn(
+                    "qris_statement_entries",
+                    "validationStatus",
+                    "TEXT NOT NULL DEFAULT 'VALID'"
+                )
+                database.ensureColumn("qris_statement_entries", "validationMessage", "TEXT")
+
+                database.execSQL(
+                    """
+                    UPDATE qris_statement_batches
+                    SET statementStartAtEpochMillis = (
+                            SELECT MIN(entry.providerTransactionDateEpochMillis)
+                            FROM qris_statement_entries AS entry
+                            WHERE entry.batchId = qris_statement_batches.id
+                        ),
+                        statementEndAtEpochMillis = (
+                            SELECT MAX(entry.providerTransactionDateEpochMillis)
+                            FROM qris_statement_entries AS entry
+                            WHERE entry.batchId = qris_statement_batches.id
+                        ),
+                        validationStatus = CASE
+                            WHEN invalidEntries > 0 AND validEntries > 0 THEN 'PARTIALLY_VALID'
+                            WHEN invalidEntries > 0 AND validEntries = 0 THEN 'INVALID'
+                            ELSE 'VALID'
+                        END
+                    """.trimIndent()
                 )
             }
         }

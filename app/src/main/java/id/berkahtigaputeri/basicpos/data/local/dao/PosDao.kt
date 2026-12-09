@@ -323,6 +323,14 @@ interface PosDao {
     @Insert
     suspend fun insertQrisStatementBatch(batch: QrisStatementBatchEntity): Long
 
+    @Query(
+        """
+        SELECT * FROM qris_statement_batches
+        ORDER BY importedAtEpochMillis DESC, id DESC
+        """
+    )
+    fun observeAllQrisStatementBatches(): Flow<List<QrisStatementBatchEntity>>
+
     @Insert
     suspend fun insertQrisStatementEntries(entries: List<QrisStatementEntryEntity>): List<Long>
 
@@ -372,15 +380,38 @@ interface PosDao {
             SELECT 1 FROM qris_statement_entries
             WHERE provider = :provider
               AND merchantScopeKey = :merchantScopeKey
-              AND providerTransactionReference = :providerTransactionReference
+              AND (
+                  providerTransactionReference = :providerTransactionReference
+                  OR (:rrn IS NOT NULL AND rrn = :rrn)
+              )
         )
         """
     )
     suspend fun hasExistingQrisProviderTransactionReference(
         provider: String,
         merchantScopeKey: String,
-        providerTransactionReference: String
+        providerTransactionReference: String,
+        rrn: String?
     ): Boolean
+
+    @Query(
+        """
+        SELECT * FROM qris_statement_entries
+        WHERE provider = :provider
+          AND merchantScopeKey = :merchantScopeKey
+          AND (
+              providerTransactionReference = :providerTransactionReference
+              OR (:rrn IS NOT NULL AND rrn = :rrn)
+          )
+        LIMIT 1
+        """
+    )
+    suspend fun getQrisStatementEntryByProviderReferenceOrRrn(
+        provider: String,
+        merchantScopeKey: String,
+        providerTransactionReference: String,
+        rrn: String?
+    ): QrisStatementEntryEntity?
 
     @Query(
         """

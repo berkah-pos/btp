@@ -51,8 +51,6 @@ data class QrisStatementImportProgress(
 
 data class QrisReconciliationUiState(
     val pendingQrisTransactions: List<SaleSummary> = emptyList(),
-    // PosRepository exposes imported entries, but not a persisted-batch observation flow.
-    // These batch summaries therefore cover imports made during this ViewModel session.
     val importedStatementBatches: List<QrisStatementBatch> = emptyList(),
     val statementEntries: List<QrisStatementEntry> = emptyList(),
     val draftStatementBatch: QrisStatementBatch? = null,
@@ -88,6 +86,13 @@ class QrisReconciliationViewModel(
                 .catch { error -> recordObservationError(error) }
                 .collect { transactions ->
                     mutableUiState.update { it.copy(pendingQrisTransactions = transactions) }
+                }
+        }
+        viewModelScope.launch {
+            repository.observeImportedQrisStatementBatches()
+                .catch { error -> recordObservationError(error) }
+                .collect { batches ->
+                    mutableUiState.update { it.copy(importedStatementBatches = batches) }
                 }
         }
         viewModelScope.launch {
@@ -269,17 +274,8 @@ class QrisReconciliationViewModel(
                 } else {
                     importResult
                 }
-                val persistedBatchId = result.validEntries.firstOrNull()?.batchId ?: 0L
-                val savedBatch = batch.copy(
-                    id = persistedBatchId,
-                    validEntries = result.validEntries.size,
-                    invalidEntries = result.invalidEntries.size + result.duplicateEntries.size
-                )
-
                 mutableUiState.update { current ->
                     current.copy(
-                        importedStatementBatches = current.importedStatementBatches
-                            .filterNot { it.contentHash == savedBatch.contentHash } + savedBatch,
                         statementEntries = mergeEntries(current.statementEntries, result.validEntries),
                         draftStatementBatch = null,
                         draftStatementEntries = emptyList(),

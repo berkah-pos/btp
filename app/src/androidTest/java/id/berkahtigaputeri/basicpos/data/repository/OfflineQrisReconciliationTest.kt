@@ -149,6 +149,88 @@ class OfflineQrisReconciliationTest {
     }
 
     @Test
+    fun statementBatchHistoryPersistsAuditMetadataAndRejectsDuplicateRrnWithoutChangingPayment() = runBlocking {
+        val product = insertProduct("Teh QRIS Audit", "QRIS-AUDIT-01", 8_000L, 3L)
+        val pending = repository.createPendingQrisTransaction(
+            pendingRequest(product.id, 1L, 0L)
+        )
+        val first = statementEntry(
+            reference = "BRI-AUDIT-REF-01",
+            amount = 8_000L
+        ).copy(
+            provider = "BRI",
+            retrievalReferenceNumber = "BRI-AUDIT-RRN-01",
+            transactionAtEpochMillis = now - 1_000L
+        )
+        val duplicateRrn = first.copy(
+            providerTransactionId = "BRI-AUDIT-REF-02",
+            transactionAtEpochMillis = now + 1_000L
+        )
+        val unsupportedCurrency = first.copy(
+            providerTransactionId = "BRI-AUDIT-REF-03",
+            retrievalReferenceNumber = "BRI-AUDIT-RRN-03",
+            currencyCode = "USD",
+            transactionAtEpochMillis = now + 2_000L
+        )
+
+        val imported = repository.importQrisStatementBatch(
+            batch = statementBatch("hash-audit-001", total = 3).copy(
+                fileName = "bri-qris-audit.csv"
+            ),
+            entries = listOf(first, duplicateRrn, unsupportedCurrency)
+        )
+
+        assertEquals(1, imported.validEntries.size)
+        assertEquals(1, imported.duplicateEntries.size)
+        assertEquals(1, imported.invalidEntries.size)
+        val savedBatch = repository.observeImportedQrisStatementBatches().first().single()
+        assertEquals("BRI", savedBatch.provider)
+        assertEquals("bri-qris-audit.csv", savedBatch.fileName)
+        assertEquals(3, savedBatch.totalEntries)
+        assertEquals(1, savedBatch.validEntries)
+        assertEquals(2, savedBatch.invalidEntries)
+        assertEquals(now - 1_000L, savedBatch.statementStartAtEpochMillis)
+        assertEquals(now + 2_000L, savedBatch.statementEndAtEpochMillis)
+        assertEquals(
+            id.berkahtigaputeri.basicpos.domain.model.QrisStatementBatchValidationStatus.PARTIALLY_VALID,
+            savedBatch.validationStatus
+        )
+        assertEquals(
+            id.berkahtigaputeri.basicpos.domain.model.QrisStatementImportStatus.IMPORTED,
+            savedBatch.importStatus
+        )
+
+        val savedEntry = repository.observeImportedQrisStatementEntries().first().single()
+        assertEquals("BRI", savedEntry.provider)
+        assertEquals("IDR", savedEntry.currencyCode)
+        assertEquals(
+            id.berkahtigaputeri.basicpos.domain.model.QrisStatementEntryValidationStatus.VALID,
+            savedEntry.validationStatus
+        )
+        assertEquals(ReconciliationStatus.UNMATCHED, savedEntry.matchingStatus)
+        assertEquals(
+            PaymentStatus.PENDING_VERIFICATION,
+            repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
+        )
+
+        val duplicateFromAnotherBatch = repository.importQrisStatementBatch(
+            batch = statementBatch("hash-audit-002", total = 1),
+            entries = listOf(
+                first.copy(
+                    providerTransactionId = "BRI-AUDIT-REF-04",
+                    retrievalReferenceNumber = "BRI-AUDIT-RRN-01"
+                )
+            )
+        )
+        assertTrue(duplicateFromAnotherBatch.validEntries.isEmpty())
+        assertEquals(1, duplicateFromAnotherBatch.duplicateEntries.size)
+        assertEquals(
+            PaymentStatus.PENDING_VERIFICATION,
+            repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
+        )
+    }
+
+    @Test
     fun matchingUsesAmountAndDateAndConfirmationIsAtomicAndIdempotent() = runBlocking {
         val product = insertProduct("Teh QRIS", "QRIS-MATCH-01", 10_000L, 4L)
         val pending = repository.createPendingQrisTransaction(
@@ -353,6 +435,7 @@ class OfflineQrisReconciliationTest {
         val repeatedManualEntry = repository.createManualQrisStatementEntry(input)
 
         assertEquals(manualEntry.id, repeatedManualEntry.id)
+        assertEquals("MANUAL", manualEntry.provider)
         assertEquals(1, repository.observeImportedQrisStatementEntries().first().size)
 
         val result = repository.confirmQrisReconciliation(

@@ -60,6 +60,7 @@ interface PosRepository {
         batch: QrisStatementBatch,
         entries: List<QrisStatementEntry>
     ): QrisStatementImportResult
+    fun observeImportedQrisStatementBatches(): Flow<List<QrisStatementBatch>>
     fun observeImportedQrisStatementEntries(): Flow<List<QrisStatementEntry>>
     suspend fun createManualQrisStatementEntry(entry: QrisStatementEntry): QrisStatementEntry
     suspend fun findMatchingPosTransactionCandidates(

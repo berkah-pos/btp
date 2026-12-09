@@ -42,7 +42,10 @@ import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliation
 import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationCandidate
 import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationResult
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementBatch
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementBatchValidationStatus
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementEntry
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementEntryValidationStatus
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementImportStatus
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementImportResult
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementInvalidEntry
 import id.berkahtigaputeri.basicpos.domain.model.SaleItem
@@ -737,6 +740,9 @@ class PosRepositoryImpl(
     override fun observePendingQrisTransactions(): Flow<List<SaleSummary>> =
         dao.observePendingQrisSales().map { rows -> rows.map(::toDomain) }
 
+    override fun observeImportedQrisStatementBatches(): Flow<List<QrisStatementBatch>> =
+        dao.observeAllQrisStatementBatches().map { rows -> rows.map(::toDomain) }
+
     override suspend fun importQrisStatementBatch(
         batch: QrisStatementBatch,
         entries: List<QrisStatementEntry>
@@ -746,34 +752,71 @@ class PosRepositoryImpl(
             "Impor batch hanya menerima mutasi berbasis file; gunakan entri manual untuk pencatatan kasir."
         }
         val provider = batch.provider.trim().uppercase(Locale.ROOT)
-        require(provider.isNotEmpty()) { "Provider mutasi QRIS wajib diisi." }
+        require(provider.isNotEmpty() && provider.length <= 100) {
+            "Provider mutasi QRIS wajib diisi dan maksimal 100 karakter."
+        }
         val fileName = batch.fileName.trim()
         require(fileName.isNotEmpty() && fileName.length <= 255) {
             "Nama file mutasi wajib diisi dan maksimal 255 karakter."
         }
         val contentHash = batch.contentHash.trim().lowercase(Locale.ROOT)
         require(contentHash.isNotEmpty()) { "Hash isi mutasi wajib diisi." }
+        require(batch.totalEntries > 0 && batch.totalEntries >= entries.size) {
+            "Jumlah baris laporan tidak konsisten dengan data transaksi yang diterima."
+        }
+        require(batch.statementStartAtEpochMillis == null ||
+            batch.statementStartAtEpochMillis > 0L) {
+            "Awal periode laporan tidak valid."
+        }
+        require(batch.statementEndAtEpochMillis == null ||
+            batch.statementEndAtEpochMillis > 0L) {
+            "Akhir periode laporan tidak valid."
+        }
+        require(
+            batch.statementStartAtEpochMillis == null ||
+                batch.statementEndAtEpochMillis == null ||
+                batch.statementStartAtEpochMillis <= batch.statementEndAtEpochMillis
+        ) {
+            "Rentang tanggal laporan QRIS tidak valid."
+        }
         require(dao.getQrisStatementBatchByContentHash(contentHash) == null) {
             "Mutasi dengan hash isi yang sama sudah pernah diimpor."
+        }
+
+        val statementTimestamps = entries.mapNotNull { entry ->
+            entry.transactionAtEpochMillis.takeIf { it > 0L }
+        }
+        val statementStartAt = batch.statementStartAtEpochMillis
+            ?: statementTimestamps.minOrNull()
+        val statementEndAt = batch.statementEndAtEpochMillis
+            ?: statementTimestamps.maxOrNull()
+        require(statementStartAt == null || statementEndAt == null ||
+            statementStartAt <= statementEndAt) {
+            "Rentang tanggal laporan QRIS tidak valid."
         }
 
         val validRows = mutableListOf<QrisStatementEntryEntity>()
         val invalidRows = mutableListOf<QrisStatementInvalidEntry>()
         val duplicateRows = mutableListOf<QrisStatementEntry>()
         val seenReferences = mutableSetOf<String>()
+        val seenRrns = mutableSetOf<String>()
 
         entries.forEachIndexed { index, input ->
             val reference = input.providerTransactionId.trim()
+            val rrn = input.retrievalReferenceNumber?.trim()?.takeIf(String::isNotEmpty)
             val merchantId = input.merchantId?.trim()?.takeIf(String::isNotEmpty)
             val merchantScopeKey = merchantId.orEmpty()
+            val currencyCode = input.currencyCode.trim().uppercase(Locale.ROOT)
             val invalidReason = when {
                 reference.isEmpty() -> "Referensi transaksi provider wajib diisi."
                 reference.length > 100 -> "Referensi transaksi provider melebihi 100 karakter."
                 merchantId != null && merchantId.length > 100 -> "ID merchant melebihi 100 karakter."
-                input.retrievalReferenceNumber?.trim()?.length?.let { it > 100 } == true ->
-                    "RRN melebihi 100 karakter."
+                rrn?.length?.let { it > 100 } == true -> "RRN melebihi 100 karakter."
                 input.amountRupiah <= 0L -> "Nominal mutasi harus lebih besar dari nol."
+                currencyCode != "IDR" -> "Mata uang laporan tidak didukung; gunakan IDR."
                 input.transactionAtEpochMillis <= 0L -> "Tanggal transaksi provider tidak valid."
+                input.validationStatus != QrisStatementEntryValidationStatus.VALID ->
+                    input.validationMessage ?: "Baris laporan belum lolos validasi."
                 else -> null
             }
             if (invalidReason != null) {
@@ -782,18 +825,24 @@ class PosRepositoryImpl(
             }
 
             val referenceKey = "$provider\u0000$merchantScopeKey\u0000$reference"
-            val duplicateInBatch = !seenReferences.add(referenceKey)
+            val rrnKey = rrn?.let { "$provider\u0000$merchantScopeKey\u0000$it" }
+            val duplicateReferenceInBatch = !seenReferences.add(referenceKey)
+            val duplicateRrnInBatch = rrnKey?.let { !seenRrns.add(it) } ?: false
             val duplicateInDatabase = dao.hasExistingQrisProviderTransactionReference(
                 provider = provider,
                 merchantScopeKey = merchantScopeKey,
-                providerTransactionReference = reference
+                providerTransactionReference = reference,
+                rrn = rrn
             )
-            if (duplicateInBatch || duplicateInDatabase) {
+            if (duplicateReferenceInBatch || duplicateRrnInBatch || duplicateInDatabase) {
                 duplicateRows += input.copy(
                     id = 0L,
                     batchId = 0L,
+                    provider = provider,
                     providerTransactionId = reference,
-                    merchantId = merchantId
+                    retrievalReferenceNumber = rrn,
+                    merchantId = merchantId,
+                    currencyCode = currencyCode
                 )
                 return@forEachIndexed
             }
@@ -802,15 +851,27 @@ class PosRepositoryImpl(
                 batchId = 0L,
                 provider = provider,
                 providerTransactionReference = reference,
-                rrn = input.retrievalReferenceNumber?.trim()?.takeIf(String::isNotEmpty),
+                rrn = rrn,
                 merchantId = merchantId,
                 merchantScopeKey = merchantScopeKey,
                 amountRupiah = input.amountRupiah,
                 providerTransactionDateEpochMillis = input.transactionAtEpochMillis,
-                providerTransactionStatus = input.providerStatus.name
+                providerTransactionStatus = input.providerStatus.name,
+                currencyCode = currencyCode,
+                validationStatus = QrisStatementEntryValidationStatus.VALID.name,
+                validationMessage = null
             )
         }
 
+        // Parser-rejected rows are counted in batch.totalEntries but are not passed as
+        // candidate entries. Repository-rejected and duplicate candidates are added here.
+        val parserRejectedRows = batch.totalEntries - entries.size
+        val totalInvalidEntries = parserRejectedRows + invalidRows.size + duplicateRows.size
+        val batchValidationStatus = when {
+            totalInvalidEntries == 0 -> QrisStatementBatchValidationStatus.VALID
+            validRows.isEmpty() -> QrisStatementBatchValidationStatus.INVALID
+            else -> QrisStatementBatchValidationStatus.PARTIALLY_VALID
+        }
         val batchId = dao.insertQrisStatementBatch(
             QrisStatementBatchEntity(
                 provider = provider,
@@ -819,9 +880,13 @@ class PosRepositoryImpl(
                 contentHash = contentHash,
                 importedAtEpochMillis = nowProvider(),
                 importedByLabel = batch.importedByLabel?.trim()?.takeIf(String::isNotEmpty),
-                totalEntries = entries.size,
+                totalEntries = batch.totalEntries,
                 validEntries = validRows.size,
-                invalidEntries = invalidRows.size + duplicateRows.size
+                invalidEntries = totalInvalidEntries,
+                statementStartAtEpochMillis = statementStartAt,
+                statementEndAtEpochMillis = statementEndAt,
+                validationStatus = batchValidationStatus.name,
+                importStatus = QrisStatementImportStatus.IMPORTED.name
             )
         )
         val insertedIds = if (validRows.isEmpty()) {
@@ -838,8 +903,11 @@ class PosRepositoryImpl(
             invalidEntries = invalidRows,
             duplicateEntries = duplicateRows,
             warnings = buildList {
+                if (parserRejectedRows > 0) {
+                    add("$parserRejectedRows baris ditolak oleh parser sebelum penyimpanan.")
+                }
                 if (duplicateRows.isNotEmpty()) {
-                    add("${duplicateRows.size} baris duplikat dilewati.")
+                    add("${duplicateRows.size} baris duplikat referensi/RRN dilewati.")
                 }
                 if (invalidRows.isNotEmpty()) {
                     add("${invalidRows.size} baris tidak valid dilewati.")
@@ -852,37 +920,48 @@ class PosRepositoryImpl(
         entry: QrisStatementEntry
     ): QrisStatementEntry = database.withTransaction {
         require(entry.id == 0L) { "Catatan mutasi manual baru tidak boleh menggunakan ID lain." }
+        val provider = entry.provider.trim().uppercase(Locale.ROOT)
         val reference = entry.providerTransactionId.trim()
+        val rrn = entry.retrievalReferenceNumber?.trim()?.takeIf(String::isNotEmpty)
         val merchantId = entry.merchantId?.trim()?.takeIf(String::isNotEmpty)
+        val currencyCode = entry.currencyCode.trim().uppercase(Locale.ROOT)
+        require(provider.isNotEmpty() && provider.length <= 100) {
+            "Provider QRIS wajib diisi dan maksimal 100 karakter."
+        }
         require(reference.isNotEmpty() && reference.length <= 100) {
             "Referensi transaksi provider wajib diisi dan maksimal 100 karakter."
         }
         require(merchantId == null || merchantId.length <= 100) {
             "ID merchant maksimal 100 karakter."
         }
-        require(entry.retrievalReferenceNumber?.trim()?.length?.let { it <= 100 } != false) {
+        require(rrn?.length?.let { it <= 100 } != false) {
             "RRN maksimal 100 karakter."
         }
         require(entry.amountRupiah > 0L) { "Nominal mutasi harus lebih besar dari nol." }
+        require(currencyCode == "IDR") { "Mata uang laporan tidak didukung; gunakan IDR." }
         require(entry.transactionAtEpochMillis > 0L) { "Tanggal transaksi provider tidak valid." }
+        require(entry.validationStatus == QrisStatementEntryValidationStatus.VALID) {
+            entry.validationMessage ?: "Catatan mutasi manual belum lolos validasi."
+        }
 
-        // This domain input has no provider field. Manual rows therefore use a dedicated
-        // local provider namespace and cannot collide with imported bank/provider references.
-        val provider = "MANUAL"
         val merchantScopeKey = merchantId.orEmpty()
-        val existing = dao.getQrisStatementEntryByProviderReference(
+        val existing = dao.getQrisStatementEntryByProviderReferenceOrRrn(
             provider = provider,
             merchantScopeKey = merchantScopeKey,
-            providerTransactionReference = reference
+            providerTransactionReference = reference,
+            rrn = rrn
         )
         if (existing != null) {
             require(
-                existing.amountRupiah == entry.amountRupiah &&
+                existing.providerTransactionReference == reference &&
+                    existing.rrn == rrn &&
+                    existing.amountRupiah == entry.amountRupiah &&
                     existing.providerTransactionDateEpochMillis == entry.transactionAtEpochMillis &&
                     existing.providerTransactionStatus == entry.providerStatus.name &&
-                    existing.rrn == entry.retrievalReferenceNumber?.trim()?.takeIf(String::isNotEmpty)
+                    existing.currencyCode == currencyCode &&
+                    existing.validationStatus == QrisStatementEntryValidationStatus.VALID.name
             ) {
-                "Referensi mutasi manual sudah digunakan untuk data yang berbeda."
+                "Referensi provider atau RRN sudah digunakan untuk data yang berbeda."
             }
             val matched = dao.getQrisReconciliationHistory()
                 .any { it.statementEntryId == existing.id }
@@ -893,8 +972,9 @@ class PosRepositoryImpl(
             provider,
             merchantScopeKey,
             reference,
-            entry.retrievalReferenceNumber.orEmpty().trim(),
+            rrn.orEmpty(),
             entry.amountRupiah.toString(),
+            currencyCode,
             entry.transactionAtEpochMillis.toString(),
             entry.providerStatus.name
         ).joinToString("\u0000")
@@ -912,19 +992,26 @@ class PosRepositoryImpl(
                 importedAtEpochMillis = nowProvider(),
                 totalEntries = 1,
                 validEntries = 1,
-                invalidEntries = 0
+                invalidEntries = 0,
+                statementStartAtEpochMillis = entry.transactionAtEpochMillis,
+                statementEndAtEpochMillis = entry.transactionAtEpochMillis,
+                validationStatus = QrisStatementBatchValidationStatus.VALID.name,
+                importStatus = QrisStatementImportStatus.IMPORTED.name
             )
         )
         val entity = QrisStatementEntryEntity(
             batchId = batchId,
             provider = provider,
             providerTransactionReference = reference,
-            rrn = entry.retrievalReferenceNumber?.trim()?.takeIf(String::isNotEmpty),
+            rrn = rrn,
             merchantId = merchantId,
             merchantScopeKey = merchantScopeKey,
             amountRupiah = entry.amountRupiah,
             providerTransactionDateEpochMillis = entry.transactionAtEpochMillis,
-            providerTransactionStatus = entry.providerStatus.name
+            providerTransactionStatus = entry.providerStatus.name,
+            currencyCode = currencyCode,
+            validationStatus = QrisStatementEntryValidationStatus.VALID.name,
+            validationMessage = null
         )
         val id = dao.insertQrisStatementEntries(listOf(entity)).single()
         toDomain(entity.copy(id = id))
@@ -945,6 +1032,16 @@ class PosRepositoryImpl(
         require(statementEntry.id > 0L) { "Pilih catatan mutasi yang sudah tersimpan." }
         val entry = dao.getQrisStatementEntryById(statementEntry.id)
             ?: throw IllegalArgumentException("Catatan mutasi QRIS tidak ditemukan.")
+        val batch = dao.getQrisStatementBatchById(entry.batchId)
+            ?: throw IllegalArgumentException("Batch mutasi QRIS tidak ditemukan.")
+        if (
+            entry.validationStatus != QrisStatementEntryValidationStatus.VALID.name ||
+            entry.currencyCode != "IDR" ||
+            batch.importStatus != QrisStatementImportStatus.IMPORTED.name ||
+            batch.validationStatus == QrisStatementBatchValidationStatus.INVALID.name
+        ) {
+            return emptyList()
+        }
         if (dao.getQrisReconciliationHistory().any { it.statementEntryId == entry.id }) {
             return emptyList()
         }
@@ -1042,6 +1139,18 @@ class PosRepositoryImpl(
                         ?: throw IllegalArgumentException("Batch mutasi QRIS tidak ditemukan.")
                     require(batch.provider == entry.provider) {
                         "Provider pada catatan mutasi tidak sesuai dengan batch."
+                    }
+                    require(batch.importStatus == QrisStatementImportStatus.IMPORTED.name) {
+                        "Batch mutasi belum berhasil diimpor."
+                    }
+                    require(batch.validationStatus != QrisStatementBatchValidationStatus.INVALID.name) {
+                        "Batch mutasi tidak memiliki baris yang lolos validasi."
+                    }
+                    require(entry.validationStatus == QrisStatementEntryValidationStatus.VALID.name) {
+                        entry.validationMessage ?: "Catatan mutasi belum lolos validasi."
+                    }
+                    require(entry.currencyCode == "IDR") {
+                        "Mata uang catatan mutasi tidak didukung."
                     }
                     require(
                         providerStatusFromStorage(entry.providerTransactionStatus) ==
@@ -1511,6 +1620,28 @@ class PosRepositoryImpl(
             it.name == value.trim().uppercase(Locale.ROOT)
         } ?: ProviderTransactionStatus.UNKNOWN
 
+    private fun toDomain(row: QrisStatementBatchEntity) = QrisStatementBatch(
+        id = row.id,
+        provider = row.provider,
+        sourceType = StatementSourceType.entries.firstOrNull { it.name == row.sourceType }
+            ?: StatementSourceType.CSV,
+        fileName = row.fileName,
+        contentHash = row.contentHash,
+        importedAtEpochMillis = row.importedAtEpochMillis,
+        importedByLabel = row.importedByLabel,
+        totalEntries = row.totalEntries,
+        validEntries = row.validEntries,
+        invalidEntries = row.invalidEntries,
+        statementStartAtEpochMillis = row.statementStartAtEpochMillis,
+        statementEndAtEpochMillis = row.statementEndAtEpochMillis,
+        validationStatus = QrisStatementBatchValidationStatus.entries.firstOrNull {
+            it.name == row.validationStatus
+        } ?: QrisStatementBatchValidationStatus.INVALID,
+        importStatus = QrisStatementImportStatus.entries.firstOrNull {
+            it.name == row.importStatus
+        } ?: QrisStatementImportStatus.PENDING
+    )
+
     private fun toDomain(
         row: QrisStatementEntryEntity,
         isMatched: Boolean = false
@@ -1523,7 +1654,13 @@ class PosRepositoryImpl(
         amountRupiah = row.amountRupiah,
         transactionAtEpochMillis = row.providerTransactionDateEpochMillis,
         providerStatus = providerStatusFromStorage(row.providerTransactionStatus),
-        matchingStatus = if (isMatched) ReconciliationStatus.MATCHED else ReconciliationStatus.UNMATCHED
+        matchingStatus = if (isMatched) ReconciliationStatus.MATCHED else ReconciliationStatus.UNMATCHED,
+        provider = row.provider,
+        currencyCode = row.currencyCode,
+        validationStatus = QrisStatementEntryValidationStatus.entries.firstOrNull {
+            it.name == row.validationStatus
+        } ?: QrisStatementEntryValidationStatus.INVALID,
+        validationMessage = row.validationMessage
     )
 
     private fun toDomain(row: QrisReconciliationEntity) = QrisReconciliation(
