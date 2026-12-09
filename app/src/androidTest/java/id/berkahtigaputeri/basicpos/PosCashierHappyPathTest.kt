@@ -53,7 +53,7 @@ class PosCashierHappyPathTest {
         val barcode = "89912345${suffix.filter(Char::isDigit).padEnd(5, '0').take(5)}"
         testSku = sku
 
-        composeRule.onNodeWithTag("dashboard.add-first-product").assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("dashboard.add-first-product", useUnmergedTree = true).assertIsEnabled().performClick()
         composeRule.onNodeWithTag("products.add").performClick()
         composeRule.onNodeWithTag("product.name").performTextInput(productName)
         composeRule.onNodeWithTag("product.sku").performTextInput(sku)
@@ -124,7 +124,7 @@ class PosCashierHappyPathTest {
 
         prepareNonPaymentTestImageAndEnableQris()
 
-        composeRule.onNodeWithTag("dashboard.add-first-product").assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("dashboard.add-first-product", useUnmergedTree = true).assertIsEnabled().performClick()
         composeRule.onNodeWithTag("products.add").performClick()
         composeRule.onNodeWithTag("product.name").performTextInput(productName)
         composeRule.onNodeWithTag("product.sku").performTextInput(sku)
