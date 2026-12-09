@@ -579,10 +579,12 @@ class PosBackupService(
 
     companion object {
         private const val FORMAT_NAME = "BERKAH_POS_BACKUP"
-        private const val SCHEMA_VERSION = 7
-        // Versions 2-4 predate finance ledgers; v5 predates payment metadata and v6 predates
-        // Profit Intelligence costing-basis and expense audit fields.
-        private val SUPPORTED_SCHEMA_VERSIONS = setOf(2L, 3L, 4L, 5L, 6L, SCHEMA_VERSION.toLong())
+        private const val SCHEMA_VERSION = 8
+        // Versions 2-4 predate finance ledgers; v5 predates payment metadata, v6 predates
+        // costing-basis and expense audit fields, and v7 predates QRIS backup records/status.
+        // New restore code continues accepting all previously supported backup versions.
+        private val SUPPORTED_SCHEMA_VERSIONS =
+            setOf(2L, 3L, 4L, 5L, 6L, 7L, SCHEMA_VERSION.toLong())
         private const val MAX_BACKUP_BYTES = 25 * 1024 * 1024
         private const val MAX_CATEGORIES = 5_000
         private const val MAX_PRODUCTS = 50_000
