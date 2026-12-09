@@ -16,6 +16,9 @@ import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementBatchEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementEntryEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisReconciliationEntity
 
 @Database(
     entities = [
@@ -29,9 +32,12 @@ import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
         OperatingExpenseEntity::class,
         InventoryAdjustmentEntity::class,
         SalesReturnEntity::class,
-        SalesReturnItemEntity::class
+        SalesReturnItemEntity::class,
+        QrisStatementBatchEntity::class,
+        QrisStatementEntryEntity::class,
+        QrisReconciliationEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class BerkahPosDatabase : RoomDatabase() {
@@ -270,6 +276,128 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                 database.execSQL(
                     "UPDATE operating_expenses SET category = 'LAINNYA' " +
                         "WHERE LOWER(TRIM(category)) = 'lainnya'"
+                )
+            }
+        }
+
+        /**
+         * Registers local QRIS statement and reconciliation history without altering existing
+         * sales, receipt, inventory, or financial rows. Historical sales remain PAID.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                // Some historical v6 installations predate paymentStatus even though the
+                // current entity already declares it. Never infer pending status for old sales.
+                database.ensureColumn(
+                    "sales_transactions",
+                    "paymentStatus",
+                    "TEXT NOT NULL DEFAULT 'PAID'"
+                )
+
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS qris_statement_batches (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        provider TEXT NOT NULL,
+                        sourceType TEXT NOT NULL,
+                        fileName TEXT,
+                        contentHash TEXT,
+                        importedAtEpochMillis INTEGER NOT NULL,
+                        importedByLabel TEXT,
+                        totalEntries INTEGER NOT NULL,
+                        validEntries INTEGER NOT NULL,
+                        invalidEntries INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_qris_statement_batches_id_provider " +
+                        "ON qris_statement_batches(id, provider)"
+                )
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_qris_statement_batches_provider_contentHash " +
+                        "ON qris_statement_batches(provider, contentHash)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_qris_statement_batches_importedAtEpochMillis " +
+                        "ON qris_statement_batches(importedAtEpochMillis)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_qris_statement_batches_provider_importedAtEpochMillis " +
+                        "ON qris_statement_batches(provider, importedAtEpochMillis)"
+                )
+
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS qris_statement_entries (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        batchId INTEGER NOT NULL,
+                        provider TEXT NOT NULL,
+                        providerTransactionReference TEXT NOT NULL,
+                        rrn TEXT,
+                        merchantId TEXT,
+                        merchantScopeKey TEXT NOT NULL,
+                        amountRupiah INTEGER NOT NULL,
+                        currencyCode TEXT,
+                        providerTransactionDateEpochMillis INTEGER NOT NULL,
+                        providerTransactionStatus TEXT NOT NULL,
+                        originalProviderStatusText TEXT,
+                        FOREIGN KEY(batchId, provider)
+                            REFERENCES qris_statement_batches(id, provider)
+                            ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                """.trimIndent())
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_qris_statement_entries_batchId_provider " +
+                        "ON qris_statement_entries(batchId, provider)"
+                )
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS " +
+                        "index_qris_statement_entries_provider_merchantScopeKey_providerTransactionReference " +
+                        "ON qris_statement_entries(provider, merchantScopeKey, providerTransactionReference)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_qris_statement_entries_rrn " +
+                        "ON qris_statement_entries(rrn)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS " +
+                        "index_qris_statement_entries_provider_providerTransactionDateEpochMillis " +
+                        "ON qris_statement_entries(provider, providerTransactionDateEpochMillis)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_qris_statement_entries_providerTransactionStatus " +
+                        "ON qris_statement_entries(providerTransactionStatus)"
+                )
+
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS qris_reconciliations (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        posTransactionId INTEGER NOT NULL,
+                        statementEntryId INTEGER NOT NULL,
+                        verificationMethod TEXT NOT NULL,
+                        reconciledAtEpochMillis INTEGER NOT NULL,
+                        reconciledByLabel TEXT,
+                        FOREIGN KEY(posTransactionId)
+                            REFERENCES sales_transactions(id)
+                            ON UPDATE NO ACTION ON DELETE RESTRICT,
+                        FOREIGN KEY(statementEntryId)
+                            REFERENCES qris_statement_entries(id)
+                            ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                """.trimIndent())
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_qris_reconciliations_posTransactionId " +
+                        "ON qris_reconciliations(posTransactionId)"
+                )
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_qris_reconciliations_statementEntryId " +
+                        "ON qris_reconciliations(statementEntryId)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_qris_reconciliations_reconciledAtEpochMillis " +
+                        "ON qris_reconciliations(reconciledAtEpochMillis)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_qris_reconciliations_verificationMethod " +
+                        "ON qris_reconciliations(verificationMethod)"
                 )
             }
         }
