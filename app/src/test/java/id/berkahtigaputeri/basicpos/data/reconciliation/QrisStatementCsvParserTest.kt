@@ -209,8 +209,9 @@ class QrisStatementCsvParserTest {
 
     private fun ByteArray.toHex(): String {
         val hex = "0123456789abcdef"
-        return buildString(size * 2) {
-            forEach { byte ->
+        val sourceBytes = this
+        return buildString(sourceBytes.size * 2) {
+            sourceBytes.forEach { byte ->
                 val value = byte.toInt() and 0xff
                 append(hex[value ushr 4])
                 append(hex[value and 0x0f])
