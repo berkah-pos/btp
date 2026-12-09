@@ -34,6 +34,7 @@ class UserPreferencesRepository(
     private val lowStockThresholdKey = longPreferencesKey("low_stock_threshold")
     private val staticQrisEnabledKey = booleanPreferencesKey("static_qris_enabled")
     private val staticQrisMerchantNameKey = stringPreferencesKey("static_qris_merchant_name")
+    private val staticQrisMerchantIdKey = stringPreferencesKey("static_qris_merchant_id")
     private val staticQrisImageFileNameKey = stringPreferencesKey("static_qris_image_file_name")
 
     val lowStockThreshold: Flow<Long> = settingsDataStore.data.map { preferences ->
@@ -52,7 +53,8 @@ class UserPreferencesRepository(
             StaticQrisConfiguration(
                 enabled = preferences[staticQrisEnabledKey] ?: false,
                 merchantName = preferences[staticQrisMerchantNameKey].orEmpty(),
-                qrImagePath = imageFile?.takeIf { it.isFile }?.absolutePath
+                qrImagePath = imageFile?.takeIf { it.isFile }?.absolutePath,
+                merchantId = preferences[staticQrisMerchantIdKey]
             )
         }
 
@@ -91,6 +93,20 @@ class UserPreferencesRepository(
             ?.let { File(staticQrisDirectory, it).delete() }
     }
 
+    suspend fun setStaticQrisMerchantId(merchantId: String?) {
+        val normalized = merchantId?.trim()?.takeIf(String::isNotEmpty)
+        require(normalized == null || normalized.length <= MAX_MERCHANT_ID_LENGTH) {
+            "ID merchant QRIS maksimal $MAX_MERCHANT_ID_LENGTH karakter."
+        }
+        settingsDataStore.edit { preferences ->
+            if (normalized == null) {
+                preferences.remove(staticQrisMerchantIdKey)
+            } else {
+                preferences[staticQrisMerchantIdKey] = normalized
+            }
+        }
+    }
+
     suspend fun setStaticQrisEnabled(enabled: Boolean) {
         if (enabled) {
             val current = staticQrisConfiguration.first()
@@ -108,6 +124,7 @@ class UserPreferencesRepository(
         settingsDataStore.edit { preferences ->
             preferences[staticQrisEnabledKey] = false
             preferences.remove(staticQrisMerchantNameKey)
+            preferences.remove(staticQrisMerchantIdKey)
             preferences.remove(staticQrisImageFileNameKey)
         }
         previousFileName?.let { File(staticQrisDirectory, it).delete() }
@@ -179,6 +196,7 @@ class UserPreferencesRepository(
         const val MIN_LOW_STOCK_THRESHOLD = 0L
         const val MAX_LOW_STOCK_THRESHOLD = 1_000_000L
         const val MAX_MERCHANT_NAME_LENGTH = 100
+        const val MAX_MERCHANT_ID_LENGTH = 100
         const val MAX_QRIS_IMAGE_BYTES = 8L * 1024L * 1024L
         const val MIN_QRIS_IMAGE_DIMENSION = 96
         const val MAX_QRIS_IMAGE_DIMENSION = 4096
