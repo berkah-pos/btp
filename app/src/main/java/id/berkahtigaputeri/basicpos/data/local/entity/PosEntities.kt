@@ -77,7 +77,8 @@ data class SalesTransactionEntity(
     val receiptFooterSnapshot: String? = null,
     @ColumnInfo(defaultValue = "'CASH'") val paymentMethod: String = "CASH",
     val paymentReference: String? = null,
-    val paymentConfirmedAtEpochMillis: Long? = null
+    val paymentConfirmedAtEpochMillis: Long? = null,
+    @ColumnInfo(defaultValue = "'PAID'") val paymentStatus: String = "PAID"
 )
 
 @Entity(
