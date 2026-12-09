@@ -159,30 +159,30 @@ fun QrisReconciliationScreen(
                     append(" baris ditolak parser.")
                 }
 
-                if (parsed.validRecords.isEmpty()) {
-                    fileError = "Tidak ada baris transaksi valid untuk disiapkan."
-                } else {
-                    val statementEntries = parsed.validRecords.map { record ->
-                        QrisStatementEntry(
-                            id = 0L,
-                            batchId = 0L,
-                            providerTransactionId = record.providerTransactionId,
-                            retrievalReferenceNumber = record.retrievalReferenceNumber,
-                            merchantId = record.merchantId,
-                            amountRupiah = record.amountRupiah,
-                            transactionAtEpochMillis = record.transactionAtEpochMillis,
-                            providerStatus = record.providerStatus,
-                            matchingStatus = ReconciliationStatus.UNMATCHED,
-                            provider = parsed.provider,
-                            validationStatus = QrisStatementEntryValidationStatus.VALID
-                        )
-                    }
-                    viewModel.importStatementFile(
-                        fileName = fileName,
+                val statementEntries = parsed.validRecords.map { record ->
+                    QrisStatementEntry(
+                        id = 0L,
+                        batchId = 0L,
+                        providerTransactionId = record.providerTransactionId,
+                        retrievalReferenceNumber = record.retrievalReferenceNumber,
+                        merchantId = record.merchantId,
+                        amountRupiah = record.amountRupiah,
+                        transactionAtEpochMillis = record.transactionAtEpochMillis,
+                        providerStatus = record.providerStatus,
+                        matchingStatus = ReconciliationStatus.UNMATCHED,
                         provider = parsed.provider,
-                        fileContent = String(bytes, StandardCharsets.UTF_8),
-                        parsedEntries = statementEntries
+                        validationStatus = QrisStatementEntryValidationStatus.VALID
                     )
+                }
+                viewModel.importStatementFile(
+                    fileName = fileName,
+                    provider = parsed.provider,
+                    fileContent = String(bytes, StandardCharsets.UTF_8),
+                    parsedEntries = statementEntries,
+                    parserRejectedEntryCount = parsed.invalidRecords.size
+                )
+                if (statementEntries.isEmpty()) {
+                    parserSummary = "Tidak ada baris valid. Batch tetap dapat disimpan sebagai catatan laporan tidak valid."
                 }
             } catch (error: Exception) {
                 fileError = error.message ?: "Laporan QRIS tidak dapat dibaca."
@@ -372,9 +372,14 @@ fun QrisReconciliationScreen(
                             Text("Baris tersiapkan: ${batch.totalEntries}")
                             state.validationResults?.let { result ->
                                 Text(
-                                    "Valid: ${result.validEntries.size} • Tidak valid: " +
+                                    "Valid: ${result.validEntries.size} • Tidak valid saat validasi: " +
                                         "${result.invalidEntries.size} • Duplikat: " +
                                         result.duplicateEntries.size
+                                )
+                                Text(
+                                    "Ditolak parser CSV: " +
+                                        (batch.totalEntries - state.draftStatementEntries.size).coerceAtLeast(0) +
+                                        " • Total tidak valid pada batch: ${batch.invalidEntries}"
                                 )
                                 result.warnings.forEach { warning ->
                                     Text(
@@ -396,7 +401,7 @@ fun QrisReconciliationScreen(
                                     onClick = viewModel::saveStatementBatch,
                                     enabled = !state.isBusy &&
                                         state.importProgress.stage == QrisStatementImportStage.VALIDATED &&
-                                        (state.validationResults?.validEntries?.isNotEmpty() == true),
+                                        (state.draftStatementBatch?.totalEntries?.let { it > 0 } == true),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text("Simpan batch")
