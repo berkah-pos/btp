@@ -53,7 +53,8 @@ enum class PaymentStatus {
 data class StaticQrisConfiguration(
     val enabled: Boolean = false,
     val merchantName: String = "",
-    val qrImagePath: String? = null
+    val qrImagePath: String? = null,
+    val merchantId: String? = null
 ) {
     val isConfigured: Boolean
         get() = merchantName.isNotBlank() && !qrImagePath.isNullOrBlank()
