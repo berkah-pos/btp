@@ -88,7 +88,7 @@ class PosRepositoryImpl(
     private val database: BerkahPosDatabase,
     private val nowProvider: () -> Long = { System.currentTimeMillis() },
     private val timeZoneProvider: () -> TimeZone = { TimeZone.getDefault() },
-    private val configuredQrisMerchantIdProvider: () -> String? = { null }
+    private val configuredQrisMerchantIdProvider: suspend () -> String? = { null }
 ) : PosRepository {
     private val dao = database.posDao()
 
@@ -1440,7 +1440,7 @@ class PosRepositoryImpl(
         return startInclusive to endExclusive
     }
 
-    private fun merchantCompatibilityWarning(merchantId: String?): String? {
+    private suspend fun merchantCompatibilityWarning(merchantId: String?): String? {
         val suppliedMerchantId = merchantId?.trim()?.takeIf(String::isNotEmpty) ?: return null
         val configuredMerchantId = configuredQrisMerchantIdProvider()
             ?.trim()
@@ -1453,7 +1453,7 @@ class PosRepositoryImpl(
         }
     }
 
-    private fun requireMerchantCompatibility(merchantId: String?) {
+    private suspend fun requireMerchantCompatibility(merchantId: String?) {
         val warning = merchantCompatibilityWarning(merchantId)
         require(warning == null) { warning ?: "ID merchant tidak valid." }
     }
