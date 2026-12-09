@@ -5,7 +5,7 @@ Status: **NOT SUBMITTED / NOT FINAL**. The evidence below is a source/build revi
 ## Latest release-variant evidence
 
 Android CI [run #125](https://github.com/berkah-pos/btp/actions/runs/46083906927) completed successfully on source head `1eda0369eedb3d88cff9ba7c3a077cebb24ce8c5`. Its uploaded artifact was downloaded and independently inspected:
-- Historical Run #125 evidence (source head recorded above) had no `INTERNET` permission. Phase 06 adds `INTERNET` only for HTTPS OCDE enrollment/status/credential; the exact merged release manifest for this PR must be captured and reviewed before release.
+- Merged release manifest: `minSdk=24`, `targetSdk=36`, `allowBackup=false`, cleartext traffic disabled, and no `INTERNET` permission; the only declared permission is the app-defined signature permission for dynamic receivers.
 - Release runtime dependency inventory captured; no Firebase, analytics, Crashlytics, advertising SDK, OkHttp, Retrofit, or other HTTP client was identified by the targeted dependency review.
 - `testDebugUnitTest`: **35 tests, 0 failures, 0 errors, 0 skipped**, verified from seven JUnit XML reports.
 - `compileDebugAndroidTestKotlin`: successful; `lintDebug`: **0 errors, 3 warnings** (`OldTargetApi` and two `AndroidGradlePluginVersion` recommendations).
@@ -29,15 +29,13 @@ The debug release-variant manifest and dependency inventory are inspection evide
 
 ## Observasi implementasi
 
-- Profil toko, kategori, produk, stok, header transaksi, item transaksi, dan preferensi ambang stok rendah disimpan lokal menggunakan Room/SQLite dan Preferences DataStore.
-- Tidak ada akun pengguna toko atau pendaftaran publik di aplikasi Android; login Owner/Admin berada di control plane website.
-- Android meminta izin `INTERNET` hanya untuk HTTPS enrollment/status/credential. Alur POS dan stok tetap offline-first.
-- Metadata enrollment yang dikirim: token undangan sekali-pakai, device ID, installation ID, label/peran terminal, public P-256 key/fingerprint, nonce challenge, signature proof, serta status/credential request. Private key tidak dikirim.
-- Aplikasi tidak mengunggah data POS, penjualan, katalog, stok, pelanggan, pembelian, QRIS, biaya, laporan, backup JSON atau hasil analitik ke control plane.
-- Manual JSON backup menggunakan Android Storage Access Framework dan tidak dienkripsi oleh aplikasi.
-- Receipt sharing menggunakan Android system chooser setelah pengguna memilih Share.
-- Control plane menyimpan metadata admin/perangkat dan audit administratif saja, bukan data operasional POS.
-
+- Profil toko, kategori, produk, stok, header transaksi, item transaksi, and low-stock threshold preferences are stored locally using Room/SQLite and Preferences DataStore.
+- No account or registration flow exists.
+- The app does not declare the Android INTERNET permission and POS workflows are designed to work offline.
+- Manual JSON backup uses Android Storage Access Framework. The user chooses the destination or source file. Backup JSON is not encrypted by the app.
+- Receipt sharing uses Android's system chooser after the user selects Share; the user selects the receiving app.
+- The SaaS information link opens an external browser only when a real HTTPS URL has been configured. Support email opens the user's selected email app.
+- The app does not upload POS data to a BERKAH TIGA PUTERI backend.
 
 ## Interpretasi kebijakan untuk diverifikasi
 
@@ -45,17 +43,16 @@ Google Play's Data Safety rules distinguish data processed only on-device from d
 
 ## Candidate declaration, subject to final binary and console review
 
-- Data collected off-device by BERKAH POS: **Yes for limited OCDE enrollment metadata**. Verify the applicable Play Console categories against the exact final binary and current declaration wording.
-- Enrollment metadata includes generated device/installation identifiers, public-key fingerprint, terminal role/label and merchant/store scope identifiers. The private key is not transmitted.
-- Operational POS data, sales, product catalogue, stock, purchases, customer records, QRIS/payment records, expenses, profit data, receipts, backups and analytic results remain on-device and are not uploaded to the control plane.
-- Data in transit: enrollment metadata is transmitted over HTTPS. JSON backups are not encrypted by the app at rest and are not uploaded by the app.
-- Website Owner/Admin accounts are administrative identities; there is no store-user account sign-up or login in the Android POS application.
-- SDKs: re-review all transitive dependencies on every dependency change.
-
+- Data collected off-device by BERKAH POS: candidate **No**.
+- Data shared by developer-operated services: candidate **No**; user-directed export/share must be assessed under the user-initiated transfer rule.
+- Data processed locally: shop profile, categories, products, SKU, prices, stock, sales, receipt details, and low-stock preferences.
+- Data in transit: the app has no INTERNET permission in the inspected merged release manifest. JSON backups are not encrypted by the app at rest; the app does not upload them.
+- Account deletion: not applicable while no account/login exists. The app has no in-app wipe-all-data control; users can clear app storage or uninstall through Android.
+- SDKs: release runtime inventory reviewed as above. Re-review all transitive dependencies on every dependency change.
 
 ## Verifikasi wajib sebelum release
 
-1. Re-run manifest and dependency capture for the exact release commit; verify INTERNET is used only for HTTPS OCDE enrollment/status/credential and audit every network destination.
+1. Re-run manifest and dependency capture for the exact release commit.
 2. Review source code for any new network-capable APIs, external intents, and URI grants.
 3. Inspect export/restore and receipt-sharing behavior on a device.
 4. Confirm Privacy Policy wording and legal controller details.

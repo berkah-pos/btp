@@ -1,6 +1,5 @@
 package id.berkahtigaputeri.basicpos.ui.settings
 
-import id.berkahtigaputeri.basicpos.ui.barcode.BarcodeScannerDialog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
@@ -68,10 +67,6 @@ fun SettingsScreen(
     val lowStockThreshold by viewModel.lowStockThreshold.collectAsState()
     val staticQris by viewModel.staticQrisConfiguration.collectAsState()
     val uriHandler = LocalUriHandler.current
-    val enrollmentSnapshot by viewModel.enrollmentSnapshot.collectAsState()
-    val enrollmentBusy by viewModel.isEnrollmentBusy.collectAsState()
-    var showEnrollmentScanner by remember { mutableStateOf(false) }
-    var showIdentityRecoveryConfirmation by remember { mutableStateOf(false) }
 
     var showRestoreConfirmation by remember { mutableStateOf(false) }
     var showDemoResetConfirmation by remember { mutableStateOf(false) }
@@ -103,10 +98,6 @@ fun SettingsScreen(
     var thresholdValidationMessage by remember { mutableStateOf<String?>(null) }
     var legalDocument by remember { mutableStateOf<LegalDocument?>(null) }
 
-    LaunchedEffect(isDemoMode) {
-        if (!isDemoMode) viewModel.validateEnrollmentIdentity()
-    }
-
     LaunchedEffect(lowStockThreshold) {
         lowStockThresholdText = lowStockThreshold.toString()
     }
@@ -134,97 +125,44 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (!isDemoMode) {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text("Pendaftaran Terminal", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Hubungkan instalasi ini ke toko melalui QR undangan Owner. Identitas perangkat dibuat lokal dengan Android Keystore; hanya metadata enrollment yang dikirim melalui HTTPS.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            "Status: ${enrollmentSnapshot.status}",
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.testTag("settings.enrollment.status")
-                        )
-                        Text(
-                            enrollmentSnapshot.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (enrollmentSnapshot.status == "KEY_LOST") {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Tampilan aplikasi", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Pilih tampilan yang paling nyaman. Pilihan disimpan di perangkat dan berlaku untuk seluruh menu BERKAH POS.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (isDarkTheme) {
                             OutlinedButton(
-                                onClick = { showIdentityRecoveryConfirmation = true },
-                                enabled = !enrollmentBusy,
-                                modifier = Modifier.fillMaxWidth().testTag("settings.enrollment.recover")
-                            ) {
-                                Text("Siapkan pendaftaran ulang")
-                            }
-                        }
-                        if (enrollmentSnapshot.displayLabel.isNotBlank()) {
-                            Text(
-                                "${enrollmentSnapshot.displayLabel} · ${enrollmentSnapshot.role} · Toko ${enrollmentSnapshot.storeId}",
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                        Button(
-                            onClick = { showEnrollmentScanner = true },
-                            enabled = !enrollmentBusy &&
-                                enrollmentSnapshot.status !in setOf("PENDING_APPROVAL", "APPROVED", "SUSPENDED", "KEY_LOST"),
-                            modifier = Modifier.fillMaxWidth().testTag("settings.enrollment.scan")
-                        ) { Text("Pindai QR undangan Owner") }
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.refreshEnrollmentStatus()
-                            },
-                            enabled = !enrollmentBusy &&
-                                enrollmentSnapshot.status in setOf("PENDING_APPROVAL", "APPROVED", "RETRY_REQUIRED"),
-                            modifier = Modifier.fillMaxWidth().testTag("settings.enrollment.refresh")
-                        ) {
-                            if (enrollmentBusy) CircularProgressIndicator() else Text("Periksa status / credential")
+                                onClick = { onDarkThemeChange(false) },
+                                modifier = Modifier.weight(1f).testTag("settings.theme.light")
+                            ) { Text("☀ Terang") }
+                            Button(
+                                onClick = { onDarkThemeChange(true) },
+                                modifier = Modifier.weight(1f).testTag("settings.theme.dark")
+                            ) { Text("☾ Gelap") }
+                        } else {
+                            Button(
+                                onClick = { onDarkThemeChange(false) },
+                                modifier = Modifier.weight(1f).testTag("settings.theme.light")
+                            ) { Text("☀ Terang") }
+                            OutlinedButton(
+                                onClick = { onDarkThemeChange(true) },
+                                modifier = Modifier.weight(1f).testTag("settings.theme.dark")
+                            ) { Text("☾ Gelap") }
                         }
                     }
+                    Text(
+                        if (isDarkTheme) "Tema aktif: Dark Premium" else "Tema aktif: Light Premium",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
-            }
-            if (showEnrollmentScanner) {
-                BarcodeScannerDialog(
-                    qrOnly = true,
-                    onBarcodeDetected = { payload ->
-                        showEnrollmentScanner = false
-                        viewModel.redeemEnrollmentInvitation(payload)
-                    },
-                    onDismiss = { showEnrollmentScanner = false }
-                )
-            }
-            if (showIdentityRecoveryConfirmation) {
-                AlertDialog(
-                    onDismissRequest = { showIdentityRecoveryConfirmation = false },
-                    title = { Text("Reset identitas terminal?") },
-                    text = {
-                        Text(
-                            "Identitas dan credential pendaftaran perangkat yang lama akan dihapus dari instalasi ini. " +
-                                "Data produk, stok, transaksi, QRIS, dan database POS tidak dihapus. " +
-                                "Setelah reset, pindai QR undangan Owner untuk mendaftar dengan kunci baru."
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                showIdentityRecoveryConfirmation = false
-                                viewModel.recoverLostDeviceIdentity()
-                            }
-                        ) { Text("Reset identitas") }
-                    },
-                    dismissButton = {
-                        TextButton(
-                            onClick = { showIdentityRecoveryConfirmation = false }
-                        ) { Text("Batal") }
-                    }
-                )
             }
 
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -571,7 +509,7 @@ fun SettingsScreen(
                 ) {
                     Text(
                         """Kebijakan Privasi BERKAH POS
-Versi 1.1 — terakhir diperbarui 6 Desember 2026.
+Versi 1.0 — terakhir diperbarui 29 November 2026.
 
 Pengelola aplikasi
 Berkah Tiga Puteri adalah pemilik dan pengelola aplikasi BERKAH POS.
@@ -581,19 +519,19 @@ Website: https://berkahtigaputeri.co.id/.
 Kebijakan lengkap: https://berkahtigaputeri.co.id/kebijakan-privasi/.
 
 Data yang disimpan
-Data usaha seperti profil toko, kategori, produk, harga, stok, transaksi, pembelian, QRIS, biaya dan laporan disimpan lokal melalui SQLite/Room dan Preferences DataStore.
+Aplikasi dapat menyimpan nama toko, nama pemilik toko, alamat dan nomor telepon toko, catatan struk, kategori, produk, SKU, harga, stok, transaksi, rincian item, serta preferensi ambang stok rendah. Data disimpan secara lokal melalui SQLite/Room dan Preferences DataStore.
 
-Pendaftaran terminal
-Izin INTERNET digunakan khusus untuk HTTPS pendaftaran terminal dan pemeriksaan status/credential melalui control plane Owner. Metadata yang dikirim meliputi token undangan sekali-pakai, device ID, installation ID, label/peran terminal, public key/fingerprint, challenge/nonce, tanda tangan bukti kepemilikan, serta permintaan status/credential. Private key tetap di Android Keystore. Control plane tidak menerima data penjualan, produk, stok, pelanggan, transaksi, pembayaran atau hasil analitik. Owner approval diperlukan sebelum credential aktif diberikan.
+Pengiriman data
+Fungsi POS inti tidak memerlukan akun, sinkronisasi, atau server. Pada source/build yang diperiksa, aplikasi tidak mendeklarasikan izin INTERNET dan tidak menyertakan SDK iklan, analitik, Firebase, atau pelaporan crash pihak ketiga. Data POS lokal tidak dikirimkan ke server Berkah Tiga Puteri.
 
 Backup dan berbagi
-Backup JSON dibuat melalui pemilih file Android. File backup tidak dienkripsi oleh aplikasi dan tidak diunggah ke control plane. Berbagi struk hanya dilakukan setelah pengguna memilih aplikasi penerima.
+Backup JSON dibuat melalui pemilih file Android dan dapat memuat profil toko, kategori, produk, stok, transaksi, rincian struk, dan ambang stok rendah. File backup tidak dienkripsi oleh aplikasi; pengguna bertanggung jawab atas lokasi penyimpanan dan aksesnya. Berbagi struk hanya dilakukan setelah pengguna memilih aplikasi penerima.
 
 Retensi dan penghapusan
-Data operasional tetap lokal sampai pengguna mengubah/menghapusnya atau menghapus data aplikasi. Metadata enrollment, status perangkat, credential dan audit disimpan pada control plane selama diperlukan untuk pengelolaan kepercayaan perangkat; Owner dapat mencabut perangkat.
+Data lokal tetap tersimpan sampai pengguna mengubah atau menghapusnya, menghapus data aplikasi melalui pengaturan Android, atau menghapus aplikasi. File backup yang diekspor harus dihapus sendiri oleh pengguna bila tidak lagi diperlukan.
 
 Hak dan kontak
-Pertanyaan privasi atau permintaan terkait metadata enrollment dapat disampaikan melalui admin@berkahtigaputeri.co.id. Pengelola tidak dapat membaca data POS lokal dari jarak jauh.
+Pertanyaan privasi atau permintaan terkait informasi yang dikirimkan secara sukarela kepada pengelola dapat disampaikan melalui admin@berkahtigaputeri.co.id. Pengelola tidak dapat mengakses atau menghapus data POS lokal dari jarak jauh.
 
 Jangan mengirim file backup atau data pelanggan melalui email kecuali benar-benar diperlukan dan Anda memahami isi file tersebut."""
                     )

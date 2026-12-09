@@ -15,7 +15,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -25,9 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -35,7 +31,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import id.berkahtigaputeri.basicpos.BerkahPosApplication
-import id.berkahtigaputeri.basicpos.data.multiterminal.DeviceEnrollmentManager
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import id.berkahtigaputeri.basicpos.ui.cashier.CashierScreen
 import id.berkahtigaputeri.basicpos.ui.cashier.CashierViewModel
@@ -96,7 +91,7 @@ fun PosNavigation() {
         }
     } else {
         key(demoMode) {
-            PosNavigationContent(application, demoMode == true, application.deviceEnrollmentManager)
+            PosNavigationContent(application, demoMode == true)
         }
     }
 }
@@ -104,29 +99,8 @@ fun PosNavigation() {
 @Composable
 private fun PosNavigationContent(
     application: BerkahPosApplication,
-    isDemoMode: Boolean,
-    deviceEnrollmentManager: DeviceEnrollmentManager
+    isDemoMode: Boolean
 ) {
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, isDemoMode) {
-        val coordinator = application.localRevocationLanCoordinator
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> if (isDemoMode) coordinator.stop() else coordinator.start()
-                Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> coordinator.stop()
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        if (!isDemoMode && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            coordinator.start()
-        }
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            coordinator.stop()
-        }
-    }
-
     val runtime = application.container.runtime(isDemoMode)
     val isDarkTheme by application.appearancePreferences.isDarkTheme.collectAsState(initial = false)
     val coroutineScope = rememberCoroutineScope()
@@ -260,8 +234,7 @@ private fun PosNavigationContent(
                     factory = SettingsViewModel.Factory(
                         runtime.posRepository,
                         runtime.backupService,
-                        runtime.preferencesRepository,
-                        deviceEnrollmentManager
+                        runtime.preferencesRepository
                     )
                 )
                 SettingsScreen(
