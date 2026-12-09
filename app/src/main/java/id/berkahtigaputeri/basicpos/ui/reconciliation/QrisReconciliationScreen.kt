@@ -53,6 +53,7 @@ import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationCandidate
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementEntry
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementEntryValidationStatus
 import id.berkahtigaputeri.basicpos.domain.model.ReconciliationStatus
+import id.berkahtigaputeri.basicpos.domain.model.StatementSourceType
 import id.berkahtigaputeri.basicpos.domain.model.VerificationMethod
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import java.nio.charset.StandardCharsets
@@ -614,14 +615,17 @@ fun QrisReconciliationScreen(
                             Text("Pencocokan: ${entry.matchingStatus.name}")
                             OutlinedButton(
                                 onClick = {
-                                    viewModel.searchMatchingPosTransactions(
-                                        entry,
-                                        if (entry.batchId == 0L) {
+                                    val sourceType = state.importedStatementBatches
+                                        .firstOrNull { it.id == entry.batchId }
+                                        ?.sourceType
+                                    val verificationMethod = when (sourceType) {
+                                        StatementSourceType.MANUAL ->
                                             VerificationMethod.MANUAL_STATEMENT_ENTRY
-                                        } else {
+                                        StatementSourceType.CSV ->
                                             VerificationMethod.STATEMENT_IMPORT
-                                        }
-                                    )
+                                        null -> null
+                                    }
+                                    viewModel.searchMatchingPosTransactions(entry, verificationMethod)
                                 },
                                 enabled = !state.isBusy,
                                 modifier = Modifier.fillMaxWidth()
