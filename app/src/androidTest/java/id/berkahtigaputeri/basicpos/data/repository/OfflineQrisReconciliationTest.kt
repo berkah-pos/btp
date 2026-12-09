@@ -17,6 +17,11 @@ import id.berkahtigaputeri.basicpos.domain.model.QrisStatementEntry
 import id.berkahtigaputeri.basicpos.domain.model.ReconciliationStatus
 import id.berkahtigaputeri.basicpos.domain.model.StatementSourceType
 import id.berkahtigaputeri.basicpos.domain.model.VerificationMethod
+import id.berkahtigaputeri.basicpos.ui.reconciliation.QrisReconciliationViewModel
+import id.berkahtigaputeri.basicpos.ui.reconciliation.QrisStatementImportStage
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -466,6 +471,319 @@ class OfflineQrisReconciliationTest {
         assertTrue(result.error.orEmpty(), result.success)
         assertEquals(PaymentStatus.PAID, result.reconciledTransaction?.paymentStatus)
         assertEquals("MANUAL-REF-001", result.reconciledTransaction?.paymentReference)
+    }
+
+
+    @Test
+    fun manualStatementEntryRejectsInvalidFieldsAndConflictingReferenceReuse() = runBlocking {
+        val valid = statementEntry(
+            reference = "MANUAL-VALIDATION-REF",
+            amount = 5_000L
+        ).copy(provider = "BRI")
+
+        val invalidEntries = listOf(
+            valid.copy(provider = null),
+            valid.copy(providerTransactionId = ""),
+            valid.copy(amountRupiah = 0L),
+            valid.copy(amountRupiah = -1L),
+            valid.copy(currencyCode = "USD"),
+            valid.copy(transactionAtEpochMillis = 0L)
+        )
+        invalidEntries.forEach { invalid ->
+            assertTrue(
+                "Invalid manual entry must be rejected: $invalid",
+                runCatching {
+                    repository.createManualQrisStatementEntry(invalid)
+                }.isFailure
+            )
+        }
+        assertTrue(repository.observeImportedQrisStatementEntries().first().isEmpty())
+        assertTrue(repository.observeImportedQrisStatementBatches().first().isEmpty())
+
+        val saved = repository.createManualQrisStatementEntry(valid)
+        val conflictingReuse = runCatching {
+            repository.createManualQrisStatementEntry(
+                valid.copy(amountRupiah = valid.amountRupiah + 1L)
+            )
+        }
+        assertTrue("A reused reference with different transaction facts must be rejected.", conflictingReuse.isFailure)
+        assertEquals(1, repository.observeImportedQrisStatementEntries().first().size)
+        assertEquals(saved.id, repository.observeImportedQrisStatementEntries().first().single().id)
+    }
+
+    @Test
+    fun importManualEntryAndCandidateLookupNeverMarkPendingPaymentPaid() = runBlocking {
+        val product = insertProduct("QRIS Payment Guard", "QRIS-GUARD-01", 5_000L, 4L)
+        val pending = repository.createPendingQrisTransaction(
+            pendingRequest(product.id, 1L, 0L)
+        )
+        val imported = repository.importQrisStatementBatch(
+            batch = statementBatch("hash-payment-guard-001", total = 1),
+            entries = listOf(statementEntry("BRI-GUARD-IMPORT", 5_000L))
+        )
+        assertEquals(1, imported.validEntries.size)
+        assertEquals(
+            PaymentStatus.PENDING_VERIFICATION,
+            repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
+        )
+
+        val manual = repository.createManualQrisStatementEntry(
+            statementEntry("BRI-GUARD-MANUAL", 5_000L).copy(provider = "BRI")
+        )
+        assertTrue(manual.id > 0L)
+        assertEquals(
+            PaymentStatus.PENDING_VERIFICATION,
+            repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
+        )
+
+        val candidates = repository.findMatchingPosTransactionCandidates(imported.validEntries.single())
+        assertTrue(candidates.any { it.saleId == pending.sale.id })
+        assertEquals(
+            PaymentStatus.PENDING_VERIFICATION,
+            repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
+        )
+        assertTrue(database.posDao().getQrisReconciliationHistory().isEmpty())
+    }
+
+    @Test
+    fun reconciliationRejectsAlreadyPaidQrisAndNonQrisTransactions() = runBlocking {
+        val product = insertProduct("QRIS Invalid State", "QRIS-STATE-01", 4_000L, 5L)
+        val paidQris = repository.checkout(
+            CheckoutRequest(
+                lines = listOf(CheckoutLine(product.id, 1L)),
+                paidRupiah = 4_000L,
+                paymentMethod = PaymentMethod.QRIS_STATIC,
+                paymentConfirmedByCashier = true
+            )
+        )
+        val paidCash = repository.checkout(
+            CheckoutRequest(
+                lines = listOf(CheckoutLine(product.id, 1L)),
+                paidRupiah = 4_000L,
+                paymentMethod = PaymentMethod.CASH
+            )
+        )
+        val entry = repository.importQrisStatementBatch(
+            batch = statementBatch("hash-invalid-payment-state", total = 1),
+            entries = listOf(statementEntry("BRI-INVALID-STATE", 4_000L))
+        ).validEntries.single()
+
+        val qrisAttempt = repository.confirmQrisReconciliation(
+            QrisReconciliation(
+                id = 0L,
+                saleId = paidQris.sale.id,
+                statementEntryId = entry.id,
+                verificationMethod = VerificationMethod.STATEMENT_IMPORT,
+                reconciledAtEpochMillis = now
+            )
+        )
+        val cashAttempt = repository.confirmQrisReconciliation(
+            QrisReconciliation(
+                id = 0L,
+                saleId = paidCash.sale.id,
+                statementEntryId = entry.id,
+                verificationMethod = VerificationMethod.STATEMENT_IMPORT,
+                reconciledAtEpochMillis = now
+            )
+        )
+
+        assertFalse(qrisAttempt.success)
+        assertFalse(cashAttempt.success)
+        assertEquals(PaymentStatus.PAID, repository.getTransactionReceipt(paidQris.sale.id)?.sale?.paymentStatus)
+        assertEquals(PaymentStatus.PAID, repository.getTransactionReceipt(paidCash.sale.id)?.sale?.paymentStatus)
+        assertTrue(database.posDao().getQrisReconciliationHistory().isEmpty())
+    }
+
+    @Test
+    fun concurrentReconciliationAttemptsCommitOnlyOnePaymentAndHistoryRecord() = runBlocking {
+        val product = insertProduct("QRIS Concurrent", "QRIS-CONCURRENT-01", 6_000L, 5L)
+        val firstPending = repository.createPendingQrisTransaction(
+            pendingRequest(product.id, 1L, 0L)
+        )
+        val secondPending = repository.createPendingQrisTransaction(
+            pendingRequest(product.id, 1L, 0L)
+        )
+        val entry = repository.importQrisStatementBatch(
+            batch = statementBatch("hash-concurrent-001", total = 1),
+            entries = listOf(statementEntry("BRI-CONCURRENT-REF", 6_000L))
+        ).validEntries.single()
+
+        val results = coroutineScope {
+            listOf(firstPending.sale.id, secondPending.sale.id).map { saleId ->
+                async {
+                    repository.confirmQrisReconciliation(
+                        QrisReconciliation(
+                            id = 0L,
+                            saleId = saleId,
+                            statementEntryId = entry.id,
+                            verificationMethod = VerificationMethod.STATEMENT_IMPORT,
+                            reconciledAtEpochMillis = now
+                        )
+                    )
+                }
+            }.awaitAll()
+        }
+
+        assertEquals(1, results.count { it.success })
+        assertEquals(1, database.posDao().getQrisReconciliationHistory().size)
+        val saleStatuses = listOf(firstPending.sale.id, secondPending.sale.id).map { saleId ->
+            repository.getTransactionReceipt(saleId)?.sale?.paymentStatus
+        }
+        assertEquals(1, saleStatuses.count { it == PaymentStatus.PAID })
+        assertEquals(1, saleStatuses.count { it == PaymentStatus.PENDING_VERIFICATION })
+    }
+
+    @Test
+    fun failedConditionalPaymentUpdateRollsBackReconciliationHistory() = runBlocking {
+        val product = insertProduct("QRIS Rollback", "QRIS-ROLLBACK-01", 7_000L, 2L)
+        val pending = repository.createPendingQrisTransaction(
+            pendingRequest(product.id, 1L, 0L)
+        )
+        val entry = repository.importQrisStatementBatch(
+            batch = statementBatch("hash-rollback-001", total = 1),
+            entries = listOf(statementEntry("BRI-ROLLBACK-REF", 7_000L))
+        ).validEntries.single()
+
+        database.openHelper.writableDatabase.execSQL(
+            """
+            CREATE TRIGGER force_qris_transition_conflict
+            AFTER INSERT ON qris_reconciliations
+            BEGIN
+                UPDATE sales_transactions
+                SET paymentStatus = 'PAID'
+                WHERE id = NEW.posTransactionId;
+            END
+            """.trimIndent()
+        )
+
+        val result = repository.confirmQrisReconciliation(
+            QrisReconciliation(
+                id = 0L,
+                saleId = pending.sale.id,
+                statementEntryId = entry.id,
+                verificationMethod = VerificationMethod.STATEMENT_IMPORT,
+                reconciledAtEpochMillis = now
+            )
+        )
+
+        assertFalse(result.success)
+        assertEquals(
+            PaymentStatus.PENDING_VERIFICATION,
+            repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
+        )
+        assertTrue(database.posDao().getQrisReconciliationHistory().isEmpty())
+        assertEquals(
+            ReconciliationStatus.UNMATCHED,
+            repository.observeImportedQrisStatementEntries().first().single().matchingStatus
+        )
+    }
+
+    @Test
+    fun viewModelRequiresAttestationSelectionAndFinalConfirmation() = runBlocking {
+        val product = insertProduct("QRIS ViewModel Guard", "QRIS-VM-01", 9_000L, 3L)
+        val pending = repository.createPendingQrisTransaction(
+            pendingRequest(product.id, 1L, 0L)
+        )
+        val viewModel = QrisReconciliationViewModel(repository, nowProvider = { now })
+        val manualEntry = statementEntry("BRI-VM-MANUAL-REF", 9_000L).copy(provider = "BRI")
+
+        viewModel.createManualStatementTransaction(manualEntry, cashierAttested = false)
+        assertTrue(viewModel.uiState.value.errorMessage != null)
+        assertTrue(repository.observeImportedQrisStatementEntries().first().isEmpty())
+        assertEquals(
+            PaymentStatus.PENDING_VERIFICATION,
+            repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
+        )
+
+        viewModel.createManualStatementTransaction(manualEntry, cashierAttested = true)
+        val savedState = viewModel.uiState.first { state ->
+            state.statementEntries.any { it.providerTransactionId == manualEntry.providerTransactionId } &&
+                !state.isBusy
+        }
+        assertNull(savedState.selectedCandidate)
+        assertEquals(
+            PaymentStatus.PENDING_VERIFICATION,
+            repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
+        )
+
+        viewModel.confirmReconciliation()
+        assertTrue(viewModel.uiState.value.errorMessage != null)
+        assertEquals(
+            PaymentStatus.PENDING_VERIFICATION,
+            repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
+        )
+
+        val savedEntry = savedState.statementEntries.single()
+        viewModel.searchMatchingPosTransactions(savedEntry)
+        val candidateState = viewModel.uiState.first { state ->
+            state.matchingCandidates.isNotEmpty() && !state.isBusy
+        }
+        viewModel.selectCandidate(candidateState.matchingCandidates.single())
+        assertNotNull(viewModel.uiState.value.selectedCandidate)
+        assertEquals(
+            PaymentStatus.PENDING_VERIFICATION,
+            repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
+        )
+
+        viewModel.confirmReconciliation()
+        val completed = viewModel.uiState.first { state ->
+            state.lastReconciliationResult != null && !state.isBusy
+        }
+        assertTrue(completed.lastReconciliationResult?.success == true)
+        assertEquals(
+            PaymentStatus.PAID,
+            repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
+        )
+    }
+
+    @Test
+    fun viewModelStagesCsvAndOnlyExplicitConfirmationChangesPaymentStatus() = runBlocking {
+        val product = insertProduct("QRIS CSV ViewModel", "QRIS-VM-CSV-01", 11_000L, 3L)
+        val pending = repository.createPendingQrisTransaction(
+            pendingRequest(product.id, 1L, 0L)
+        )
+        val viewModel = QrisReconciliationViewModel(repository, nowProvider = { now })
+        viewModel.importStatementFile(
+            fileName = "qris-viewmodel.csv",
+            provider = "BRI",
+            fileContent = "immutable-test-csv-content",
+            parsedEntries = listOf(statementEntry("BRI-VM-CSV-REF", 11_000L))
+        )
+
+        viewModel.uiState.first { it.importProgress.stage == QrisStatementImportStage.FILE_READY && !it.isBusy }
+        viewModel.validateStatement()
+        viewModel.uiState.first { it.importProgress.stage == QrisStatementImportStage.VALIDATED && !it.isBusy }
+        viewModel.saveStatementBatch()
+        val saved = viewModel.uiState.first {
+            it.importProgress.stage == QrisStatementImportStage.COMPLETED &&
+                it.draftStatementBatch == null &&
+                !it.isBusy
+        }
+        assertEquals(
+            PaymentStatus.PENDING_VERIFICATION,
+            repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
+        )
+
+        viewModel.searchMatchingPosTransactions(saved.statementEntries.single())
+        val candidates = viewModel.uiState.first { it.matchingCandidates.isNotEmpty() && !it.isBusy }
+        assertEquals(
+            PaymentStatus.PENDING_VERIFICATION,
+            repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
+        )
+
+        viewModel.selectCandidate(candidates.matchingCandidates.single())
+        assertEquals(
+            PaymentStatus.PENDING_VERIFICATION,
+            repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
+        )
+
+        viewModel.confirmReconciliation()
+        val completed = viewModel.uiState.first { it.lastReconciliationResult != null && !it.isBusy }
+        assertTrue(completed.lastReconciliationResult?.success == true)
+        assertEquals(
+            PaymentStatus.PAID,
+            repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
+        )
     }
 
     private suspend fun insertProduct(
