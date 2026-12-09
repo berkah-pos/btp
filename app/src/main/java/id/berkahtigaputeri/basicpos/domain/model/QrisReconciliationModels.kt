@@ -8,6 +8,7 @@ enum class StatementSourceType {
 enum class ProviderTransactionStatus {
     SUCCESS,
     FAILED,
+    PENDING,
     REVERSED,
     UNKNOWN
 }
