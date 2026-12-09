@@ -447,11 +447,12 @@ class QrisStatementCsvParser(
             val merchantName = value(QrisStatementCsvColumn.MERCHANT_NAME)
                 ?.takeIf(String::isNotBlank)
             val rrn = value(QrisStatementCsvColumn.RRN)?.takeIf(String::isNotBlank)
-            val duplicateKey = (merchantId.orEmpty()) to reference!!
+            val acceptedReference = requireNotNull(reference)
+            val duplicateKey = (merchantId.orEmpty()) to acceptedReference
             if (!seenReferences.add(duplicateKey)) {
                 duplicateIssues += QrisStatementImportIssue(
                     rowNumber = rowNumber,
-                    providerTransactionReference = reference,
+                    providerTransactionReference = acceptedReference,
                     reason = "Provider transaction reference is duplicated within this statement batch and merchant."
                 )
                 return@forEach
@@ -465,7 +466,7 @@ class QrisStatementCsvParser(
                 merchantName = merchantName
             )
             val providerTransaction = QrisProviderTransaction(
-                providerTransactionReference = reference,
+                providerTransactionReference = acceptedReference,
                 status = status,
                 amountRupiah = acceptedAmount,
                 currency = acceptedCurrency,
@@ -475,7 +476,7 @@ class QrisStatementCsvParser(
             val entry = QrisStatementEntry(
                 batchId = 0L,
                 provider = provider,
-                providerTransactionReference = reference,
+                providerTransactionReference = acceptedReference,
                 rrn = rrn,
                 merchantId = merchantId,
                 amountRupiah = acceptedAmount,
