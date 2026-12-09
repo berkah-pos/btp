@@ -30,6 +30,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
@@ -100,6 +101,18 @@ fun QrisReconciliationScreen(
     var manualValidationError by remember { mutableStateOf<String?>(null) }
 
     var showConfirmationDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.operationSuccess) {
+        if (state.operationSuccess == "Catatan mutasi manual berhasil disimpan.") {
+            transactionReference = ""
+            retrievalReferenceNumber = ""
+            amountText = ""
+            transactionDateText = ""
+            merchantId = ""
+            cashierAttested = false
+            manualValidationError = null
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -544,13 +557,6 @@ fun QrisReconciliationScreen(
                                 ),
                                 cashierAttested = cashierAttested
                             )
-                            transactionReference = ""
-                            retrievalReferenceNumber = ""
-                            amountText = ""
-                            transactionDateText = ""
-                            merchantId = ""
-                            cashierAttested = false
-                            manualValidationError = null
                         }
                     },
                     enabled = !state.isBusy,
