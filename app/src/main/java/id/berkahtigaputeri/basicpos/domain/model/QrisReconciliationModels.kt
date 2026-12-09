@@ -84,10 +84,16 @@ data class QrisManualStatementEntryRequest(
     val enteredByLabel: String? = null
 )
 
+/** Stable verification method stored for an audit record created from a manual statement. */
+object QrisVerificationMethods {
+    const val MANUAL_STATEMENT_ENTRY = "MANUAL_STATEMENT_ENTRY"
+}
+
 /** Result of attempting to reconcile a selected POS sale and statement entry. */
 data class QrisReconciliationResult(
     val success: Boolean,
     val reconciliationId: Long? = null,
     val violations: List<QrisReconciliationViolation> = emptyList(),
+    val warnings: List<QrisReconciliationWarning> = emptyList(),
     val message: String
 )
