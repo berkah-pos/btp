@@ -349,8 +349,8 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                     )
                 """.trimIndent())
                 database.execSQL(
-                    "CREATE INDEX IF NOT EXISTS index_qris_statement_entries_batchId " +
-                        "ON qris_statement_entries(batchId)"
+                    "CREATE INDEX IF NOT EXISTS index_qris_statement_entries_batchId_provider " +
+                        "ON qris_statement_entries(batchId, provider)"
                 )
                 database.execSQL(
                     "CREATE UNIQUE INDEX IF NOT EXISTS " +
