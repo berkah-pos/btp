@@ -14,6 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,7 +32,7 @@ import org.junit.runner.RunWith
 class BerkahPosDatabaseMigrationTest {
 
     @Test
-    fun migratesVersionSevenQrisRecordsAndBackfillsNewAuditFields() {
+    fun migratesVersionSevenQrisRecordsAndBackfillsNewAuditFields() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val databaseName = "room-v7-qris-to-v8.db"
         context.deleteDatabase(databaseName)
