@@ -93,6 +93,44 @@ class PosRepositoryQrisReconciliationTest {
     }
 
     @Test
+    fun suppliedPendingReferenceCanIdentifyExactCandidateWithoutConfirmingPayment() = runBlocking {
+        val product = insertProduct("QRIS Exact Reference", "QRIS-EXACT-01")
+        val providerReference = "BRI-REF-EXACT-01"
+        val sale = repository.createPendingQrisTransaction(
+            pendingRequest(product.id, paymentReference = providerReference)
+        )
+        assertEquals(providerReference, sale.sale.paymentReference)
+        assertEquals(
+            PaymentStatus.PENDING_VERIFICATION,
+            repository.getTransactionReceipt(sale.sale.id)?.sale?.paymentStatus
+        )
+
+        val imported = repository.importQrisStatementBatch(
+            QrisStatementImportResult(
+                batch = csvBatch(hash = "d".repeat(64), total = 1),
+                validEntries = listOf(
+                    statementEntry(
+                        reference = providerReference,
+                        amountRupiah = sale.sale.totalRupiah,
+                        timestamp = sale.sale.createdAtEpochMillis
+                    )
+                )
+            )
+        )
+        val candidates = repository.findQrisMatchingCandidates(
+            statementEntryId = imported.validEntries.single().id,
+            maxTimeDifferenceMillis = 60_000L
+        )
+        assertEquals(QrisCandidateMatchType.EXACT_REFERENCE, candidates.matchType)
+        assertEquals(sale.sale.id, candidates.uniquelyIdentifiedCandidate?.id)
+        assertTrue(candidates.requiresExplicitConfirmation)
+        assertEquals(
+            PaymentStatus.PENDING_VERIFICATION,
+            repository.getTransactionReceipt(sale.sale.id)?.sale?.paymentStatus
+        )
+    }
+
+    @Test
     fun statementImportRetainsInvalidAndDuplicateRowsAndNeverPaysSale() = runBlocking {
         val product = insertProduct("Imported QRIS", "QRIS-IMPORT-01")
         val sale = repository.createPendingQrisTransaction(pendingRequest(product.id))
@@ -295,10 +333,14 @@ class PosRepositoryQrisReconciliationTest {
         return repository.observeProducts().first().single { it.sku == sku }
     }
 
-    private fun pendingRequest(productId: Long) = CheckoutRequest(
+    private fun pendingRequest(
+        productId: Long,
+        paymentReference: String? = null
+    ) = CheckoutRequest(
         lines = listOf(CheckoutLine(productId = productId, quantity = 1L)),
         paidRupiah = 0L,
         paymentMethod = PaymentMethod.QRIS_STATIC,
+        paymentReference = paymentReference,
         paymentConfirmedByCashier = false,
         paymentStatus = PaymentStatus.PENDING_VERIFICATION
     )
