@@ -278,7 +278,7 @@ class BerkahPosDatabaseMigrationTest {
                 "SELECT lineTotalRupiah FROM transaction_items WHERE id = 40"
             ))
             assertTrue(
-                "Legacy stock value must remain unknown after v3→v6.",
+                "Legacy stock value must remain unknown after v3→v7.",
                 migrated.query("SELECT inventoryValueRupiah FROM products WHERE id = 20").use {
                     it.moveToFirst() && it.isNull(0)
                 }
@@ -297,6 +297,25 @@ class BerkahPosDatabaseMigrationTest {
                     assertTrue(it.moveToFirst())
                     it.getString(0)
                 }
+            )
+            val paymentStatusColumn = migrated.query("PRAGMA table_info(sales_transactions)").use { cursor ->
+                var columnNotNull = false
+                var defaultValue: String? = null
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(cursor.getColumnIndexOrThrow("name")) == "paymentStatus") {
+                        columnNotNull = cursor.getInt(cursor.getColumnIndexOrThrow("notnull")) == 1
+                        defaultValue = cursor.getString(cursor.getColumnIndexOrThrow("dflt_value"))
+                    }
+                }
+                columnNotNull to defaultValue
+            }
+            assertTrue("paymentStatus must be NOT NULL.", paymentStatusColumn.first)
+            assertEquals("'PAID'", paymentStatusColumn.second)
+            assertTrue(
+                setOf(
+                    "index_sales_transactions_transactionNumber",
+                    "index_sales_transactions_createdAtEpochMillis"
+                ).all { it in indexNames(migrated, "sales_transactions") }
             )
             assertEquals(
                 "CASH",
