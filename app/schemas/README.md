@@ -14,7 +14,9 @@ Room schema JSON hasil ekspor KSP disimpan per versi database. Jangan menghapus 
 
 The previously missing v5 export has now been restored without hand-authoring an identity hash. Both v5 and v6 schemas were extracted from provenance-checked CI artifacts, verified against SHA-256 and Room contracts, and committed to the Phase 5 branch.
 
-Room runtime is now version **7**. Migration 5→6 adds nullable `transaction_items.costingUnitBasisSnapshot`, makes operating-expense description nullable, and adds nullable creation/update audit timestamps. Migration 6→7 adds `sales_transactions.paymentStatus` with the historical `PAID` default, plus the QRIS statement-batch, statement-entry, and reconciliation tables with their indexes and foreign keys. Existing expense rows retain their IDs, category, description, amount, expense date and void state; their new audit timestamps remain NULL because historical creation/update times were never stored. Known legacy category labels are normalized to the stable storage keys; unknown category strings remain untouched.
+Room runtime is now version **8**. Migration 5→6 adds nullable `transaction_items.costingUnitBasisSnapshot`, makes operating-expense description nullable, and adds nullable creation/update audit timestamps. Migration 6→7 adds `sales_transactions.paymentStatus` with the historical `PAID` default, plus the QRIS statement-batch, statement-entry, and reconciliation tables with their indexes and foreign keys. Migration 7→8 adds statement date-range and validation/import metadata to QRIS batches, plus currency and validation metadata to statement entries; existing batch and entry records are preserved and receive safe defaults/backfilled date ranges. Existing expense rows retain their IDs, category, description, amount, expense date and void state; their new audit timestamps remain NULL because historical creation/update times were never stored. Known legacy category labels are normalized to the stable storage keys; unknown category strings remain untouched.
+
+- Version 8: `id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase/8.json` is required for the current Room runtime. It must be copied from the authentic KSP output of the matching branch's Android CI artifact; it is not yet present in this branch and must not be hand-authored.
 
 ## Migration 1 → 2
 
@@ -48,11 +50,11 @@ Migration ini adalah baseline historis pada main yang menambahkan metadata pemba
 ## Migration verification
 
 Instrumentation tests exercise:
-- Original v1 and historical intermediate-v1 database layouts through current Room v7.
-- A v3 SQLite fixture through migrations 3→4→5→6→7, preserving legacy null HPP and unit-basis values.
-- An exact v5 layout reconstructed from a Room-generated v7 database, opened through migrations 5→6→7. This verifies retention of inventory carrying value, exact historical line HPP, expense category/description/amount/date/void state and NULL legacy audit times.
+- Original v1 and historical intermediate-v1 database layouts through current Room v8.
+- A v3 SQLite fixture through migrations 3→4→5→6→7→8, preserving legacy null HPP and unit-basis values.
+- An exact v5 layout reconstructed from a Room-generated current-version database, opened through migrations 5→6→7→8. This verifies retention of inventory carrying value, exact historical line HPP, expense category/description/amount/date/void state and NULL legacy audit times.
 
-The original `main` baseline did not include a standalone v5 KSP JSON export. Phase 5 restored that authentic export from the exact pinned `main` source commit. Version 7 was exported by KSP in Android CI run #709, and the migration instrumentation suite passed in Room instrumentation run #534. The v7 schema retains its KSP-generated identity hash; no schema JSON or identity hash was manually fabricated.
+The original `main` baseline did not include a standalone v5 KSP JSON export. Phase 5 restored that authentic export from the exact pinned `main` source commit. Version 7 was exported by KSP in Android CI run #709, and the earlier migration instrumentation suite passed in Room instrumentation run #534. The current version-8 KSP export must be taken from the matching current branch CI artifact before this schema baseline is review-complete. No schema JSON or identity hash may be fabricated.
 
 ## Previous baseline evidence
 
