@@ -56,6 +56,10 @@ Instrumentation tests exercise:
 
 The original `main` baseline did not include a standalone v5 KSP JSON export. Phase 5 restored that authentic export from the exact pinned `main` source commit. Version 7 was exported by KSP in Android CI run #709, and the earlier migration instrumentation suite passed in Room instrumentation run #534. The current version-8 KSP export must be taken from the matching current branch CI artifact before this schema baseline is review-complete. No schema JSON or identity hash may be fabricated.
 
+## Backup payload
+
+Backup format version **8** adds `paymentStatus` and preserves QRIS statement batches, statement entries, and reconciliation history. Restore continues accepting backup versions 2–7; legacy transactions without `paymentStatus` are interpreted as paid, matching their historical behavior, and legacy backups without QRIS arrays restore with empty QRIS ledgers. Version-8 exports retain parsed statement records and content hashes, not the original CSV bytes.
+
 ## Previous baseline evidence
 
 The historical [POS and Room Instrumentation run #75](https://github.com/berkah-pos/btp/actions/runs/46083906878) passed the then-current v1→v4 baseline. It is not evidence for the new 5→6 migration. The branch's own Phase 2 CI run is the acceptance gate for these changes.
