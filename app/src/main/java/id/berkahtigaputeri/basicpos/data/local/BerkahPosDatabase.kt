@@ -280,7 +280,6 @@ abstract class BerkahPosDatabase : RoomDatabase() {
             }
         }
 
-
         /**
          * Adds payment verification metadata and the offline QRIS statement/reconciliation
          * ledger. The column check also tolerates v6 installs that already received the
