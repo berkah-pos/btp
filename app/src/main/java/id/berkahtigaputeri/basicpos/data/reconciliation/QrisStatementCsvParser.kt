@@ -413,9 +413,12 @@ class QrisStatementCsvParser(
                 adapter.normalizeReversalFlag(rawReversalFlag)
             }
 
+            val referenceMarker = normalizeQrisCsvToken(reference.orEmpty())
             val invalidReason = when {
                 reference == null ->
                     "Provider transaction reference is required."
+                referenceMarker in NON_TRANSACTION_REFERENCE_MARKERS ->
+                    "Settlement totals and summary rows are not transaction-level records."
                 rawRowType != null && !adapter.isTransactionLevelRow(rawRowType) ->
                     "Row is not a transaction-level QRIS record."
                 reversalFlag == null ->
@@ -671,3 +674,17 @@ private fun normalizeQrisCsvToken(value: String): String =
     value.trim()
         .uppercase(Locale.ROOT)
         .filter(Char::isLetterOrDigit)
+
+private val NON_TRANSACTION_REFERENCE_MARKERS = setOf(
+    "TOTAL",
+    "GRANDTOTAL",
+    "SUBTOTAL",
+    "SETTLEMENT",
+    "SETTLEMENTTOTAL",
+    "SUMMARY",
+    "OPENINGBALANCE",
+    "CLOSINGBALANCE",
+    "SALDOAWAL",
+    "SALDOAKHIR",
+    "TOTALTRANSAKSI"
+)
