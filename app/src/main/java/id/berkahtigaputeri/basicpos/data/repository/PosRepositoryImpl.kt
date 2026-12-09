@@ -39,6 +39,7 @@ import id.berkahtigaputeri.basicpos.domain.model.ReconciliationStatus
 import id.berkahtigaputeri.basicpos.domain.model.StatementSourceType
 import id.berkahtigaputeri.basicpos.domain.model.VerificationMethod
 import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliation
+import id.berkahtigaputeri.basicpos.domain.model.QrisCandidateMatchType
 import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationCandidate
 import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationResult
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementBatch
@@ -755,11 +756,11 @@ class PosRepositoryImpl(
         require(provider.isNotEmpty() && provider.length <= 100) {
             "Provider mutasi QRIS wajib diisi dan maksimal 100 karakter."
         }
-        val fileName = batch.fileName.trim()
+        val fileName = batch.fileName?.trim().orEmpty()
         require(fileName.isNotEmpty() && fileName.length <= 255) {
             "Nama file mutasi wajib diisi dan maksimal 255 karakter."
         }
-        val contentHash = batch.contentHash.trim().lowercase(Locale.ROOT)
+        val contentHash = batch.contentHash?.trim()?.lowercase(Locale.ROOT).orEmpty()
         require(contentHash.isNotEmpty()) { "Hash isi mutasi wajib diisi." }
         require(batch.totalEntries > 0 && batch.totalEntries >= entries.size) {
             "Jumlah baris laporan tidak konsisten dengan data transaksi yang diterima."
@@ -1064,6 +1065,8 @@ class PosRepositoryImpl(
                     transactionNumber = sale.transactionNumber,
                     saleAmountRupiah = sale.totalRupiah,
                     saleDate = formatter.format(Date(sale.createdAtEpochMillis)),
+                    saleAtEpochMillis = sale.createdAtEpochMillis,
+                    matchType = QrisCandidateMatchType.EXACT_AMOUNT_AND_TIME_WINDOW,
                     matchWarnings = buildList {
                         if (providerStatusFromStorage(entry.providerTransactionStatus) != ProviderTransactionStatus.SUCCESS) {
                             add("Status provider bukan SUCCESS; transaksi tidak dapat dikonfirmasi.")
@@ -1229,7 +1232,9 @@ class PosRepositoryImpl(
         } catch (error: Exception) {
             QrisReconciliationResult(
                 success = false,
-                error = error.message ?: "Rekonsiliasi QRIS gagal."
+                error = error.message ?: "Rekonsiliasi QRIS gagal.",
+                validationViolations = listOf(error.message ?: "Rekonsiliasi QRIS gagal."),
+                explanatoryMessage = error.message ?: "Rekonsiliasi QRIS gagal."
             )
         }
     }
