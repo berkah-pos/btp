@@ -96,6 +96,29 @@ class SettingsViewModel(
         }
     }
 
+    fun saveStaticQrisMerchantId(merchantId: String) {
+        if (mutableSaving.value || mutableBackupBusy.value) return
+        viewModelScope.launch {
+            mutableSaving.value = true
+            try {
+                backupService.runExclusiveSettingsOperation {
+                    preferencesRepository.setStaticQrisMerchantId(merchantId)
+                }
+                mutableMessage.value = if (merchantId.isBlank()) {
+                    "ID merchant QRIS dihapus dari konfigurasi lokal."
+                } else {
+                    "ID merchant QRIS disimpan secara lokal."
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableMessage.value = error.message ?: "ID merchant QRIS tidak dapat disimpan."
+            } finally {
+                mutableSaving.value = false
+            }
+        }
+    }
+
     fun setStaticQrisEnabled(enabled: Boolean) {
         if (mutableSaving.value || mutableBackupBusy.value) return
         viewModelScope.launch {
