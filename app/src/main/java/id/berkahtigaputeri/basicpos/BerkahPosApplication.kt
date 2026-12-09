@@ -12,6 +12,7 @@ import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
 import id.berkahtigaputeri.basicpos.data.repository.ProfitIntelligenceRepositoryImpl
 import id.berkahtigaputeri.basicpos.domain.profit.usecase.ProfitIntelligenceUseCases
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
+import kotlinx.coroutines.flow.first
 
 open class BerkahPosApplication : Application() {
     protected open val databaseName: String = "berkah-pos.db"
@@ -70,7 +71,12 @@ open class BerkahPosApplication : Application() {
 
         container = AppContainer(
             production = PosRuntime(
-                posRepository = PosRepositoryImpl(database),
+                posRepository = PosRepositoryImpl(
+                    database = database,
+                    configuredQrisMerchantIdProvider = {
+                        productionPreferences.staticQrisConfiguration.first().merchantId
+                    }
+                ),
                 profitIntelligence = ProfitIntelligenceUseCases(
                     ProfitIntelligenceRepositoryImpl(database)
                 ),
@@ -82,7 +88,12 @@ open class BerkahPosApplication : Application() {
                 )
             ),
             demo = PosRuntime(
-                posRepository = PosRepositoryImpl(demoDatabase),
+                posRepository = PosRepositoryImpl(
+                    database = demoDatabase,
+                    configuredQrisMerchantIdProvider = {
+                        demoPreferences.staticQrisConfiguration.first().merchantId
+                    }
+                ),
                 profitIntelligence = ProfitIntelligenceUseCases(
                     ProfitIntelligenceRepositoryImpl(demoDatabase)
                 ),
