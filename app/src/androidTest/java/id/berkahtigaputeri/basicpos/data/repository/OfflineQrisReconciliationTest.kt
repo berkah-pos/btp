@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
+import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutLine
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
 import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
@@ -22,10 +23,12 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class OfflineQrisReconciliationTest {
@@ -318,6 +321,21 @@ class OfflineQrisReconciliationTest {
         )
         assertTrue(allowed.error.orEmpty(), allowed.success)
         assertEquals(PaymentStatus.PAID, allowed.reconciledTransaction?.paymentStatus)
+    }
+
+    @Test
+    fun merchantIdentifierIsPersistedLocallyAndCanBeCleared() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val preferences = UserPreferencesRepository(
+            context = context,
+            dataStoreName = "qris-merchant-id-test-${UUID.randomUUID()}"
+        )
+
+        preferences.setStaticQrisMerchantId("  ID-MERCHANT-TEST  ")
+        assertEquals("ID-MERCHANT-TEST", preferences.staticQrisConfiguration.first().merchantId)
+
+        preferences.setStaticQrisMerchantId("  ")
+        assertNull(preferences.staticQrisConfiguration.first().merchantId)
     }
 
     @Test
