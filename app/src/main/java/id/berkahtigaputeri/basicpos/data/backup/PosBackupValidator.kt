@@ -173,11 +173,13 @@ internal object PosBackupValidator {
                 sale.paymentReference == entry.providerTransactionReference &&
                 entry.providerTransactionStatus == "SUCCESS" &&
                 entry.validationStatus == "VALID" && batch.importStatus == "IMPORTED" &&
-                reconciliation.verificationMethod == if (batch.sourceType == "MANUAL") {
-                    "MANUAL_STATEMENT_ENTRY"
-                } else {
-                    "STATEMENT_IMPORT"
-                } && reconciliation.reconciledAtEpochMillis >= sale.createdAtEpochMillis
+                reconciliation.verificationMethod == (
+                    if (batch.sourceType == "MANUAL") {
+                        "MANUAL_STATEMENT_ENTRY"
+                    } else {
+                        "STATEMENT_IMPORT"
+                    }
+                ) && reconciliation.reconciledAtEpochMillis > 0L
         }) { "Relasi rekonsiliasi QRIS pada cadangan tidak konsisten." }
         require(qrisReconciliations.map { it.posTransactionId }.toSet().size ==
             qrisReconciliations.size &&
