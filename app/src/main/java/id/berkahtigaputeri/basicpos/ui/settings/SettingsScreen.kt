@@ -82,10 +82,11 @@ fun SettingsScreen(
         if (uri != null) viewModel.restoreBackup(uri)
     }
     var qrisMerchantName by remember { mutableStateOf("") }
+    var qrisMerchantId by remember { mutableStateOf("") }
     val qrisImageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) viewModel.saveStaticQris(uri, qrisMerchantName)
+        if (uri != null) viewModel.saveStaticQris(uri, qrisMerchantName, qrisMerchantId)
     }
 
     var storeName by remember { mutableStateOf("") }
@@ -104,6 +105,10 @@ fun SettingsScreen(
 
     LaunchedEffect(staticQris.merchantName) {
         qrisMerchantName = staticQris.merchantName
+    }
+
+    LaunchedEffect(staticQris.merchantId) {
+        qrisMerchantId = staticQris.merchantId.orEmpty()
     }
 
     LaunchedEffect(profile) {
@@ -234,6 +239,19 @@ fun SettingsScreen(
                             singleLine = true,
                             enabled = !saving && !backupBusy,
                             label = { Text("Nama merchant sesuai registrasi BRI") }
+                        )
+                        OutlinedTextField(
+                            value = qrisMerchantId,
+                            onValueChange = { qrisMerchantId = it.take(64) },
+                            modifier = Modifier.fillMaxWidth().testTag("settings.qris.merchantId"),
+                            singleLine = true,
+                            enabled = !saving && !backupBusy,
+                            label = { Text("MID (opsional)") },
+                            supportingText = {
+                                Text(
+                                    "Digunakan hanya untuk membandingkan identitas merchant pada statement provider saat rekonsiliasi, jika statement menyertakan MID."
+                                )
+                            }
                         )
                         OutlinedButton(
                             onClick = { qrisImageLauncher.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
