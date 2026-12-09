@@ -425,7 +425,7 @@ interface PosDao {
     suspend fun getQrisStatementEntryById(statementEntryId: Long): QrisStatementEntryEntity?
 
     @Insert
-    internal suspend fun insertQrisReconciliationRecordUnchecked(
+    suspend fun insertQrisReconciliationRecordUnchecked(
         reconciliation: QrisReconciliationEntity
     ): Long
 
@@ -442,7 +442,7 @@ interface PosDao {
           AND paymentStatus = 'PENDING_VERIFICATION'
         """
     )
-    internal suspend fun updatePosQrisPaymentStatusToPaid(
+    suspend fun updatePosQrisPaymentStatusToPaid(
         transactionId: Long,
         paymentConfirmedAtEpochMillis: Long,
         paymentReference: String
