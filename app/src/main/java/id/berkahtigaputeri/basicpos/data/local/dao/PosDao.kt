@@ -233,8 +233,26 @@ interface PosDao {
     @Query("SELECT * FROM transaction_items ORDER BY id ASC")
     suspend fun getAllTransactionItemsForBackup(): List<TransactionItemEntity>
 
+    @Query("SELECT * FROM qris_statement_batches ORDER BY id ASC")
+    suspend fun getAllQrisStatementBatchesForBackup(): List<QrisStatementBatchEntity>
+
+    @Query("SELECT * FROM qris_statement_entries ORDER BY id ASC")
+    suspend fun getAllQrisStatementEntriesForBackup(): List<QrisStatementEntryEntity>
+
+    @Query("SELECT * FROM qris_reconciliations ORDER BY id ASC")
+    suspend fun getAllQrisReconciliationsForBackup(): List<QrisReconciliationEntity>
+
     @Query("DELETE FROM transaction_items")
     suspend fun deleteAllTransactionItems()
+
+    @Query("DELETE FROM qris_reconciliations")
+    suspend fun deleteAllQrisReconciliations()
+
+    @Query("DELETE FROM qris_statement_entries")
+    suspend fun deleteAllQrisStatementEntries()
+
+    @Query("DELETE FROM qris_statement_batches")
+    suspend fun deleteAllQrisStatementBatches()
 
     @Query("DELETE FROM sales_transactions")
     suspend fun deleteAllTransactions()
@@ -259,6 +277,15 @@ interface PosDao {
 
     @Insert
     suspend fun insertTransactionItemsForBackup(rows: List<TransactionItemEntity>)
+
+    @Insert
+    suspend fun insertQrisStatementBatchesForBackup(rows: List<QrisStatementBatchEntity>)
+
+    @Insert
+    suspend fun insertQrisStatementEntriesForBackup(rows: List<QrisStatementEntryEntity>)
+
+    @Insert
+    suspend fun insertQrisReconciliationsForBackup(rows: List<QrisReconciliationEntity>)
 
     @Upsert
     suspend fun upsertStoreProfile(profile: StoreProfileEntity)
