@@ -314,6 +314,12 @@ interface PosDao {
     @Query("SELECT * FROM sales_transactions WHERE id = :transactionId LIMIT 1")
     suspend fun getTransactionById(transactionId: Long): SalesTransactionEntity?
 
+    @Query("SELECT * FROM qris_statement_batches WHERE id = :batchId LIMIT 1")
+    suspend fun getQrisStatementBatchById(batchId: Long): QrisStatementBatchEntity?
+
+    @Query("SELECT * FROM qris_statement_batches WHERE contentHash = :contentHash LIMIT 1")
+    suspend fun getQrisStatementBatchByContentHash(contentHash: String): QrisStatementBatchEntity?
+
     @Insert
     suspend fun insertQrisStatementBatch(batch: QrisStatementBatchEntity): Long
 
@@ -328,6 +334,22 @@ interface PosDao {
         """
     )
     suspend fun getQrisStatementEntriesByBatch(batchId: Long): List<QrisStatementEntryEntity>
+
+    @Query(
+        """
+        SELECT * FROM qris_statement_entries
+        ORDER BY providerTransactionDateEpochMillis DESC, id DESC
+        """
+    )
+    fun observeAllQrisStatementEntries(): Flow<List<QrisStatementEntryEntity>>
+
+    @Query(
+        """
+        SELECT * FROM qris_reconciliations
+        ORDER BY reconciledAtEpochMillis DESC, id DESC
+        """
+    )
+    fun observeQrisReconciliationHistory(): Flow<List<QrisReconciliationEntity>>
 
     @Query(
         """
@@ -413,7 +435,8 @@ interface PosDao {
         SET paymentStatus = 'PAID',
             paidRupiah = totalRupiah,
             changeRupiah = 0,
-            paymentConfirmedAtEpochMillis = :paymentConfirmedAtEpochMillis
+            paymentConfirmedAtEpochMillis = :paymentConfirmedAtEpochMillis,
+            paymentReference = :paymentReference
         WHERE id = :transactionId
           AND paymentMethod = 'QRIS_STATIC'
           AND paymentStatus = 'PENDING_VERIFICATION'
@@ -421,7 +444,8 @@ interface PosDao {
     )
     suspend fun updatePosQrisPaymentStatusToPaid(
         transactionId: Long,
-        paymentConfirmedAtEpochMillis: Long
+        paymentConfirmedAtEpochMillis: Long,
+        paymentReference: String
     ): Int
 
     /**
@@ -431,7 +455,8 @@ interface PosDao {
      */
     @Transaction
     suspend fun insertQrisReconciliationRecord(
-        reconciliation: QrisReconciliationEntity
+        reconciliation: QrisReconciliationEntity,
+        paymentReference: String
     ): Long {
         val transaction = getTransactionById(reconciliation.posTransactionId)
             ?: throw IllegalArgumentException("POS transaction does not exist.")
@@ -451,7 +476,8 @@ interface PosDao {
         val reconciliationId = insertQrisReconciliationRecordUnchecked(reconciliation)
         val updatedRows = updatePosQrisPaymentStatusToPaid(
             transactionId = transaction.id,
-            paymentConfirmedAtEpochMillis = reconciliation.reconciledAtEpochMillis
+            paymentConfirmedAtEpochMillis = reconciliation.reconciledAtEpochMillis,
+            paymentReference = paymentReference
         )
         check(updatedRows == 1) {
             "QRIS payment could not transition from PENDING_VERIFICATION to PAID."
