@@ -115,8 +115,8 @@ data class QrisReconciliationCandidate(
     val saleDate: String,
     val matchWarnings: List<String> = emptyList(),
     val saleAtEpochMillis: Long? = null,
-    /** Existing rule-layer match type, e.g. AMOUNT_AND_TIME_SUGGESTION. */
-    val matchType: String? = null
+    /** Uses the existing pure-domain match type declared in QrisReconciliationRules.kt. */
+    val matchType: QrisCandidateMatchType = QrisCandidateMatchType.AMOUNT_AND_TIME_SUGGESTION
 ) {
     val posTransactionId: Long
         get() = saleId
