@@ -39,7 +39,6 @@ import id.berkahtigaputeri.basicpos.domain.model.ReconciliationStatus
 import id.berkahtigaputeri.basicpos.domain.model.StatementSourceType
 import id.berkahtigaputeri.basicpos.domain.model.VerificationMethod
 import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliation
-import id.berkahtigaputeri.basicpos.domain.model.QrisCandidateMatchType
 import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationCandidate
 import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationResult
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementBatch
@@ -903,6 +902,21 @@ class PosRepositoryImpl(
             validEntries = savedEntries,
             invalidEntries = invalidRows,
             duplicateEntries = duplicateRows,
+            batch = batch.copy(
+                id = batchId,
+                provider = provider,
+                fileName = fileName,
+                contentHash = contentHash,
+                validEntries = validRows.size,
+                invalidEntries = totalInvalidEntries,
+                statementStartAtEpochMillis = statementStartAt,
+                statementEndAtEpochMillis = statementEndAt,
+                validationStatus = batchValidationStatus,
+                importStatus = QrisStatementImportStatus.IMPORTED
+            ),
+            duplicateReasons = duplicateRows.map {
+                "Referensi provider atau RRN sudah pernah digunakan."
+            },
             warnings = buildList {
                 if (parserRejectedRows > 0) {
                     add("$parserRejectedRows baris ditolak oleh parser sebelum penyimpanan.")
@@ -1066,7 +1080,7 @@ class PosRepositoryImpl(
                     saleAmountRupiah = sale.totalRupiah,
                     saleDate = formatter.format(Date(sale.createdAtEpochMillis)),
                     saleAtEpochMillis = sale.createdAtEpochMillis,
-                    matchType = QrisCandidateMatchType.EXACT_AMOUNT_AND_TIME_WINDOW,
+                    matchType = "AMOUNT_AND_TIME_SUGGESTION",
                     matchWarnings = buildList {
                         if (providerStatusFromStorage(entry.providerTransactionStatus) != ProviderTransactionStatus.SUCCESS) {
                             add("Status provider bukan SUCCESS; transaksi tidak dapat dikonfirmasi.")
