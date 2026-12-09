@@ -11,6 +11,9 @@ import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementBatchEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementEntryEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisReconciliationEntity
 import id.berkahtigaputeri.basicpos.domain.profit.model.PRODUCT_STOCK_UNIT_BASIS
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -207,6 +210,168 @@ class PosBackupValidatorTest {
                 listOf(product),
                 listOf(unconfirmedTransaction),
                 listOf(item)
+            )
+        }
+    }
+
+    @Test
+    fun acceptsPendingQrisSaleWithoutTreatingItAsPaid() {
+        val pendingQrisTransaction = transaction.copy(
+            paidRupiah = 0L,
+            changeRupiah = 0L,
+            paymentMethod = "QRIS_STATIC",
+            paymentReference = null,
+            paymentConfirmedAtEpochMillis = null,
+            paymentStatus = "PENDING_VERIFICATION"
+        )
+
+        PosBackupValidator.validate(
+            profile = profile,
+            categories = listOf(category),
+            products = listOf(product),
+            transactions = listOf(pendingQrisTransaction),
+            items = listOf(item)
+        )
+    }
+
+    @Test
+    fun rejectsPendingQrisStateOnCashOrWithPaymentMetadata() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PosBackupValidator.validate(
+                profile = profile,
+                categories = listOf(category),
+                products = listOf(product),
+                transactions = listOf(transaction.copy(paymentStatus = "PENDING_VERIFICATION")),
+                items = listOf(item)
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PosBackupValidator.validate(
+                profile = profile,
+                categories = listOf(category),
+                products = listOf(product),
+                transactions = listOf(
+                    transaction.copy(
+                        paidRupiah = 0L,
+                        changeRupiah = 0L,
+                        paymentMethod = "QRIS_STATIC",
+                        paymentReference = "SHOULD-NOT-EXIST",
+                        paymentConfirmedAtEpochMillis = null,
+                        paymentStatus = "PENDING_VERIFICATION"
+                    )
+                ),
+                items = listOf(item)
+            )
+        }
+    }
+
+    @Test
+    fun acceptsConsistentQrisStatementAndReconciliationBackupRecords() {
+        val paidQrisTransaction = transaction.copy(
+            paidRupiah = transaction.totalRupiah,
+            changeRupiah = 0L,
+            paymentMethod = "QRIS_STATIC",
+            paymentReference = "BRI-REF-001",
+            paymentConfirmedAtEpochMillis = 600L,
+            paymentStatus = "PAID"
+        )
+        val batch = QrisStatementBatchEntity(
+            id = 10L,
+            provider = "BRI",
+            sourceType = "CSV",
+            fileName = "statement.csv",
+            contentHash = "statement-hash-001",
+            importedAtEpochMillis = 500L,
+            totalEntries = 1,
+            validEntries = 1,
+            invalidEntries = 0,
+            statementStartAtEpochMillis = 400L,
+            statementEndAtEpochMillis = 400L,
+            validationStatus = "VALID",
+            importStatus = "IMPORTED"
+        )
+        val entry = QrisStatementEntryEntity(
+            id = 11L,
+            batchId = batch.id,
+            provider = "BRI",
+            providerTransactionReference = "BRI-REF-001",
+            rrn = "RRN-001",
+            amountRupiah = paidQrisTransaction.totalRupiah,
+            providerTransactionDateEpochMillis = 400L,
+            providerTransactionStatus = "SUCCESS",
+            currencyCode = "IDR",
+            validationStatus = "VALID"
+        )
+        val reconciliation = QrisReconciliationEntity(
+            id = 12L,
+            posTransactionId = paidQrisTransaction.id,
+            statementEntryId = entry.id,
+            verificationMethod = "STATEMENT_IMPORT",
+            reconciledAtEpochMillis = 600L
+        )
+
+        PosBackupValidator.validate(
+            profile = profile,
+            categories = listOf(category),
+            products = listOf(product),
+            transactions = listOf(paidQrisTransaction),
+            items = listOf(item),
+            qrisBatches = listOf(batch),
+            qrisEntries = listOf(entry),
+            qrisReconciliations = listOf(reconciliation)
+        )
+    }
+
+    @Test
+    fun rejectsQrisReconciliationWithMismatchedSaleOrStatementReference() {
+        val paidQrisTransaction = transaction.copy(
+            paidRupiah = transaction.totalRupiah,
+            changeRupiah = 0L,
+            paymentMethod = "QRIS_STATIC",
+            paymentReference = "OTHER-REF",
+            paymentConfirmedAtEpochMillis = 600L,
+            paymentStatus = "PAID"
+        )
+        val batch = QrisStatementBatchEntity(
+            id = 10L,
+            provider = "BRI",
+            sourceType = "CSV",
+            fileName = "statement.csv",
+            contentHash = "statement-hash-002",
+            importedAtEpochMillis = 500L,
+            totalEntries = 1,
+            validEntries = 1,
+            invalidEntries = 0,
+            validationStatus = "VALID",
+            importStatus = "IMPORTED"
+        )
+        val entry = QrisStatementEntryEntity(
+            id = 11L,
+            batchId = batch.id,
+            provider = "BRI",
+            providerTransactionReference = "BRI-REF-001",
+            amountRupiah = paidQrisTransaction.totalRupiah,
+            providerTransactionDateEpochMillis = 400L,
+            providerTransactionStatus = "SUCCESS"
+        )
+        val reconciliation = QrisReconciliationEntity(
+            id = 12L,
+            posTransactionId = paidQrisTransaction.id,
+            statementEntryId = entry.id,
+            verificationMethod = "STATEMENT_IMPORT",
+            reconciledAtEpochMillis = 600L
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            PosBackupValidator.validate(
+                profile = profile,
+                categories = listOf(category),
+                products = listOf(product),
+                transactions = listOf(paidQrisTransaction),
+                items = listOf(item),
+                qrisBatches = listOf(batch),
+                qrisEntries = listOf(entry),
+                qrisReconciliations = listOf(reconciliation)
             )
         }
     }
