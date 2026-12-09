@@ -260,7 +260,7 @@ class QrisStatementCsvParserTest {
             QrisStatementCsvParser.parse(ByteArray(0), TestAdapter)
         }
 
-        val missingColumns = "Transaction ID,Amount,Status\\nTX-1,10000,SUCCESS"
+        val missingColumns = "Transaction ID,Amount,Status\nTX-1,10000,SUCCESS"
         assertThrows(UnsupportedQrisStatementCsvFormatException::class.java) {
             QrisStatementCsvParser.parse(
                 missingColumns.toByteArray(StandardCharsets.UTF_8),
@@ -276,7 +276,7 @@ class QrisStatementCsvParserTest {
             "TX-REVERSED,RRN-REV,MID-01,10000,2026-12-09T03:15:00Z,REVERSED",
             "TX-UNKNOWN,RRN-UNK,MID-01,10000,2026-12-09T03:15:00Z,UNKNOWN",
             "TX-UNRECOGNIZED,RRN-BAD,MID-01,10000,2026-12-09T03:15:00Z,SETTLED"
-        ).joinToString("\\n")
+        ).joinToString("\n")
 
         val result = QrisStatementCsvParser.parse(
             csv.toByteArray(StandardCharsets.UTF_8),
