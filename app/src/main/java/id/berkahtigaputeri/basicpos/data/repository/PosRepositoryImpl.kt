@@ -1072,6 +1072,19 @@ class PosRepositoryImpl(
                 message = "QRIS statement batch does not exist."
             )
 
+        if (dao.isPosTransactionReconciled(posTransactionId)) {
+            return QrisReconciliationResult(
+                success = false,
+                message = "POS transaction has already been reconciled."
+            )
+        }
+        if (dao.isQrisStatementEntryReconciled(statementEntryId)) {
+            return QrisReconciliationResult(
+                success = false,
+                message = "QRIS statement entry has already been reconciled."
+            )
+        }
+
         if (sale.paymentMethod != PaymentMethod.QRIS_STATIC.storageValue ||
             sale.paymentStatus != PaymentStatus.PENDING_VERIFICATION.name
         ) {
@@ -1103,19 +1116,6 @@ class PosRepositoryImpl(
                 } else {
                     "MANUAL_STATEMENT_ENTRY can only be used for manually attested statement entries."
                 }
-            )
-        }
-
-        if (dao.isPosTransactionReconciled(posTransactionId)) {
-            return QrisReconciliationResult(
-                success = false,
-                message = "POS transaction has already been reconciled."
-            )
-        }
-        if (dao.isQrisStatementEntryReconciled(statementEntryId)) {
-            return QrisReconciliationResult(
-                success = false,
-                message = "QRIS statement entry has already been reconciled."
             )
         }
 
