@@ -748,7 +748,9 @@ class PosRepositoryImpl(
         val provider = batch.provider.trim().uppercase(Locale.ROOT)
         require(provider.isNotEmpty()) { "Provider mutasi QRIS wajib diisi." }
         val fileName = batch.fileName.trim()
-        require(fileName.isNotEmpty()) { "Nama file mutasi wajib diisi." }
+        require(fileName.isNotEmpty() && fileName.length <= 255) {
+            "Nama file mutasi wajib diisi dan maksimal 255 karakter."
+        }
         val contentHash = batch.contentHash.trim().lowercase(Locale.ROOT)
         require(contentHash.isNotEmpty()) { "Hash isi mutasi wajib diisi." }
         require(dao.getQrisStatementBatchByContentHash(contentHash) == null) {
@@ -767,6 +769,9 @@ class PosRepositoryImpl(
             val invalidReason = when {
                 reference.isEmpty() -> "Referensi transaksi provider wajib diisi."
                 reference.length > 100 -> "Referensi transaksi provider melebihi 100 karakter."
+                merchantId != null && merchantId.length > 100 -> "ID merchant melebihi 100 karakter."
+                input.retrievalReferenceNumber?.trim()?.length?.let { it > 100 } == true ->
+                    "RRN melebihi 100 karakter."
                 input.amountRupiah <= 0L -> "Nominal mutasi harus lebih besar dari nol."
                 input.transactionAtEpochMillis <= 0L -> "Tanggal transaksi provider tidak valid."
                 else -> null
@@ -851,6 +856,12 @@ class PosRepositoryImpl(
         val merchantId = entry.merchantId?.trim()?.takeIf(String::isNotEmpty)
         require(reference.isNotEmpty() && reference.length <= 100) {
             "Referensi transaksi provider wajib diisi dan maksimal 100 karakter."
+        }
+        require(merchantId == null || merchantId.length <= 100) {
+            "ID merchant maksimal 100 karakter."
+        }
+        require(entry.retrievalReferenceNumber?.trim()?.length?.let { it <= 100 } != false) {
+            "RRN maksimal 100 karakter."
         }
         require(entry.amountRupiah > 0L) { "Nominal mutasi harus lebih besar dari nol." }
         require(entry.transactionAtEpochMillis > 0L) { "Tanggal transaksi provider tidak valid." }
