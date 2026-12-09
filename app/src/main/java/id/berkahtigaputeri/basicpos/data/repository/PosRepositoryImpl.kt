@@ -1564,6 +1564,66 @@ class PosRepositoryImpl(
             )
         }
 
+    private fun toDomain(row: QrisStatementBatchEntity) = QrisStatementBatch(
+        id = row.id,
+        provider = row.provider,
+        sourceType = QrisStatementSourceType.entries.firstOrNull {
+            it.storageValue == row.sourceType
+        } ?: throw IllegalStateException("Unknown QRIS statement batch source: ${row.sourceType}"),
+        fileName = row.fileName,
+        contentHash = row.contentHash,
+        importedAtEpochMillis = row.importedAtEpochMillis,
+        importedByLabel = row.importedByLabel,
+        totalEntries = row.totalEntries,
+        validEntries = row.validEntries,
+        invalidEntries = row.invalidEntries
+    )
+
+    private fun toDomain(
+        row: QrisStatementEntryEntity,
+        reconciliationState: QrisStatementReconciliationState =
+            QrisStatementReconciliationState.UNMATCHED
+    ) = QrisStatementEntry(
+        id = row.id,
+        batchId = row.batchId,
+        provider = row.provider,
+        providerTransactionReference = row.providerTransactionReference,
+        rrn = row.rrn,
+        merchantId = row.merchantId,
+        amountRupiah = row.amountRupiah,
+        currency = row.currencyCode,
+        providerTransactionDateEpochMillis = row.providerTransactionDateEpochMillis,
+        providerTransactionStatus = QrisProviderTransactionStatus.entries.firstOrNull {
+            it.name == row.providerTransactionStatus
+        } ?: QrisProviderTransactionStatus.UNKNOWN,
+        originalProviderStatusText = row.originalProviderStatusText,
+        reconciliationState = reconciliationState
+    )
+
+    private fun toDomain(row: QrisReconciliationHistoryProjection) = QrisReconciliation(
+        id = row.reconciliationId,
+        posTransactionId = row.posTransactionId,
+        statementEntryId = row.statementEntryId,
+        verificationMethod = row.verificationMethod,
+        reconciledAtEpochMillis = row.reconciledAtEpochMillis,
+        reconciledByLabel = row.reconciledByLabel
+    )
+
+    private fun QrisStatementEntryEntity.toProviderTransaction() = QrisProviderTransaction(
+        providerTransactionReference = providerTransactionReference,
+        status = QrisProviderTransactionStatus.entries.firstOrNull {
+            it.name == providerTransactionStatus
+        } ?: QrisProviderTransactionStatus.UNKNOWN,
+        amountRupiah = amountRupiah,
+        currency = currencyCode,
+        transactionAtEpochMillis = providerTransactionDateEpochMillis,
+        merchantInformation = merchantId?.let { QrisMerchantInformation(merchantId = it) },
+        isReversed = providerTransactionStatus == QrisProviderTransactionStatus.REVERSED.name
+    )
+
+    private fun String.toPaymentStatus(): PaymentStatus =
+        PaymentStatus.entries.firstOrNull { it.name == this } ?: PaymentStatus.PAID
+
     private fun toDomain(row: SalesTransactionEntity) = SaleSummary(
         id = row.id,
         transactionNumber = row.transactionNumber,
