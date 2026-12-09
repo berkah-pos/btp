@@ -41,7 +41,7 @@ data class QrisStatementBatchEntity(
         )
     ],
     indices = [
-        Index(value = ["batchId"]),
+        Index(value = ["batchId", "provider"]),
         Index(
             value = ["provider", "merchantScopeKey", "providerTransactionReference"],
             unique = true
