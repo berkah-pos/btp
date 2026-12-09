@@ -585,7 +585,7 @@ class PosRepositoryImpl(
             val products = distinctLines.map { (productId, quantity) ->
                 val product = dao.getProductById(productId)
                     ?: throw IllegalArgumentException("Produk sudah tidak tersedia.")
-                require(product.stockQuantity >= quantity) { "Stok \${product.name} tidak mencukupi." }
+                require(product.stockQuantity >= quantity) { "Stok ${product.name} tidak mencukupi." }
                 product to quantity
             }
             val receiptProfile = dao.getStoreProfileForBackup()
@@ -648,7 +648,7 @@ class PosRepositoryImpl(
                     else -> null
                 }
                 check(dao.updateProductInventory(product.id, nextQuantity, nextValue) == 1) {
-                    "Stok \${product.name} berubah. Silakan ulangi checkout."
+                    "Stok ${product.name} berubah. Silakan ulangi checkout."
                 }
                 TransactionItemEntity(
                     transactionId = 0L,
@@ -834,10 +834,10 @@ class PosRepositoryImpl(
             duplicateEntries = duplicateRows,
             warnings = buildList {
                 if (duplicateRows.isNotEmpty()) {
-                    add("\${duplicateRows.size} baris duplikat dilewati.")
+                    add("${duplicateRows.size} baris duplikat dilewati.")
                 }
                 if (invalidRows.isNotEmpty()) {
-                    add("\${invalidRows.size} baris tidak valid dilewati.")
+                    add("${invalidRows.size} baris tidak valid dilewati.")
                 }
             }
         )
