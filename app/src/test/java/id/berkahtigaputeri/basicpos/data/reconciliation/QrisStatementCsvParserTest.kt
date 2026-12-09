@@ -85,6 +85,20 @@ class QrisStatementCsvParserTest {
     }
 
     @Test
+    fun settlementTotalReferenceIsRejectedEvenWithoutARowTypeColumn() {
+        val csv = """
+            Reference,Amount,Currency,Transaction Date Time,Status
+            SETTLEMENT TOTAL,100000,IDR,2026-12-09 10:00:00,SUCCESS
+        """.trimIndent()
+
+        val parsed = parser.parse(csv.toByteArray()).asParsed()
+
+        assertTrue(parsed.importResult.validEntries.isEmpty())
+        assertEquals(1, parsed.importResult.invalidEntries.size)
+        assertTrue(parsed.importResult.invalidEntries.single().reason.contains("Settlement totals"))
+    }
+
+    @Test
     fun failedProviderStatusIsRetainedButNotNormalizedAsSuccess() {
         val csv = statementCsv(
             rows = listOf(
