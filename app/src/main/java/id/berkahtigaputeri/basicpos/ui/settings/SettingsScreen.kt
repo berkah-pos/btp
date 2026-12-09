@@ -82,6 +82,7 @@ fun SettingsScreen(
         if (uri != null) viewModel.restoreBackup(uri)
     }
     var qrisMerchantName by remember { mutableStateOf("") }
+    var qrisMerchantId by remember { mutableStateOf("") }
     val qrisImageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -104,6 +105,10 @@ fun SettingsScreen(
 
     LaunchedEffect(staticQris.merchantName) {
         qrisMerchantName = staticQris.merchantName
+    }
+
+    LaunchedEffect(staticQris.merchantId) {
+        qrisMerchantId = staticQris.merchantId.orEmpty()
     }
 
     LaunchedEffect(profile) {
@@ -235,6 +240,24 @@ fun SettingsScreen(
                             enabled = !saving && !backupBusy,
                             label = { Text("Nama merchant sesuai registrasi BRI") }
                         )
+                        OutlinedTextField(
+                            value = qrisMerchantId,
+                            onValueChange = { qrisMerchantId = it.take(100) },
+                            modifier = Modifier.fillMaxWidth().testTag("settings.qris.merchant_id"),
+                            singleLine = true,
+                            enabled = !saving && !backupBusy,
+                            label = { Text("ID merchant QRIS (opsional)") },
+                            supportingText = {
+                                Text("Gunakan ID merchant yang tercantum pada data resmi penyedia QRIS, bukan PIN atau kredensial.")
+                            }
+                        )
+                        OutlinedButton(
+                            onClick = { viewModel.saveStaticQrisMerchantId(qrisMerchantId) },
+                            modifier = Modifier.fillMaxWidth().testTag("settings.qris.save_merchant_id"),
+                            enabled = !saving && !backupBusy
+                        ) {
+                            Text("Simpan ID merchant")
+                        }
                         OutlinedButton(
                             onClick = { qrisImageLauncher.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
                             modifier = Modifier.fillMaxWidth().testTag("settings.qris.upload"),
