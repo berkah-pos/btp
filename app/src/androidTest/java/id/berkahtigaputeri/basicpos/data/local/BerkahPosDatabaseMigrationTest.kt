@@ -319,7 +319,8 @@ class BerkahPosDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesVersionSixToSevenPreservingSalesAndEnforcingQrisSchema() = runBlocking {
+    fun migratesVersionSixToSevenPreservingSalesAndEnforcingQrisSchema() {
+        runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val databaseName = "room-v6-qris-migration.db"
         context.deleteDatabase(databaseName)
@@ -492,6 +493,7 @@ class BerkahPosDatabaseMigrationTest {
         } finally {
             migratedRoom.close()
             context.deleteDatabase(databaseName)
+        }
         }
     }
 
