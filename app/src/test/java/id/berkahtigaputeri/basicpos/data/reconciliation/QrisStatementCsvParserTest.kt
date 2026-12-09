@@ -4,6 +4,8 @@ import id.berkahtigaputeri.basicpos.domain.model.ProviderTransactionStatus
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeParseException
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -104,17 +106,106 @@ class QrisStatementCsvParserTest {
     }
 
     @Test
-    fun rejectsBriUntilActualExportHeadersOrSanitizedSampleAreAvailable() {
-        val csv = "Transaction ID,Amount,Date,Status\nTX-1,10000,2026-12-09,SUCCESS"
+    fun parsesBriTransactionReportWithMetadataIndonesianAliasesAndCommaDelimiter() {
+        val csv = listOf(
+            "BRImerchant - Laporan Transaksi",
+            "Periode,09/12/2026",
+            "",
+            "MID,Tanggal Transaksi,Waktu Transaksi,RRN,Metode Pembayaran,Nominal Transaksi,Status Transaksi,Keterangan",
+            "123456789012345,09/12/2026,10:30:00,123456789012,QRIS,\"Rp 150.000\",Berhasil,\"QRIS, customer wallet\""
+        ).joinToString("\r\n")
 
-        val error = assertThrows(UnsupportedQrisStatementCsvFormatException::class.java) {
+        val result = QrisStatementCsvParser.parse(
+            csv.toByteArray(StandardCharsets.UTF_8),
+            BriQrisStatementCsvAdapter
+        )
+
+        assertEquals(QrisStatementCsvReportType.TRANSACTION, result.reportType)
+        assertEquals(1, result.validRecords.size)
+        assertTrue(result.invalidRecords.isEmpty())
+        val record = result.validRecords.single()
+        assertEquals(5, record.rowNumber)
+        assertEquals("123456789012", record.providerTransactionId)
+        assertEquals("123456789012", record.retrievalReferenceNumber)
+        assertEquals("123456789012345", record.merchantId)
+        assertEquals(150_000L, record.amountRupiah)
+        assertEquals(
+            LocalDateTime.of(2026, 12, 9, 10, 30)
+                .atZone(ZoneId.of("Asia/Jakarta"))
+                .toInstant()
+                .toEpochMilli(),
+            record.transactionAtEpochMillis
+        )
+        assertEquals(ProviderTransactionStatus.SUCCESS, record.providerStatus)
+    }
+
+    @Test
+    fun parsesBriSettlementReportWithSemicolonAndPrefersGrossOverNetAmount() {
+        val csv = listOf(
+            "Laporan;Settlement",
+            "MID;Settlement Date;RRN;Gross Amount;MDR;Net Amount;Settlement Status;Description",
+            "998877;09/12/2026;998877665544;150,000.00;1,050.00;148,950.00;Settled;\"QRIS; wallet\""
+        ).joinToString("\n")
+
+        val result = QrisStatementCsvParser.parse(
+            csv.toByteArray(StandardCharsets.UTF_8),
+            BriQrisStatementCsvAdapter
+        )
+
+        assertEquals(QrisStatementCsvReportType.SETTLEMENT, result.reportType)
+        assertEquals(1, result.validRecords.size)
+        val record = result.validRecords.single()
+        assertEquals("998877665544", record.providerTransactionId)
+        assertEquals("998877665544", record.retrievalReferenceNumber)
+        assertEquals("998877", record.merchantId)
+        assertEquals(150_000L, record.amountRupiah)
+        assertEquals(ProviderTransactionStatus.SUCCESS, record.providerStatus)
+        assertEquals(
+            LocalDateTime.of(2026, 12, 9, 0, 0)
+                .atZone(ZoneId.of("Asia/Jakarta"))
+                .toInstant()
+                .toEpochMilli(),
+            record.transactionAtEpochMillis
+        )
+    }
+
+    @Test
+    fun parsesBriEnglishAliasesAndPendingStatusWithSeparateDateAndTime() {
+        val csv = "Merchant ID,Transaction Date,Transaction Time,Reference No,Amount,Transaction Status\n" +
+            "MID-22,2026-12-09,15:45:00,REF-22,IDR 20000,Processing"
+
+        val result = QrisStatementCsvParser.parse(
+            csv.toByteArray(StandardCharsets.UTF_8),
+            BriQrisStatementCsvAdapter
+        )
+
+        assertEquals(QrisStatementCsvReportType.TRANSACTION, result.reportType)
+        val record = result.validRecords.single()
+        assertEquals("REF-22", record.providerTransactionId)
+        assertNull(record.retrievalReferenceNumber)
+        assertEquals("MID-22", record.merchantId)
+        assertEquals(20_000L, record.amountRupiah)
+        assertEquals(ProviderTransactionStatus.PENDING, record.providerStatus)
+        assertEquals(
+            LocalDateTime.of(2026, 12, 9, 15, 45)
+                .atZone(ZoneId.of("Asia/Jakarta"))
+                .toInstant()
+                .toEpochMilli(),
+            record.transactionAtEpochMillis
+        )
+    }
+
+    @Test
+    fun rejectsBriSettlementBatchWhenNoPerTransactionReferenceExists() {
+        val csv = "MID,Tanggal Settlement,Batch No,Gross Amount,MDR,Net Amount,Settlement Status\n" +
+            "998877,09/12/2026,BATCH-001,150000,1050,148950,Settled"
+
+        assertThrows(UnsupportedQrisStatementCsvFormatException::class.java) {
             QrisStatementCsvParser.parse(
                 csv.toByteArray(StandardCharsets.UTF_8),
                 BriQrisStatementCsvAdapter
             )
         }
-
-        assertTrue(error.message.orEmpty().contains("belum didukung"))
     }
 
     @Test
@@ -144,6 +235,18 @@ class QrisStatementCsvParserTest {
         assertTrue(result.validRecords.isEmpty())
         assertEquals(1, result.invalidRecords.size)
         assertTrue(result.invalidRecords.single().reason.contains("Jumlah kolom"))
+    }
+
+    @Test
+    fun mapsBriPendingAndRefundStatusesWithoutLosingPendingSemantics() {
+        assertEquals(
+            ProviderTransactionStatus.PENDING,
+            BriQrisStatementCsvAdapter.parseProviderStatus("Proses")
+        )
+        assertEquals(
+            ProviderTransactionStatus.FAILED,
+            BriQrisStatementCsvAdapter.parseProviderStatus("Refund")
+        )
     }
 
     private fun sha256(bytes: ByteArray): String {
@@ -194,6 +297,7 @@ class QrisStatementCsvParserTest {
             when (rawValue.trim().uppercase(Locale.ROOT)) {
                 "SUCCESS" -> ProviderTransactionStatus.SUCCESS
                 "FAILED" -> ProviderTransactionStatus.FAILED
+                "PENDING" -> ProviderTransactionStatus.PENDING
                 "REVERSED" -> ProviderTransactionStatus.REVERSED
                 "UNKNOWN" -> ProviderTransactionStatus.UNKNOWN
                 else -> null
