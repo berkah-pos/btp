@@ -305,9 +305,11 @@ object QrisReconciliationRules {
         val hasComparableMerchantName =
             providerMerchantName != null && expectedMerchantName != null
 
-        val merchantIdMismatch = hasComparableMerchantId &&
+        val merchantIdMismatch = providerMerchantId != null &&
+            expectedMerchantId != null &&
             !providerMerchantId.equals(expectedMerchantId, ignoreCase = true)
-        val merchantNameMismatch = hasComparableMerchantName &&
+        val merchantNameMismatch = providerMerchantName != null &&
+            expectedMerchantName != null &&
             !providerMerchantName.equals(expectedMerchantName, ignoreCase = true)
 
         return MerchantInformationAssessment(
