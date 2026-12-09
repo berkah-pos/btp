@@ -147,7 +147,7 @@ object BriQrisStatementAdapter : QrisStatementCsvProviderAdapter {
         get() = BRI_HEADER_ALIASES
 
     override fun normalizeStatus(value: String): QrisProviderTransactionStatus =
-        when (normalizeToken(value)) {
+        when (normalizeQrisCsvToken(value)) {
             "SUCCESS",
             "SUCCESSFUL",
             "SUCCEEDED",
@@ -175,7 +175,7 @@ object BriQrisStatementAdapter : QrisStatementCsvProviderAdapter {
         }
 
     override fun normalizeCurrency(value: String): String? =
-        when (normalizeToken(value)) {
+        when (normalizeQrisCsvToken(value)) {
             "IDR",
             "RP",
             "RUPIAH",
@@ -249,7 +249,7 @@ object BriQrisStatementAdapter : QrisStatementCsvProviderAdapter {
     }
 
     override fun isTransactionLevelRow(value: String): Boolean =
-        when (normalizeToken(value)) {
+        when (normalizeQrisCsvToken(value)) {
             "TRANSACTION",
             "TRANSAKSI",
             "QRIS",
@@ -264,7 +264,7 @@ object BriQrisStatementAdapter : QrisStatementCsvProviderAdapter {
         }
 
     override fun normalizeReversalFlag(value: String): Boolean? =
-        when (normalizeToken(value)) {
+        when (normalizeQrisCsvToken(value)) {
             "" -> false
             "TRUE", "YES", "Y", "1", "REVERSED", "REVERSAL" -> true
             "FALSE", "NO", "N", "0", "TIDAK" -> false
@@ -407,7 +407,11 @@ class QrisStatementCsvParser(
             val currency = adapter.normalizeCurrency(rawCurrency)
             val amount = adapter.parseAmountRupiah(rawAmount)
             val timestamp = adapter.parseTransactionTimestamp(rawTimestamp)
-            val reversalFlag = rawReversalFlag?.let(adapter::normalizeReversalFlag)
+            val reversalFlag = if (rawReversalFlag == null) {
+                false
+            } else {
+                adapter.normalizeReversalFlag(rawReversalFlag)
+            }
 
             val invalidReason = when {
                 reference == null ->
@@ -453,6 +457,9 @@ class QrisStatementCsvParser(
                 return@forEach
             }
 
+            val acceptedAmount = requireNotNull(amount)
+            val acceptedCurrency = requireNotNull(currency)
+            val acceptedTimestamp = requireNotNull(timestamp)
             val merchantInformation = QrisMerchantInformation(
                 merchantId = merchantId,
                 merchantName = merchantName
@@ -460,9 +467,9 @@ class QrisStatementCsvParser(
             val providerTransaction = QrisProviderTransaction(
                 providerTransactionReference = reference,
                 status = status,
-                amountRupiah = amount!!,
-                currency = currency,
-                transactionAtEpochMillis = timestamp,
+                amountRupiah = acceptedAmount,
+                currency = acceptedCurrency,
+                transactionAtEpochMillis = acceptedTimestamp,
                 merchantInformation = merchantInformation
             )
             val entry = QrisStatementEntry(
@@ -471,9 +478,9 @@ class QrisStatementCsvParser(
                 providerTransactionReference = reference,
                 rrn = rrn,
                 merchantId = merchantId,
-                amountRupiah = amount,
-                currency = currency,
-                providerTransactionDateEpochMillis = timestamp,
+                amountRupiah = acceptedAmount,
+                currency = acceptedCurrency,
+                providerTransactionDateEpochMillis = acceptedTimestamp,
                 providerTransactionStatus = status,
                 originalProviderStatusText = rawStatus.takeIf(String::isNotBlank)
             )
@@ -656,10 +663,10 @@ class QrisStatementCsvParser(
     }
 
     private fun normalizeHeader(value: String): String =
-        normalizeToken(value.removePrefix("\uFEFF"))
-
-    private fun normalizeToken(value: String): String =
-        value.trim()
-            .uppercase(Locale.ROOT)
-            .filter(Char::isLetterOrDigit)
+        normalizeQrisCsvToken(value.removePrefix("\uFEFF"))
 }
+
+private fun normalizeQrisCsvToken(value: String): String =
+    value.trim()
+        .uppercase(Locale.ROOT)
+        .filter(Char::isLetterOrDigit)
