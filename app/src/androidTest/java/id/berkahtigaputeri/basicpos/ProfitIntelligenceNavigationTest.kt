@@ -7,7 +7,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
@@ -28,8 +27,10 @@ class ProfitIntelligenceNavigationTest {
         composeRule.onNodeWithTag("dashboard.list")
             .performScrollToNode(hasTestTag("dashboard.open-profit-intelligence"))
 
+        // performScrollToNode already moves the LazyColumn to this item.
+        // A second performScrollTo query is redundant and can lose the lazily composed node.
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("dashboard.open-profit-intelligence")
-            .performScrollTo()
             .assertIsDisplayed()
             .performClick()
 
