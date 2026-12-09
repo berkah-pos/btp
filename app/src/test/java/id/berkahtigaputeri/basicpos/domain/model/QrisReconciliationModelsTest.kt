@@ -62,6 +62,7 @@ class QrisReconciliationModelsTest {
         assertEquals(12L, candidate.posTransactionId)
         assertEquals(25_000L, candidate.saleTotalRupiah)
         assertFalse(candidate.isPaymentConfirmed)
+        assertTrue(candidate.matchSuggestionWarning.isNotBlank())
     }
 
     @Test
