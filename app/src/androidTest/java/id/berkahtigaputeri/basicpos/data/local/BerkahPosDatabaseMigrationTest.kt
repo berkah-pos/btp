@@ -719,7 +719,10 @@ class BerkahPosDatabaseMigrationTest {
         database: SupportSQLiteDatabase,
         tableName: String
     ): Int = database.query("PRAGMA foreign_key_list(`$tableName`)").use { cursor ->
-        cursor.count
+        buildSet {
+            val idIndex = cursor.getColumnIndexOrThrow("id")
+            while (cursor.moveToNext()) add(cursor.getInt(idIndex))
+        }.size
     }
 
     private fun scalarLong(
