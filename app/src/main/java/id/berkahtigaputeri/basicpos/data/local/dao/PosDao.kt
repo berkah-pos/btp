@@ -17,6 +17,9 @@ import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisReconciliationEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementBatchEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementEntryEntity
 import kotlinx.coroutines.flow.Flow
 
 /** One row per local calendar day and side of the active comparison cutoff. */
@@ -120,10 +123,10 @@ interface PosDao {
     @Insert
     suspend fun insertSampleProducts(rows: List<ProductEntity>)
 
-    @Query("SELECT COUNT(*) FROM sales_transactions")
+    @Query("SELECT COUNT(*) FROM sales_transactions WHERE paymentStatus = 'PAID'")
     fun observeTransactionCount(): Flow<Long>
 
-    @Query("SELECT MIN(createdAtEpochMillis) FROM sales_transactions")
+    @Query("SELECT MIN(createdAtEpochMillis) FROM sales_transactions WHERE paymentStatus = 'PAID'")
     fun observeEarliestTransactionTimestamp(): Flow<Long?>
 
     @Query(
@@ -135,6 +138,7 @@ interface PosDao {
         FROM sales_transactions
         WHERE createdAtEpochMillis >= :startInclusive
           AND createdAtEpochMillis < :endExclusive
+          AND paymentStatus = 'PAID'
         GROUP BY COALESCE(strftime('%Y-%m-%d', createdAtEpochMillis / 1000, 'unixepoch', 'localtime'), '')
         ORDER BY localDate ASC
         """
@@ -173,6 +177,7 @@ interface PosDao {
                 ON ti.transactionId = st.id
             WHERE st.createdAtEpochMillis >= :startInclusive
               AND st.createdAtEpochMillis < :endExclusive
+              AND st.paymentStatus = 'PAID'
               AND ti.productId IS NOT NULL
             GROUP BY ti.productId
         ) AS windowSales
@@ -309,10 +314,163 @@ interface PosDao {
     @Query("SELECT * FROM sales_transactions WHERE id = :transactionId LIMIT 1")
     suspend fun getTransactionById(transactionId: Long): SalesTransactionEntity?
 
-    @Query("SELECT COALESCE(SUM(totalRupiah), 0) FROM sales_transactions WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive")
+    @Insert
+    suspend fun insertQrisStatementBatch(batch: QrisStatementBatchEntity): Long
+
+    @Insert
+    suspend fun insertQrisStatementEntries(entries: List<QrisStatementEntryEntity>): List<Long>
+
+    @Query(
+        """
+        SELECT * FROM qris_statement_entries
+        WHERE batchId = :batchId
+        ORDER BY providerTransactionDateEpochMillis ASC, id ASC
+        """
+    )
+    suspend fun getQrisStatementEntriesByBatch(batchId: Long): List<QrisStatementEntryEntity>
+
+    @Query(
+        """
+        SELECT * FROM qris_statement_entries
+        WHERE provider = :provider
+          AND merchantScopeKey = :merchantScopeKey
+          AND providerTransactionReference = :providerTransactionReference
+        LIMIT 1
+        """
+    )
+    suspend fun getQrisStatementEntryByProviderReference(
+        provider: String,
+        merchantScopeKey: String,
+        providerTransactionReference: String
+    ): QrisStatementEntryEntity?
+
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM qris_statement_entries
+            WHERE provider = :provider
+              AND merchantScopeKey = :merchantScopeKey
+              AND providerTransactionReference = :providerTransactionReference
+        )
+        """
+    )
+    suspend fun hasExistingQrisProviderTransactionReference(
+        provider: String,
+        merchantScopeKey: String,
+        providerTransactionReference: String
+    ): Boolean
+
+    @Query(
+        """
+        SELECT entry.*
+        FROM qris_statement_entries AS entry
+        LEFT JOIN qris_reconciliations AS reconciliation
+            ON reconciliation.statementEntryId = entry.id
+        WHERE reconciliation.id IS NULL
+        ORDER BY entry.providerTransactionDateEpochMillis DESC, entry.id DESC
+        """
+    )
+    fun observeUnmatchedQrisStatementEntries(): Flow<List<QrisStatementEntryEntity>>
+
+    @Query(
+        """
+        SELECT * FROM sales_transactions
+        WHERE paymentMethod = 'QRIS_STATIC'
+          AND paymentStatus = 'PENDING_VERIFICATION'
+        ORDER BY createdAtEpochMillis DESC, id DESC
+        """
+    )
+    fun observePendingQrisSales(): Flow<List<SalesTransactionEntity>>
+
+    @Query(
+        """
+        SELECT * FROM sales_transactions
+        WHERE paymentMethod = 'QRIS_STATIC'
+          AND paymentStatus = 'PENDING_VERIFICATION'
+          AND totalRupiah = :amountRupiah
+          AND createdAtEpochMillis >= :startInclusive
+          AND createdAtEpochMillis < :endExclusive
+        ORDER BY createdAtEpochMillis ASC, id ASC
+        """
+    )
+    suspend fun getPendingQrisTransactionCandidates(
+        amountRupiah: Long,
+        startInclusive: Long,
+        endExclusive: Long
+    ): List<SalesTransactionEntity>
+
+    @Query("SELECT * FROM qris_statement_entries WHERE id = :statementEntryId LIMIT 1")
+    suspend fun getQrisStatementEntryById(statementEntryId: Long): QrisStatementEntryEntity?
+
+    @Insert
+    internal suspend fun insertQrisReconciliationRecordUnchecked(
+        reconciliation: QrisReconciliationEntity
+    ): Long
+
+    @Query(
+        """
+        UPDATE sales_transactions
+        SET paymentStatus = 'PAID',
+            paidRupiah = totalRupiah,
+            changeRupiah = 0,
+            paymentConfirmedAtEpochMillis = :paymentConfirmedAtEpochMillis
+        WHERE id = :transactionId
+          AND paymentMethod = 'QRIS_STATIC'
+          AND paymentStatus = 'PENDING_VERIFICATION'
+        """
+    )
+    internal suspend fun updatePosQrisPaymentStatusToPaid(
+        transactionId: Long,
+        paymentConfirmedAtEpochMillis: Long
+    ): Int
+
+    /**
+     * Inserts the audit record and confirms the POS payment as one database transaction.
+     * The unique reconciliation indexes reject reuse of either side; the conditional update
+     * rejects non-QRIS payments and every transition other than PENDING_VERIFICATION -> PAID.
+     */
+    @Transaction
+    suspend fun insertQrisReconciliationRecord(
+        reconciliation: QrisReconciliationEntity
+    ): Long {
+        val transaction = getTransactionById(reconciliation.posTransactionId)
+            ?: throw IllegalArgumentException("POS transaction does not exist.")
+        require(transaction.paymentMethod == "QRIS_STATIC") {
+            "Only QRIS transactions can be reconciled."
+        }
+        require(transaction.paymentStatus == "PENDING_VERIFICATION") {
+            "Only pending QRIS transactions can be reconciled."
+        }
+
+        val statementEntry = getQrisStatementEntryById(reconciliation.statementEntryId)
+            ?: throw IllegalArgumentException("QRIS statement entry does not exist.")
+        require(transaction.totalRupiah == statementEntry.amountRupiah) {
+            "Statement amount does not match the POS transaction."
+        }
+
+        val reconciliationId = insertQrisReconciliationRecordUnchecked(reconciliation)
+        val updatedRows = updatePosQrisPaymentStatusToPaid(
+            transactionId = transaction.id,
+            paymentConfirmedAtEpochMillis = reconciliation.reconciledAtEpochMillis
+        )
+        check(updatedRows == 1) {
+            "QRIS payment could not transition from PENDING_VERIFICATION to PAID."
+        }
+        return reconciliationId
+    }
+
+    @Query(
+        """
+        SELECT * FROM qris_reconciliations
+        ORDER BY reconciledAtEpochMillis DESC, id DESC
+        """
+    )
+    suspend fun getQrisReconciliationHistory(): List<QrisReconciliationEntity>
+
+    @Query("SELECT COALESCE(SUM(totalRupiah), 0) FROM sales_transactions WHERE paymentStatus = 'PAID' AND createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive")
     fun observeSalesBetween(startInclusive: Long, endExclusive: Long): Flow<Long>
 
-    @Query("SELECT COUNT(*) FROM sales_transactions WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive")
+    @Query("SELECT COUNT(*) FROM sales_transactions WHERE paymentStatus = 'PAID' AND createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive")
     fun observeTransactionCountBetween(startInclusive: Long, endExclusive: Long): Flow<Long>
 
     /**
@@ -330,6 +488,7 @@ interface PosDao {
         FROM sales_transactions
         WHERE createdAtEpochMillis >= :startInclusive
           AND createdAtEpochMillis < :endExclusive
+          AND paymentStatus = 'PAID'
         GROUP BY
             COALESCE(strftime('%Y-%m-%d', createdAtEpochMillis / 1000, 'unixepoch', 'localtime'), ''),
             CASE WHEN createdAtEpochMillis < :comparisonCutoffEpochMillis THEN 0 ELSE 1 END
@@ -466,6 +625,7 @@ interface PosDao {
         INNER JOIN transaction_items AS ti ON ti.transactionId = st.id
         WHERE st.createdAtEpochMillis >= :startInclusive
           AND st.createdAtEpochMillis < :endExclusive
+          AND st.paymentStatus = 'PAID'
         ORDER BY st.createdAtEpochMillis ASC, st.id ASC, ti.id ASC
         """
     )
@@ -496,8 +656,10 @@ interface PosDao {
         FROM sales_returns AS sr
         INNER JOIN sales_return_items AS sri ON sri.returnId = sr.id
         LEFT JOIN transaction_items AS sourceItem ON sourceItem.id = sri.sourceTransactionItemId
+        INNER JOIN sales_transactions AS sourceSale ON sourceSale.id = sr.sourceTransactionId
         WHERE sr.createdAtEpochMillis >= :startInclusive
           AND sr.createdAtEpochMillis < :endExclusive
+          AND sourceSale.paymentStatus = 'PAID'
         ORDER BY sr.createdAtEpochMillis ASC, sr.id ASC, sri.id ASC
         """
     )
@@ -526,17 +688,24 @@ interface PosDao {
         """
         SELECT
             COALESCE((SELECT SUM(subtotalRupiah) FROM sales_transactions
-                WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive), 0) AS grossSalesRupiah,
+                WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive
+                  AND paymentStatus = 'PAID'), 0) AS grossSalesRupiah,
             COALESCE((SELECT SUM(discountRupiah) FROM sales_transactions
-                WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive), 0) AS discountRupiah,
-            COALESCE((SELECT SUM(salesReversalRupiah) FROM sales_returns
-                WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive), 0) AS salesReturnRupiah,
+                WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive
+                  AND paymentStatus = 'PAID'), 0) AS discountRupiah,
+            COALESCE((SELECT SUM(sr.salesReversalRupiah) FROM sales_returns sr
+                INNER JOIN sales_transactions sourceSale ON sourceSale.id = sr.sourceTransactionId
+                WHERE sr.createdAtEpochMillis >= :startInclusive AND sr.createdAtEpochMillis < :endExclusive
+                  AND sourceSale.paymentStatus = 'PAID'), 0) AS salesReturnRupiah,
             COALESCE((SELECT SUM(ti.lineCostRupiah) FROM transaction_items ti
                 INNER JOIN sales_transactions st ON st.id = ti.transactionId
                 WHERE st.createdAtEpochMillis >= :startInclusive AND st.createdAtEpochMillis < :endExclusive
+                  AND st.paymentStatus = 'PAID'
                   AND ti.lineCostRupiah IS NOT NULL), 0) AS grossHppRupiah,
-            COALESCE((SELECT SUM(costReversalRupiah) FROM sales_returns
-                WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive), 0) AS returnCostRupiah,
+            COALESCE((SELECT SUM(sr.costReversalRupiah) FROM sales_returns sr
+                INNER JOIN sales_transactions sourceSale ON sourceSale.id = sr.sourceTransactionId
+                WHERE sr.createdAtEpochMillis >= :startInclusive AND sr.createdAtEpochMillis < :endExclusive
+                  AND sourceSale.paymentStatus = 'PAID'), 0) AS returnCostRupiah,
             COALESCE((SELECT SUM(amountRupiah) FROM operating_expenses
                 WHERE incurredAtEpochMillis >= :startInclusive AND incurredAtEpochMillis < :endExclusive
                   AND isVoided = 0), 0) AS operatingExpenseRupiah,
@@ -547,16 +716,19 @@ interface PosDao {
                 WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive
                   AND adjustmentType = 'LOSS') AS knownInventoryLossRecordCount,
             (SELECT COUNT(*) FROM sales_transactions
-                WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive) AS transactionCount,
+                WHERE createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive
+                  AND paymentStatus = 'PAID') AS transactionCount,
             COALESCE((SELECT SUM(ti.quantity) FROM transaction_items ti
                 INNER JOIN sales_transactions st ON st.id = ti.transactionId
                 WHERE st.createdAtEpochMillis >= :startInclusive AND st.createdAtEpochMillis < :endExclusive
+                  AND st.paymentStatus = 'PAID'
                   AND ti.lineCostRupiah IS NULL), 0)
               + COALESCE((SELECT SUM(sri.quantity) FROM sales_return_items sri
                 INNER JOIN sales_returns sr ON sr.id = sri.returnId
                 INNER JOIN transaction_items sourceItem ON sourceItem.id = sri.sourceTransactionItemId
                 INNER JOIN sales_transactions sourceSale ON sourceSale.id = sourceItem.transactionId
                 WHERE sr.createdAtEpochMillis >= :startInclusive AND sr.createdAtEpochMillis < :endExclusive
+                  AND sourceSale.paymentStatus = 'PAID'
                   AND sourceItem.lineCostRupiah IS NULL
                   AND (sourceSale.createdAtEpochMillis < :startInclusive
                        OR sourceSale.createdAtEpochMillis >= :endExclusive)), 0) AS unknownCostQuantity,
