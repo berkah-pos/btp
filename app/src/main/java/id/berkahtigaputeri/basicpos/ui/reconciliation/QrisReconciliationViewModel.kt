@@ -300,7 +300,14 @@ class QrisReconciliationViewModel(
     }
 
     /** Creates a manual provider-statement entry in local storage. */
-    fun createManualStatementTransaction(entry: QrisStatementEntry) {
+    fun createManualStatementTransaction(
+        entry: QrisStatementEntry,
+        cashierAttested: Boolean = false
+    ) {
+        if (!cashierAttested) {
+            setError("Pernyataan pemeriksaan laporan resmi wajib disetujui sebelum menyimpan catatan manual.")
+            return
+        }
         if (!beginOperation()) return
 
         viewModelScope.launch {
