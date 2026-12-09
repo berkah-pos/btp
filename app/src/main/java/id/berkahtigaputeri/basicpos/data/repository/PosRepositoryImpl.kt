@@ -1642,7 +1642,8 @@ class PosRepositoryImpl(
     )
 
     private fun String.toPaymentStatus(): PaymentStatus =
-        PaymentStatus.entries.firstOrNull { it.name == this } ?: PaymentStatus.PAID
+        PaymentStatus.entries.firstOrNull { it.name == this }
+            ?: throw IllegalStateException("Unsupported persisted payment status: $this")
 
     private fun toDomain(row: SalesTransactionEntity) = SaleSummary(
         id = row.id,
