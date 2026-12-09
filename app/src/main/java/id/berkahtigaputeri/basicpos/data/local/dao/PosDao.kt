@@ -555,11 +555,19 @@ interface PosDao {
         require(transaction.paymentMethod == "QRIS_STATIC") {
             "Only QRIS transactions can be reconciled."
         }
+        require(!isPosTransactionReconciled(transaction.id)) {
+            "POS transaction has already been reconciled."
+        }
         require(transaction.paymentStatus == "PENDING_VERIFICATION") {
             "Only pending QRIS transactions can be reconciled."
         }
-        require(!isPosTransactionReconciled(transaction.id)) {
-            "POS transaction has already been reconciled."
+        require(
+            transaction.paidRupiah == 0L &&
+                transaction.changeRupiah == 0L &&
+                transaction.paymentConfirmedAtEpochMillis == null &&
+                transaction.paymentReference.isNullOrBlank()
+        ) {
+            "Pending QRIS transaction contains payment or confirmation data."
         }
 
         val statementEntry = getQrisStatementEntryById(reconciliation.statementEntryId)
@@ -612,7 +620,7 @@ interface PosDao {
             ?.trim()
             ?.takeIf(String::isNotEmpty)
         if (configuredMerchantId != null && statementMerchantId != null) {
-            require(configuredMerchantId == statementMerchantId) {
+            require(configuredMerchantId.equals(statementMerchantId, ignoreCase = true)) {
                 "Statement merchant ID does not match the configured QRIS merchant ID."
             }
         }
