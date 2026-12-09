@@ -45,6 +45,11 @@ enum class PaymentMethod(val storageValue: String, val label: String) {
     }
 }
 
+enum class PaymentStatus {
+    PAID,
+    PENDING_VERIFICATION
+}
+
 data class StaticQrisConfiguration(
     val enabled: Boolean = false,
     val merchantName: String = "",
@@ -66,8 +71,23 @@ data class SaleSummary(
     val changeRupiah: Long,
     val paymentMethod: PaymentMethod = PaymentMethod.CASH,
     val paymentReference: String? = null,
-    val paymentConfirmedAtEpochMillis: Long? = null
-)
+    val paymentConfirmedAtEpochMillis: Long? = null,
+    val paymentStatus: PaymentStatus = PaymentStatus.PAID
+) {
+    init {
+        require(
+            paymentStatus != PaymentStatus.PENDING_VERIFICATION ||
+                (
+                    paymentMethod == PaymentMethod.QRIS_STATIC &&
+                        paidRupiah == 0L &&
+                        changeRupiah == 0L &&
+                        paymentConfirmedAtEpochMillis == null
+                    )
+        ) {
+            "QRIS pending harus tanpa pembayaran tercatat atau konfirmasi kasir."
+        }
+    }
+}
 
 data class SaleItem(
     val productId: Long?,
@@ -95,8 +115,36 @@ data class CheckoutRequest(
     val paymentMethod: PaymentMethod = PaymentMethod.CASH,
     val paymentReference: String? = null,
     /** True only after the cashier manually verifies funds in the official merchant channel. */
-    val paymentConfirmedByCashier: Boolean = false
-)
+    val paymentConfirmedByCashier: Boolean = false,
+    /** Defaults to pending only for QRIS that has not been confirmed by the cashier. */
+    val paymentStatus: PaymentStatus = if (
+        paymentMethod == PaymentMethod.QRIS_STATIC && !paymentConfirmedByCashier
+    ) {
+        PaymentStatus.PENDING_VERIFICATION
+    } else {
+        PaymentStatus.PAID
+    }
+) {
+    init {
+        require(
+            paymentStatus != PaymentStatus.PENDING_VERIFICATION ||
+                (
+                    paymentMethod == PaymentMethod.QRIS_STATIC &&
+                        !paymentConfirmedByCashier &&
+                        paidRupiah == 0L
+                    )
+        ) {
+            "QRIS pending harus memiliki pembayaran nol dan belum dikonfirmasi kasir."
+        }
+        require(
+            paymentStatus != PaymentStatus.PAID ||
+                paymentMethod != PaymentMethod.QRIS_STATIC ||
+                paymentConfirmedByCashier
+        ) {
+            "QRIS lunas harus dikonfirmasi oleh kasir."
+        }
+    }
+}
 
 data class SaleReceipt(
     val sale: SaleSummary,
