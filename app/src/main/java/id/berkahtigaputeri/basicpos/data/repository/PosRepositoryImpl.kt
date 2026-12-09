@@ -14,6 +14,9 @@ import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisReconciliationEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementBatchEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementEntryEntity
 import id.berkahtigaputeri.basicpos.domain.model.InventoryCostingCalculator
 import id.berkahtigaputeri.basicpos.domain.model.PurchaseRequest
 import id.berkahtigaputeri.basicpos.domain.model.PurchaseRecord
@@ -30,6 +33,18 @@ import id.berkahtigaputeri.basicpos.domain.model.CheckoutLineAmount
 import id.berkahtigaputeri.basicpos.domain.model.DashboardSummary
 import id.berkahtigaputeri.basicpos.domain.model.Product
 import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
+import id.berkahtigaputeri.basicpos.domain.model.PaymentStatus
+import id.berkahtigaputeri.basicpos.domain.model.ProviderTransactionStatus
+import id.berkahtigaputeri.basicpos.domain.model.ReconciliationStatus
+import id.berkahtigaputeri.basicpos.domain.model.StatementSourceType
+import id.berkahtigaputeri.basicpos.domain.model.VerificationMethod
+import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliation
+import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationCandidate
+import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationResult
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementBatch
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementEntry
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementImportResult
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementInvalidEntry
 import id.berkahtigaputeri.basicpos.domain.model.SaleItem
 import id.berkahtigaputeri.basicpos.domain.model.SaleReceipt
 import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
@@ -49,6 +64,7 @@ import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitOperatingExpenseIn
 import id.berkahtigaputeri.basicpos.domain.model.ProductVelocityInput
 import id.berkahtigaputeri.basicpos.domain.model.StoreProfile
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -58,6 +74,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -69,7 +87,8 @@ import java.util.TimeZone
 class PosRepositoryImpl(
     private val database: BerkahPosDatabase,
     private val nowProvider: () -> Long = { System.currentTimeMillis() },
-    private val timeZoneProvider: () -> TimeZone = { TimeZone.getDefault() }
+    private val timeZoneProvider: () -> TimeZone = { TimeZone.getDefault() },
+    private val configuredQrisMerchantIdProvider: () -> String? = { null }
 ) : PosRepository {
     private val dao = database.posDao()
 
@@ -501,7 +520,31 @@ class PosRepositoryImpl(
         )
     }
 
-    override suspend fun checkout(request: CheckoutRequest): SaleReceipt {
+    override suspend fun checkout(request: CheckoutRequest): SaleReceipt =
+        persistCheckout(request, allowPendingQris = false)
+
+    override suspend fun createPendingQrisTransaction(request: CheckoutRequest): SaleReceipt {
+        require(request.paymentMethod == PaymentMethod.QRIS_STATIC) {
+            "Transaksi pending hanya tersedia untuk QRIS."
+        }
+        require(request.paymentStatus == PaymentStatus.PENDING_VERIFICATION) {
+            "Transaksi QRIS pending harus disimpan dengan status PENDING_VERIFICATION."
+        }
+        require(!request.paymentConfirmedByCashier && request.paidRupiah == 0L) {
+            "Transaksi QRIS pending tidak boleh memiliki pembayaran atau konfirmasi kasir."
+        }
+        return persistCheckout(request, allowPendingQris = true)
+    }
+
+    /**
+     * One transaction owns stock deduction, sale insertion, immutable item snapshots,
+     * and the selected payment status. Normal checkout never creates pending QRIS sales;
+     * that transition is available only through createPendingQrisTransaction().
+     */
+    private suspend fun persistCheckout(
+        request: CheckoutRequest,
+        allowPendingQris: Boolean
+    ): SaleReceipt {
         require(request.lines.isNotEmpty()) { "Keranjang masih kosong." }
         require(request.discountRupiah >= 0) { "Diskon tidak boleh negatif." }
         require(request.taxRupiah >= 0) { "Pajak tidak boleh negatif." }
@@ -509,11 +552,28 @@ class PosRepositoryImpl(
         require(request.paymentReference == null || request.paymentReference.length <= 100) {
             "Nomor referensi pembayaran maksimal 100 karakter."
         }
+
+        val isPendingQris = request.paymentMethod == PaymentMethod.QRIS_STATIC &&
+            request.paymentStatus == PaymentStatus.PENDING_VERIFICATION
+        require(!isPendingQris || allowPendingQris) {
+            "Gunakan penyimpanan transaksi QRIS pending yang eksplisit."
+        }
         require(
-            request.paymentMethod != PaymentMethod.QRIS_STATIC || request.paymentConfirmedByCashier
+            request.paymentMethod != PaymentMethod.QRIS_STATIC ||
+                isPendingQris ||
+                request.paymentConfirmedByCashier
         ) {
             "Pembayaran QRIS belum dikonfirmasi oleh kasir."
         }
+        require(
+            !isPendingQris ||
+                (!request.paymentConfirmedByCashier &&
+                    request.paidRupiah == 0L &&
+                    request.paymentReference.isNullOrBlank())
+        ) {
+            "Transaksi QRIS pending harus belum dibayar dan belum memiliki referensi provider."
+        }
+
         return database.withTransaction {
             val distinctLines = request.lines.groupBy { it.productId }.map { (productId, rows) ->
                 val quantity = rows.fold(0L) { total, line ->
@@ -525,28 +585,43 @@ class PosRepositoryImpl(
             val products = distinctLines.map { (productId, quantity) ->
                 val product = dao.getProductById(productId)
                     ?: throw IllegalArgumentException("Produk sudah tidak tersedia.")
-                require(product.stockQuantity >= quantity) { "Stok ${product.name} tidak mencukupi." }
+                require(product.stockQuantity >= quantity) { "Stok \${product.name} tidak mencukupi." }
                 product to quantity
             }
             val receiptProfile = dao.getStoreProfileForBackup()
-            val totals = CheckoutCalculator.calculate(
-                lines = products.map { (product, quantity) ->
-                    CheckoutLineAmount(product.priceRupiah, quantity)
-                },
-                discountRupiah = request.discountRupiah,
-                taxRupiah = request.taxRupiah,
-                paidRupiah = request.paidRupiah
-            )
+            val checkoutLines = products.map { (product, quantity) ->
+                CheckoutLineAmount(product.priceRupiah, quantity)
+            }
+            val totals = if (isPendingQris) {
+                CheckoutCalculator.calculatePending(
+                    lines = checkoutLines,
+                    discountRupiah = request.discountRupiah,
+                    taxRupiah = request.taxRupiah
+                )
+            } else {
+                CheckoutCalculator.calculate(
+                    lines = checkoutLines,
+                    discountRupiah = request.discountRupiah,
+                    taxRupiah = request.taxRupiah,
+                    paidRupiah = request.paidRupiah
+                )
+            }
             require(
                 request.paymentMethod != PaymentMethod.QRIS_STATIC ||
-                    (totals.totalRupiah > 0L && request.paidRupiah == totals.totalRupiah)
+                    (totals.totalRupiah > 0L &&
+                        if (isPendingQris) {
+                            request.paidRupiah == 0L
+                        } else {
+                            request.paidRupiah == totals.totalRupiah
+                        })
             ) {
                 "Pembayaran QRIS harus sesuai dengan total tagihan dan lebih dari nol."
             }
+
             val paymentReference = request.paymentReference
                 ?.trim()
                 ?.takeIf(String::isNotEmpty)
-                ?.takeIf { request.paymentMethod == PaymentMethod.QRIS_STATIC }
+                ?.takeIf { request.paymentMethod == PaymentMethod.QRIS_STATIC && !isPendingQris }
             val discountByLine = InventoryCostingCalculator.allocateProportionally(
                 request.discountRupiah, totals.lineTotalsRupiah
             )
@@ -573,7 +648,7 @@ class PosRepositoryImpl(
                     else -> null
                 }
                 check(dao.updateProductInventory(product.id, nextQuantity, nextValue) == 1) {
-                    "Stok ${product.name} berubah. Silakan ulangi checkout."
+                    "Stok \${product.name} berubah. Silakan ulangi checkout."
                 }
                 TransactionItemEntity(
                     transactionId = 0L,
@@ -590,6 +665,9 @@ class PosRepositoryImpl(
                     costingUnitBasisSnapshot = lineCost?.let { PRODUCT_STOCK_UNIT_BASIS }
                 )
             }
+            val paymentConfirmedAt = if (
+                request.paymentMethod == PaymentMethod.QRIS_STATIC && !isPendingQris
+            ) now else null
             val transactionId = dao.insertTransaction(
                 SalesTransactionEntity(
                     transactionNumber = transactionNumber,
@@ -598,7 +676,7 @@ class PosRepositoryImpl(
                     discountRupiah = request.discountRupiah,
                     taxRupiah = request.taxRupiah,
                     totalRupiah = totals.totalRupiah,
-                    paidRupiah = request.paidRupiah,
+                    paidRupiah = totals.paidRupiah,
                     changeRupiah = totals.changeRupiah,
                     storeNameSnapshot = receiptProfile?.storeName,
                     storeOwnerSnapshot = receiptProfile?.ownerName,
@@ -607,9 +685,8 @@ class PosRepositoryImpl(
                     receiptFooterSnapshot = receiptProfile?.receiptFooter,
                     paymentMethod = request.paymentMethod.storageValue,
                     paymentReference = paymentReference,
-                    paymentConfirmedAtEpochMillis = if (
-                        request.paymentMethod == PaymentMethod.QRIS_STATIC
-                    ) now else null
+                    paymentConfirmedAtEpochMillis = paymentConfirmedAt,
+                    paymentStatus = request.paymentStatus.name
                 )
             )
             dao.insertTransactionItems(itemRows.map { it.copy(transactionId = transactionId) })
@@ -623,13 +700,12 @@ class PosRepositoryImpl(
                     discountRupiah = request.discountRupiah,
                     taxRupiah = request.taxRupiah,
                     totalRupiah = totals.totalRupiah,
-                    paidRupiah = request.paidRupiah,
+                    paidRupiah = totals.paidRupiah,
                     changeRupiah = totals.changeRupiah,
                     paymentMethod = request.paymentMethod,
                     paymentReference = paymentReference,
-                    paymentConfirmedAtEpochMillis = if (
-                        request.paymentMethod == PaymentMethod.QRIS_STATIC
-                    ) now else null
+                    paymentConfirmedAtEpochMillis = paymentConfirmedAt,
+                    paymentStatus = request.paymentStatus
                 ),
                 subtotalRupiah = totals.subtotalRupiah,
                 discountRupiah = request.discountRupiah,
@@ -1070,7 +1146,9 @@ class PosRepositoryImpl(
         changeRupiah = row.changeRupiah,
         paymentMethod = PaymentMethod.fromStorage(row.paymentMethod),
         paymentReference = row.paymentReference,
-        paymentConfirmedAtEpochMillis = row.paymentConfirmedAtEpochMillis
+        paymentConfirmedAtEpochMillis = row.paymentConfirmedAtEpochMillis,
+        paymentStatus = PaymentStatus.entries.firstOrNull { it.name == row.paymentStatus }
+            ?: PaymentStatus.PAID
     )
 
     private fun toDomain(row: TransactionItemEntity) = SaleItem(
