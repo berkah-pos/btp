@@ -62,7 +62,7 @@ class FinanceScreenExpenseManagementTest {
     fun expenseCanBeCreatedEditedAndSoftDeletedFromTheComposeFlow() {
         composeRule.onNodeWithTag("finance.screen.list")
             .performScrollToNode(hasTestTag("finance.expense.add"))
-        composeRule.onNodeWithTag("finance.expense.add").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("finance.expense.add", useUnmergedTree = true).assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("finance.expense.category").performClick()
         composeRule.onNodeWithTag("finance.expense.category.SEWA").performClick()
         composeRule.onNodeWithTag("finance.expense.date").performClick()
@@ -106,7 +106,7 @@ class FinanceScreenExpenseManagementTest {
     fun expenseFormRejectsZeroAmountAndKeepsEditorOpen() {
         composeRule.onNodeWithTag("finance.screen.list")
             .performScrollToNode(hasTestTag("finance.expense.add"))
-        composeRule.onNodeWithTag("finance.expense.add").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("finance.expense.add", useUnmergedTree = true).assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("finance.expense.category").performClick()
         composeRule.onNodeWithTag("finance.expense.category.LISTRIK_AIR").performClick()
         composeRule.onNodeWithTag("finance.expense.amount").performTextInput("0")
