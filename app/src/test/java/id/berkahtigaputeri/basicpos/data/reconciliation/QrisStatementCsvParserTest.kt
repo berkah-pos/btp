@@ -253,6 +253,43 @@ class QrisStatementCsvParserTest {
         )
     }
 
+
+    @Test
+    fun rejectsEmptyCsvAndMissingRequiredColumns() {
+        assertThrows(UnsupportedQrisStatementCsvFormatException::class.java) {
+            QrisStatementCsvParser.parse(ByteArray(0), TestAdapter)
+        }
+
+        val missingColumns = "Transaction ID,Amount,Status\\nTX-1,10000,SUCCESS"
+        assertThrows(UnsupportedQrisStatementCsvFormatException::class.java) {
+            QrisStatementCsvParser.parse(
+                missingColumns.toByteArray(StandardCharsets.UTF_8),
+                TestAdapter
+            )
+        }
+    }
+
+    @Test
+    fun retainsReversedAndUnknownStatusesButRejectsUnrecognizedProviderStatus() {
+        val csv = listOf(
+            "Transaction ID,RRN,Merchant ID,Amount,Transaction Date Time,Status",
+            "TX-REVERSED,RRN-REV,MID-01,10000,2026-12-09T03:15:00Z,REVERSED",
+            "TX-UNKNOWN,RRN-UNK,MID-01,10000,2026-12-09T03:15:00Z,UNKNOWN",
+            "TX-UNRECOGNIZED,RRN-BAD,MID-01,10000,2026-12-09T03:15:00Z,SETTLED"
+        ).joinToString("\\n")
+
+        val result = QrisStatementCsvParser.parse(
+            csv.toByteArray(StandardCharsets.UTF_8),
+            TestAdapter
+        )
+
+        assertEquals(2, result.validRecords.size)
+        assertEquals(1, result.invalidRecords.size)
+        assertEquals(ProviderTransactionStatus.REVERSED, result.validRecords[0].providerStatus)
+        assertEquals(ProviderTransactionStatus.UNKNOWN, result.validRecords[1].providerStatus)
+        assertTrue(result.invalidRecords.single().reason.contains("Status transaksi"))
+    }
+
     private fun sha256(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
         val hex = "0123456789abcdef"
