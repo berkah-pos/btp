@@ -32,6 +32,8 @@ data class QrisStatementCsvHeaderMapping(
     val retrievalReferenceNumberColumn: Int? = null,
     val merchantIdColumn: Int? = null,
     val transactionTimeColumn: Int? = null,
+    val paymentMethodColumn: Int? = null,
+    val qrisPaymentMethodOnly: Boolean = false,
     val reportType: QrisStatementCsvReportType? = null
 )
 
@@ -66,7 +68,8 @@ data class QrisStatementCsvRecord(
     val merchantId: String?,
     val amountRupiah: Long,
     val transactionAtEpochMillis: Long,
-    val providerStatus: ProviderTransactionStatus
+    val providerStatus: ProviderTransactionStatus,
+    val paymentMethod: String? = null
 )
 
 /** A rejected data row. Reasons intentionally do not include source cell contents. */
@@ -187,6 +190,8 @@ object QrisStatementCsvParser {
             }
             val rawStatus = cell(row, mapping.providerStatusColumn)
                 ?.takeIf(String::isNotEmpty)
+            val paymentMethod = mapping.paymentMethodColumn
+                ?.let { cell(row, it)?.takeIf(String::isNotEmpty) }
 
             val invalidReason = when {
                 providerTransactionId == null ->
@@ -203,6 +208,10 @@ object QrisStatementCsvParser {
                     "Tanggal dan waktu transaksi wajib diisi."
                 rawStatus == null ->
                     "Status transaksi provider wajib diisi."
+                mapping.paymentMethodColumn != null && paymentMethod == null ->
+                    "Metode pembayaran provider wajib diisi."
+                mapping.qrisPaymentMethodOnly && !isQrisPaymentMethod(paymentMethod) ->
+                    "Baris ini bukan transaksi QRIS."
                 else -> null
             }
 
@@ -239,7 +248,8 @@ object QrisStatementCsvParser {
                 merchantId = merchantId,
                 amountRupiah = amountRupiah!!,
                 transactionAtEpochMillis = transactionAtEpochMillis!!,
-                providerStatus = providerStatus!!
+                providerStatus = providerStatus!!,
+                paymentMethod = paymentMethod
             )
         }
 
@@ -346,7 +356,11 @@ object QrisStatementCsvParser {
             mapping.amountColumn,
             mapping.transactionDateTimeColumn,
             mapping.providerStatusColumn
-        ) + listOfNotNull(mapping.merchantIdColumn, mapping.transactionTimeColumn)
+        ) + listOfNotNull(
+            mapping.merchantIdColumn,
+            mapping.transactionTimeColumn,
+            mapping.paymentMethodColumn
+        )
 
         val allColumns = listOf(mapping.providerTransactionIdColumn) +
             listOfNotNull(mapping.retrievalReferenceNumberColumn) + structuralColumns
@@ -369,6 +383,9 @@ object QrisStatementCsvParser {
 
     private fun cell(row: CsvRow, column: Int): String? =
         row.cells.getOrNull(column)?.trim()
+
+    private fun isQrisPaymentMethod(value: String?): Boolean =
+        value?.let { normalizeHeader(it).startsWith("qris") } == true
 
     private fun isValidGroupedInteger(value: String, separator: Char): Boolean {
         val groups = value.split(separator)
@@ -631,13 +648,17 @@ object BriQrisStatementCsvAdapter : QrisStatementCsvProviderAdapter {
         "tanggalwaktu",
         "tanggaldanwaktu",
         "transactiondatetime",
+        "transactiontimestamp",
+        "timestamp",
         "datetime"
     )
 
     private val dateAliases = listOf(
         "tanggaltransaksi",
+        "tgltransaksi",
         "transactiondate",
         "tanggalsettlement",
+        "tglsettlement",
         "settlementdate",
         "postingdate",
         "tanggal",
@@ -712,6 +733,10 @@ object BriQrisStatementCsvAdapter : QrisStatementCsvProviderAdapter {
             normalizedHeaders,
             listOf("mid", "merchantid", "tid", "terminalid")
         )
+        val paymentMethodColumn = findColumn(
+            normalizedHeaders,
+            listOf("metodepembayaran", "jenispembayaran", "paymentmethod", "paymenttype", "channel", "tipekartu")
+        )
 
         return QrisStatementCsvHeaderMapping(
             providerTransactionIdColumn = transactionIdColumn,
@@ -721,6 +746,8 @@ object BriQrisStatementCsvAdapter : QrisStatementCsvProviderAdapter {
             transactionDateTimeColumn = dateColumn,
             providerStatusColumn = statusColumn,
             transactionTimeColumn = timeColumn,
+            paymentMethodColumn = paymentMethodColumn,
+            qrisPaymentMethodOnly = paymentMethodColumn != null,
             reportType = reportType
         )
     }
