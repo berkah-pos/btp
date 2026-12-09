@@ -239,6 +239,16 @@ class PosCashierHappyPathTest {
 
         val preferences = testApplication.container.production.preferencesRepository
         preferences.saveStaticQris("SIMULASI MERCHANT UJI", uri)
+        val legacyConfiguration = preferences.staticQrisConfiguration.first()
+        assertEquals(true, legacyConfiguration.isConfigured)
+        assertEquals(null, legacyConfiguration.merchantId)
+
+        preferences.saveStaticQris(
+            merchantName = "SIMULASI MERCHANT UJI",
+            sourceUri = uri,
+            merchantId = "  MID-TEST_001  "
+        )
+        assertEquals("MID-TEST_001", preferences.staticQrisConfiguration.first().merchantId)
         preferences.setStaticQrisEnabled(true)
     }
 
@@ -268,7 +278,9 @@ class PosCashierHappyPathTest {
                 .filter { it.sku == sku }
                 .forEach { product -> dao.deleteProduct(product) }
         }
-        testApplication.container.production.preferencesRepository.removeStaticQris()
+        val qrisPreferences = testApplication.container.production.preferencesRepository
+        qrisPreferences.removeStaticQris()
+        assertEquals(null, qrisPreferences.staticQrisConfiguration.first().merchantId)
         qrisTestImageUri?.let { uri ->
             testApplication.contentResolver.delete(uri, null, null)
         }
