@@ -50,14 +50,25 @@ enum class QrisReconciliationViolation {
     POS_PAYMENT_NOT_PENDING_VERIFICATION
 }
 
+/** Non-blocking validation warnings that must be presented to the cashier. */
+enum class QrisReconciliationWarning(val displayMessage: String) {
+    MERCHANT_INFORMATION_NOT_COMPARABLE(
+        "Statement memuat informasi merchant, tetapi tidak ada informasi merchant POS yang sebanding. Identitas merchant belum dapat diverifikasi."
+    )
+}
+
 /** Result of validating one selected provider transaction against one POS transaction. */
 data class QrisReconciliationValidationResult(
-    val violations: List<QrisReconciliationViolation>
+    val violations: List<QrisReconciliationViolation>,
+    val warnings: List<QrisReconciliationWarning> = emptyList()
 ) {
     val isValid: Boolean
         get() = violations.isEmpty()
 
-    /** True only when every reconciliation rule passes. */
+    /**
+     * True when no blocking rule is violated. Callers must still present [warnings] and
+     * require explicit cashier confirmation; this value is never a payment confirmation.
+     */
     val canConfirmPayment: Boolean
         get() = isValid
 }
@@ -87,7 +98,14 @@ data class QrisCandidateMatchResult(
         get() = isAmbiguous ||
             matchType == QrisCandidateMatchType.AMOUNT_AND_TIME_SUGGESTION
 
-    /** Non-null only for one exact-reference match that is not ambiguous. */
+    /**
+     * Every candidate requires an explicit cashier confirmation before payment state changes,
+     * including a unique exact-reference candidate.
+     */
+    val requiresExplicitConfirmation: Boolean
+        get() = candidates.isNotEmpty()
+
+    /** Non-null only for one exact-reference candidate; it never authorizes payment confirmation. */
     val uniquelyIdentifiedCandidate: SaleSummary?
         get() = if (
             matchType == QrisCandidateMatchType.EXACT_REFERENCE &&
@@ -125,6 +143,7 @@ object QrisReconciliationRules {
         providerTransactionReferenceAlreadyUsed: Boolean = false
     ): QrisReconciliationValidationResult {
         val violations = mutableListOf<QrisReconciliationViolation>()
+        val warnings = mutableListOf<QrisReconciliationWarning>()
 
         if (providerTransaction.providerTransactionReference.isNullOrBlank()) {
             violations += QrisReconciliationViolation.MISSING_PROVIDER_TRANSACTION_REFERENCE
@@ -154,13 +173,18 @@ object QrisReconciliationRules {
             violations += QrisReconciliationViolation.UNSUPPORTED_CURRENCY
         }
 
-        if (
-            !merchantInformationMatches(
-                provider = providerTransaction.merchantInformation,
-                expected = expectedMerchantInformation
-            )
-        ) {
+        val merchantAssessment = assessMerchantInformation(
+            provider = providerTransaction.merchantInformation,
+            expected = expectedMerchantInformation
+        )
+        if (merchantAssessment.hasMismatch) {
             violations += QrisReconciliationViolation.MERCHANT_INFORMATION_MISMATCH
+        }
+        if (
+            merchantAssessment.providerHasInformation &&
+            !merchantAssessment.hasComparableInformation
+        ) {
+            warnings += QrisReconciliationWarning.MERCHANT_INFORMATION_NOT_COMPARABLE
         }
 
         if (providerTransactionReferenceAlreadyUsed) {
@@ -174,7 +198,10 @@ object QrisReconciliationRules {
             violations += QrisReconciliationViolation.POS_PAYMENT_NOT_PENDING_VERIFICATION
         }
 
-        return QrisReconciliationValidationResult(violations = violations)
+        return QrisReconciliationValidationResult(
+            violations = violations,
+            warnings = warnings
+        )
     }
 
     /**
@@ -183,12 +210,14 @@ object QrisReconciliationRules {
      * Matching precedence:
      * 1. An exact, non-blank provider reference matching POS [SaleSummary.paymentReference]
      *    identifies the candidate(s).
-     * 2. If there is no exact-reference match, equal amount AND a timestamp within
-     *    [maxTimeDifferenceMillis] may produce suggestions.
-     * 3. Amount without a provider timestamp never produces a candidate.
+     * 2. If there is no exact-reference match, equal amount AND a timestamp within the
+     *    caller-supplied [maxTimeDifferenceMillis] may produce suggestions. No provider-specific
+     *    settlement tolerance is assumed.
+     * 3. Amount alone, without a provider timestamp, never produces a candidate.
      *
      * Amount/time suggestions never identify a payment conclusively and always require
-     * manual selection. This function does not validate or confirm a payment.
+     * manual selection. Every returned candidate, including an exact-reference candidate,
+     * still requires explicit cashier confirmation. This function never confirms payment.
      */
     fun findCandidates(
         providerTransaction: QrisProviderTransaction,
@@ -256,33 +285,36 @@ object QrisReconciliationRules {
         }
     }
 
-    private fun merchantInformationMatches(
+    private data class MerchantInformationAssessment(
+        val providerHasInformation: Boolean,
+        val hasComparableInformation: Boolean,
+        val hasMismatch: Boolean
+    )
+
+    private fun assessMerchantInformation(
         provider: QrisMerchantInformation?,
         expected: QrisMerchantInformation?
-    ): Boolean {
-        if (provider == null || expected == null) return true
+    ): MerchantInformationAssessment {
+        val providerMerchantId = provider?.merchantId.normalizedOptional()
+        val expectedMerchantId = expected?.merchantId.normalizedOptional()
+        val providerMerchantName = provider?.merchantName.normalizedOptional()
+        val expectedMerchantName = expected?.merchantName.normalizedOptional()
 
-        val providerMerchantId = provider.merchantId.normalizedOptional()
-        val expectedMerchantId = expected.merchantId.normalizedOptional()
-        if (
-            providerMerchantId != null &&
-            expectedMerchantId != null &&
+        val hasComparableMerchantId =
+            providerMerchantId != null && expectedMerchantId != null
+        val hasComparableMerchantName =
+            providerMerchantName != null && expectedMerchantName != null
+
+        val merchantIdMismatch = hasComparableMerchantId &&
             !providerMerchantId.equals(expectedMerchantId, ignoreCase = true)
-        ) {
-            return false
-        }
-
-        val providerMerchantName = provider.merchantName.normalizedOptional()
-        val expectedMerchantName = expected.merchantName.normalizedOptional()
-        if (
-            providerMerchantName != null &&
-            expectedMerchantName != null &&
+        val merchantNameMismatch = hasComparableMerchantName &&
             !providerMerchantName.equals(expectedMerchantName, ignoreCase = true)
-        ) {
-            return false
-        }
 
-        return true
+        return MerchantInformationAssessment(
+            providerHasInformation = providerMerchantId != null || providerMerchantName != null,
+            hasComparableInformation = hasComparableMerchantId || hasComparableMerchantName,
+            hasMismatch = merchantIdMismatch || merchantNameMismatch
+        )
     }
 
     private fun String?.normalizedOptional(): String? =
