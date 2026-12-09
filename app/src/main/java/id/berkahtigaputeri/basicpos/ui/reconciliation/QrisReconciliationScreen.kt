@@ -671,8 +671,7 @@ fun QrisReconciliationScreen(
                         candidate = candidate,
                         statementEntry = selectedEntry,
                         enabled = !state.isBusy &&
-                            candidate.matchWarnings.isEmpty() &&
-                            state.selectedCandidate?.saleId != candidate.saleId,
+                            candidate.matchWarnings.isEmpty(),
                         onSelect = {
                             viewModel.selectCandidate(candidate)
                             showConfirmationDialog = true
