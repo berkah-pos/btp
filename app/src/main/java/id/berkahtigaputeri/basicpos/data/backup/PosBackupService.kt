@@ -15,6 +15,9 @@ import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementBatchEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementEntryEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisReconciliationEntity
 import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.domain.profit.calculator.OperatingExpenseValidator
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +66,15 @@ class PosBackupService(
                 })
                 .put("transactionItems", JSONArray().apply {
                     dao.getAllTransactionItemsForBackup().forEach { put(it.toJson()) }
+                })
+                .put("qrisStatementBatches", JSONArray().apply {
+                    dao.getAllQrisStatementBatchesForBackup().forEach { put(it.toJson()) }
+                })
+                .put("qrisStatementEntries", JSONArray().apply {
+                    dao.getAllQrisStatementEntriesForBackup().forEach { put(it.toJson()) }
+                })
+                .put("qrisReconciliations", JSONArray().apply {
+                    dao.getAllQrisReconciliationsForBackup().forEach { put(it.toJson()) }
                 })
                 .put("purchases", JSONArray().apply {
                     dao.getAllPurchasesForBackup().forEach { put(it.toJson()) }
@@ -156,6 +168,13 @@ class PosBackupService(
         val products = root.getJSONArray("products").decode(MAX_PRODUCTS) { it.toProduct() }
         val transactions = root.getJSONArray("transactions").decode(MAX_TRANSACTIONS) { it.toTransaction() }
         val items = root.getJSONArray("transactionItems").decode(MAX_ITEMS) { it.toTransactionItem() }
+        // QRIS ledgers are optional in older backup payloads and are restored when present.
+        val qrisBatches = root.optJSONArray("qrisStatementBatches")
+            .decode(MAX_TRANSACTIONS) { it.toQrisStatementBatch() }
+        val qrisEntries = root.optJSONArray("qrisStatementEntries")
+            .decode(MAX_ITEMS) { it.toQrisStatementEntry() }
+        val qrisReconciliations = root.optJSONArray("qrisReconciliations")
+            .decode(MAX_TRANSACTIONS) { it.toQrisReconciliation() }
         // New finance ledgers are absent in legacy schema v2-v4 backups.
         val purchases = root.optJSONArray("purchases").decode(MAX_TRANSACTIONS) { it.toPurchase() }
         val purchaseItems = root.optJSONArray("purchaseItems").decode(MAX_ITEMS) { it.toPurchaseItem() }
@@ -166,7 +185,8 @@ class PosBackupService(
 
         PosBackupValidator.validate(
             profile, categories, products, transactions, items,
-            purchases, purchaseItems, expenses, adjustments, returns, returnItems
+            purchases, purchaseItems, expenses, adjustments, returns, returnItems,
+            qrisBatches, qrisEntries, qrisReconciliations
         )
 
         // Room and DataStore cannot share one ACID transaction. Keep the preference update
@@ -181,6 +201,10 @@ class PosBackupService(
                 val dao = database.posDao()
                 dao.deleteAllSalesReturnItems()
                 dao.deleteAllSalesReturns()
+                // Respect the new restrictive QRIS foreign keys before replacing POS sales.
+                dao.deleteAllQrisReconciliations()
+                dao.deleteAllQrisStatementEntries()
+                dao.deleteAllQrisStatementBatches()
                 dao.deleteAllPurchaseItems()
                 dao.deleteAllPurchases()
                 dao.deleteAllOperatingExpenses()
@@ -196,6 +220,11 @@ class PosBackupService(
                 if (products.isNotEmpty()) dao.insertProductsForBackup(products)
                 if (transactions.isNotEmpty()) dao.insertTransactionsForBackup(transactions)
                 if (items.isNotEmpty()) dao.insertTransactionItemsForBackup(items)
+                if (qrisBatches.isNotEmpty()) dao.insertQrisStatementBatchesForBackup(qrisBatches)
+                if (qrisEntries.isNotEmpty()) dao.insertQrisStatementEntriesForBackup(qrisEntries)
+                if (qrisReconciliations.isNotEmpty()) {
+                    dao.insertQrisReconciliationsForBackup(qrisReconciliations)
+                }
                 if (purchases.isNotEmpty()) dao.insertPurchasesForBackup(purchases)
                 if (purchaseItems.isNotEmpty()) dao.insertPurchaseItemsForBackup(purchaseItems)
                 if (expenses.isNotEmpty()) dao.insertOperatingExpensesForBackup(expenses)
@@ -253,8 +282,48 @@ class PosBackupService(
         .put("storePhoneSnapshot", storePhoneSnapshot ?: JSONObject.NULL)
         .put("receiptFooterSnapshot", receiptFooterSnapshot ?: JSONObject.NULL)
         .put("paymentMethod", paymentMethod)
+        .put("paymentStatus", paymentStatus)
         .put("paymentReference", paymentReference ?: JSONObject.NULL)
         .put("paymentConfirmedAtEpochMillis", paymentConfirmedAtEpochMillis ?: JSONObject.NULL)
+
+    private fun QrisStatementBatchEntity.toJson() = JSONObject()
+        .put("id", id)
+        .put("provider", provider)
+        .put("sourceType", sourceType)
+        .put("fileName", fileName)
+        .put("contentHash", contentHash)
+        .put("importedAtEpochMillis", importedAtEpochMillis)
+        .put("importedByLabel", importedByLabel ?: JSONObject.NULL)
+        .put("totalEntries", totalEntries)
+        .put("validEntries", validEntries)
+        .put("invalidEntries", invalidEntries)
+        .put("statementStartAtEpochMillis", statementStartAtEpochMillis ?: JSONObject.NULL)
+        .put("statementEndAtEpochMillis", statementEndAtEpochMillis ?: JSONObject.NULL)
+        .put("validationStatus", validationStatus)
+        .put("importStatus", importStatus)
+
+    private fun QrisStatementEntryEntity.toJson() = JSONObject()
+        .put("id", id)
+        .put("batchId", batchId)
+        .put("provider", provider)
+        .put("providerTransactionReference", providerTransactionReference)
+        .put("rrn", rrn ?: JSONObject.NULL)
+        .put("merchantId", merchantId ?: JSONObject.NULL)
+        .put("merchantScopeKey", merchantScopeKey)
+        .put("amountRupiah", amountRupiah)
+        .put("providerTransactionDateEpochMillis", providerTransactionDateEpochMillis)
+        .put("providerTransactionStatus", providerTransactionStatus)
+        .put("currencyCode", currencyCode)
+        .put("validationStatus", validationStatus)
+        .put("validationMessage", validationMessage ?: JSONObject.NULL)
+
+    private fun QrisReconciliationEntity.toJson() = JSONObject()
+        .put("id", id)
+        .put("posTransactionId", posTransactionId)
+        .put("statementEntryId", statementEntryId)
+        .put("verificationMethod", verificationMethod)
+        .put("reconciledAtEpochMillis", reconciledAtEpochMillis)
+        .put("reconciledByLabel", reconciledByLabel ?: JSONObject.NULL)
 
     private fun TransactionItemEntity.toJson() = JSONObject()
         .put("id", id).put("transactionId", transactionId)
@@ -304,8 +373,52 @@ class PosBackupService(
         storePhoneSnapshot = optionalString("storePhoneSnapshot"),
         receiptFooterSnapshot = optionalString("receiptFooterSnapshot"),
         paymentMethod = optionalString("paymentMethod") ?: "CASH",
+        // Older backups predate pending QRIS; their saved transactions were paid.
+        paymentStatus = optionalString("paymentStatus") ?: "PAID",
         paymentReference = optionalString("paymentReference"),
         paymentConfirmedAtEpochMillis = optionalLong("paymentConfirmedAtEpochMillis")
+    )
+
+    private fun JSONObject.toQrisStatementBatch() = QrisStatementBatchEntity(
+        id = long("id"),
+        provider = getString("provider"),
+        sourceType = getString("sourceType"),
+        fileName = getString("fileName"),
+        contentHash = getString("contentHash"),
+        importedAtEpochMillis = long("importedAtEpochMillis"),
+        importedByLabel = optionalString("importedByLabel"),
+        totalEntries = long("totalEntries").toInt(),
+        validEntries = long("validEntries").toInt(),
+        invalidEntries = long("invalidEntries").toInt(),
+        statementStartAtEpochMillis = optionalLong("statementStartAtEpochMillis"),
+        statementEndAtEpochMillis = optionalLong("statementEndAtEpochMillis"),
+        validationStatus = optionalString("validationStatus") ?: "VALID",
+        importStatus = optionalString("importStatus") ?: "IMPORTED"
+    )
+
+    private fun JSONObject.toQrisStatementEntry() = QrisStatementEntryEntity(
+        id = long("id"),
+        batchId = long("batchId"),
+        provider = getString("provider"),
+        providerTransactionReference = getString("providerTransactionReference"),
+        rrn = optionalString("rrn"),
+        merchantId = optionalString("merchantId"),
+        merchantScopeKey = optionalString("merchantScopeKey") ?: optionalString("merchantId").orEmpty(),
+        amountRupiah = long("amountRupiah"),
+        providerTransactionDateEpochMillis = long("providerTransactionDateEpochMillis"),
+        providerTransactionStatus = getString("providerTransactionStatus"),
+        currencyCode = optionalString("currencyCode") ?: "IDR",
+        validationStatus = optionalString("validationStatus") ?: "VALID",
+        validationMessage = optionalString("validationMessage")
+    )
+
+    private fun JSONObject.toQrisReconciliation() = QrisReconciliationEntity(
+        id = long("id"),
+        posTransactionId = long("posTransactionId"),
+        statementEntryId = long("statementEntryId"),
+        verificationMethod = getString("verificationMethod"),
+        reconciledAtEpochMillis = long("reconciledAtEpochMillis"),
+        reconciledByLabel = optionalString("reconciledByLabel")
     )
 
     private fun JSONObject.toTransactionItem() = TransactionItemEntity(
