@@ -21,7 +21,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Divider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -269,7 +268,7 @@ fun QrisReconciliationScreen(
             }
             parserSummary?.let { message ->
                 item {
-                    MessageCard(message = message, isError = false) {}
+                    MessageCard(message = message, isError = false)
                     if (parsedReportType == QrisStatementCsvReportType.SETTLEMENT) {
                         Text(
                             "Laporan Settlement tetap berisi baris transaksi; nominal pencairan batch tidak digunakan sebagai transaksi POS.",
@@ -823,7 +822,7 @@ private fun EmptyState(message: String) {
 private fun MessageCard(
     message: String,
     isError: Boolean,
-    onDismiss: () -> Unit
+    onDismiss: (() -> Unit)? = null
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -837,7 +836,9 @@ private fun MessageCard(
                 color = if (isError) MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.primary
             )
-            TextButton(onClick = onDismiss) { Text("Tutup") }
+            onDismiss?.let { dismiss ->
+                TextButton(onClick = dismiss) { Text("Tutup") }
+            }
         }
     }
 }
