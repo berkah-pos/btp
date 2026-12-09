@@ -83,10 +83,11 @@ data class SaleSummary(
                     paymentMethod == PaymentMethod.QRIS_STATIC &&
                         paidRupiah == 0L &&
                         changeRupiah == 0L &&
+                        paymentReference.isNullOrBlank() &&
                         paymentConfirmedAtEpochMillis == null
                     )
         ) {
-            "QRIS pending harus tanpa pembayaran tercatat atau konfirmasi kasir."
+            "QRIS pending harus tanpa pembayaran, referensi provider, atau konfirmasi kasir."
         }
     }
 }
@@ -118,14 +119,8 @@ data class CheckoutRequest(
     val paymentReference: String? = null,
     /** True only after the cashier manually verifies funds in the official merchant channel. */
     val paymentConfirmedByCashier: Boolean = false,
-    /** Defaults to pending only for QRIS that has not been confirmed by the cashier. */
-    val paymentStatus: PaymentStatus = if (
-        paymentMethod == PaymentMethod.QRIS_STATIC && !paymentConfirmedByCashier
-    ) {
-        PaymentStatus.PENDING_VERIFICATION
-    } else {
-        PaymentStatus.PAID
-    }
+    /** Defaults to PAID; pending verification must be explicitly selected by the caller. */
+    val paymentStatus: PaymentStatus = PaymentStatus.PAID
 ) {
     init {
         require(
@@ -133,10 +128,11 @@ data class CheckoutRequest(
                 (
                     paymentMethod == PaymentMethod.QRIS_STATIC &&
                         !paymentConfirmedByCashier &&
-                        paidRupiah == 0L
+                        paidRupiah == 0L &&
+                        paymentReference.isNullOrBlank()
                     )
         ) {
-            "QRIS pending harus memiliki pembayaran nol dan belum dikonfirmasi kasir."
+            "QRIS pending harus memiliki pembayaran nol, tanpa referensi provider, dan belum dikonfirmasi kasir."
         }
         require(
             paymentStatus != PaymentStatus.PAID ||

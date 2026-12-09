@@ -71,13 +71,15 @@ class OfflineQrisReconciliationTest {
                 taxRupiah = 0L,
                 paidRupiah = 0L,
                 paymentMethod = PaymentMethod.QRIS_STATIC,
-                paymentConfirmedByCashier = false
+                paymentConfirmedByCashier = false,
+                paymentStatus = PaymentStatus.PENDING_VERIFICATION
             )
         )
 
         assertEquals(PaymentStatus.PENDING_VERIFICATION, receipt.sale.paymentStatus)
         assertEquals(0L, receipt.sale.paidRupiah)
         assertEquals(0L, receipt.sale.changeRupiah)
+        assertNull(receipt.sale.paymentReference)
         assertEquals(14_500L, receipt.sale.totalRupiah)
         assertEquals("Kopi QRIS", receipt.items.single().productName)
         assertEquals(2L, receipt.items.single().quantity)
@@ -88,6 +90,7 @@ class OfflineQrisReconciliationTest {
         assertEquals("PENDING_VERIFICATION", stored?.paymentStatus)
         assertEquals(0L, stored?.paidRupiah)
         assertEquals(0L, stored?.changeRupiah)
+        assertNull(stored?.paymentReference)
         assertEquals(null, stored?.paymentConfirmedAtEpochMillis)
         assertEquals(1, repository.observePendingQrisTransactions().first().size)
 
@@ -95,9 +98,10 @@ class OfflineQrisReconciliationTest {
             repository.checkout(
                 CheckoutRequest(
                     lines = listOf(CheckoutLine(product.id, 1L)),
-                    paidRupiah = 7_500L,
+                    paidRupiah = 0L,
                     paymentMethod = PaymentMethod.QRIS_STATIC,
-                    paymentConfirmedByCashier = false
+                    paymentConfirmedByCashier = false,
+                    paymentStatus = PaymentStatus.PENDING_VERIFICATION
                 )
             )
         }
@@ -889,7 +893,8 @@ class OfflineQrisReconciliationTest {
         discountRupiah = discountRupiah,
         paidRupiah = 0L,
         paymentMethod = PaymentMethod.QRIS_STATIC,
-        paymentConfirmedByCashier = false
+        paymentConfirmedByCashier = false,
+        paymentStatus = PaymentStatus.PENDING_VERIFICATION
     )
 
     private fun statementBatch(hash: String, total: Int) = QrisStatementBatch(
