@@ -203,7 +203,6 @@ class QrisStatementCsvParserTest {
             )
 
     private fun QrisStatementCsvParseResult.asParsed(): QrisStatementCsvParseResult.Parsed {
-        assertNotNull(this)
         assertTrue("Expected supported CSV result but got $this", this is QrisStatementCsvParseResult.Parsed)
         return this as QrisStatementCsvParseResult.Parsed
     }
