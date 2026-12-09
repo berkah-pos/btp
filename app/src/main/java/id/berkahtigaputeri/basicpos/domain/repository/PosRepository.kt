@@ -19,6 +19,12 @@ import id.berkahtigaputeri.basicpos.domain.model.SalesReturnRequest
 import id.berkahtigaputeri.basicpos.domain.model.ProfitLossPeriod
 import id.berkahtigaputeri.basicpos.domain.model.ProfitLossSummary
 import id.berkahtigaputeri.basicpos.domain.model.ProfitLossExpenseRow
+import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliation
+import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationCandidate
+import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationResult
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementBatch
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementEntry
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementImportResult
 import kotlinx.coroutines.flow.Flow
 
 interface PosRepository {
@@ -38,9 +44,31 @@ interface PosRepository {
     suspend fun deleteProduct(productId: Long)
     suspend fun saveCategory(category: Category)
     suspend fun saveStoreProfile(profile: StoreProfile)
+
+    /**
+     * Creates a QRIS sale that remains pending until it is reconciled against a statement.
+     * The existing checkout contract remains available for CASH and immediately confirmed QRIS.
+     */
+    suspend fun createPendingQrisTransaction(request: CheckoutRequest): SaleReceipt
+    fun observePendingQrisTransactions(): Flow<List<SaleSummary>>
+
     suspend fun checkout(request: CheckoutRequest): SaleReceipt
     suspend fun getTransactionItems(transactionId: Long): List<SaleItem>
     suspend fun getTransactionReceipt(transactionId: Long): SaleReceipt?
+
+    suspend fun importQrisStatementBatch(
+        batch: QrisStatementBatch,
+        entries: List<QrisStatementEntry>
+    ): QrisStatementImportResult
+    fun observeImportedQrisStatementEntries(): Flow<List<QrisStatementEntry>>
+    suspend fun createManualQrisStatementEntry(entry: QrisStatementEntry): QrisStatementEntry
+    suspend fun findMatchingPosTransactionCandidates(
+        statementEntry: QrisStatementEntry
+    ): List<QrisReconciliationCandidate>
+    suspend fun confirmQrisReconciliation(
+        reconciliation: QrisReconciliation
+    ): QrisReconciliationResult
+    fun observeQrisReconciliationHistory(): Flow<List<QrisReconciliation>>
 
     fun observePurchases(): Flow<List<PurchaseRecord>>
     suspend fun recordPurchase(request: PurchaseRequest): PurchaseRecord
