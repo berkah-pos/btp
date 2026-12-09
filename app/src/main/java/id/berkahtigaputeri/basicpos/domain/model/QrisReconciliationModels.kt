@@ -35,12 +35,6 @@ enum class ReconciliationStatus {
     MATCHED
 }
 
-/** How a candidate was identified; a match suggestion is never payment confirmation. */
-enum class QrisCandidateMatchType {
-    EXACT_AMOUNT_AND_TIME_WINDOW,
-    AMOUNT_WITHIN_TIME_WINDOW
-}
-
 enum class VerificationMethod {
     STATEMENT_IMPORT,
     MANUAL_STATEMENT_ENTRY
@@ -121,8 +115,8 @@ data class QrisReconciliationCandidate(
     val saleDate: String,
     val matchWarnings: List<String> = emptyList(),
     val saleAtEpochMillis: Long? = null,
-    val matchType: QrisCandidateMatchType =
-        QrisCandidateMatchType.AMOUNT_WITHIN_TIME_WINDOW
+    /** Existing rule-layer match type, e.g. AMOUNT_AND_TIME_SUGGESTION. */
+    val matchType: String? = null
 ) {
     val posTransactionId: Long
         get() = saleId
