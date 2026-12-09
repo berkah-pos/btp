@@ -541,9 +541,7 @@ class PosRepositoryImpl(
                 require(!request.paymentConfirmedByCashier && request.paidRupiah == 0L) {
                     "QRIS pending harus belum dikonfirmasi dan tidak boleh mencatat pembayaran."
                 }
-                require(request.paymentReference.isNullOrBlank()) {
-                    "QRIS pending tidak boleh menyimpan referensi pembayaran yang belum diverifikasi."
-                }
+                // Keep only a caller-supplied reference; never generate a provider reference for pending QRIS.
             } else {
                 require(
                     request.paymentStatus == PaymentStatus.PAID &&
@@ -603,7 +601,7 @@ class PosRepositoryImpl(
             val paymentReference = request.paymentReference
                 ?.trim()
                 ?.takeIf(String::isNotEmpty)
-                ?.takeIf { request.paymentMethod == PaymentMethod.QRIS_STATIC && !pendingQris }
+                ?.takeIf { request.paymentMethod == PaymentMethod.QRIS_STATIC }
             val discountByLine = InventoryCostingCalculator.allocateProportionally(
                 request.discountRupiah, totals.lineTotalsRupiah
             )
@@ -724,9 +722,6 @@ class PosRepositoryImpl(
                 request.paidRupiah == 0L
         ) {
             "Pending QRIS checkout must be explicitly selected and must record zero payment."
-        }
-        require(request.paymentReference.isNullOrBlank()) {
-            "Pending QRIS checkout cannot contain an unverified provider reference."
         }
         return checkout(request)
     }
@@ -1088,8 +1083,7 @@ class PosRepositoryImpl(
         if (
             sale.paidRupiah != 0L ||
             sale.changeRupiah != 0L ||
-            sale.paymentConfirmedAtEpochMillis != null ||
-            !sale.paymentReference.isNullOrBlank()
+            sale.paymentConfirmedAtEpochMillis != null
         ) {
             return QrisReconciliationResult(
                 success = false,
