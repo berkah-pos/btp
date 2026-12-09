@@ -35,6 +35,12 @@ enum class ReconciliationStatus {
     MATCHED
 }
 
+/** How a candidate was identified; a match suggestion is never payment confirmation. */
+enum class QrisCandidateMatchType {
+    EXACT_AMOUNT_AND_TIME_WINDOW,
+    AMOUNT_WITHIN_TIME_WINDOW
+}
+
 enum class VerificationMethod {
     STATEMENT_IMPORT,
     MANUAL_STATEMENT_ENTRY
@@ -44,8 +50,8 @@ data class QrisStatementBatch(
     val id: Long,
     val provider: String,
     val sourceType: StatementSourceType,
-    val fileName: String,
-    val contentHash: String,
+    val fileName: String? = null,
+    val contentHash: String? = null,
     val importedAtEpochMillis: Long,
     val importedByLabel: String? = null,
     val totalEntries: Int,
@@ -68,14 +74,30 @@ data class QrisStatementEntry(
     val transactionAtEpochMillis: Long,
     val providerStatus: ProviderTransactionStatus,
     val matchingStatus: ReconciliationStatus,
-    /** Required provider identifier for both imported and manually entered statement rows. */
+    /** Required provider identifier for imported and manually entered statement rows. */
     val provider: String? = null,
     /** BERKAH POS stores QRIS amounts as whole Rupiah; other currencies fail validation. */
     val currencyCode: String = "IDR",
     val validationStatus: QrisStatementEntryValidationStatus =
         QrisStatementEntryValidationStatus.VALID,
-    val validationMessage: String? = null
-)
+    val validationMessage: String? = null,
+    /** Original provider text is retained only when useful for human review. */
+    val originalProviderStatusText: String? = null
+) {
+    // Canonical domain terminology aliases; existing repository callers remain source-compatible.
+    val providerTransactionReference: String
+        get() = providerTransactionId
+    val rrn: String?
+        get() = retrievalReferenceNumber
+    val currency: String
+        get() = currencyCode
+    val providerTransactionDateTimeEpochMillis: Long
+        get() = transactionAtEpochMillis
+    val normalizedProviderStatus: ProviderTransactionStatus
+        get() = providerStatus
+    val reconciliationState: ReconciliationStatus
+        get() = matchingStatus
+}
 
 data class QrisReconciliation(
     val id: Long,
@@ -84,7 +106,12 @@ data class QrisReconciliation(
     val verificationMethod: VerificationMethod,
     val reconciledAtEpochMillis: Long,
     val cashierLabel: String? = null
-)
+) {
+    val posTransactionId: Long
+        get() = saleId
+    val reconciledByLabel: String?
+        get() = cashierLabel
+}
 
 data class QrisReconciliationCandidate(
     val saleId: Long,
@@ -92,8 +119,20 @@ data class QrisReconciliationCandidate(
     val saleAmountRupiah: Long,
     /** Display-ready sale date, formatted by the caller. */
     val saleDate: String,
-    val matchWarnings: List<String> = emptyList()
-)
+    val matchWarnings: List<String> = emptyList(),
+    val saleAtEpochMillis: Long? = null,
+    val matchType: QrisCandidateMatchType =
+        QrisCandidateMatchType.AMOUNT_WITHIN_TIME_WINDOW
+) {
+    val posTransactionId: Long
+        get() = saleId
+    val saleTotalRupiah: Long
+        get() = saleAmountRupiah
+
+    /** Explicitly communicates that this candidate is not a payment confirmation. */
+    val isPaymentConfirmed: Boolean
+        get() = false
+}
 
 /** A statement row that could not be accepted during import. */
 data class QrisStatementInvalidEntry(
@@ -101,16 +140,27 @@ data class QrisStatementInvalidEntry(
     val reason: String
 )
 
+/** A duplicate statement row and the reason it was excluded from persistence. */
+data class QrisStatementDuplicateEntry(
+    val entry: QrisStatementEntry,
+    val reason: String
+)
+
 data class QrisStatementImportResult(
     val validEntries: List<QrisStatementEntry> = emptyList(),
     val invalidEntries: List<QrisStatementInvalidEntry> = emptyList(),
     val duplicateEntries: List<QrisStatementEntry> = emptyList(),
-    val warnings: List<String> = emptyList()
+    val warnings: List<String> = emptyList(),
+    val batch: QrisStatementBatch? = null,
+    val duplicateReasons: List<String> = emptyList()
 )
 
 data class QrisReconciliationResult(
     val success: Boolean,
     val error: String? = null,
     val reconciledTransaction: SaleSummary? = null,
-    val verificationMetadata: QrisReconciliation? = null
+    val verificationMetadata: QrisReconciliation? = null,
+    val reconciliationId: Long? = verificationMetadata?.id,
+    val validationViolations: List<String> = emptyList(),
+    val explanatoryMessage: String? = error
 )
