@@ -58,7 +58,8 @@ fun SettingsScreen(
     onDarkThemeChange: (Boolean) -> Unit,
     onEnterDemoMode: () -> Unit,
     onResetDemoMode: () -> Unit,
-    onExitDemoMode: () -> Unit
+    onExitDemoMode: () -> Unit,
+    onOpenQrisReconciliation: () -> Unit
 ) {
     val profile by viewModel.profile.collectAsState()
     val message by viewModel.message.collectAsState()
@@ -225,6 +226,12 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    OutlinedButton(
+                        onClick = onOpenQrisReconciliation,
+                        modifier = Modifier.fillMaxWidth().testTag("settings.qris.reconciliation")
+                    ) {
+                        Text("Rekonsiliasi QRIS")
+                    }
                     if (isDemoMode) {
                         Text(
                             "Keluar dari mode demo untuk mengatur QRIS merchant.",
