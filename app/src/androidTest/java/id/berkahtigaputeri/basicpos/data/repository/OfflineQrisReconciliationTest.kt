@@ -193,6 +193,17 @@ class OfflineQrisReconciliationTest {
             repository.observeImportedQrisStatementEntries().first()
                 .single { it.id == entry.id }.matchingStatus == ReconciliationStatus.MATCHED
         )
+
+        // Reusing a reconciled statement entry for another pending sale is never idempotent.
+        val secondPending = repository.createPendingQrisTransaction(
+            pendingRequest(product.id, 1L, 0L)
+        )
+        val reusedEntry = repository.confirmQrisReconciliation(
+            request.copy(saleId = secondPending.sale.id)
+        )
+        assertFalse(reusedEntry.success)
+        assertEquals(PaymentStatus.PENDING_VERIFICATION, secondPending.sale.paymentStatus)
+        assertEquals(1, database.posDao().getQrisReconciliationHistory().size)
     }
 
     @Test
@@ -213,11 +224,17 @@ class OfflineQrisReconciliationTest {
                     reference = "BRI-MERCHANT-001",
                     amount = 8_000L,
                     merchantId = "ID-MERCHANT-OTHER"
+                ),
+                statementEntry(
+                    reference = "BRI-WRONG-AMOUNT-001",
+                    amount = 8_001L
                 )
             )
         )
         val failedProvider = imported.validEntries[0]
         val badMerchant = imported.validEntries[1]
+        val wrongAmount = imported.validEntries[2]
+        assertTrue(repository.findMatchingPosTransactionCandidates(wrongAmount).isEmpty())
 
         val providerResult = repository.confirmQrisReconciliation(
             QrisReconciliation(
@@ -240,6 +257,16 @@ class OfflineQrisReconciliationTest {
             )
         )
         assertFalse(merchantResult.success)
+        val wrongAmountResult = repository.confirmQrisReconciliation(
+            QrisReconciliation(
+                id = 0L,
+                saleId = pending.sale.id,
+                statementEntryId = wrongAmount.id,
+                verificationMethod = VerificationMethod.STATEMENT_IMPORT,
+                reconciledAtEpochMillis = now
+            )
+        )
+        assertFalse(wrongAmountResult.success)
         assertEquals(
             PaymentStatus.PENDING_VERIFICATION,
             repository.getTransactionReceipt(pending.sale.id)?.sale?.paymentStatus
