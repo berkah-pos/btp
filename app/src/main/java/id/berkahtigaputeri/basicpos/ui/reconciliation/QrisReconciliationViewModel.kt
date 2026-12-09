@@ -121,7 +121,8 @@ class QrisReconciliationViewModel(
         provider: String,
         fileContent: String,
         parsedEntries: List<QrisStatementEntry>,
-        importedByLabel: String? = null
+        importedByLabel: String? = null,
+        parserRejectedEntryCount: Int = 0
     ) {
         if (!beginOperation()) return
 
@@ -136,8 +137,11 @@ class QrisReconciliationViewModel(
                     "Provider mutasi QRIS wajib diisi."
                 }
                 require(fileContent.isNotEmpty()) { "File mutasi QRIS kosong." }
-                require(parsedEntries.isNotEmpty()) {
-                    "File mutasi tidak berisi baris transaksi yang dapat diproses."
+                require(parserRejectedEntryCount >= 0) {
+                    "Jumlah baris CSV yang ditolak parser tidak valid."
+                }
+                require(parsedEntries.isNotEmpty() || parserRejectedEntryCount > 0) {
+                    "File mutasi tidak berisi baris transaksi atau baris yang dapat diaudit."
                 }
 
                 val batch = QrisStatementBatch(
@@ -148,7 +152,7 @@ class QrisReconciliationViewModel(
                     contentHash = sha256Hex(fileContent),
                     importedAtEpochMillis = nowProvider(),
                     importedByLabel = importedByLabel?.trim()?.takeIf(String::isNotEmpty),
-                    totalEntries = parsedEntries.size,
+                    totalEntries = Math.addExact(parsedEntries.size, parserRejectedEntryCount),
                     validEntries = 0,
                     invalidEntries = 0
                 )
@@ -214,7 +218,9 @@ class QrisReconciliationViewModel(
                         validationResults = result,
                         draftStatementBatch = batch.copy(
                             validEntries = result.validEntries.size,
-                            invalidEntries = result.invalidEntries.size + result.duplicateEntries.size
+                            invalidEntries = result.invalidEntries.size +
+                                result.duplicateEntries.size +
+                                (batch.totalEntries - entries.size).coerceAtLeast(0)
                         ),
                         importProgress = QrisStatementImportProgress(
                             stage = QrisStatementImportStage.VALIDATED,
