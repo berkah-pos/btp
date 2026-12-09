@@ -25,7 +25,9 @@ class QrisStatementCsvParserTest {
 
         assertEquals("TEST", result.provider)
         assertEquals(1, result.validRecords.size)
-        assertTrue(result.invalidRecords.isEmpty())
+        assertEquals(1, result.invalidRecords.size)
+        assertEquals(6, result.invalidRecords.single().rowNumber)
+        assertTrue(result.invalidRecords.single().reason.contains("bukan transaksi QRIS"))
         val record = result.validRecords.single()
         assertEquals(2, record.rowNumber)
         assertEquals("TX,001", record.providerTransactionId)
@@ -34,6 +36,7 @@ class QrisStatementCsvParserTest {
         assertEquals(12_345L, record.amountRupiah)
         assertEquals(Instant.parse("2026-12-09T03:15:00Z").toEpochMilli(), record.transactionAtEpochMillis)
         assertEquals(ProviderTransactionStatus.SUCCESS, record.providerStatus)
+        assertEquals("QRIS", record.paymentMethod)
         assertEquals(sha256(bytes), result.contentHash)
         assertEquals(1, result.totalRecords)
     }
@@ -112,7 +115,8 @@ class QrisStatementCsvParserTest {
             "Periode,09/12/2026",
             "",
             "MID,Tanggal Transaksi,Waktu Transaksi,RRN,Metode Pembayaran,Nominal Transaksi,Status Transaksi,Keterangan",
-            "123456789012345,09/12/2026,10:30:00,123456789012,QRIS,\"Rp 150.000\",Berhasil,\"QRIS, customer wallet\""
+            "123456789012345,09/12/2026,10:30:00,123456789012,QRIS,\"Rp 150.000\",Berhasil,\"QRIS, customer wallet\"",
+            "123456789012345,09/12/2026,10:31:00,123456789013,Debit,\"Rp 150.000\",Berhasil,\"debit card\""
         ).joinToString("\r\n")
 
         val result = QrisStatementCsvParser.parse(
