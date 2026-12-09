@@ -510,6 +510,7 @@ interface PosDao {
         WHERE id = :transactionId
           AND paymentMethod = 'QRIS_STATIC'
           AND paymentStatus = 'PENDING_VERIFICATION'
+          AND (paymentReference IS NULL OR TRIM(paymentReference) = '' OR paymentReference = :paymentReference)
         """
     )
     suspend fun updatePosQrisPaymentStatusToPaid(
@@ -564,8 +565,7 @@ interface PosDao {
         require(
             transaction.paidRupiah == 0L &&
                 transaction.changeRupiah == 0L &&
-                transaction.paymentConfirmedAtEpochMillis == null &&
-                transaction.paymentReference.isNullOrBlank()
+                transaction.paymentConfirmedAtEpochMillis == null
         ) {
             "Pending QRIS transaction contains payment or confirmation data."
         }
