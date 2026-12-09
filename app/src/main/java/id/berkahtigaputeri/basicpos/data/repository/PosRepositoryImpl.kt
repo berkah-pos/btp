@@ -74,7 +74,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -761,6 +760,13 @@ class PosRepositoryImpl(
         val provider = sourceBatch.provider.trim().uppercase(Locale.ROOT)
         require(provider.isNotEmpty()) { "Statement provider is required." }
         require(sourceBatch.importedAtEpochMillis > 0L) { "Statement import timestamp is invalid." }
+        require(
+            sourceBatch.totalEntries >= 0 &&
+                sourceBatch.validEntries >= 0 &&
+                sourceBatch.invalidEntries >= 0
+        ) {
+            "Statement batch entry counts cannot be negative."
+        }
         require(sourceBatch.totalEntries >= importResult.validEntries.size) {
             "Statement total entry count is smaller than the supplied valid rows."
         }
@@ -1070,6 +1076,26 @@ class PosRepositoryImpl(
                 success = false,
                 message = "QRIS statement batch does not exist."
             )
+
+        if (sale.paymentMethod != PaymentMethod.QRIS_STATIC.storageValue ||
+            sale.paymentStatus != PaymentStatus.PENDING_VERIFICATION.name
+        ) {
+            return QrisReconciliationResult(
+                success = false,
+                message = "Only pending QRIS transactions can be reconciled."
+            )
+        }
+        if (
+            sale.paidRupiah != 0L ||
+            sale.changeRupiah != 0L ||
+            sale.paymentConfirmedAtEpochMillis != null ||
+            !sale.paymentReference.isNullOrBlank()
+        ) {
+            return QrisReconciliationResult(
+                success = false,
+                message = "Pending QRIS transaction contains payment or confirmation data."
+            )
+        }
 
         val isManualEntry = batch.sourceType == QrisStatementSourceType.MANUAL.storageValue
         if (
