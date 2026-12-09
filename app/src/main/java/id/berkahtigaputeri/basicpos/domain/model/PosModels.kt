@@ -53,7 +53,9 @@ enum class PaymentStatus {
 data class StaticQrisConfiguration(
     val enabled: Boolean = false,
     val merchantName: String = "",
-    val qrImagePath: String? = null
+    val qrImagePath: String? = null,
+    /** Optional public merchant identifier used to validate imported QRIS statements. */
+    val merchantId: String? = null
 ) {
     val isConfigured: Boolean
         get() = merchantName.isNotBlank() && !qrImagePath.isNullOrBlank()
