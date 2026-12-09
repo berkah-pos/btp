@@ -1,13 +1,10 @@
 package id.berkahtigaputeri.basicpos.data.reconciliation
 
 import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransactionStatus
-import id.berkahtigaputeri.basicpos.domain.model.QrisStatementCsvSourceType
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementSourceType
 import java.security.MessageDigest
-import java.util.Locale
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -145,8 +142,8 @@ class QrisStatementCsvParserTest {
         assertEquals(1_234_567L, entry.amountRupiah)
         assertEquals("IDR", entry.currency)
         assertEquals(QrisProviderTransactionStatus.SUCCESS, entry.providerTransactionStatus)
-        assertEquals(null, entry.merchantId)
-        assertEquals(null, parsed.validRows.single().providerTransaction.merchantInformation?.merchantName)
+        assertNull(entry.merchantId)
+        assertNull(parsed.validRows.single().providerTransaction.merchantInformation?.merchantName)
     }
 
     @Test
