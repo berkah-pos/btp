@@ -448,43 +448,6 @@ interface PosDao {
         paymentReference: String
     ): Int
 
-    /**
-     * Inserts the audit record and confirms the POS payment as one database transaction.
-     * The unique reconciliation indexes reject reuse of either side; the conditional update
-     * rejects non-QRIS payments and every transition other than PENDING_VERIFICATION -> PAID.
-     */
-    @Transaction
-    suspend fun insertQrisReconciliationRecord(
-        reconciliation: QrisReconciliationEntity,
-        paymentReference: String
-    ): Long {
-        val transaction = getTransactionById(reconciliation.posTransactionId)
-            ?: throw IllegalArgumentException("POS transaction does not exist.")
-        require(transaction.paymentMethod == "QRIS_STATIC") {
-            "Only QRIS transactions can be reconciled."
-        }
-        require(transaction.paymentStatus == "PENDING_VERIFICATION") {
-            "Only pending QRIS transactions can be reconciled."
-        }
-
-        val statementEntry = getQrisStatementEntryById(reconciliation.statementEntryId)
-            ?: throw IllegalArgumentException("QRIS statement entry does not exist.")
-        require(transaction.totalRupiah == statementEntry.amountRupiah) {
-            "Statement amount does not match the POS transaction."
-        }
-
-        val reconciliationId = insertQrisReconciliationRecordUnchecked(reconciliation)
-        val updatedRows = updatePosQrisPaymentStatusToPaid(
-            transactionId = transaction.id,
-            paymentConfirmedAtEpochMillis = reconciliation.reconciledAtEpochMillis,
-            paymentReference = paymentReference
-        )
-        check(updatedRows == 1) {
-            "QRIS payment could not transition from PENDING_VERIFICATION to PAID."
-        }
-        return reconciliationId
-    }
-
     @Query(
         """
         SELECT * FROM qris_reconciliations
