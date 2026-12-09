@@ -44,6 +44,8 @@ import id.berkahtigaputeri.basicpos.ui.products.ProductsScreen
 import id.berkahtigaputeri.basicpos.ui.products.ProductsViewModel
 import id.berkahtigaputeri.basicpos.ui.profit.ProfitIntelligenceRoute
 import id.berkahtigaputeri.basicpos.ui.profit.ProfitIntelligenceViewModel
+import id.berkahtigaputeri.basicpos.ui.reconciliation.QrisReconciliationScreen
+import id.berkahtigaputeri.basicpos.ui.reconciliation.QrisReconciliationViewModel
 import id.berkahtigaputeri.basicpos.ui.settings.SettingsScreen
 import id.berkahtigaputeri.basicpos.ui.settings.SettingsViewModel
 import id.berkahtigaputeri.basicpos.ui.transactions.TransactionsScreen
@@ -59,6 +61,7 @@ private object PosRoute {
     const val PURCHASES = "purchases"
     const val FINANCE = "finance"
     const val PROFIT_INTELLIGENCE = "profit-intelligence"
+    const val QRIS_RECONCILIATION = "qris-reconciliation"
 }
 
 private data class NavigationDestination(
@@ -229,6 +232,12 @@ private fun PosNavigationContent(
                 )
                 FinanceScreen(viewModel = financeViewModel)
             }
+            composable(PosRoute.QRIS_RECONCILIATION) {
+                val qrisReconciliationViewModel: QrisReconciliationViewModel = viewModel(
+                    factory = QrisReconciliationViewModel.Factory(runtime.posRepository)
+                )
+                QrisReconciliationScreen(viewModel = qrisReconciliationViewModel)
+            }
             composable(PosRoute.SETTINGS) {
                 val settingsViewModel: SettingsViewModel = viewModel(
                     factory = SettingsViewModel.Factory(
@@ -260,6 +269,9 @@ private fun PosNavigationContent(
                         coroutineScope.launch {
                             application.container.demoModeController.exitDemoMode()
                         }
+                    },
+                    onOpenQrisReconciliation = {
+                        navController.navigate(PosRoute.QRIS_RECONCILIATION)
                     }
                 )
             }
