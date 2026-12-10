@@ -628,6 +628,34 @@ class PosBackupValidatorTest {
     }
 
     @Test
+    fun rejectsPendingQrisWithNonZeroPaidAmountChangeOrConfirmationTimestamp() {
+        val validPending = transaction.copy(
+            paidRupiah = 0L,
+            changeRupiah = 0L,
+            paymentMethod = "QRIS_STATIC",
+            paymentReference = null,
+            paymentConfirmedAtEpochMillis = null,
+            paymentStatus = "PENDING_VERIFICATION"
+        )
+        val invalidPendingVariants = listOf(
+            validPending.copy(paidRupiah = 1L),
+            validPending.copy(changeRupiah = 1L),
+            validPending.copy(paymentConfirmedAtEpochMillis = 300L)
+        )
+
+        invalidPendingVariants.forEach { invalidPending ->
+            assertThrows(IllegalArgumentException::class.java) {
+                validateQrisSnapshot(
+                    sales = listOf(invalidPending),
+                    batches = emptyList(),
+                    entries = emptyList(),
+                    reconciliations = emptyList()
+                )
+            }
+        }
+    }
+
+    @Test
     fun rejectsPaidQrisWithInvalidAmountChangeOrConfirmationTimestamp() {
         assertThrows(IllegalArgumentException::class.java) {
             validateQrisSnapshot(
