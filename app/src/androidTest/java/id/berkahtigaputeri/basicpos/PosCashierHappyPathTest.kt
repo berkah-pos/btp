@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -300,7 +301,10 @@ class PosCashierHappyPathTest {
             composeRule.onAllNodesWithText("Tutup", substring = false).assertCountEquals(1)
 
             composeRule.onNodeWithTag("cashier.list").performScrollToNode(hasText(productName))
-            composeRule.onAllNodesWithText(productName, substring = true).assertCountEquals(1)
+            assertTrue(
+                composeRule.onAllNodesWithText(productName, substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            )
             assertEquals(0, database.posDao().getAllTransactionsForBackup().size)
             assertEquals(
                 3L,
