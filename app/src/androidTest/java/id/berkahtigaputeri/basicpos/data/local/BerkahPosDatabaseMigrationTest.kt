@@ -1174,7 +1174,7 @@ class BerkahPosDatabaseMigrationTest {
     private fun uniqueIndexNames(
         database: SupportSQLiteDatabase,
         tableName: String
-    ): Set<String> = database.query("PRAGMA index_list(\`$tableName\`)").use { cursor ->
+    ): Set<String> = database.query("PRAGMA index_list($tableName)").use { cursor ->
         buildSet {
             val nameIndex = cursor.getColumnIndexOrThrow("name")
             val uniqueIndex = cursor.getColumnIndexOrThrow("unique")
