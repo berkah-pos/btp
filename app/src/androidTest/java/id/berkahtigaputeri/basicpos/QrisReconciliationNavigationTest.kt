@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
@@ -37,9 +38,9 @@ class QrisReconciliationNavigationTest {
         composeRule.onNodeWithTag("qris_reconciliation.manual.attestation")
             .performScrollTo()
             .assertIsDisplayed()
-        composeRule.onNodeWithText("Riwayat rekonsiliasi")
-            .performScrollTo()
-            .assertIsDisplayed()
+        composeRule.onNodeWithTag("qris_reconciliation.screen")
+            .performScrollToIndex(5)
+        composeRule.onNodeWithText("Riwayat rekonsiliasi").assertIsDisplayed()
     }
 
     private fun openReconciliationScreen() {

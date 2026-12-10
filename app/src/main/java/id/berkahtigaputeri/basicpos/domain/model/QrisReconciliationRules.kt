@@ -53,7 +53,7 @@ enum class QrisReconciliationViolation {
 /** Non-blocking validation warnings that must be presented to the cashier. */
 enum class QrisReconciliationWarning(val displayMessage: String) {
     MERCHANT_INFORMATION_NOT_COMPARABLE(
-        "Identitas merchant pada statement tidak dapat dibandingkan dengan konfigurasi POS. Periksa nama merchant atau MID secara manual pada laporan asli sebelum konfirmasi."
+        "Identitas merchant belum dapat diverifikasi karena statement dan konfigurasi POS tidak menyediakan informasi yang sebanding. Periksa nama merchant atau MID pada statement asli secara manual sebelum konfirmasi."
     )
 }
 
