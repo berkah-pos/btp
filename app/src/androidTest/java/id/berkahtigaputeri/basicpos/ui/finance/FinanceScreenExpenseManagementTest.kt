@@ -110,7 +110,7 @@ class FinanceScreenExpenseManagementTest {
     fun expenseFormRejectsZeroAmountAndKeepsEditorOpen() {
         composeRule.onNodeWithTag("finance.screen.list")
             .performScrollToNode(hasTestTag("finance.expense.section"))
-        composeRule.onNodeWithTag("finance.expense.add")
+        composeRule.onNodeWithTag("finance.expense.add", useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
             .performClick()
