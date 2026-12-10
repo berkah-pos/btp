@@ -237,23 +237,33 @@ private fun PosNavigationContent(
             }
             composable(PosRoute.QRIS_RECONCILIATION) {
                 val qrisConfiguration by runtime.preferencesRepository.staticQrisConfiguration
-                    .collectAsState(initial = StaticQrisConfiguration())
-                val expectedMerchantInformation = QrisMerchantInformation(
-                    merchantId = qrisConfiguration.merchantId,
-                    merchantName = qrisConfiguration.merchantName
-                        .takeIf(String::isNotBlank)
-                ).takeIf { information ->
-                    !information.merchantId.isNullOrBlank() ||
-                        !information.merchantName.isNullOrBlank()
-                }
-                val reconciliationViewModel: QrisReconciliationViewModel = viewModel(
-                    key = "qris-reconciliation-${qrisConfiguration.merchantId.orEmpty()}-${qrisConfiguration.merchantName}",
-                    factory = QrisReconciliationViewModel.Factory(
-                        repository = runtime.posRepository,
-                        expectedMerchantInformation = expectedMerchantInformation
+                    .collectAsState(initial = null as StaticQrisConfiguration?)
+                if (qrisConfiguration == null) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator()
+                    }
+                } else {
+                    val configuration = requireNotNull(qrisConfiguration)
+                    val expectedMerchantInformation = QrisMerchantInformation(
+                        merchantId = configuration.merchantId,
+                        merchantName = configuration.merchantName
+                            .takeIf(String::isNotBlank)
+                    ).takeIf { information ->
+                        !information.merchantId.isNullOrBlank() ||
+                            !information.merchantName.isNullOrBlank()
+                    }
+                    val reconciliationViewModel: QrisReconciliationViewModel = viewModel(
+                        key = "qris-reconciliation-${configuration.merchantId.orEmpty()}-${configuration.merchantName}",
+                        factory = QrisReconciliationViewModel.Factory(
+                            repository = runtime.posRepository,
+                            expectedMerchantInformation = expectedMerchantInformation
+                        )
                     )
-                )
-                QrisReconciliationScreen(viewModel = reconciliationViewModel)
+                    QrisReconciliationScreen(viewModel = reconciliationViewModel)
+                }
             }
             composable(PosRoute.PURCHASES) {
                 val purchaseViewModel: PurchaseViewModel = viewModel(
