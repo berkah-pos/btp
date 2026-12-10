@@ -724,12 +724,6 @@ class BerkahPosDatabaseMigrationTest {
         }
     }
 
-()
-            context.deleteDatabase(databaseName)
-        }
-        }
-    }
-
     @Test
     fun migratesRealV5ShapeAndPreservesFinancialRowsWithoutInventingLegacyAuditDates() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
