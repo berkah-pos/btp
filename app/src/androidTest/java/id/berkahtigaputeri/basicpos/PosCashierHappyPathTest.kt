@@ -1,7 +1,6 @@
 package id.berkahtigaputeri.basicpos
 
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -222,8 +221,8 @@ class PosCashierHappyPathTest {
         composeRule.onNodeWithTag("cashier.add.$sku").performClick()
         composeRule.onNodeWithText("QRIS Statis", substring = false).performScrollTo().performClick()
 
-        composeRule.onNodeWithTag("cashier.qris.image").assertExists()
-        composeRule.onNodeWithTag("cashier.qris.confirmation").assertExists()
+        composeRule.onAllNodesWithTag("cashier.qris.image").assertCountEquals(1)
+        composeRule.onAllNodesWithTag("cashier.qris.confirmation").assertCountEquals(1)
         composeRule.onNodeWithTag("cashier.qris.pending").performScrollTo().assertIsEnabled()
         composeRule.onNodeWithTag("cashier.checkout").performScrollTo().assertIsNotEnabled()
 
@@ -235,10 +234,10 @@ class PosCashierHappyPathTest {
             composeRule.onAllNodesWithTag("cashier.receipt.title").fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.onNodeWithText("Status pembayaran: Menunggu verifikasi (belum dikonfirmasi)")
-            .assertExists()
-        composeRule.onNodeWithText("Dibayar: Rp 0").assertExists()
-        composeRule.onNodeWithText("Kembalian: Rp 0").assertExists()
+        composeRule.onAllNodesWithText("Status pembayaran: Menunggu verifikasi (belum dikonfirmasi)")
+            .assertCountEquals(1)
+        composeRule.onAllNodesWithText("Dibayar: Rp 0").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Kembalian: Rp 0").assertCountEquals(1)
 
         val sale = dao.getAllTransactionsForBackup().single()
         assertEquals("QRIS_STATIC", sale.paymentMethod)
@@ -302,7 +301,7 @@ class PosCashierHappyPathTest {
                 ).fetchSemanticsNodes().isNotEmpty()
             }
 
-            composeRule.onNodeWithText(productName, substring = true).assertExists()
+            composeRule.onAllNodesWithText(productName, substring = true).assertCountEquals(1)
             assertEquals(0, database.posDao().getAllTransactionsForBackup().size)
             assertEquals(
                 3L,
