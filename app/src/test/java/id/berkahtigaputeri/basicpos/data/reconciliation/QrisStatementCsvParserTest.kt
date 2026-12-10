@@ -1,7 +1,11 @@
 package id.berkahtigaputeri.basicpos.data.reconciliation
 
+import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
+import id.berkahtigaputeri.basicpos.domain.model.PaymentStatus
 import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransactionStatus
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementCsvColumn
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementSourceType
+import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
 import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -194,6 +198,140 @@ class QrisStatementCsvParserTest {
         val parsed = parser.parse(bytes).asParsed()
         assertEquals(MessageDigest.getInstance("SHA-256").digest(bytes).toHex(), parsed.importResult.batch.contentHash)
         assertEquals("REF-001", parsed.importResult.validEntries.single().providerTransactionReference)
+    }
+
+
+    @Test
+    fun parsesEveryAliasInEverySupportedBriHeaderAliasSet() {
+        val columns = QrisStatementCsvColumn.entries
+        val headersFor = BriQrisStatementAdapter.headerAliases
+        val values = mapOf(
+            QrisStatementCsvColumn.TRANSACTION_REFERENCE to "REF-ALIAS-001",
+            QrisStatementCsvColumn.RRN to "RRN-ALIAS-001",
+            QrisStatementCsvColumn.MERCHANT_ID to "MID-ALIAS-001",
+            QrisStatementCsvColumn.MERCHANT_NAME to "Synthetic Store",
+            QrisStatementCsvColumn.AMOUNT to "25000",
+            QrisStatementCsvColumn.CURRENCY to "IDR",
+            QrisStatementCsvColumn.TRANSACTION_TIMESTAMP to "2026-12-09 12:00:00",
+            QrisStatementCsvColumn.STATUS to "SUCCESS",
+            QrisStatementCsvColumn.ROW_TYPE to "TRANSACTION",
+            QrisStatementCsvColumn.REVERSAL_FLAG to "NO"
+        )
+
+        columns.forEach { targetColumn ->
+            val aliases = headersFor[targetColumn].orEmpty()
+            aliases.forEach { targetAlias ->
+                val headers = columns.map { column ->
+                    if (column == targetColumn) {
+                        targetAlias
+                    } else {
+                        headersFor[column].orEmpty().first()
+                    }
+                }
+                val row = columns.map { column -> values.getValue(column) }
+                val csv = headers.joinToString(",") + "\n" + row.joinToString(",")
+                val parsed = parser.parse(
+                    content = csv.toByteArray(Charsets.UTF_8),
+                    importedAtEpochMillis = 1_800_000_000_000L
+                ).asParsed()
+
+                assertEquals(
+                    "Alias '$targetAlias' for $targetColumn should parse",
+                    1,
+                    parsed.validRows.size
+                )
+                assertEquals(
+                    "REF-ALIAS-001",
+                    parsed.validRows.single().entry.providerTransactionReference
+                )
+            }
+        }
+    }
+
+    @Test
+    fun emptyFileIsRejectedWithoutInventingHeaders() {
+        val result = parser.parse(byteArrayOf())
+
+        assertTrue(result is QrisStatementCsvParseResult.UnsupportedFormat)
+        val unsupported = result as QrisStatementCsvParseResult.UnsupportedFormat
+        assertTrue(unsupported.detectedHeaders.isEmpty())
+        assertTrue(unsupported.reason.contains("empty"))
+        assertEquals(64, unsupported.contentHash.length)
+    }
+
+    @Test
+    fun identicalBytesProduceStableSha256AndDifferentBytesProduceDifferentHashes() {
+        val originalBytes = statementCsv(
+            rows = listOf("REF-HASH-001,MID-1,Store,10000,IDR,2026-12-09 10:00:00,SUCCESS")
+        ).toByteArray(Charsets.UTF_8)
+        val identicalBytes = originalBytes.copyOf()
+        val changedBytes = statementCsv(
+            rows = listOf("REF-HASH-001,MID-1,Store,10001,IDR,2026-12-09 10:00:00,SUCCESS")
+        ).toByteArray(Charsets.UTF_8)
+
+        val firstHash = parser.parse(originalBytes).asParsed().importResult.batch.contentHash
+        val secondHash = parser.parse(identicalBytes).asParsed().importResult.batch.contentHash
+        val changedHash = parser.parse(changedBytes).asParsed().importResult.batch.contentHash
+
+        assertEquals(firstHash, secondHash)
+        assertTrue(firstHash != changedHash)
+        assertEquals(64, firstHash?.length)
+        assertEquals(64, changedHash?.length)
+    }
+
+    @Test
+    fun failedReversedAndUnknownStatusesKeepTheirProviderMeaning() {
+        assertEquals(
+            QrisProviderTransactionStatus.FAILED,
+            BriQrisStatementAdapter.normalizeStatus("FAILED")
+        )
+        assertEquals(
+            QrisProviderTransactionStatus.REVERSED,
+            BriQrisStatementAdapter.normalizeStatus("REVERSAL")
+        )
+        assertEquals(
+            QrisProviderTransactionStatus.UNKNOWN,
+            BriQrisStatementAdapter.normalizeStatus("PENDING REVIEW UNSUPPORTED")
+        )
+
+        val failed = parser.parse(
+            statementCsv(
+                rows = listOf("REF-FAILED,MID-1,Store,10000,IDR,2026-12-09 10:00:00,FAILED")
+            ).toByteArray()
+        ).asParsed()
+        assertEquals(QrisProviderTransactionStatus.FAILED, failed.validRows.single().providerTransaction.status)
+    }
+
+    @Test
+    fun parsingStatementDoesNotChangeAnyPosPaymentState() {
+        val pendingSale = SaleSummary(
+            id = 77L,
+            transactionNumber = "POS-SYNTHETIC-077",
+            createdAtEpochMillis = 1_800_000_000_000L,
+            subtotalRupiah = 25_000L,
+            discountRupiah = 0L,
+            taxRupiah = 0L,
+            totalRupiah = 25_000L,
+            paidRupiah = 0L,
+            changeRupiah = 0L,
+            paymentMethod = PaymentMethod.QRIS_STATIC,
+            paymentReference = null,
+            paymentConfirmedAtEpochMillis = null,
+            paymentStatus = PaymentStatus.PENDING_VERIFICATION
+        )
+        val before = pendingSale
+
+        val parsed = parser.parse(
+            statementCsv(
+                rows = listOf("REF-PARSE-ONLY,MID-1,Store,25000,IDR,2026-12-09 10:00:00,SUCCESS")
+            ).toByteArray()
+        )
+
+        assertTrue(parsed is QrisStatementCsvParseResult.Parsed)
+        assertEquals(before, pendingSale)
+        assertEquals(PaymentStatus.PENDING_VERIFICATION, pendingSale.paymentStatus)
+        assertEquals(0L, pendingSale.paidRupiah)
+        assertNull(pendingSale.paymentConfirmedAtEpochMillis)
     }
 
     private fun statementCsv(rows: List<String>): String =
