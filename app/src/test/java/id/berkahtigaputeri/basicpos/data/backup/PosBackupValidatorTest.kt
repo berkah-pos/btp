@@ -11,6 +11,10 @@ import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisReconciliationEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementBatchEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementEntryEntity
+import id.berkahtigaputeri.basicpos.domain.model.QrisVerificationMethods
 import id.berkahtigaputeri.basicpos.domain.profit.model.PRODUCT_STOCK_UNIT_BASIS
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -207,6 +211,128 @@ class PosBackupValidatorTest {
                 listOf(product),
                 listOf(unconfirmedTransaction),
                 listOf(item)
+            )
+        }
+    }
+
+    @Test
+    fun acceptsExplicitPendingQrisWithoutPaymentOrConfirmationMetadata() {
+        val pendingQrisTransaction = transaction.copy(
+            paidRupiah = 0L,
+            changeRupiah = 0L,
+            paymentMethod = "QRIS_STATIC",
+            paymentReference = null,
+            paymentConfirmedAtEpochMillis = null,
+            paymentStatus = "PENDING_VERIFICATION"
+        )
+
+        PosBackupValidator.validate(
+            profile = profile,
+            categories = listOf(category),
+            products = listOf(product),
+            transactions = listOf(pendingQrisTransaction),
+            items = listOf(item)
+        )
+    }
+
+    @Test
+    fun acceptsBackupWithCompleteQrisStatementAndReconciliationLinks() {
+        val batch = QrisStatementBatchEntity(
+            id = 10,
+            provider = "BRI",
+            sourceType = "CSV",
+            fileName = "statement.csv",
+            contentHash = "a".repeat(64),
+            importedAtEpochMillis = 150,
+            totalEntries = 1,
+            validEntries = 1,
+            invalidEntries = 0
+        )
+        val entry = QrisStatementEntryEntity(
+            id = 20,
+            batchId = batch.id,
+            provider = batch.provider,
+            providerTransactionReference = "BRI-REF-001",
+            amountRupiah = transaction.totalRupiah,
+            currencyCode = "IDR",
+            providerTransactionDateEpochMillis = 250,
+            providerTransactionStatus = "SUCCESS"
+        )
+        val reconciledSale = transaction.copy(
+            paidRupiah = transaction.totalRupiah,
+            changeRupiah = 0L,
+            paymentMethod = "QRIS_STATIC",
+            paymentReference = entry.providerTransactionReference,
+            paymentConfirmedAtEpochMillis = 300L,
+            paymentStatus = "PAID"
+        )
+        val reconciliation = QrisReconciliationEntity(
+            id = 30,
+            posTransactionId = reconciledSale.id,
+            statementEntryId = entry.id,
+            verificationMethod = "CSV_STATEMENT_MATCH",
+            reconciledAtEpochMillis = 300L
+        )
+
+        PosBackupValidator.validate(
+            profile = profile,
+            categories = listOf(category),
+            products = listOf(product),
+            transactions = listOf(reconciledSale),
+            items = listOf(item),
+            qrisStatementBatches = listOf(batch),
+            qrisStatementEntries = listOf(entry),
+            qrisReconciliations = listOf(reconciliation)
+        )
+    }
+
+    @Test
+    fun rejectsQrisReconciliationWithMissingBatchOrSaleRelationship() {
+        val batch = QrisStatementBatchEntity(
+            id = 10,
+            provider = "BRI",
+            sourceType = "MANUAL",
+            importedAtEpochMillis = 150,
+            totalEntries = 1,
+            validEntries = 1,
+            invalidEntries = 0
+        )
+        val entry = QrisStatementEntryEntity(
+            id = 20,
+            batchId = 999,
+            provider = "BRI",
+            providerTransactionReference = "BRI-REF-001",
+            amountRupiah = transaction.totalRupiah,
+            currencyCode = "IDR",
+            providerTransactionDateEpochMillis = 250,
+            providerTransactionStatus = "SUCCESS"
+        )
+        val reconciledSale = transaction.copy(
+            paidRupiah = transaction.totalRupiah,
+            changeRupiah = 0L,
+            paymentMethod = "QRIS_STATIC",
+            paymentReference = entry.providerTransactionReference,
+            paymentConfirmedAtEpochMillis = 300L,
+            paymentStatus = "PAID"
+        )
+        val reconciliation = QrisReconciliationEntity(
+            id = 30,
+            posTransactionId = reconciledSale.id,
+            statementEntryId = entry.id,
+            verificationMethod = "MANUAL_STATEMENT_ENTRY",
+            reconciledAtEpochMillis = 300L
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            PosBackupValidator.validate(
+                profile = profile,
+                categories = listOf(category),
+                products = listOf(product),
+                transactions = listOf(reconciledSale),
+                items = listOf(item),
+                qrisStatementBatches = listOf(batch),
+                qrisStatementEntries = listOf(entry),
+                qrisReconciliations = listOf(reconciliation)
             )
         }
     }
@@ -445,4 +571,404 @@ class PosBackupValidatorTest {
             )
         }
     }
+
+    @Test
+    fun acceptsPendingQrisWithOptionalCallerSuppliedReference() {
+        val pendingQris = transaction.copy(
+            paidRupiah = 0L,
+            changeRupiah = 0L,
+            paymentMethod = "QRIS_STATIC",
+            paymentReference = "CASHIER-REF-001",
+            paymentConfirmedAtEpochMillis = null,
+            paymentStatus = "PENDING_VERIFICATION"
+        )
+        validateQrisSnapshot(
+            sales = listOf(pendingQris),
+            batches = emptyList(),
+            entries = emptyList(),
+            reconciliations = emptyList()
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                sales = listOf(pendingQris.copy(paymentReference = "   ")),
+                batches = emptyList(),
+                entries = emptyList(),
+                reconciliations = emptyList()
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                sales = listOf(pendingQris.copy(paymentReference = "R".repeat(101))),
+                batches = emptyList(),
+                entries = emptyList(),
+                reconciliations = emptyList()
+            )
+        }
+    }
+
+    @Test
+    fun rejectsPendingCashAndUnsupportedPaymentStatuses() {
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                sales = listOf(transaction.copy(paymentStatus = "PENDING_VERIFICATION")),
+                batches = emptyList(),
+                entries = emptyList(),
+                reconciliations = emptyList()
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                sales = listOf(transaction.copy(paymentStatus = "SETTLED")),
+                batches = emptyList(),
+                entries = emptyList(),
+                reconciliations = emptyList()
+            )
+        }
+    }
+
+    @Test
+    fun rejectsPendingQrisWithNonZeroPaidAmountChangeOrConfirmationTimestamp() {
+        val validPending = transaction.copy(
+            paidRupiah = 0L,
+            changeRupiah = 0L,
+            paymentMethod = "QRIS_STATIC",
+            paymentReference = null,
+            paymentConfirmedAtEpochMillis = null,
+            paymentStatus = "PENDING_VERIFICATION"
+        )
+        val invalidPendingVariants = listOf(
+            validPending.copy(paidRupiah = 1L),
+            validPending.copy(changeRupiah = 1L),
+            validPending.copy(paymentConfirmedAtEpochMillis = 300L)
+        )
+
+        invalidPendingVariants.forEach { invalidPending ->
+            assertThrows(IllegalArgumentException::class.java) {
+                validateQrisSnapshot(
+                    sales = listOf(invalidPending),
+                    batches = emptyList(),
+                    entries = emptyList(),
+                    reconciliations = emptyList()
+                )
+            }
+        }
+    }
+
+    @Test
+    fun rejectsPaidQrisWithInvalidAmountChangeOrConfirmationTimestamp() {
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                sales = listOf(
+                    paidQrisSale().copy(
+                        paidRupiah = transaction.totalRupiah - 1L,
+                        changeRupiah = 0L
+                    )
+                ),
+                batches = emptyList(),
+                entries = emptyList(),
+                reconciliations = emptyList()
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                sales = listOf(paidQrisSale().copy(changeRupiah = 1L)),
+                batches = emptyList(),
+                entries = emptyList(),
+                reconciliations = emptyList()
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                sales = listOf(paidQrisSale().copy(paymentConfirmedAtEpochMillis = 199L)),
+                batches = emptyList(),
+                entries = emptyList(),
+                reconciliations = emptyList()
+            )
+        }
+    }
+
+    @Test
+    fun acceptsManualVerificationOnlyForManualBatchAndRejectsMethodMismatch() {
+        val manualBatch = qrisBatch(sourceType = "MANUAL")
+        val entry = qrisEntry()
+        val sale = paidQrisSale()
+        val manualReconciliation = qrisReconciliation(
+            verificationMethod = QrisVerificationMethods.MANUAL_STATEMENT_ENTRY
+        )
+        validateQrisSnapshot(
+            sales = listOf(sale),
+            batches = listOf(manualBatch),
+            entries = listOf(entry),
+            reconciliations = listOf(manualReconciliation)
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                sales = listOf(sale),
+                batches = listOf(manualBatch),
+                entries = listOf(entry),
+                reconciliations = listOf(
+                    qrisReconciliation(verificationMethod = "CSV_STATEMENT_REVIEW")
+                )
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                sales = listOf(sale),
+                batches = listOf(qrisBatch()),
+                entries = listOf(entry),
+                reconciliations = listOf(
+                    qrisReconciliation(
+                        verificationMethod = QrisVerificationMethods.MANUAL_STATEMENT_ENTRY
+                    )
+                )
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                sales = listOf(sale),
+                batches = listOf(qrisBatch()),
+                entries = listOf(entry),
+                reconciliations = listOf(qrisReconciliation(verificationMethod = "   "))
+            )
+        }
+    }
+
+    @Test
+    fun rejectsDuplicateQrisIdentifiersAndProviderReferencesInMerchantScope() {
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                batches = listOf(qrisBatch(), qrisBatch()),
+                entries = emptyList(),
+                reconciliations = emptyList()
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                batches = listOf(qrisBatch(totalEntries = 2)),
+                entries = listOf(qrisEntry(), qrisEntry()),
+                reconciliations = emptyList()
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                batches = listOf(qrisBatch(totalEntries = 2)),
+                entries = listOf(qrisEntry(), qrisEntry(id = 21L)),
+                reconciliations = emptyList()
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            val reconciliation = qrisReconciliation()
+            validateQrisSnapshot(
+                batches = listOf(qrisBatch()),
+                entries = listOf(qrisEntry()),
+                reconciliations = listOf(reconciliation, reconciliation)
+            )
+        }
+    }
+
+    @Test
+    fun rejectsReconciliationsWithMissingOrReusedSaleAndStatementReferences() {
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                batches = listOf(qrisBatch()),
+                entries = listOf(qrisEntry()),
+                reconciliations = listOf(qrisReconciliation(posTransactionId = 999L))
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                batches = listOf(qrisBatch()),
+                entries = listOf(qrisEntry()),
+                reconciliations = listOf(qrisReconciliation(statementEntryId = 999L))
+            )
+        }
+
+        val firstSale = paidQrisSale()
+        val secondSale = paidQrisSale(id = 2L)
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                sales = listOf(firstSale, secondSale),
+                batches = listOf(qrisBatch()),
+                entries = listOf(qrisEntry()),
+                reconciliations = listOf(
+                    qrisReconciliation(),
+                    qrisReconciliation(id = 31L, posTransactionId = secondSale.id)
+                )
+            )
+        }
+
+        val secondBatch = qrisBatch(id = 11L, provider = "BNI")
+        val secondEntry = qrisEntry(id = 21L, batchId = secondBatch.id, provider = "BNI")
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                sales = listOf(firstSale),
+                batches = listOf(qrisBatch(), secondBatch),
+                entries = listOf(qrisEntry(), secondEntry),
+                reconciliations = listOf(
+                    qrisReconciliation(),
+                    qrisReconciliation(id = 31L, statementEntryId = secondEntry.id)
+                )
+            )
+        }
+    }
+
+    @Test
+    fun rejectsReconciliationForCashPendingOrNonSuccessfulStatementEvidence() {
+        val batch = qrisBatch()
+        val entry = qrisEntry()
+        val reconciliation = qrisReconciliation()
+
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                sales = listOf(transaction),
+                batches = listOf(batch),
+                entries = listOf(entry),
+                reconciliations = listOf(reconciliation)
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                sales = listOf(
+                    transaction.copy(
+                        paidRupiah = 0L,
+                        changeRupiah = 0L,
+                        paymentMethod = "QRIS_STATIC",
+                        paymentReference = null,
+                        paymentConfirmedAtEpochMillis = null,
+                        paymentStatus = "PENDING_VERIFICATION"
+                    )
+                ),
+                batches = listOf(batch),
+                entries = listOf(entry),
+                reconciliations = listOf(reconciliation)
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                batches = listOf(batch),
+                entries = listOf(qrisEntry(providerTransactionStatus = "REVERSED")),
+                reconciliations = listOf(reconciliation)
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                batches = listOf(batch),
+                entries = listOf(qrisEntry(currencyCode = "USD")),
+                reconciliations = listOf(reconciliation)
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                batches = listOf(batch),
+                entries = listOf(qrisEntry(amountRupiah = transaction.totalRupiah + 1L)),
+                reconciliations = listOf(reconciliation)
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                batches = listOf(batch),
+                entries = listOf(qrisEntry(providerTransactionDateEpochMillis = 0L)),
+                reconciliations = listOf(reconciliation)
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                batches = listOf(batch),
+                entries = listOf(qrisEntry()),
+                reconciliations = listOf(qrisReconciliation(reconciledAtEpochMillis = 199L))
+            )
+        }
+    }
+
+    private fun validateQrisSnapshot(
+        sales: List<SalesTransactionEntity> = listOf(paidQrisSale()),
+        batches: List<QrisStatementBatchEntity>,
+        entries: List<QrisStatementEntryEntity>,
+        reconciliations: List<QrisReconciliationEntity>
+    ) {
+        PosBackupValidator.validate(
+            profile = profile,
+            categories = listOf(category),
+            products = listOf(product),
+            transactions = sales,
+            items = sales.mapIndexed { index, sale ->
+                item.copy(id = index + 1L, transactionId = sale.id)
+            },
+            qrisStatementBatches = batches,
+            qrisStatementEntries = entries,
+            qrisReconciliations = reconciliations
+        )
+    }
+
+    private fun paidQrisSale(
+        id: Long = transaction.id,
+        paymentReference: String = "BRI-REF-001"
+    ) = transaction.copy(
+        id = id,
+        transactionNumber = if (id == transaction.id) {
+            transaction.transactionNumber
+        } else {
+            "${transaction.transactionNumber}-$id"
+        },
+        paidRupiah = transaction.totalRupiah,
+        changeRupiah = 0L,
+        paymentMethod = "QRIS_STATIC",
+        paymentReference = paymentReference,
+        paymentConfirmedAtEpochMillis = 300L,
+        paymentStatus = "PAID"
+    )
+
+    private fun qrisBatch(
+        id: Long = 10L,
+        provider: String = "BRI",
+        sourceType: String = "CSV",
+        totalEntries: Int = 1
+    ) = QrisStatementBatchEntity(
+        id = id,
+        provider = provider,
+        sourceType = sourceType,
+        fileName = if (sourceType == "CSV") "statement.csv" else null,
+        contentHash = if (sourceType == "CSV") "a".repeat(64) else null,
+        importedAtEpochMillis = 150L,
+        totalEntries = totalEntries,
+        validEntries = totalEntries,
+        invalidEntries = 0
+    )
+
+    private fun qrisEntry(
+        id: Long = 20L,
+        batchId: Long = 10L,
+        provider: String = "BRI",
+        reference: String = "BRI-REF-001",
+        amountRupiah: Long = transaction.totalRupiah,
+        currencyCode: String? = "IDR",
+        providerTransactionDateEpochMillis: Long = 250L,
+        providerTransactionStatus: String = "SUCCESS"
+    ) = QrisStatementEntryEntity(
+        id = id,
+        batchId = batchId,
+        provider = provider,
+        providerTransactionReference = reference,
+        amountRupiah = amountRupiah,
+        currencyCode = currencyCode,
+        providerTransactionDateEpochMillis = providerTransactionDateEpochMillis,
+        providerTransactionStatus = providerTransactionStatus
+    )
+
+    private fun qrisReconciliation(
+        id: Long = 30L,
+        posTransactionId: Long = transaction.id,
+        statementEntryId: Long = 20L,
+        verificationMethod: String = "CSV_STATEMENT_REVIEW",
+        reconciledAtEpochMillis: Long = 300L
+    ) = QrisReconciliationEntity(
+        id = id,
+        posTransactionId = posTransactionId,
+        statementEntryId = statementEntryId,
+        verificationMethod = verificationMethod,
+        reconciledAtEpochMillis = reconciledAtEpochMillis
+    )
+
 }

@@ -3,6 +3,7 @@ package id.berkahtigaputeri.basicpos.data.local.dao
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
 import androidx.room.Transaction
@@ -110,6 +111,35 @@ data class ProfitInventoryLossEventProjection(
     val createdAtEpochMillis: Long,
     val quantity: Long,
     val financialLossRupiah: Long?
+)
+
+
+/** Reconciliation history joined to its POS sale, statement entry, and source batch. */
+data class QrisReconciliationHistoryProjection(
+    val reconciliationId: Long,
+    val posTransactionId: Long,
+    val transactionNumber: String,
+    val transactionCreatedAtEpochMillis: Long,
+    val totalRupiah: Long,
+    val paymentStatus: String,
+    val paymentReference: String?,
+    val statementEntryId: Long,
+    val provider: String,
+    val providerTransactionReference: String,
+    val rrn: String?,
+    val merchantId: String?,
+    val amountRupiah: Long,
+    val currencyCode: String?,
+    val providerTransactionDateEpochMillis: Long,
+    val providerTransactionStatus: String,
+    val originalProviderStatusText: String?,
+    val verificationMethod: String,
+    val reconciledAtEpochMillis: Long,
+    val reconciledByLabel: String?,
+    val batchId: Long,
+    val sourceType: String,
+    val fileName: String?,
+    val importedAtEpochMillis: Long
 )
 
 @Dao
@@ -314,10 +344,31 @@ interface PosDao {
     @Query("SELECT * FROM sales_transactions WHERE id = :transactionId LIMIT 1")
     suspend fun getTransactionById(transactionId: Long): SalesTransactionEntity?
 
-    @Insert
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertQrisStatementBatch(batch: QrisStatementBatchEntity): Long
 
-    @Insert
+    @Query("SELECT * FROM qris_statement_batches ORDER BY importedAtEpochMillis DESC, id DESC")
+    fun observeQrisStatementBatches(): Flow<List<QrisStatementBatchEntity>>
+
+    @Query("SELECT * FROM qris_statement_batches WHERE id = :batchId LIMIT 1")
+    suspend fun getQrisStatementBatchById(batchId: Long): QrisStatementBatchEntity?
+
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM qris_statement_batches
+            WHERE provider = :provider
+              AND sourceType = 'CSV'
+              AND contentHash = :contentHash
+        )
+        """
+    )
+    suspend fun hasExistingQrisStatementBatchContentHash(
+        provider: String,
+        contentHash: String
+    ): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertQrisStatementEntries(entries: List<QrisStatementEntryEntity>): List<Long>
 
     @Query(
@@ -387,23 +438,64 @@ interface PosDao {
         SELECT * FROM sales_transactions
         WHERE paymentMethod = 'QRIS_STATIC'
           AND paymentStatus = 'PENDING_VERIFICATION'
+          AND paymentReference = :providerTransactionReference
+        ORDER BY createdAtEpochMillis ASC, id ASC
+        """
+    )
+    suspend fun getPendingQrisTransactionsByPaymentReference(
+        providerTransactionReference: String
+    ): List<SalesTransactionEntity>
+
+    @Query(
+        """
+        SELECT * FROM sales_transactions
+        WHERE paymentMethod = 'QRIS_STATIC'
+          AND paymentStatus = 'PENDING_VERIFICATION'
           AND totalRupiah = :amountRupiah
           AND createdAtEpochMillis >= :startInclusive
-          AND createdAtEpochMillis < :endExclusive
+          AND createdAtEpochMillis <= :endInclusive
         ORDER BY createdAtEpochMillis ASC, id ASC
         """
     )
     suspend fun getPendingQrisTransactionCandidates(
         amountRupiah: Long,
         startInclusive: Long,
-        endExclusive: Long
+        endInclusive: Long
     ): List<SalesTransactionEntity>
 
     @Query("SELECT * FROM qris_statement_entries WHERE id = :statementEntryId LIMIT 1")
     suspend fun getQrisStatementEntryById(statementEntryId: Long): QrisStatementEntryEntity?
 
-    @Insert
-    internal suspend fun insertQrisReconciliationRecordUnchecked(
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM qris_statement_entries AS otherEntry
+            WHERE otherEntry.provider = :provider
+              AND otherEntry.merchantScopeKey = :merchantScopeKey
+              AND otherEntry.providerTransactionReference = :providerTransactionReference
+              AND otherEntry.id != :statementEntryId
+        )
+        """
+    )
+    suspend fun hasOtherQrisProviderTransactionReference(
+        provider: String,
+        merchantScopeKey: String,
+        providerTransactionReference: String,
+        statementEntryId: Long
+    ): Boolean
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM qris_reconciliations WHERE statementEntryId = :statementEntryId)"
+    )
+    suspend fun isQrisStatementEntryReconciled(statementEntryId: Long): Boolean
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM qris_reconciliations WHERE posTransactionId = :transactionId)"
+    )
+    suspend fun isPosTransactionReconciled(transactionId: Long): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertQrisReconciliationRecordUnchecked(
         reconciliation: QrisReconciliationEntity
     ): Long
 
@@ -413,15 +505,18 @@ interface PosDao {
         SET paymentStatus = 'PAID',
             paidRupiah = totalRupiah,
             changeRupiah = 0,
-            paymentConfirmedAtEpochMillis = :paymentConfirmedAtEpochMillis
+            paymentConfirmedAtEpochMillis = :paymentConfirmedAtEpochMillis,
+            paymentReference = :paymentReference
         WHERE id = :transactionId
           AND paymentMethod = 'QRIS_STATIC'
           AND paymentStatus = 'PENDING_VERIFICATION'
+          AND (paymentReference IS NULL OR TRIM(paymentReference) = '' OR paymentReference = :paymentReference)
         """
     )
-    internal suspend fun updatePosQrisPaymentStatusToPaid(
+    suspend fun updatePosQrisPaymentStatusToPaid(
         transactionId: Long,
-        paymentConfirmedAtEpochMillis: Long
+        paymentConfirmedAtEpochMillis: Long,
+        paymentReference: String
     ): Int
 
     /**
@@ -429,29 +524,112 @@ interface PosDao {
      * The unique reconciliation indexes reject reuse of either side; the conditional update
      * rejects non-QRIS payments and every transition other than PENDING_VERIFICATION -> PAID.
      */
+    /**
+     * Re-reads and validates both evidence rows before atomically appending the audit record
+     * and transitioning the pending POS sale to PAID. The database unique indexes remain the
+     * final concurrency guard for both the sale and statement-entry sides.
+     *
+     * Merchant compatibility is checked here whenever both the configured MID and statement
+     * MID are available. A missing value is not represented as a successful merchant match;
+     * the repository/rules layer remains responsible for surfacing that missing evidence.
+     */
     @Transaction
     suspend fun insertQrisReconciliationRecord(
-        reconciliation: QrisReconciliationEntity
+        reconciliation: QrisReconciliationEntity,
+        expectedMerchantId: String? = null
     ): Long {
+        require(reconciliation.posTransactionId > 0L) {
+            "POS transaction ID is invalid."
+        }
+        require(reconciliation.statementEntryId > 0L) {
+            "QRIS statement entry ID is invalid."
+        }
+        require(reconciliation.verificationMethod.isNotBlank()) {
+            "QRIS verification method is required."
+        }
+        require(reconciliation.reconciledAtEpochMillis > 0L) {
+            "QRIS reconciliation timestamp is invalid."
+        }
+
         val transaction = getTransactionById(reconciliation.posTransactionId)
             ?: throw IllegalArgumentException("POS transaction does not exist.")
         require(transaction.paymentMethod == "QRIS_STATIC") {
             "Only QRIS transactions can be reconciled."
         }
+        require(!isPosTransactionReconciled(transaction.id)) {
+            "POS transaction has already been reconciled."
+        }
         require(transaction.paymentStatus == "PENDING_VERIFICATION") {
             "Only pending QRIS transactions can be reconciled."
+        }
+        require(
+            transaction.paidRupiah == 0L &&
+                transaction.changeRupiah == 0L &&
+                transaction.paymentConfirmedAtEpochMillis == null
+        ) {
+            "Pending QRIS transaction contains payment or confirmation data."
         }
 
         val statementEntry = getQrisStatementEntryById(reconciliation.statementEntryId)
             ?: throw IllegalArgumentException("QRIS statement entry does not exist.")
+        require(statementEntry.provider.isNotBlank()) {
+            "QRIS statement provider is missing."
+        }
+        require(statementEntry.providerTransactionReference.isNotBlank()) {
+            "Provider transaction reference is required."
+        }
+        require(statementEntry.providerTransactionReference == statementEntry.providerTransactionReference.trim()) {
+            "Provider transaction reference must be normalized."
+        }
+        require(statementEntry.merchantScopeKey == statementEntry.merchantId?.trim().orEmpty()) {
+            "QRIS statement merchant scope is invalid."
+        }
+        require(statementEntry.providerTransactionStatus == "SUCCESS") {
+            "Only successful provider transactions can be reconciled."
+        }
+        require(statementEntry.currencyCode == "IDR") {
+            "Only IDR statement transactions can be reconciled."
+        }
+        require(statementEntry.amountRupiah > 0L && transaction.totalRupiah > 0L) {
+            "QRIS statement and POS amounts must be positive."
+        }
         require(transaction.totalRupiah == statementEntry.amountRupiah) {
             "Statement amount does not match the POS transaction."
+        }
+        require(statementEntry.providerTransactionDateEpochMillis > 0L) {
+            "QRIS provider transaction date is invalid."
+        }
+        require(!isQrisStatementEntryReconciled(statementEntry.id)) {
+            "QRIS statement entry has already been reconciled."
+        }
+        require(
+            !hasOtherQrisProviderTransactionReference(
+                provider = statementEntry.provider,
+                merchantScopeKey = statementEntry.merchantScopeKey,
+                providerTransactionReference = statementEntry.providerTransactionReference,
+                statementEntryId = statementEntry.id
+            )
+        ) {
+            "Provider transaction reference has already been used by another statement entry."
+        }
+
+        val configuredMerchantId = expectedMerchantId
+            ?.trim()
+            ?.takeIf(String::isNotEmpty)
+        val statementMerchantId = statementEntry.merchantId
+            ?.trim()
+            ?.takeIf(String::isNotEmpty)
+        if (configuredMerchantId != null && statementMerchantId != null) {
+            require(configuredMerchantId.equals(statementMerchantId, ignoreCase = true)) {
+                "Statement merchant ID does not match the configured QRIS merchant ID."
+            }
         }
 
         val reconciliationId = insertQrisReconciliationRecordUnchecked(reconciliation)
         val updatedRows = updatePosQrisPaymentStatusToPaid(
             transactionId = transaction.id,
-            paymentConfirmedAtEpochMillis = reconciliation.reconciledAtEpochMillis
+            paymentConfirmedAtEpochMillis = reconciliation.reconciledAtEpochMillis,
+            paymentReference = statementEntry.providerTransactionReference
         )
         check(updatedRows == 1) {
             "QRIS payment could not transition from PENDING_VERIFICATION to PAID."
@@ -461,11 +639,128 @@ interface PosDao {
 
     @Query(
         """
+        SELECT
+            reconciliation.id AS reconciliationId,
+            sale.id AS posTransactionId,
+            sale.transactionNumber AS transactionNumber,
+            sale.createdAtEpochMillis AS transactionCreatedAtEpochMillis,
+            sale.totalRupiah AS totalRupiah,
+            sale.paymentStatus AS paymentStatus,
+            sale.paymentReference AS paymentReference,
+            entry.id AS statementEntryId,
+            entry.provider AS provider,
+            entry.providerTransactionReference AS providerTransactionReference,
+            entry.rrn AS rrn,
+            entry.merchantId AS merchantId,
+            entry.amountRupiah AS amountRupiah,
+            entry.currencyCode AS currencyCode,
+            entry.providerTransactionDateEpochMillis AS providerTransactionDateEpochMillis,
+            entry.providerTransactionStatus AS providerTransactionStatus,
+            entry.originalProviderStatusText AS originalProviderStatusText,
+            reconciliation.verificationMethod AS verificationMethod,
+            reconciliation.reconciledAtEpochMillis AS reconciledAtEpochMillis,
+            reconciliation.reconciledByLabel AS reconciledByLabel,
+            batch.id AS batchId,
+            batch.sourceType AS sourceType,
+            batch.fileName AS fileName,
+            batch.importedAtEpochMillis AS importedAtEpochMillis
+        FROM qris_reconciliations AS reconciliation
+        INNER JOIN sales_transactions AS sale
+            ON sale.id = reconciliation.posTransactionId
+        INNER JOIN qris_statement_entries AS entry
+            ON entry.id = reconciliation.statementEntryId
+        INNER JOIN qris_statement_batches AS batch
+            ON batch.id = entry.batchId
+           AND batch.provider = entry.provider
+        ORDER BY reconciliation.reconciledAtEpochMillis DESC, reconciliation.id DESC
+        """
+    )
+    suspend fun getQrisReconciliationHistoryWithDetails():
+        List<QrisReconciliationHistoryProjection>
+
+    @Query(
+        """
+        SELECT
+            reconciliation.id AS reconciliationId,
+            sale.id AS posTransactionId,
+            sale.transactionNumber AS transactionNumber,
+            sale.createdAtEpochMillis AS transactionCreatedAtEpochMillis,
+            sale.totalRupiah AS totalRupiah,
+            sale.paymentStatus AS paymentStatus,
+            sale.paymentReference AS paymentReference,
+            entry.id AS statementEntryId,
+            entry.provider AS provider,
+            entry.providerTransactionReference AS providerTransactionReference,
+            entry.rrn AS rrn,
+            entry.merchantId AS merchantId,
+            entry.amountRupiah AS amountRupiah,
+            entry.currencyCode AS currencyCode,
+            entry.providerTransactionDateEpochMillis AS providerTransactionDateEpochMillis,
+            entry.providerTransactionStatus AS providerTransactionStatus,
+            entry.originalProviderStatusText AS originalProviderStatusText,
+            reconciliation.verificationMethod AS verificationMethod,
+            reconciliation.reconciledAtEpochMillis AS reconciledAtEpochMillis,
+            reconciliation.reconciledByLabel AS reconciledByLabel,
+            batch.id AS batchId,
+            batch.sourceType AS sourceType,
+            batch.fileName AS fileName,
+            batch.importedAtEpochMillis AS importedAtEpochMillis
+        FROM qris_reconciliations AS reconciliation
+        INNER JOIN sales_transactions AS sale
+            ON sale.id = reconciliation.posTransactionId
+        INNER JOIN qris_statement_entries AS entry
+            ON entry.id = reconciliation.statementEntryId
+        INNER JOIN qris_statement_batches AS batch
+            ON batch.id = entry.batchId
+           AND batch.provider = entry.provider
+        ORDER BY reconciliation.reconciledAtEpochMillis DESC, reconciliation.id DESC
+        """
+    )
+    fun observeQrisReconciliationHistoryWithDetails():
+        Flow<List<QrisReconciliationHistoryProjection>>
+
+    @Query(
+        """
         SELECT * FROM qris_reconciliations
         ORDER BY reconciledAtEpochMillis DESC, id DESC
         """
     )
     suspend fun getQrisReconciliationHistory(): List<QrisReconciliationEntity>
+
+    /**
+     * QRIS backup reads preserve identifiers and audit links. Restore must insert batches,
+     * then statement entries, then reconciliation records.
+     */
+    @Query("SELECT * FROM qris_statement_batches ORDER BY id ASC")
+    suspend fun getAllQrisStatementBatchesForBackup(): List<QrisStatementBatchEntity>
+
+    @Query("SELECT * FROM qris_statement_entries ORDER BY id ASC")
+    suspend fun getAllQrisStatementEntriesForBackup(): List<QrisStatementEntryEntity>
+
+    @Query("SELECT * FROM qris_reconciliations ORDER BY id ASC")
+    suspend fun getAllQrisReconciliationsForBackup(): List<QrisReconciliationEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertQrisStatementBatchesForRestore(rows: List<QrisStatementBatchEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertQrisStatementEntriesForRestore(rows: List<QrisStatementEntryEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertQrisReconciliationsForRestore(rows: List<QrisReconciliationEntity>)
+
+    /**
+     * Call these delete operations in child-to-parent order inside one restore transaction:
+     * reconciliation records, statement entries, then statement batches.
+     */
+    @Query("DELETE FROM qris_reconciliations")
+    suspend fun deleteAllQrisReconciliationsForRestore()
+
+    @Query("DELETE FROM qris_statement_entries")
+    suspend fun deleteAllQrisStatementEntriesForRestore()
+
+    @Query("DELETE FROM qris_statement_batches")
+    suspend fun deleteAllQrisStatementBatchesForRestore()
 
     @Query("SELECT COALESCE(SUM(totalRupiah), 0) FROM sales_transactions WHERE paymentStatus = 'PAID' AND createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive")
     fun observeSalesBetween(startInclusive: Long, endExclusive: Long): Flow<Long>

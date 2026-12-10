@@ -53,7 +53,8 @@ enum class PaymentStatus {
 data class StaticQrisConfiguration(
     val enabled: Boolean = false,
     val merchantName: String = "",
-    val qrImagePath: String? = null
+    val qrImagePath: String? = null,
+    val merchantId: String? = null
 ) {
     val isConfigured: Boolean
         get() = merchantName.isNotBlank() && !qrImagePath.isNullOrBlank()
@@ -116,14 +117,8 @@ data class CheckoutRequest(
     val paymentReference: String? = null,
     /** True only after the cashier manually verifies funds in the official merchant channel. */
     val paymentConfirmedByCashier: Boolean = false,
-    /** Defaults to pending only for QRIS that has not been confirmed by the cashier. */
-    val paymentStatus: PaymentStatus = if (
-        paymentMethod == PaymentMethod.QRIS_STATIC && !paymentConfirmedByCashier
-    ) {
-        PaymentStatus.PENDING_VERIFICATION
-    } else {
-        PaymentStatus.PAID
-    }
+    /** Pending verification is opt-in; ordinary checkout requests remain PAID by default. */
+    val paymentStatus: PaymentStatus = PaymentStatus.PAID
 ) {
     init {
         require(

@@ -11,6 +11,7 @@ import id.berkahtigaputeri.basicpos.domain.model.CheckoutLine
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
 import id.berkahtigaputeri.basicpos.domain.model.Product
 import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
+import id.berkahtigaputeri.basicpos.domain.model.PaymentStatus
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.domain.model.PurchaseLineInput
 import id.berkahtigaputeri.basicpos.domain.model.PurchaseRequest
@@ -193,6 +194,8 @@ class PosRepositoryCheckoutTest {
             )
         )
 
+        assertEquals(PaymentMethod.CASH, receipt.sale.paymentMethod)
+        assertEquals(PaymentStatus.PAID, receipt.sale.paymentStatus)
         assertEquals(37_500L, receipt.sale.subtotalRupiah)
         assertEquals(36_000L, receipt.sale.totalRupiah)
         assertEquals(4_000L, receipt.sale.changeRupiah)
@@ -381,6 +384,7 @@ class PosRepositoryCheckoutTest {
         assertTrue("Unconfirmed QRIS must be rejected.", outcome.isFailure)
         assertEquals(3L, dao.getProductById(product.id)?.stockQuantity)
         assertEquals(0L, dao.observeTransactionCount().first())
+        assertTrue(repository.observePendingQrisTransactions().first().isEmpty())
     }
 
     @Test
@@ -399,6 +403,7 @@ class PosRepositoryCheckoutTest {
         )
 
         assertEquals(PaymentMethod.QRIS_STATIC, receipt.sale.paymentMethod)
+        assertEquals(PaymentStatus.PAID, receipt.sale.paymentStatus)
         assertEquals("BRI-REF-123", receipt.sale.paymentReference)
         assertNotNull(receipt.sale.paymentConfirmedAtEpochMillis)
         assertEquals(receipt.sale.createdAtEpochMillis, receipt.sale.paymentConfirmedAtEpochMillis)
@@ -410,8 +415,106 @@ class PosRepositoryCheckoutTest {
         val stored = dao.getTransactionById(receipt.sale.id)
         assertNotNull(stored)
         assertEquals("QRIS_STATIC", stored?.paymentMethod)
+        assertEquals("PAID", stored?.paymentStatus)
         assertEquals("BRI-REF-123", stored?.paymentReference)
         assertEquals(receipt.sale.paymentConfirmedAtEpochMillis, stored?.paymentConfirmedAtEpochMillis)
+    }
+
+
+    @Test
+    fun explicitPendingQrisPersistsZeroPaymentAndMapsPendingStatusWithAtomicStockAndItems() = runBlocking {
+        val dao = database.posDao()
+        val product = insertProduct("Kopi QRIS Pending", "QRIS-PENDING-01", 7_500L, 8L)
+
+        val receipt = repository.createPendingQrisTransaction(
+            CheckoutRequest(
+                lines = listOf(CheckoutLine(productId = product.id, quantity = 2L)),
+                discountRupiah = 1_000L,
+                taxRupiah = 500L,
+                paidRupiah = 0L,
+                paymentMethod = PaymentMethod.QRIS_STATIC,
+                paymentStatus = PaymentStatus.PENDING_VERIFICATION
+            )
+        )
+
+        assertEquals(PaymentStatus.PENDING_VERIFICATION, receipt.sale.paymentStatus)
+        assertEquals(PaymentMethod.QRIS_STATIC, receipt.sale.paymentMethod)
+        assertEquals(15_000L, receipt.sale.subtotalRupiah)
+        assertEquals(14_500L, receipt.sale.totalRupiah)
+        assertEquals(0L, receipt.sale.paidRupiah)
+        assertEquals(0L, receipt.sale.changeRupiah)
+        assertEquals(null, receipt.sale.paymentConfirmedAtEpochMillis)
+        assertEquals(6L, dao.getProductById(product.id)?.stockQuantity)
+
+        val storedSale = dao.getTransactionById(receipt.sale.id)
+        assertNotNull(storedSale)
+        assertEquals("QRIS_STATIC", storedSale?.paymentMethod)
+        assertEquals("PENDING_VERIFICATION", storedSale?.paymentStatus)
+        assertEquals(0L, storedSale?.paidRupiah)
+        assertEquals(0L, storedSale?.changeRupiah)
+        assertEquals(null, storedSale?.paymentConfirmedAtEpochMillis)
+
+        val storedItems = dao.getTransactionItems(receipt.sale.id)
+        assertEquals(1, storedItems.size)
+        assertEquals(product.id, storedItems.single().productId)
+        assertEquals("Kopi QRIS Pending", storedItems.single().productNameSnapshot)
+        assertEquals("QRIS-PENDING-01", storedItems.single().skuSnapshot)
+        assertEquals(7_500L, storedItems.single().unitPriceRupiah)
+        assertEquals(2L, storedItems.single().quantity)
+        assertEquals(15_000L, storedItems.single().lineTotalRupiah)
+
+        val observed = repository.observeTransactions().first().single()
+        assertEquals(PaymentStatus.PENDING_VERIFICATION, observed.paymentStatus)
+        assertEquals(receipt.sale.id, observed.id)
+        assertTrue(repository.observePendingQrisTransactions().first().any { it.id == receipt.sale.id })
+        assertEquals(0L, dao.observeTransactionCount().first())
+    }
+
+
+    @Test
+    fun pendingQrisItemInsertFailureRollsBackStockAndPendingSaleHeader() = runBlocking {
+        val dao = database.posDao()
+        val product = insertProduct("Produk pending rollback", "QRIS-PENDING-ROLLBACK", 9_000L, 4L)
+
+        database.openHelper.writableDatabase.execSQL(
+            """
+            CREATE TRIGGER fail_pending_qris_item_insert
+            BEFORE INSERT ON transaction_items
+            BEGIN
+                SELECT RAISE(ABORT, 'simulated pending QRIS item insertion failure');
+            END
+            """.trimIndent()
+        )
+
+        val outcome = runCatching {
+            repository.createPendingQrisTransaction(
+                CheckoutRequest(
+                    lines = listOf(CheckoutLine(productId = product.id, quantity = 2L)),
+                    paidRupiah = 0L,
+                    paymentMethod = PaymentMethod.QRIS_STATIC,
+                    paymentStatus = PaymentStatus.PENDING_VERIFICATION
+                )
+            )
+        }
+
+        assertTrue("Pending QRIS item insertion must fail.", outcome.isFailure)
+        assertEquals(4L, dao.getProductById(product.id)?.stockQuantity)
+        assertEquals(0, dao.observePendingQrisSales().first().size)
+
+        val saleCount = database.openHelper.readableDatabase.query(
+            "SELECT COUNT(*) FROM sales_transactions"
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            cursor.getInt(0)
+        }
+        val itemCount = database.openHelper.readableDatabase.query(
+            "SELECT COUNT(*) FROM transaction_items"
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            cursor.getInt(0)
+        }
+        assertEquals(0, saleCount)
+        assertEquals(0, itemCount)
     }
 
     private suspend fun insertProduct(

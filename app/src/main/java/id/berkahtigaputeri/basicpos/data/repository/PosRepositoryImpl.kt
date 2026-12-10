@@ -1,7 +1,9 @@
 package id.berkahtigaputeri.basicpos.data.repository
 
+import android.database.sqlite.SQLiteConstraintException
 import androidx.room.withTransaction
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
+import id.berkahtigaputeri.basicpos.data.local.dao.QrisReconciliationHistoryProjection
 import id.berkahtigaputeri.basicpos.data.local.entity.CategoryEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
@@ -14,6 +16,9 @@ import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisReconciliationEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementBatchEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementEntryEntity
 import id.berkahtigaputeri.basicpos.domain.model.InventoryCostingCalculator
 import id.berkahtigaputeri.basicpos.domain.model.PurchaseRequest
 import id.berkahtigaputeri.basicpos.domain.model.PurchaseRecord
@@ -30,6 +35,22 @@ import id.berkahtigaputeri.basicpos.domain.model.CheckoutLineAmount
 import id.berkahtigaputeri.basicpos.domain.model.DashboardSummary
 import id.berkahtigaputeri.basicpos.domain.model.Product
 import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
+import id.berkahtigaputeri.basicpos.domain.model.PaymentStatus
+import id.berkahtigaputeri.basicpos.domain.model.QrisCandidateMatchResult
+import id.berkahtigaputeri.basicpos.domain.model.QrisManualStatementEntryRequest
+import id.berkahtigaputeri.basicpos.domain.model.QrisMerchantInformation
+import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransaction
+import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransactionStatus
+import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliation
+import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationResult
+import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationRules
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementBatch
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementEntry
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementImportIssue
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementImportResult
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementReconciliationState
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementSourceType
+import id.berkahtigaputeri.basicpos.domain.model.QrisVerificationMethods
 import id.berkahtigaputeri.basicpos.domain.model.SaleItem
 import id.berkahtigaputeri.basicpos.domain.model.SaleReceipt
 import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
@@ -509,11 +530,28 @@ class PosRepositoryImpl(
         require(request.paymentReference == null || request.paymentReference.length <= 100) {
             "Nomor referensi pembayaran maksimal 100 karakter."
         }
-        require(
-            request.paymentMethod != PaymentMethod.QRIS_STATIC || request.paymentConfirmedByCashier
-        ) {
-            "Pembayaran QRIS belum dikonfirmasi oleh kasir."
+
+        val pendingQris = request.paymentMethod == PaymentMethod.QRIS_STATIC &&
+            request.paymentStatus == PaymentStatus.PENDING_VERIFICATION
+        when (request.paymentMethod) {
+            PaymentMethod.CASH -> require(request.paymentStatus == PaymentStatus.PAID) {
+                "Pembayaran tunai harus berstatus PAID."
+            }
+            PaymentMethod.QRIS_STATIC -> if (pendingQris) {
+                require(!request.paymentConfirmedByCashier && request.paidRupiah == 0L) {
+                    "QRIS pending harus belum dikonfirmasi dan tidak boleh mencatat pembayaran."
+                }
+                // Keep only a caller-supplied reference; never generate a provider reference for pending QRIS.
+            } else {
+                require(
+                    request.paymentStatus == PaymentStatus.PAID &&
+                        request.paymentConfirmedByCashier
+                ) {
+                    "QRIS tanpa verifikasi hanya boleh dibuat dengan status PENDING_VERIFICATION."
+                }
+            }
         }
+
         return database.withTransaction {
             val distinctLines = request.lines.groupBy { it.productId }.map { (productId, rows) ->
                 val quantity = rows.fold(0L) { total, line ->
@@ -529,19 +567,36 @@ class PosRepositoryImpl(
                 product to quantity
             }
             val receiptProfile = dao.getStoreProfileForBackup()
-            val totals = CheckoutCalculator.calculate(
-                lines = products.map { (product, quantity) ->
-                    CheckoutLineAmount(product.priceRupiah, quantity)
-                },
-                discountRupiah = request.discountRupiah,
-                taxRupiah = request.taxRupiah,
-                paidRupiah = request.paidRupiah
-            )
-            require(
-                request.paymentMethod != PaymentMethod.QRIS_STATIC ||
-                    (totals.totalRupiah > 0L && request.paidRupiah == totals.totalRupiah)
-            ) {
-                "Pembayaran QRIS harus sesuai dengan total tagihan dan lebih dari nol."
+            val checkoutLines = products.map { (product, quantity) ->
+                CheckoutLineAmount(product.priceRupiah, quantity)
+            }
+            val totals = if (pendingQris) {
+                CheckoutCalculator.calculatePending(
+                    lines = checkoutLines,
+                    discountRupiah = request.discountRupiah,
+                    taxRupiah = request.taxRupiah
+                )
+            } else {
+                CheckoutCalculator.calculate(
+                    lines = checkoutLines,
+                    discountRupiah = request.discountRupiah,
+                    taxRupiah = request.taxRupiah,
+                    paidRupiah = request.paidRupiah
+                )
+            }
+            if (request.paymentMethod == PaymentMethod.QRIS_STATIC) {
+                require(totals.totalRupiah > 0L) {
+                    "Total pembayaran QRIS harus lebih dari nol."
+                }
+                if (pendingQris) {
+                    require(request.paidRupiah == 0L && totals.paidRupiah == 0L && totals.changeRupiah == 0L) {
+                        "QRIS pending harus menyimpan pembayaran dan kembalian nol."
+                    }
+                } else {
+                    require(request.paidRupiah == totals.totalRupiah) {
+                        "Pembayaran QRIS harus sesuai dengan total tagihan."
+                    }
+                }
             }
             val paymentReference = request.paymentReference
                 ?.trim()
@@ -590,6 +645,9 @@ class PosRepositoryImpl(
                     costingUnitBasisSnapshot = lineCost?.let { PRODUCT_STOCK_UNIT_BASIS }
                 )
             }
+            val paymentConfirmedAt = if (
+                request.paymentMethod == PaymentMethod.QRIS_STATIC && !pendingQris
+            ) now else null
             val transactionId = dao.insertTransaction(
                 SalesTransactionEntity(
                     transactionNumber = transactionNumber,
@@ -607,9 +665,8 @@ class PosRepositoryImpl(
                     receiptFooterSnapshot = receiptProfile?.receiptFooter,
                     paymentMethod = request.paymentMethod.storageValue,
                     paymentReference = paymentReference,
-                    paymentConfirmedAtEpochMillis = if (
-                        request.paymentMethod == PaymentMethod.QRIS_STATIC
-                    ) now else null
+                    paymentConfirmedAtEpochMillis = paymentConfirmedAt,
+                    paymentStatus = request.paymentStatus.name
                 )
             )
             dao.insertTransactionItems(itemRows.map { it.copy(transactionId = transactionId) })
@@ -627,9 +684,8 @@ class PosRepositoryImpl(
                     changeRupiah = totals.changeRupiah,
                     paymentMethod = request.paymentMethod,
                     paymentReference = paymentReference,
-                    paymentConfirmedAtEpochMillis = if (
-                        request.paymentMethod == PaymentMethod.QRIS_STATIC
-                    ) now else null
+                    paymentConfirmedAtEpochMillis = paymentConfirmedAt,
+                    paymentStatus = request.paymentStatus
                 ),
                 subtotalRupiah = totals.subtotalRupiah,
                 discountRupiah = request.discountRupiah,
@@ -656,6 +712,473 @@ class PosRepositoryImpl(
             items = items,
             storeProfileSnapshot = toStoreProfileSnapshot(transaction)
         )
+    }
+
+    override suspend fun createPendingQrisTransaction(request: CheckoutRequest): SaleReceipt {
+        require(
+            request.paymentMethod == PaymentMethod.QRIS_STATIC &&
+                request.paymentStatus == PaymentStatus.PENDING_VERIFICATION &&
+                !request.paymentConfirmedByCashier &&
+                request.paidRupiah == 0L
+        ) {
+            "Pending QRIS checkout must be explicitly selected and must record zero payment."
+        }
+        return checkout(request)
+    }
+
+    override fun observePendingQrisTransactions(): Flow<List<SaleSummary>> =
+        dao.observePendingQrisSales().map { rows -> rows.map(::toDomain) }
+
+    override fun observeQrisStatementBatches(): Flow<List<QrisStatementBatch>> =
+        dao.observeQrisStatementBatches().map { rows -> rows.map(::toDomain) }
+
+    override fun observeUnmatchedQrisStatementEntries(): Flow<List<QrisStatementEntry>> =
+        dao.observeUnmatchedQrisStatementEntries().map { rows ->
+            rows.map { row ->
+                toDomain(row, QrisStatementReconciliationState.UNMATCHED)
+            }
+        }
+
+    override fun observeQrisReconciliationHistory(): Flow<List<QrisReconciliation>> =
+        dao.observeQrisReconciliationHistoryWithDetails().map { rows ->
+            rows.map(::toDomain)
+        }
+
+    override suspend fun importQrisStatementBatch(
+        importResult: QrisStatementImportResult
+    ): QrisStatementImportResult = database.withTransaction {
+        val sourceBatch = importResult.batch
+        require(sourceBatch.id == 0L) { "A new statement import cannot reuse an existing batch ID." }
+        require(sourceBatch.sourceType == QrisStatementSourceType.CSV) {
+            "Only CSV statement batches can be imported through the file-import operation."
+        }
+        val provider = sourceBatch.provider.trim().uppercase(Locale.ROOT)
+        require(provider.isNotEmpty()) { "Statement provider is required." }
+        require(sourceBatch.importedAtEpochMillis > 0L) { "Statement import timestamp is invalid." }
+        require(
+            sourceBatch.totalEntries >= 0 &&
+                sourceBatch.validEntries >= 0 &&
+                sourceBatch.invalidEntries >= 0
+        ) {
+            "Statement batch entry counts cannot be negative."
+        }
+        require(sourceBatch.totalEntries >= importResult.validEntries.size) {
+            "Statement total entry count is smaller than the supplied valid rows."
+        }
+        val contentHash = sourceBatch.contentHash
+            ?.trim()
+            ?.lowercase(Locale.ROOT)
+            ?: throw IllegalArgumentException("CSV statement content hash is required.")
+        require(contentHash.matches(Regex("[0-9a-f]{64}"))) {
+            "CSV statement content hash must be a SHA-256 value."
+        }
+
+        val normalizedBatch = sourceBatch.copy(
+            provider = provider,
+            fileName = sourceBatch.fileName?.trim()?.takeIf(String::isNotEmpty),
+            contentHash = contentHash,
+            importedByLabel = sourceBatch.importedByLabel?.trim()?.takeIf(String::isNotEmpty)
+        )
+        if (dao.hasExistingQrisStatementBatchContentHash(provider, contentHash)) {
+            val duplicateFileIssue = QrisStatementImportIssue(
+                reason = "This CSV file has already been imported for this provider."
+            )
+            return@withTransaction importResult.copy(
+                batch = normalizedBatch.copy(validEntries = 0),
+                validEntries = emptyList(),
+                duplicateEntries = importResult.duplicateEntries + duplicateFileIssue,
+                warnings = (importResult.warnings + duplicateFileIssue.reason).distinct()
+            )
+        }
+
+        val invalidIssues = importResult.invalidEntries.toMutableList()
+        val duplicateIssues = importResult.duplicateEntries.toMutableList()
+        val acceptedRows = mutableListOf<QrisStatementEntryEntity>()
+        val seenReferences = mutableSetOf<Pair<String, String>>()
+
+        importResult.validEntries.forEachIndexed { index, entry ->
+            val rowNumber = index + 1
+            val reference = entry.providerTransactionReference.trim()
+            val merchantId = entry.merchantId?.trim()?.takeIf(String::isNotEmpty)
+            val merchantScope = merchantId.orEmpty()
+            val rowProvider = entry.provider.trim().uppercase(Locale.ROOT)
+
+            val invalidReason = when {
+                rowProvider != provider -> "Statement row provider does not match its batch."
+                reference.isEmpty() -> "Provider transaction reference is required."
+                entry.amountRupiah <= 0L -> "Statement amount must be positive."
+                entry.providerTransactionDateEpochMillis <= 0L ->
+                    "Provider transaction date is invalid."
+                else -> null
+            }
+            if (invalidReason != null) {
+                invalidIssues += QrisStatementImportIssue(
+                    rowNumber = rowNumber,
+                    providerTransactionReference = entry.providerTransactionReference,
+                    reason = invalidReason
+                )
+                return@forEachIndexed
+            }
+
+            val key = merchantScope to reference
+            if (!seenReferences.add(key)) {
+                duplicateIssues += QrisStatementImportIssue(
+                    rowNumber = rowNumber,
+                    providerTransactionReference = reference,
+                    reason = "Provider transaction reference is duplicated within this statement batch."
+                )
+                return@forEachIndexed
+            }
+            if (
+                dao.hasExistingQrisProviderTransactionReference(
+                    provider = provider,
+                    merchantScopeKey = merchantScope,
+                    providerTransactionReference = reference
+                )
+            ) {
+                duplicateIssues += QrisStatementImportIssue(
+                    rowNumber = rowNumber,
+                    providerTransactionReference = reference,
+                    reason = "Provider transaction reference already exists for this provider and merchant."
+                )
+                return@forEachIndexed
+            }
+
+            acceptedRows += QrisStatementEntryEntity(
+                batchId = 0L,
+                provider = provider,
+                providerTransactionReference = reference,
+                rrn = entry.rrn?.trim()?.takeIf(String::isNotEmpty),
+                merchantId = merchantId,
+                merchantScopeKey = merchantScope,
+                amountRupiah = entry.amountRupiah,
+                currencyCode = entry.currency?.trim()?.uppercase(Locale.ROOT)
+                    ?.takeIf(String::isNotEmpty),
+                providerTransactionDateEpochMillis = entry.providerTransactionDateEpochMillis,
+                providerTransactionStatus = entry.providerTransactionStatus.name,
+                originalProviderStatusText = entry.originalProviderStatusText
+                    ?.trim()
+                    ?.takeIf(String::isNotEmpty)
+            )
+        }
+
+        val totalEntries = normalizedBatch.totalEntries
+        val invalidEntryCount = maxOf(
+            normalizedBatch.invalidEntries,
+            invalidIssues.size + duplicateIssues.size,
+            (totalEntries - acceptedRows.size).coerceAtLeast(0)
+        )
+        val batchId = dao.insertQrisStatementBatch(
+            QrisStatementBatchEntity(
+                provider = provider,
+                sourceType = QrisStatementSourceType.CSV.storageValue,
+                fileName = normalizedBatch.fileName,
+                contentHash = contentHash,
+                importedAtEpochMillis = normalizedBatch.importedAtEpochMillis,
+                importedByLabel = normalizedBatch.importedByLabel,
+                totalEntries = totalEntries,
+                validEntries = acceptedRows.size,
+                invalidEntries = invalidEntryCount
+            )
+        )
+
+        val insertedIds = if (acceptedRows.isEmpty()) {
+            emptyList()
+        } else {
+            dao.insertQrisStatementEntries(
+                acceptedRows.map { it.copy(batchId = batchId) }
+            )
+        }
+        check(insertedIds.size == acceptedRows.size) {
+            "Statement entries were not inserted completely."
+        }
+
+        val persistedEntries = acceptedRows.mapIndexed { index, row ->
+            toDomain(row.copy(id = insertedIds[index], batchId = batchId))
+        }
+        importResult.copy(
+            batch = normalizedBatch.copy(
+                id = batchId,
+                validEntries = persistedEntries.size,
+                invalidEntries = invalidEntryCount
+            ),
+            validEntries = persistedEntries,
+            invalidEntries = invalidIssues,
+            duplicateEntries = duplicateIssues
+        )
+    }
+
+    override suspend fun createManualQrisStatementEntry(
+        request: QrisManualStatementEntryRequest
+    ): QrisStatementEntry {
+        require(request.attestedAgainstActualStatement) {
+            "Manual QRIS entry requires cashier attestation against the actual provider statement."
+        }
+        val provider = request.provider.trim().uppercase(Locale.ROOT)
+        require(provider.isNotEmpty()) { "Statement provider is required." }
+        val transaction = request.transaction
+        val reference = transaction.providerTransactionReference
+            ?.trim()
+            ?.takeIf(String::isNotEmpty)
+            ?: throw IllegalArgumentException("Provider transaction reference is required.")
+        require(transaction.status == QrisProviderTransactionStatus.SUCCESS && !transaction.isReversed) {
+            "Manual QRIS entry must refer to a successful, non-reversed statement transaction."
+        }
+        require(transaction.amountRupiah > 0L) { "Statement amount must be positive." }
+        require(transaction.transactionAtEpochMillis != null && transaction.transactionAtEpochMillis > 0L) {
+            "Provider transaction date is required."
+        }
+        val currency = transaction.currency?.trim()?.uppercase(Locale.ROOT)
+        require(currency == QrisReconciliationRules.IDR_CURRENCY) {
+            "Manual QRIS entry must use IDR."
+        }
+        require(request.enteredAtEpochMillis > 0L) { "Manual statement entry timestamp is invalid." }
+
+        val merchantId = transaction.merchantInformation?.merchantId
+            ?.trim()
+            ?.takeIf(String::isNotEmpty)
+        val merchantScope = merchantId.orEmpty()
+        return database.withTransaction {
+            require(
+                !dao.hasExistingQrisProviderTransactionReference(
+                    provider = provider,
+                    merchantScopeKey = merchantScope,
+                    providerTransactionReference = reference
+                )
+            ) {
+                "Provider transaction reference already exists for this provider and merchant."
+            }
+            val batchId = dao.insertQrisStatementBatch(
+                QrisStatementBatchEntity(
+                    provider = provider,
+                    sourceType = QrisStatementSourceType.MANUAL.storageValue,
+                    fileName = null,
+                    contentHash = null,
+                    importedAtEpochMillis = request.enteredAtEpochMillis,
+                    importedByLabel = request.enteredByLabel?.trim()?.takeIf(String::isNotEmpty),
+                    totalEntries = 1,
+                    validEntries = 1,
+                    invalidEntries = 0
+                )
+            )
+            val entity = QrisStatementEntryEntity(
+                batchId = batchId,
+                provider = provider,
+                providerTransactionReference = reference,
+                rrn = request.rrn?.trim()?.takeIf(String::isNotEmpty),
+                merchantId = merchantId,
+                merchantScopeKey = merchantScope,
+                amountRupiah = transaction.amountRupiah,
+                currencyCode = currency,
+                providerTransactionDateEpochMillis = transaction.transactionAtEpochMillis,
+                providerTransactionStatus = QrisProviderTransactionStatus.SUCCESS.name
+            )
+            val insertedId = dao.insertQrisStatementEntries(listOf(entity)).single()
+            toDomain(entity.copy(id = insertedId))
+        }
+    }
+
+    override suspend fun findQrisMatchingCandidates(
+        statementEntryId: Long,
+        maxTimeDifferenceMillis: Long
+    ): QrisCandidateMatchResult {
+        require(statementEntryId > 0L) { "QRIS statement entry ID is invalid." }
+        require(maxTimeDifferenceMillis >= 0L) { "Maximum time difference cannot be negative." }
+        val entry = dao.getQrisStatementEntryById(statementEntryId)
+            ?: throw IllegalArgumentException("QRIS statement entry does not exist.")
+        val providerTransaction = entry.toProviderTransaction()
+
+        val exactReferenceCandidates = dao.getPendingQrisTransactionsByPaymentReference(
+            providerTransaction.providerTransactionReference.orEmpty().trim()
+        )
+        val amountAndTimeCandidates = if (
+            providerTransaction.amountRupiah > 0L &&
+            providerTransaction.transactionAtEpochMillis != null
+        ) {
+            val timestamp = providerTransaction.transactionAtEpochMillis
+            val startInclusive = if (
+                timestamp < Long.MIN_VALUE + maxTimeDifferenceMillis
+            ) {
+                Long.MIN_VALUE
+            } else {
+                timestamp - maxTimeDifferenceMillis
+            }
+            val endInclusive = if (
+                timestamp > Long.MAX_VALUE - maxTimeDifferenceMillis
+            ) {
+                Long.MAX_VALUE
+            } else {
+                timestamp + maxTimeDifferenceMillis
+            }
+            dao.getPendingQrisTransactionCandidates(
+                amountRupiah = providerTransaction.amountRupiah,
+                startInclusive = startInclusive,
+                endInclusive = endInclusive
+            )
+        } else {
+            emptyList()
+        }
+
+        val candidates = (exactReferenceCandidates + amountAndTimeCandidates)
+            .distinctBy(SalesTransactionEntity::id)
+            .map(::toDomain)
+        return QrisReconciliationRules.findCandidates(
+            providerTransaction = providerTransaction,
+            posTransactions = candidates,
+            maxTimeDifferenceMillis = maxTimeDifferenceMillis
+        )
+    }
+
+    override suspend fun confirmQrisReconciliation(
+        posTransactionId: Long,
+        statementEntryId: Long,
+        expectedMerchantInformation: QrisMerchantInformation?,
+        verificationMethod: String,
+        reconciledAtEpochMillis: Long,
+        reconciledByLabel: String?
+    ): QrisReconciliationResult {
+        if (posTransactionId <= 0L || statementEntryId <= 0L) {
+            return QrisReconciliationResult(
+                success = false,
+                message = "POS transaction or QRIS statement entry ID is invalid."
+            )
+        }
+        val normalizedMethod = verificationMethod.trim()
+        if (normalizedMethod.isEmpty()) {
+            return QrisReconciliationResult(
+                success = false,
+                message = "QRIS verification method is required."
+            )
+        }
+        if (reconciledAtEpochMillis <= 0L) {
+            return QrisReconciliationResult(
+                success = false,
+                message = "QRIS reconciliation timestamp is invalid."
+            )
+        }
+        val sale = dao.getTransactionById(posTransactionId)
+            ?: return QrisReconciliationResult(
+                success = false,
+                message = "POS transaction does not exist."
+            )
+        val entry = dao.getQrisStatementEntryById(statementEntryId)
+            ?: return QrisReconciliationResult(
+                success = false,
+                message = "QRIS statement entry does not exist."
+            )
+        val batch = dao.getQrisStatementBatchById(entry.batchId)
+            ?: return QrisReconciliationResult(
+                success = false,
+                message = "QRIS statement batch does not exist."
+            )
+
+        if (dao.isPosTransactionReconciled(posTransactionId)) {
+            return QrisReconciliationResult(
+                success = false,
+                message = "POS transaction has already been reconciled."
+            )
+        }
+        if (dao.isQrisStatementEntryReconciled(statementEntryId)) {
+            return QrisReconciliationResult(
+                success = false,
+                message = "QRIS statement entry has already been reconciled."
+            )
+        }
+
+        if (sale.paymentMethod != PaymentMethod.QRIS_STATIC.storageValue ||
+            sale.paymentStatus != PaymentStatus.PENDING_VERIFICATION.name
+        ) {
+            return QrisReconciliationResult(
+                success = false,
+                message = "Only pending QRIS transactions can be reconciled."
+            )
+        }
+        if (
+            sale.paidRupiah != 0L ||
+            sale.changeRupiah != 0L ||
+            sale.paymentConfirmedAtEpochMillis != null
+        ) {
+            return QrisReconciliationResult(
+                success = false,
+                message = "Pending QRIS transaction contains payment or confirmation data."
+            )
+        }
+
+        val isManualEntry = batch.sourceType == QrisStatementSourceType.MANUAL.storageValue
+        if (
+            (isManualEntry && normalizedMethod != QrisVerificationMethods.MANUAL_STATEMENT_ENTRY) ||
+            (!isManualEntry && normalizedMethod == QrisVerificationMethods.MANUAL_STATEMENT_ENTRY)
+        ) {
+            return QrisReconciliationResult(
+                success = false,
+                message = if (isManualEntry) {
+                    "Manual statement entries must use MANUAL_STATEMENT_ENTRY verification."
+                } else {
+                    "MANUAL_STATEMENT_ENTRY can only be used for manually attested statement entries."
+                }
+            )
+        }
+
+        val referenceAlreadyUsed = dao.hasOtherQrisProviderTransactionReference(
+            provider = entry.provider,
+            merchantScopeKey = entry.merchantScopeKey,
+            providerTransactionReference = entry.providerTransactionReference,
+            statementEntryId = entry.id
+        )
+        val validation = QrisReconciliationRules.validate(
+            providerTransaction = entry.toProviderTransaction(),
+            posTransaction = toDomain(sale),
+            expectedMerchantInformation = expectedMerchantInformation,
+            providerTransactionReferenceAlreadyUsed = referenceAlreadyUsed
+        )
+        if (!validation.isValid) {
+            return QrisReconciliationResult(
+                success = false,
+                violations = validation.violations,
+                warnings = validation.warnings,
+                message = "QRIS statement validation failed: ${validation.violations.joinToString()}."
+            )
+        }
+
+        val reconciliation = QrisReconciliationEntity(
+            posTransactionId = posTransactionId,
+            statementEntryId = statementEntryId,
+            verificationMethod = normalizedMethod,
+            reconciledAtEpochMillis = reconciledAtEpochMillis,
+            reconciledByLabel = reconciledByLabel?.trim()?.takeIf(String::isNotEmpty)
+        )
+        return try {
+            val reconciliationId = dao.insertQrisReconciliationRecord(
+                reconciliation = reconciliation,
+                expectedMerchantId = expectedMerchantInformation?.merchantId
+                    ?.trim()
+                    ?.takeIf(String::isNotEmpty)
+            )
+            QrisReconciliationResult(
+                success = true,
+                reconciliationId = reconciliationId,
+                warnings = validation.warnings,
+                message = "QRIS reconciliation was recorded and the POS transaction is now PAID."
+            )
+        } catch (error: IllegalArgumentException) {
+            QrisReconciliationResult(
+                success = false,
+                warnings = validation.warnings,
+                message = error.message ?: "QRIS reconciliation validation failed."
+            )
+        } catch (error: IllegalStateException) {
+            QrisReconciliationResult(
+                success = false,
+                warnings = validation.warnings,
+                message = error.message ?: "QRIS reconciliation could not be committed."
+            )
+        } catch (error: SQLiteConstraintException) {
+            QrisReconciliationResult(
+                success = false,
+                warnings = validation.warnings,
+                message = "QRIS reconciliation conflicts with an existing sale, statement entry, or provider reference."
+            )
+        }
     }
 
     override fun observePurchases(): Flow<List<PurchaseRecord>> =
@@ -859,6 +1382,9 @@ class PosRepositoryImpl(
             val sale = dao.getTransactionById(request.sourceTransactionId)
                 ?: throw IllegalArgumentException("Transaksi asal tidak ditemukan.")
             val sourceItems = dao.getTransactionItems(request.sourceTransactionId)
+            require(sale.paymentStatus == PaymentStatus.PAID.name) {
+                "Transaksi yang belum dibayar tidak dapat diproses melalui alur retur tunai."
+            }
             require(sourceItems.isNotEmpty()) { "Rincian transaksi asal tidak tersedia." }
 
             val discounts = if (sourceItems.all { it.lineDiscountRupiah != null }) {
@@ -1058,6 +1584,67 @@ class PosRepositoryImpl(
             )
         }
 
+    private fun toDomain(row: QrisStatementBatchEntity) = QrisStatementBatch(
+        id = row.id,
+        provider = row.provider,
+        sourceType = QrisStatementSourceType.entries.firstOrNull {
+            it.storageValue == row.sourceType
+        } ?: throw IllegalStateException("Unknown QRIS statement batch source: ${row.sourceType}"),
+        fileName = row.fileName,
+        contentHash = row.contentHash,
+        importedAtEpochMillis = row.importedAtEpochMillis,
+        importedByLabel = row.importedByLabel,
+        totalEntries = row.totalEntries,
+        validEntries = row.validEntries,
+        invalidEntries = row.invalidEntries
+    )
+
+    private fun toDomain(
+        row: QrisStatementEntryEntity,
+        reconciliationState: QrisStatementReconciliationState =
+            QrisStatementReconciliationState.UNMATCHED
+    ) = QrisStatementEntry(
+        id = row.id,
+        batchId = row.batchId,
+        provider = row.provider,
+        providerTransactionReference = row.providerTransactionReference,
+        rrn = row.rrn,
+        merchantId = row.merchantId,
+        amountRupiah = row.amountRupiah,
+        currency = row.currencyCode,
+        providerTransactionDateEpochMillis = row.providerTransactionDateEpochMillis,
+        providerTransactionStatus = QrisProviderTransactionStatus.entries.firstOrNull {
+            it.name == row.providerTransactionStatus
+        } ?: QrisProviderTransactionStatus.UNKNOWN,
+        originalProviderStatusText = row.originalProviderStatusText,
+        reconciliationState = reconciliationState
+    )
+
+    private fun toDomain(row: QrisReconciliationHistoryProjection) = QrisReconciliation(
+        id = row.reconciliationId,
+        posTransactionId = row.posTransactionId,
+        statementEntryId = row.statementEntryId,
+        verificationMethod = row.verificationMethod,
+        reconciledAtEpochMillis = row.reconciledAtEpochMillis,
+        reconciledByLabel = row.reconciledByLabel
+    )
+
+    private fun QrisStatementEntryEntity.toProviderTransaction() = QrisProviderTransaction(
+        providerTransactionReference = providerTransactionReference,
+        status = QrisProviderTransactionStatus.entries.firstOrNull {
+            it.name == providerTransactionStatus
+        } ?: QrisProviderTransactionStatus.UNKNOWN,
+        amountRupiah = amountRupiah,
+        currency = currencyCode,
+        transactionAtEpochMillis = providerTransactionDateEpochMillis,
+        merchantInformation = merchantId?.let { QrisMerchantInformation(merchantId = it) },
+        isReversed = providerTransactionStatus == QrisProviderTransactionStatus.REVERSED.name
+    )
+
+    private fun String.toPaymentStatus(): PaymentStatus =
+        PaymentStatus.entries.firstOrNull { it.name == this }
+            ?: throw IllegalStateException("Unsupported persisted payment status: $this")
+
     private fun toDomain(row: SalesTransactionEntity) = SaleSummary(
         id = row.id,
         transactionNumber = row.transactionNumber,
@@ -1070,7 +1657,8 @@ class PosRepositoryImpl(
         changeRupiah = row.changeRupiah,
         paymentMethod = PaymentMethod.fromStorage(row.paymentMethod),
         paymentReference = row.paymentReference,
-        paymentConfirmedAtEpochMillis = row.paymentConfirmedAtEpochMillis
+        paymentConfirmedAtEpochMillis = row.paymentConfirmedAtEpochMillis,
+        paymentStatus = row.paymentStatus.toPaymentStatus()
     )
 
     private fun toDomain(row: TransactionItemEntity) = SaleItem(

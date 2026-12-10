@@ -6,6 +6,9 @@ import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisReconciliationEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementBatchEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementEntryEntity
 import kotlinx.coroutines.runBlocking
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -224,7 +227,7 @@ class BerkahPosDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesRealVersionThreeDatabaseToSixAndPreservesExistingSales() {
+    fun migratesRealVersionThreeDatabaseToSevenAndPreservesExistingSales() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val databaseName = "room-real-v3-to-v6.db"
         createLegacyDatabase(
@@ -252,13 +255,14 @@ class BerkahPosDatabaseMigrationTest {
             .addMigrations(
                 BerkahPosDatabase.MIGRATION_3_4,
                 BerkahPosDatabase.MIGRATION_4_5,
-                BerkahPosDatabase.MIGRATION_5_6
+                BerkahPosDatabase.MIGRATION_5_6,
+                BerkahPosDatabase.MIGRATION_6_7
             )
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = room.openHelper.writableDatabase
-            assertEquals(6, migrated.version)
+            assertEquals(7, migrated.version)
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM sales_transactions"))
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM transaction_items"))
             assertEquals(25_000L, scalarLong(
@@ -311,6 +315,522 @@ class BerkahPosDatabaseMigrationTest {
             ))
         } finally {
             room.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+    @Test
+    fun migratesVersionSixToSevenPreservingSalesAndEnforcingQrisSchema() {
+        runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val databaseName = "room-v6-qris-migration.db"
+        context.deleteDatabase(databaseName)
+
+        val seed = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
+            .allowMainThreadQueries()
+            .build()
+        val saleId: Long
+        try {
+            saleId = seed.posDao().insertTransaction(
+                SalesTransactionEntity(
+                    transactionNumber = "BTP-V6-0001",
+                    createdAtEpochMillis = 600L,
+                    subtotalRupiah = 15_000L,
+                    discountRupiah = 0L,
+                    taxRupiah = 0L,
+                    totalRupiah = 15_000L,
+                    paidRupiah = 15_000L,
+                    changeRupiah = 0L
+                )
+            )
+        } finally {
+            seed.close()
+        }
+
+        // Reconstruct an installed v6 layout: QRIS tables and paymentStatus were not
+        // guaranteed in that schema, so migration 6→7 must add them without data loss.
+        val legacy = SQLiteDatabase.openDatabase(
+            context.getDatabasePath(databaseName).absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READWRITE
+        )
+        try {
+            legacy.beginTransaction()
+            try {
+                legacy.execSQL("DROP TABLE qris_reconciliations")
+                legacy.execSQL("DROP TABLE qris_statement_entries")
+                legacy.execSQL("DROP TABLE qris_statement_batches")
+                legacy.execSQL("ALTER TABLE sales_transactions DROP COLUMN paymentStatus")
+                legacy.version = 6
+                legacy.setTransactionSuccessful()
+            } finally {
+                legacy.endTransaction()
+            }
+        } finally {
+            legacy.close()
+        }
+
+        val migratedRoom = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
+            .addMigrations(BerkahPosDatabase.MIGRATION_6_7)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val migrated = migratedRoom.openHelper.writableDatabase
+            assertEquals(7, migrated.version)
+            assertEquals(
+                1L,
+                scalarLong(
+                    migrated,
+                    "SELECT COUNT(*) FROM sales_transactions WHERE id = $saleId"
+                )
+            )
+            migrated.query(
+                "SELECT paymentStatus FROM sales_transactions WHERE id = $saleId"
+            ).use {
+                assertTrue(it.moveToFirst())
+                assertEquals("PAID", it.getString(0))
+            }
+
+            assertTrue(tableExists(migrated, "qris_statement_batches"))
+            assertTrue(tableExists(migrated, "qris_statement_entries"))
+            assertTrue(tableExists(migrated, "qris_reconciliations"))
+            assertTrue(
+                setOf(
+                    "index_qris_statement_batches_id_provider",
+                    "index_qris_statement_batches_provider_contentHash"
+                ).all { it in indexNames(migrated, "qris_statement_batches") }
+            )
+            assertTrue(
+                setOf(
+                    "index_qris_statement_entries_batchId_provider",
+                    "index_qris_statement_entries_provider_merchantScopeKey_providerTransactionReference",
+                    "index_qris_statement_entries_rrn",
+                    "index_qris_statement_entries_provider_providerTransactionDateEpochMillis",
+                    "index_qris_statement_entries_providerTransactionStatus"
+                ).all { it in indexNames(migrated, "qris_statement_entries") }
+            )
+            assertTrue(
+                setOf(
+                    "index_qris_reconciliations_posTransactionId",
+                    "index_qris_reconciliations_statementEntryId"
+                ).all { it in indexNames(migrated, "qris_reconciliations") }
+            )
+
+            val dao = migratedRoom.posDao()
+            val manualBatchId = dao.insertQrisStatementBatch(
+                QrisStatementBatchEntity(
+                    provider = "BRI",
+                    sourceType = "MANUAL",
+                    importedAtEpochMillis = 700L,
+                    totalEntries = 1,
+                    validEntries = 1,
+                    invalidEntries = 0
+                )
+            )
+            val manualHash = migrated.query(
+                "SELECT contentHash FROM qris_statement_batches WHERE id = $manualBatchId"
+            )
+            manualHash.use {
+                assertTrue(it.moveToFirst())
+                assertTrue("Manual batches must allow a null file hash.", it.isNull(0))
+            }
+            dao.insertQrisStatementEntries(
+                listOf(
+                    QrisStatementEntryEntity(
+                        batchId = manualBatchId,
+                        provider = "BRI",
+                        providerTransactionReference = "BRI-MANUAL-REF-1",
+                        amountRupiah = 15_000L,
+                        currencyCode = "IDR",
+                        providerTransactionDateEpochMillis = 650L,
+                        providerTransactionStatus = "SUCCESS"
+                    )
+                )
+            )
+
+            val csvHash = "a".repeat(64)
+            dao.insertQrisStatementBatch(
+                QrisStatementBatchEntity(
+                    provider = "BRI",
+                    sourceType = "CSV",
+                    fileName = "statement.csv",
+                    contentHash = csvHash,
+                    importedAtEpochMillis = 800L,
+                    totalEntries = 0,
+                    validEntries = 0,
+                    invalidEntries = 0
+                )
+            )
+            val duplicateProviderHashRejected = runCatching {
+                dao.insertQrisStatementBatch(
+                    QrisStatementBatchEntity(
+                        provider = "BRI",
+                        sourceType = "CSV",
+                        fileName = "duplicate.csv",
+                        contentHash = csvHash,
+                        importedAtEpochMillis = 801L,
+                        totalEntries = 0,
+                        validEntries = 0,
+                        invalidEntries = 0
+                    )
+                )
+            }.isFailure
+            assertTrue(
+                "Duplicate CSV hash must be rejected within one provider scope.",
+                duplicateProviderHashRejected
+            )
+            dao.insertQrisStatementBatch(
+                QrisStatementBatchEntity(
+                    provider = "OTHER_PROVIDER",
+                    sourceType = "CSV",
+                    fileName = "other-provider.csv",
+                    contentHash = csvHash,
+                    importedAtEpochMillis = 802L,
+                    totalEntries = 0,
+                    validEntries = 0,
+                    invalidEntries = 0
+                )
+            )
+        } finally {
+            migratedRoom.close()
+            context.deleteDatabase(databaseName)
+        }
+        }
+    }
+
+    @Test
+    fun migratesV6HistoricalPaymentsAndVerifiesQrisConstraintsAndForeignKeys() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val databaseName = "room-v6-qris-history-validation.db"
+        context.deleteDatabase(databaseName)
+
+        val seed = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
+            .allowMainThreadQueries()
+            .build()
+        val cashSaleId: Long
+        val qrisSaleId: Long
+        try {
+            val dao = seed.posDao()
+            cashSaleId = dao.insertTransaction(
+                SalesTransactionEntity(
+                    transactionNumber = "BTP-V6-CASH-0002",
+                    createdAtEpochMillis = 1_000L,
+                    subtotalRupiah = 15_000L,
+                    discountRupiah = 0L,
+                    taxRupiah = 0L,
+                    totalRupiah = 15_000L,
+                    paidRupiah = 15_000L,
+                    changeRupiah = 0L,
+                    paymentMethod = "CASH"
+                )
+            )
+            qrisSaleId = dao.insertTransaction(
+                SalesTransactionEntity(
+                    transactionNumber = "BTP-V6-QRIS-0002",
+                    createdAtEpochMillis = 1_100L,
+                    subtotalRupiah = 25_000L,
+                    discountRupiah = 0L,
+                    taxRupiah = 0L,
+                    totalRupiah = 25_000L,
+                    paidRupiah = 25_000L,
+                    changeRupiah = 0L,
+                    paymentMethod = "QRIS_STATIC",
+                    paymentReference = "BRI-V6-REF-0002",
+                    paymentConfirmedAtEpochMillis = 1_150L
+                )
+            )
+        } finally {
+            seed.close()
+        }
+
+        // Reconstruct the v6 schema while retaining both historical payment rows.
+        val legacy = SQLiteDatabase.openDatabase(
+            context.getDatabasePath(databaseName).absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READWRITE
+        )
+        try {
+            legacy.beginTransaction()
+            try {
+                legacy.execSQL("DROP TABLE qris_reconciliations")
+                legacy.execSQL("DROP TABLE qris_statement_entries")
+                legacy.execSQL("DROP TABLE qris_statement_batches")
+                legacy.execSQL("ALTER TABLE sales_transactions DROP COLUMN paymentStatus")
+                legacy.version = 6
+                legacy.setTransactionSuccessful()
+            } finally {
+                legacy.endTransaction()
+            }
+        } finally {
+            legacy.close()
+        }
+
+        // Opening Room executes MIGRATION_6_7 and validates the generated KSP v7 schema.
+        val migratedRoom = Room.databaseBuilder(
+            context,
+            BerkahPosDatabase::class.java,
+            databaseName
+        )
+            .addMigrations(BerkahPosDatabase.MIGRATION_6_7)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val migrated = migratedRoom.openHelper.writableDatabase
+            assertEquals(7, migrated.version)
+            assertEquals(2L, scalarLong(migrated, "SELECT COUNT(*) FROM sales_transactions"))
+
+            migrated.query(
+                "SELECT paymentMethod, paymentReference, paymentConfirmedAtEpochMillis, " +
+                    "paymentStatus, totalRupiah, paidRupiah, changeRupiah " +
+                    "FROM sales_transactions WHERE id = $cashSaleId"
+            ).use {
+                assertTrue(it.moveToFirst())
+                assertEquals("CASH", it.getString(0))
+                assertTrue(it.isNull(1))
+                assertTrue(it.isNull(2))
+                assertEquals("PAID", it.getString(3))
+                assertEquals(15_000L, it.getLong(4))
+                assertEquals(15_000L, it.getLong(5))
+                assertEquals(0L, it.getLong(6))
+            }
+            migrated.query(
+                "SELECT paymentMethod, paymentReference, paymentConfirmedAtEpochMillis, " +
+                    "paymentStatus, totalRupiah, paidRupiah, changeRupiah " +
+                    "FROM sales_transactions WHERE id = $qrisSaleId"
+            ).use {
+                assertTrue(it.moveToFirst())
+                assertEquals("QRIS_STATIC", it.getString(0))
+                assertEquals("BRI-V6-REF-0002", it.getString(1))
+                assertEquals(1_150L, it.getLong(2))
+                assertEquals("PAID", it.getString(3))
+                assertEquals(25_000L, it.getLong(4))
+                assertEquals(25_000L, it.getLong(5))
+                assertEquals(0L, it.getLong(6))
+            }
+
+            val paymentStatusDefault = migrated.query(
+                "PRAGMA table_info('sales_transactions')"
+            ).use { cursor ->
+                var defaultValue: String? = null
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(cursor.getColumnIndexOrThrow("name")) == "paymentStatus") {
+                        val defaultIndex = cursor.getColumnIndexOrThrow("dflt_value")
+                        defaultValue = if (cursor.isNull(defaultIndex)) {
+                            null
+                        } else {
+                            cursor.getString(defaultIndex)
+                        }
+                    }
+                }
+                defaultValue
+            }
+            assertEquals("'PAID'", paymentStatusDefault)
+
+            assertTrue(tableExists(migrated, "qris_statement_batches"))
+            assertTrue(tableExists(migrated, "qris_statement_entries"))
+            assertTrue(tableExists(migrated, "qris_reconciliations"))
+
+            assertTrue(
+                setOf(
+                    "index_qris_statement_batches_id_provider",
+                    "index_qris_statement_batches_provider_contentHash",
+                    "index_qris_statement_batches_importedAtEpochMillis",
+                    "index_qris_statement_batches_provider_importedAtEpochMillis"
+                ).all { it in indexNames(migrated, "qris_statement_batches") }
+            )
+            assertTrue(
+                setOf(
+                    "index_qris_statement_entries_batchId_provider",
+                    "index_qris_statement_entries_provider_merchantScopeKey_providerTransactionReference",
+                    "index_qris_statement_entries_rrn",
+                    "index_qris_statement_entries_provider_providerTransactionDateEpochMillis",
+                    "index_qris_statement_entries_providerTransactionStatus"
+                ).all { it in indexNames(migrated, "qris_statement_entries") }
+            )
+            assertTrue(
+                setOf(
+                    "index_qris_reconciliations_posTransactionId",
+                    "index_qris_reconciliations_statementEntryId",
+                    "index_qris_reconciliations_reconciledAtEpochMillis",
+                    "index_qris_reconciliations_verificationMethod"
+                ).all { it in indexNames(migrated, "qris_reconciliations") }
+            )
+            assertTrue(
+                "Batch hash uniqueness must be present in the migrated schema.",
+                "index_qris_statement_batches_provider_contentHash" in
+                    uniqueIndexNames(migrated, "qris_statement_batches")
+            )
+            assertTrue(
+                "Provider reference uniqueness must be present in the migrated schema.",
+                "index_qris_statement_entries_provider_merchantScopeKey_providerTransactionReference" in
+                    uniqueIndexNames(migrated, "qris_statement_entries")
+            )
+            assertTrue(
+                setOf(
+                    "index_qris_reconciliations_posTransactionId",
+                    "index_qris_reconciliations_statementEntryId"
+                ).all { it in uniqueIndexNames(migrated, "qris_reconciliations") }
+            )
+
+            val dao = migratedRoom.posDao()
+            val pendingSaleId = dao.insertTransaction(
+                SalesTransactionEntity(
+                    transactionNumber = "BTP-V7-PENDING-0002",
+                    createdAtEpochMillis = 1_200L,
+                    subtotalRupiah = 18_000L,
+                    discountRupiah = 0L,
+                    taxRupiah = 0L,
+                    totalRupiah = 18_000L,
+                    paidRupiah = 0L,
+                    changeRupiah = 0L,
+                    paymentMethod = "QRIS_STATIC",
+                    paymentStatus = "PENDING_VERIFICATION"
+                )
+            )
+            migrated.query(
+                "SELECT paymentMethod, paymentStatus, paidRupiah, changeRupiah, " +
+                    "paymentConfirmedAtEpochMillis " +
+                    "FROM sales_transactions WHERE id = $pendingSaleId"
+            ).use {
+                assertTrue(it.moveToFirst())
+                assertEquals("QRIS_STATIC", it.getString(0))
+                assertEquals("PENDING_VERIFICATION", it.getString(1))
+                assertEquals(0L, it.getLong(2))
+                assertEquals(0L, it.getLong(3))
+                assertTrue(it.isNull(4))
+            }
+
+            val batchId = dao.insertQrisStatementBatch(
+                QrisStatementBatchEntity(
+                    provider = "BRI",
+                    sourceType = "MANUAL",
+                    importedAtEpochMillis = 1_300L,
+                    totalEntries = 2,
+                    validEntries = 2,
+                    invalidEntries = 0
+                )
+            )
+            migrated.query(
+                "SELECT contentHash FROM qris_statement_batches WHERE id = $batchId"
+            ).use {
+                assertTrue(it.moveToFirst())
+                assertTrue("Manual batches must allow a null file hash.", it.isNull(0))
+            }
+
+            val orphanBatchRejected = runCatching {
+                dao.insertQrisStatementEntries(
+                    listOf(
+                        QrisStatementEntryEntity(
+                            batchId = Long.MAX_VALUE,
+                            provider = "BRI",
+                            providerTransactionReference = "BRI-ORPHAN-REF",
+                            amountRupiah = 18_000L,
+                            currencyCode = "IDR",
+                            providerTransactionDateEpochMillis = 1_310L,
+                            providerTransactionStatus = "SUCCESS"
+                        )
+                    )
+                )
+            }.isFailure
+            assertTrue("Statement entries must reference a valid batch and provider.", orphanBatchRejected)
+
+            val entryIds = dao.insertQrisStatementEntries(
+                listOf(
+                    QrisStatementEntryEntity(
+                        batchId = batchId,
+                        provider = "BRI",
+                        providerTransactionReference = "BRI-V6-ENTRY-1",
+                        amountRupiah = 25_000L,
+                        currencyCode = "IDR",
+                        providerTransactionDateEpochMillis = 1_320L,
+                        providerTransactionStatus = "SUCCESS"
+                    ),
+                    QrisStatementEntryEntity(
+                        batchId = batchId,
+                        provider = "BRI",
+                        providerTransactionReference = "BRI-V6-ENTRY-2",
+                        amountRupiah = 18_000L,
+                        currencyCode = "IDR",
+                        providerTransactionDateEpochMillis = 1_330L,
+                        providerTransactionStatus = "SUCCESS"
+                    )
+                )
+            )
+
+            val duplicateProviderReferenceRejected = runCatching {
+                dao.insertQrisStatementEntries(
+                    listOf(
+                        QrisStatementEntryEntity(
+                            batchId = batchId,
+                            provider = "BRI",
+                            providerTransactionReference = "BRI-V6-ENTRY-1",
+                            amountRupiah = 25_000L,
+                            currencyCode = "IDR",
+                            providerTransactionDateEpochMillis = 1_340L,
+                            providerTransactionStatus = "SUCCESS"
+                        )
+                    )
+                )
+            }.isFailure
+            assertTrue("Provider reference must be unique within provider and merchant scope.", duplicateProviderReferenceRejected)
+
+            dao.insertQrisReconciliationRecordUnchecked(
+                QrisReconciliationEntity(
+                    posTransactionId = qrisSaleId,
+                    statementEntryId = entryIds[0],
+                    verificationMethod = "MANUAL_STATEMENT_ENTRY",
+                    reconciledAtEpochMillis = 1_400L
+                )
+            )
+            val duplicateSaleRejected = runCatching {
+                dao.insertQrisReconciliationRecordUnchecked(
+                    QrisReconciliationEntity(
+                        posTransactionId = qrisSaleId,
+                        statementEntryId = entryIds[1],
+                        verificationMethod = "MANUAL_STATEMENT_ENTRY",
+                        reconciledAtEpochMillis = 1_410L
+                    )
+                )
+            }.isFailure
+            assertTrue("A POS sale must not be reconciled twice.", duplicateSaleRejected)
+
+            val duplicateEntryRejected = runCatching {
+                dao.insertQrisReconciliationRecordUnchecked(
+                    QrisReconciliationEntity(
+                        posTransactionId = pendingSaleId,
+                        statementEntryId = entryIds[0],
+                        verificationMethod = "MANUAL_STATEMENT_ENTRY",
+                        reconciledAtEpochMillis = 1_420L
+                    )
+                )
+            }.isFailure
+            assertTrue("A statement entry must not be reconciled twice.", duplicateEntryRejected)
+
+            val orphanSaleRejected = runCatching {
+                dao.insertQrisReconciliationRecordUnchecked(
+                    QrisReconciliationEntity(
+                        posTransactionId = Long.MAX_VALUE,
+                        statementEntryId = entryIds[1],
+                        verificationMethod = "MANUAL_STATEMENT_ENTRY",
+                        reconciledAtEpochMillis = 1_430L
+                    )
+                )
+            }.isFailure
+            assertTrue("Reconciliation must reference an existing POS sale.", orphanSaleRejected)
+
+            val orphanEntryRejected = runCatching {
+                dao.insertQrisReconciliationRecordUnchecked(
+                    QrisReconciliationEntity(
+                        posTransactionId = pendingSaleId,
+                        statementEntryId = Long.MAX_VALUE,
+                        verificationMethod = "MANUAL_STATEMENT_ENTRY",
+                        reconciledAtEpochMillis = 1_440L
+                    )
+                )
+            }.isFailure
+            assertTrue("Reconciliation must reference an existing statement entry.", orphanEntryRejected)
+        } finally {
+            migratedRoom.close()
             context.deleteDatabase(databaseName)
         }
     }
@@ -389,6 +909,11 @@ class BerkahPosDatabaseMigrationTest {
         try {
             legacy.beginTransaction()
             try {
+                // Restore the actual pre-QRIS v5 table set from the current v7 seed database.
+                legacy.execSQL("DROP TABLE qris_reconciliations")
+                legacy.execSQL("DROP TABLE qris_statement_entries")
+                legacy.execSQL("DROP TABLE qris_statement_batches")
+                legacy.execSQL("ALTER TABLE sales_transactions DROP COLUMN paymentStatus")
                 legacy.execSQL("ALTER TABLE transaction_items DROP COLUMN costingUnitBasisSnapshot")
                 legacy.execSQL("""
                     CREATE TABLE operating_expenses_v5 (
@@ -427,12 +952,12 @@ class BerkahPosDatabaseMigrationTest {
         }
 
         val migratedRoom = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
-            .addMigrations(BerkahPosDatabase.MIGRATION_5_6)
+            .addMigrations(BerkahPosDatabase.MIGRATION_5_6, BerkahPosDatabase.MIGRATION_6_7)
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = migratedRoom.openHelper.writableDatabase
-            assertEquals(6, migrated.version)
+            assertEquals(7, migrated.version)
             val dao = migratedRoom.posDao()
             val retainedProduct = dao.getProductById(productId)
             assertEquals(4_000L, retainedProduct?.inventoryValueRupiah)
@@ -461,7 +986,8 @@ class BerkahPosDatabaseMigrationTest {
                 BerkahPosDatabase.MIGRATION_2_3,
                 BerkahPosDatabase.MIGRATION_3_4,
                 BerkahPosDatabase.MIGRATION_4_5,
-                BerkahPosDatabase.MIGRATION_5_6
+                BerkahPosDatabase.MIGRATION_5_6,
+                BerkahPosDatabase.MIGRATION_6_7
             )
             .allowMainThreadQueries()
             .build()
@@ -642,6 +1168,21 @@ class BerkahPosDatabaseMigrationTest {
         buildSet {
             val nameIndex = cursor.getColumnIndexOrThrow("name")
             while (cursor.moveToNext()) add(cursor.getString(nameIndex))
+        }
+    }
+
+    private fun uniqueIndexNames(
+        database: SupportSQLiteDatabase,
+        tableName: String
+    ): Set<String> = database.query("PRAGMA index_list($tableName)").use { cursor ->
+        buildSet {
+            val nameIndex = cursor.getColumnIndexOrThrow("name")
+            val uniqueIndex = cursor.getColumnIndexOrThrow("unique")
+            while (cursor.moveToNext()) {
+                if (cursor.getInt(uniqueIndex) == 1) {
+                    add(cursor.getString(nameIndex))
+                }
+            }
         }
     }
 

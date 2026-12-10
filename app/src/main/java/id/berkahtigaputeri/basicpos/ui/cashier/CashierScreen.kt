@@ -44,6 +44,7 @@ import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.Product
 import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
+import id.berkahtigaputeri.basicpos.domain.model.PaymentStatus
 import id.berkahtigaputeri.basicpos.ui.payment.LocalQrisImage
 import id.berkahtigaputeri.basicpos.ui.barcode.BarcodeScannerDialog
 
@@ -108,6 +109,16 @@ fun CashierScreen(
     }
     val paid = if (paymentMethod == PaymentMethod.QRIS_STATIC) total else paidText.toLongOrNull()
     val change = if (total != null && paid != null && paid >= total) paid - total else null
+    val qrisCheckoutAvailable = staticQris.enabled && staticQris.isConfigured
+    val qrisTotalValid = total != null && total > 0L
+    val canSaveQris = qrisCheckoutAvailable &&
+        cart.isNotEmpty() &&
+        !isSubmitting &&
+        cartHasCurrentStock &&
+        subtotal != null &&
+        discount != null &&
+        tax != null &&
+        qrisTotalValid
 
     Scaffold(
         topBar = { BerkahPosTopAppBar(pageTitle = "Kasir") }
@@ -337,7 +348,7 @@ fun CashierScreen(
                                     checked = qrisPaymentVerified,
                                     onCheckedChange = { qrisPaymentVerified = it },
                                     modifier = Modifier.testTag("cashier.qris.confirmation"),
-                                    enabled = !isSubmitting && total != null
+                                    enabled = canSaveQris
                                 )
                                 Text(
                                     "Saya sudah memeriksa kanal merchant BRI dan memastikan dana dengan nominal ini diterima.",
@@ -354,44 +365,104 @@ fun CashierScreen(
                 PaymentSummaryRow("Total", total?.let { Rupiah.from(it).formatIdr() } ?: "Periksa diskon/pajak")
                 PaymentSummaryRow("Kembalian", change?.let { Rupiah.from(it).formatIdr() } ?: "—")
                 Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = {
-                        if (total != null && paid != null) {
-                            viewModel.checkout(
-                                discount!!,
-                                tax!!,
-                                paid,
-                                paymentMethod,
-                                paymentReferenceText.takeIf { paymentMethod == PaymentMethod.QRIS_STATIC },
-                                paymentConfirmedByCashier = paymentMethod == PaymentMethod.CASH || qrisPaymentVerified
+                if (paymentMethod == PaymentMethod.CASH) {
+                    Button(
+                        onClick = {
+                            if (total != null && paid != null && discount != null && tax != null) {
+                                viewModel.checkout(
+                                    discount,
+                                    tax,
+                                    paid,
+                                    PaymentMethod.CASH,
+                                    paymentConfirmedByCashier = true,
+                                    paymentStatus = PaymentStatus.PAID
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("cashier.checkout"),
+                        enabled = cart.isNotEmpty() &&
+                            !isSubmitting &&
+                            cartHasCurrentStock &&
+                            subtotal != null &&
+                            discount != null &&
+                            tax != null &&
+                            total != null &&
+                            paid != null &&
+                            paid >= total
+                    ) {
+                        if (isSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Menyimpan transaksi"
+                                }
                             )
+                        } else {
+                            Text("Simpan transaksi")
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth().testTag("cashier.checkout"),
-                    enabled = cart.isNotEmpty() &&
-                        !isSubmitting &&
-                        cartHasCurrentStock &&
-                        subtotal != null &&
-                        discount != null &&
-                        tax != null &&
-                        total != null &&
-                        paid != null &&
-                        paid >= total &&
-                        (paymentMethod == PaymentMethod.CASH || qrisPaymentVerified)
-                ) {
-                    if (isSubmitting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.semantics {
-                                contentDescription = "Menyimpan transaksi"
-                            }
-                        )
-                    } else {
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            if (paymentMethod == PaymentMethod.QRIS_STATIC) {
-                                "Konfirmasi QRIS & simpan transaksi"
+                            "Pilih cara mencatat pembayaran QRIS",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Button(
+                            onClick = {
+                                if (canSaveQris && qrisPaymentVerified &&
+                                    total != null && discount != null && tax != null
+                                ) {
+                                    viewModel.checkout(
+                                        discountRupiah = discount,
+                                        taxRupiah = tax,
+                                        paidRupiah = total,
+                                        paymentMethod = PaymentMethod.QRIS_STATIC,
+                                        paymentReference = paymentReferenceText,
+                                        paymentConfirmedByCashier = true,
+                                        paymentStatus = PaymentStatus.PAID
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("cashier.checkout"),
+                            enabled = canSaveQris && qrisPaymentVerified
+                        ) {
+                            if (isSubmitting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.semantics {
+                                        contentDescription = "Menyimpan transaksi"
+                                    }
+                                )
                             } else {
-                                "Simpan transaksi"
+                                Text(
+                                    "Konfirmasi sekarang",
+                                    modifier = Modifier.testTag("cashier.qris.immediate")
+                                )
                             }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                // Switching to pending explicitly clears any immediate-mode attestation.
+                                qrisPaymentVerified = false
+                                if (canSaveQris && total != null && discount != null && tax != null) {
+                                    viewModel.checkout(
+                                        discountRupiah = discount,
+                                        taxRupiah = tax,
+                                        paidRupiah = 0L,
+                                        paymentMethod = PaymentMethod.QRIS_STATIC,
+                                        paymentReference = null,
+                                        paymentConfirmedByCashier = false,
+                                        paymentStatus = PaymentStatus.PENDING_VERIFICATION
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("cashier.qris.pending"),
+                            enabled = canSaveQris
+                        ) {
+                            Text("Simpan menunggu verifikasi")
+                        }
+                        Text(
+                            "Status pembayaran tetap menunggu verifikasi. BERKAH POS belum mencatat pembayaran diterima.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -450,6 +521,9 @@ fun CashierScreen(
                         modifier = Modifier.testTag("cashier.receipt.total")
                     )
                     Text("Metode pembayaran: ${saved.sale.paymentMethod.label}")
+                    if (saved.sale.paymentStatus == PaymentStatus.PENDING_VERIFICATION) {
+                        Text("Status pembayaran: Menunggu verifikasi (belum dikonfirmasi)")
+                    }
                     saved.sale.paymentReference?.takeIf(String::isNotBlank)?.let {
                         Text("Referensi BRI: $it")
                     }

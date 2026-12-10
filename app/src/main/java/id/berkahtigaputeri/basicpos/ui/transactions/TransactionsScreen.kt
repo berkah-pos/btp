@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
+import id.berkahtigaputeri.basicpos.domain.model.PaymentStatus
 import id.berkahtigaputeri.basicpos.domain.model.SaleReceipt
 import id.berkahtigaputeri.basicpos.domain.model.SalesReturnLineInput
 import id.berkahtigaputeri.basicpos.domain.model.SalesReturnRequest
@@ -77,6 +78,15 @@ fun TransactionsScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            Button(
+                onClick = viewModel::openQrisReconciliation,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("transactions.open-qris-reconciliation")
+            ) {
+                Text("Rekonsiliasi QRIS")
+            }
+
             OutlinedTextField(
                 value = query,
                 onValueChange = viewModel::updateQuery,
@@ -132,11 +142,32 @@ fun TransactionsScreen(
                             ) {
                                 Text(sale.transactionNumber, style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    text = "Metode pembayaran: ${sale.paymentMethod.label}" +
-                                        (sale.paymentReference?.let { " • Ref. $it" } ?: ""),
+                                    text = "Metode pembayaran: ${sale.paymentMethod.label}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                Text(
+                                    text = "Status pembayaran: ${sale.paymentStatus.displayLabel()}",
+                                    modifier = Modifier.testTag("transactions.payment-status.${sale.id}"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (sale.paymentStatus == PaymentStatus.PAID) {
+                                    sale.paymentReference?.takeIf(String::isNotBlank)?.let {
+                                        Text(
+                                            "Referensi QRIS: $it",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    sale.paymentConfirmedAtEpochMillis?.let {
+                                        Text(
+                                            "Waktu konfirmasi: ${formatTransactionDate(it)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -170,8 +201,10 @@ fun TransactionsScreen(
             text = { ReceiptDetails(saved) },
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = { returningReceipt = saved }) {
-                        Text("Retur barang")
+                    if (saved.sale.paymentStatus == PaymentStatus.PAID) {
+                        TextButton(onClick = { returningReceipt = saved }) {
+                            Text("Retur barang")
+                        }
                     }
                     Button(onClick = {
                         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -189,7 +222,7 @@ fun TransactionsScreen(
             }
         )
     }
-    returningReceipt?.let { returnReceipt ->
+    returningReceipt?.takeIf { it.sale.paymentStatus == PaymentStatus.PAID }?.let { returnReceipt ->
         AlertDialog(
             onDismissRequest = { returningReceipt = null },
             title = { Text("Retur barang") },
@@ -281,6 +314,10 @@ fun TransactionsScreen(
 @Composable
 private fun ReceiptDetails(receipt: SaleReceipt) {
     val storeProfile = receipt.storeProfileSnapshot
+    val isPendingVerification =
+        receipt.sale.paymentStatus == PaymentStatus.PENDING_VERIFICATION
+    val paidRupiah = if (isPendingVerification) 0L else receipt.sale.paidRupiah
+    val changeRupiah = if (isPendingVerification) 0L else receipt.sale.changeRupiah
     Column(
         modifier = Modifier
             .heightIn(max = 480.dp)
@@ -294,11 +331,14 @@ private fun ReceiptDetails(receipt: SaleReceipt) {
         Text(receipt.sale.transactionNumber, style = MaterialTheme.typography.labelLarge)
         Text(formatTransactionDate(receipt.sale.createdAtEpochMillis))
         Text("Metode pembayaran: ${receipt.sale.paymentMethod.label}")
-        receipt.sale.paymentReference?.takeIf(String::isNotBlank)?.let {
-            Text("Referensi BRI: $it")
-        }
-        receipt.sale.paymentConfirmedAtEpochMillis?.let {
-            Text("Dikonfirmasi kasir: ${formatTransactionDate(it)}")
+        Text("Status pembayaran: ${receipt.sale.paymentStatus.displayLabel()}")
+        if (!isPendingVerification) {
+            receipt.sale.paymentReference?.takeIf(String::isNotBlank)?.let {
+                Text("Referensi QRIS: $it")
+            }
+            receipt.sale.paymentConfirmedAtEpochMillis?.let {
+                Text("Waktu konfirmasi: ${formatTransactionDate(it)}")
+            }
         }
         Spacer(modifier = Modifier.height(4.dp))
         receipt.items.forEach { item ->
@@ -324,8 +364,8 @@ private fun ReceiptDetails(receipt: SaleReceipt) {
             receipt.sale.totalRupiah,
             modifier = Modifier.testTag("transactions.receipt.total")
         )
-        ReceiptAmountRow("Dibayar", receipt.sale.paidRupiah)
-        ReceiptAmountRow("Kembalian", receipt.sale.changeRupiah)
+        ReceiptAmountRow("Dibayar", paidRupiah)
+        ReceiptAmountRow("Kembalian", changeRupiah)
         storeProfile?.receiptFooter?.takeIf(String::isNotBlank)?.let { Text(it) }
     }
 }
@@ -352,8 +392,17 @@ private fun formatTransactionDate(epochMillis: Long): String =
     SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.forLanguageTag("id-ID"))
         .format(Date(epochMillis))
 
+private fun PaymentStatus.displayLabel(): String = when (this) {
+    PaymentStatus.PAID -> "PAID"
+    PaymentStatus.PENDING_VERIFICATION -> "Menunggu verifikasi"
+}
+
 private fun buildReceiptText(receipt: SaleReceipt): String = buildString {
     val storeProfile = receipt.storeProfileSnapshot
+    val isPendingVerification =
+        receipt.sale.paymentStatus == PaymentStatus.PENDING_VERIFICATION
+    val paidRupiah = if (isPendingVerification) 0L else receipt.sale.paidRupiah
+    val changeRupiah = if (isPendingVerification) 0L else receipt.sale.changeRupiah
     appendLine(storeProfile?.storeName ?: "BERKAH POS")
     storeProfile?.ownerName?.takeIf(String::isNotBlank)?.let { appendLine("Pemilik: $it") }
     storeProfile?.address?.takeIf(String::isNotBlank)?.let { appendLine(it) }
@@ -361,9 +410,14 @@ private fun buildReceiptText(receipt: SaleReceipt): String = buildString {
     appendLine(receipt.sale.transactionNumber)
     appendLine(formatTransactionDate(receipt.sale.createdAtEpochMillis))
     appendLine("Metode pembayaran: ${receipt.sale.paymentMethod.label}")
-    receipt.sale.paymentReference?.takeIf(String::isNotBlank)?.let { appendLine("Referensi BRI: $it") }
-    receipt.sale.paymentConfirmedAtEpochMillis?.let {
-        appendLine("Dikonfirmasi kasir: ${formatTransactionDate(it)}")
+    appendLine("Status pembayaran: ${receipt.sale.paymentStatus.displayLabel()}")
+    if (!isPendingVerification) {
+        receipt.sale.paymentReference?.takeIf(String::isNotBlank)?.let {
+            appendLine("Referensi QRIS: $it")
+        }
+        receipt.sale.paymentConfirmedAtEpochMillis?.let {
+            appendLine("Waktu konfirmasi: ${formatTransactionDate(it)}")
+        }
     }
     appendLine("------------------------------")
     receipt.items.forEach { item ->
@@ -375,7 +429,7 @@ private fun buildReceiptText(receipt: SaleReceipt): String = buildString {
     appendLine("Diskon: ${Rupiah.from(receipt.discountRupiah).formatIdr()}")
     appendLine("Pajak: ${Rupiah.from(receipt.taxRupiah).formatIdr()}")
     appendLine("Total: ${Rupiah.from(receipt.sale.totalRupiah).formatIdr()}")
-    appendLine("Dibayar: ${Rupiah.from(receipt.sale.paidRupiah).formatIdr()}")
-    appendLine("Kembalian: ${Rupiah.from(receipt.sale.changeRupiah).formatIdr()}")
+    appendLine("Dibayar: ${Rupiah.from(paidRupiah).formatIdr()}")
+    appendLine("Kembalian: ${Rupiah.from(changeRupiah).formatIdr()}")
     storeProfile?.receiptFooter?.takeIf(String::isNotBlank)?.let { appendLine(it) }
 }
