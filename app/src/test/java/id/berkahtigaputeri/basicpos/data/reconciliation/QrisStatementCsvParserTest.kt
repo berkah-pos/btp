@@ -3,7 +3,6 @@ package id.berkahtigaputeri.basicpos.data.reconciliation
 import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
 import id.berkahtigaputeri.basicpos.domain.model.PaymentStatus
 import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransactionStatus
-import id.berkahtigaputeri.basicpos.domain.model.QrisStatementCsvColumn
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementSourceType
 import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
 import java.security.MessageDigest
