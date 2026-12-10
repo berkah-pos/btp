@@ -166,9 +166,8 @@ class QrisReconciliationRepositoryTest {
         assertTrue(candidates.requiresExplicitConfirmation)
         assertNull(candidates.uniquelyIdentifiedCandidate)
         assertEquals(
-            PaymentStatus.PENDING_VERIFICATION,
+            PaymentStatus.PENDING_VERIFICATION.name,
             database.posDao().getTransactionById(sale.sale.id)?.paymentStatus
-                ?.let(PaymentStatus::valueOf)
         )
         assertTrue(repository.observeQrisReconciliationHistory().first().isEmpty())
     }
