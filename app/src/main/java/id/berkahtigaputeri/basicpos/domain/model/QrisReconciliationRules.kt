@@ -53,7 +53,7 @@ enum class QrisReconciliationViolation {
 /** Non-blocking validation warnings that must be presented to the cashier. */
 enum class QrisReconciliationWarning(val displayMessage: String) {
     MERCHANT_INFORMATION_NOT_COMPARABLE(
-        "Statement memuat informasi merchant, tetapi tidak ada informasi merchant POS yang sebanding. Identitas merchant belum dapat diverifikasi."
+        "Identitas merchant pada statement tidak dapat dibandingkan dengan konfigurasi POS. Periksa nama merchant atau MID secara manual pada laporan asli sebelum konfirmasi."
     )
 }
 
@@ -181,7 +181,7 @@ object QrisReconciliationRules {
             violations += QrisReconciliationViolation.MERCHANT_INFORMATION_MISMATCH
         }
         if (
-            merchantAssessment.providerHasInformation &&
+            (merchantAssessment.providerHasInformation || merchantAssessment.expectedHasInformation) &&
             !merchantAssessment.hasComparableInformation
         ) {
             warnings += QrisReconciliationWarning.MERCHANT_INFORMATION_NOT_COMPARABLE
@@ -287,6 +287,7 @@ object QrisReconciliationRules {
 
     private data class MerchantInformationAssessment(
         val providerHasInformation: Boolean,
+        val expectedHasInformation: Boolean,
         val hasComparableInformation: Boolean,
         val hasMismatch: Boolean
     )
@@ -314,6 +315,7 @@ object QrisReconciliationRules {
 
         return MerchantInformationAssessment(
             providerHasInformation = providerMerchantId != null || providerMerchantName != null,
+            expectedHasInformation = expectedMerchantId != null || expectedMerchantName != null,
             hasComparableInformation = hasComparableMerchantId || hasComparableMerchantName,
             hasMismatch = merchantIdMismatch || merchantNameMismatch
         )

@@ -96,7 +96,7 @@ Aturan validasi final mensyaratkan semua hal berikut:
 - Nominal provider positif dan sama persis dengan total POS.
 - Entri statement belum pernah direkonsiliasi.
 - Penjualan POS masih pending, dengan nilai dibayar nol, kembalian nol, dan tanpa waktu konfirmasi.
-- Informasi MID atau nama merchant yang tersedia pada kedua sisi harus cocok. Jika statement memiliki data merchant tetapi POS tidak mempunyai informasi pembanding, identitas merchant dinyatakan belum dapat diverifikasi; aplikasi tidak boleh mengklaim kecocokan tersebut.
+- MID dibandingkan bila tersedia pada statement yang tersimpan dan konfigurasi POS. Nama merchant dari CSV tidak disimpan pada record statement saat ini; bila MID tidak tersedia atau informasi merchant tidak dapat dibandingkan, aplikasi menampilkan peringatan dan kasir wajib memeriksa nama merchant/MID secara manual pada statement asli sebelum konfirmasi. Aplikasi tidak boleh mengklaim bahwa identitas merchant telah cocok bila tidak ada data pembanding.
 
 Pencarian kandidat tidak sama dengan konfirmasi pembayaran:
 

@@ -675,7 +675,7 @@ fun QrisReconciliationScreen(
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
-                        "Lanjutkan hanya setelah laporan penyedia yang dipilih benar-benar menunjukkan transaksi SUCCESS dengan nominal yang sama.",
+                        "Lanjutkan hanya setelah laporan penyedia yang dipilih benar-benar menunjukkan transaksi SUCCESS dengan nominal yang sama. Periksa juga identitas merchant pada laporan asli, terutama bila ada peringatan bahwa MID/nama merchant tidak dapat dibandingkan.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
