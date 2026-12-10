@@ -58,10 +58,24 @@ class FinanceScreenExpenseManagementTest {
         composeRule.waitForIdle()
     }
 
-    @Test
-    fun expenseCanBeCreatedEditedAndSoftDeletedFromTheComposeFlow() {
+    /**
+     * The first Profit/Loss summary emission replaces the loading item in the LazyColumn.
+     * Wait for that initial layout to settle before calculating the scroll position; otherwise
+     * the expense action can move after performScrollToNode and remain outside the viewport.
+     */
+    private fun scrollToExpenseAddAction() {
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            viewModel.summary.value != null
+        }
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("finance.screen.list")
             .performScrollToNode(hasTestTag("finance.expense.add"))
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun expenseCanBeCreatedEditedAndSoftDeletedFromTheComposeFlow() {
+        scrollToExpenseAddAction()
         composeRule.onNodeWithTag("finance.expense.add")
             .assertIsDisplayed()
             .performClick()
@@ -106,8 +120,7 @@ class FinanceScreenExpenseManagementTest {
 
     @Test
     fun expenseFormRejectsZeroAmountAndKeepsEditorOpen() {
-        composeRule.onNodeWithTag("finance.screen.list")
-            .performScrollToNode(hasTestTag("finance.expense.add"))
+        scrollToExpenseAddAction()
         composeRule.onNodeWithTag("finance.expense.add")
             .assertIsDisplayed()
             .performClick()
