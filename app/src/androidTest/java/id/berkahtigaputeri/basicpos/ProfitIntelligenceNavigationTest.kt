@@ -28,7 +28,7 @@ class ProfitIntelligenceNavigationTest {
         composeRule.onNodeWithTag("dashboard.list")
             .performScrollToNode(hasTestTag("dashboard.open-profit-intelligence"))
 
-        composeRule.onNodeWithTag("dashboard.open-profit-intelligence")
+        composeRule.onNodeWithTag("dashboard.open-profit-intelligence", useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
             .performClick()
