@@ -92,7 +92,6 @@ internal object PosBackupValidator {
                         sale.changeRupiah == sale.paidRupiah - sale.totalRupiah
                     "PENDING_VERIFICATION" -> sale.paymentMethod == "QRIS_STATIC" &&
                         sale.paidRupiah == 0L && sale.changeRupiah == 0L &&
-                        sale.paymentReference == null &&
                         sale.paymentConfirmedAtEpochMillis == null
                     else -> false
                 } &&
@@ -109,7 +108,6 @@ internal object PosBackupValidator {
                             sale.paymentConfirmedAtEpochMillis >= sale.createdAtEpochMillis
                         "PENDING_VERIFICATION" -> sale.paidRupiah == 0L &&
                             sale.changeRupiah == 0L &&
-                            sale.paymentReference == null &&
                             sale.paymentConfirmedAtEpochMillis == null
                         else -> false
                     }
