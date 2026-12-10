@@ -494,6 +494,7 @@ class BerkahPosDatabaseMigrationTest {
                 assertTrue(
                     "CSV content hash and all provider-reference/reconciliation constraints must be unique.",
                     setOf(
+                        "index_qris_statement_batches_id_provider",
                         "index_qris_statement_batches_provider_contentHash",
                         "index_qris_statement_entries_provider_merchantScopeKey_providerTransactionReference",
                         "index_qris_reconciliations_posTransactionId",
@@ -591,6 +592,27 @@ class BerkahPosDatabaseMigrationTest {
                             providerTransactionStatus = "SUCCESS"
                         )
                     )
+                )
+
+                // The provider + merchant-scope + reference index must also reject duplicates.
+                val duplicateProviderReferenceRejected = runCatching {
+                    dao.insertQrisStatementEntries(
+                        listOf(
+                            QrisStatementEntryEntity(
+                                batchId = manualBatchId,
+                                provider = "BRI",
+                                providerTransactionReference = "BRI-MANUAL-REF-1",
+                                amountRupiah = 25_000L,
+                                currencyCode = "IDR",
+                                providerTransactionDateEpochMillis = 731L,
+                                providerTransactionStatus = "SUCCESS"
+                            )
+                        )
+                    )
+                }.isFailure
+                assertTrue(
+                    "A provider reference must be unique within its merchant scope.",
+                    duplicateProviderReferenceRejected
                 )
 
                 // Both parent references are valid for this reconciliation row.
