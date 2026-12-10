@@ -72,6 +72,27 @@ class PredictiveIntelligenceEngineTest {
     }
 
     @Test
+    fun validationWindowCountGrowsWithEachAdditionalCompleteSevenDayHistoryBlock() {
+        val minimum = PredictiveIntelligenceEngine.forecast(
+            history(56),
+            (57 until 64).map(::day)
+        )
+        val extended = PredictiveIntelligenceEngine.forecast(
+            history(63),
+            (64 until 71).map(::day)
+        )
+
+        assertEquals(4, minimum.validationWindowCount)
+        assertEquals(5, extended.validationWindowCount)
+        assertEquals(28, minimum.validationDayCount)
+        assertEquals(35, extended.validationDayCount)
+        assertEquals(
+            listOf("2026-01-29", "2026-02-05", "2026-02-12", "2026-02-19", "2026-02-26"),
+            extended.candidateScores.first().validationStartDates
+        )
+    }
+
+    @Test
     fun zeroTurnoverWithRecordedTransactionsProducesZeroForecast() {
         val result = PredictiveIntelligenceEngine.forecast(
             history(turnover = { 0L }, transactions = { 1L }),
