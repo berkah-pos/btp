@@ -58,6 +58,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -122,6 +123,8 @@ fun QrisReconciliationScreen(
                     QrisStatementDocument(fileName = fileName, bytes = bytes)
                 }
                 viewModel.parseStatementDocument(document)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 fileError = error.message ?: "File laporan QRIS tidak dapat dibaca."
             } finally {
