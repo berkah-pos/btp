@@ -470,6 +470,53 @@ class PosRepositoryCheckoutTest {
         assertEquals(0L, dao.observeTransactionCount().first())
     }
 
+
+    @Test
+    fun pendingQrisItemInsertFailureRollsBackStockAndPendingSaleHeader() = runBlocking {
+        val dao = database.posDao()
+        val product = insertProduct("Produk pending rollback", "QRIS-PENDING-ROLLBACK", 9_000L, 4L)
+
+        database.openHelper.writableDatabase.execSQL(
+            """
+            CREATE TRIGGER fail_pending_qris_item_insert
+            BEFORE INSERT ON transaction_items
+            BEGIN
+                SELECT RAISE(ABORT, 'simulated pending QRIS item insertion failure');
+            END
+            """.trimIndent()
+        )
+
+        val outcome = runCatching {
+            repository.createPendingQrisTransaction(
+                CheckoutRequest(
+                    lines = listOf(CheckoutLine(productId = product.id, quantity = 2L)),
+                    paidRupiah = 0L,
+                    paymentMethod = PaymentMethod.QRIS_STATIC,
+                    paymentStatus = PaymentStatus.PENDING_VERIFICATION
+                )
+            )
+        }
+
+        assertTrue("Pending QRIS item insertion must fail.", outcome.isFailure)
+        assertEquals(4L, dao.getProductById(product.id)?.stockQuantity)
+        assertEquals(0, dao.observePendingQrisSales().first().size)
+
+        val saleCount = database.openHelper.readableDatabase.query(
+            "SELECT COUNT(*) FROM sales_transactions"
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            cursor.getInt(0)
+        }
+        val itemCount = database.openHelper.readableDatabase.query(
+            "SELECT COUNT(*) FROM transaction_items"
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            cursor.getInt(0)
+        }
+        assertEquals(0, saleCount)
+        assertEquals(0, itemCount)
+    }
+
     private suspend fun insertProduct(
         name: String,
         sku: String,
