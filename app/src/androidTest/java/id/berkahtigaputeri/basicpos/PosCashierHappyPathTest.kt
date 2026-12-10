@@ -3,15 +3,19 @@ package id.berkahtigaputeri.basicpos
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -53,7 +57,7 @@ class PosCashierHappyPathTest {
         val barcode = "89912345${suffix.filter(Char::isDigit).padEnd(5, '0').take(5)}"
         testSku = sku
 
-        composeRule.onNodeWithTag("dashboard.add-first-product", useUnmergedTree = true).assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("dashboard.add-first-product").assertIsEnabled().performClick()
         composeRule.onNodeWithTag("products.add").performClick()
         composeRule.onNodeWithTag("product.name").performTextInput(productName)
         composeRule.onNodeWithTag("product.sku").performTextInput(sku)
@@ -124,7 +128,7 @@ class PosCashierHappyPathTest {
 
         prepareNonPaymentTestImageAndEnableQris()
 
-        composeRule.onNodeWithTag("dashboard.add-first-product", useUnmergedTree = true).assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("nav.products").performClick()
         composeRule.onNodeWithTag("products.add").performClick()
         composeRule.onNodeWithTag("product.name").performTextInput(productName)
         composeRule.onNodeWithTag("product.sku").performTextInput(sku)
@@ -188,6 +192,130 @@ class PosCashierHappyPathTest {
         assertEquals(2L, dao.getAllProductsForBackup().single { it.sku == sku }.stockQuantity)
     }
 
+    @Test
+    fun pendingQrisCheckoutDoesNotRequireImmediateConfirmationAndPersistsZeroPaidReceipt() = runBlocking {
+        val suffix = UUID.randomUUID().toString().take(8).uppercase()
+        val productName = "E2E QRIS PENDING $suffix"
+        val sku = "E2E-QRIS-PENDING-$suffix"
+        val barcode = "89965432" + suffix.filter(Char::isDigit).padEnd(5, '0').take(5)
+        testSku = sku
+
+        prepareNonPaymentTestImageAndEnableQris()
+
+        composeRule.onNodeWithTag("nav.products").performClick()
+        composeRule.onNodeWithTag("products.add").performClick()
+        composeRule.onNodeWithTag("product.name").performTextInput(productName)
+        composeRule.onNodeWithTag("product.sku").performTextInput(sku)
+        composeRule.onNodeWithTag("product.barcode").performScrollTo().performTextInput(barcode)
+        composeRule.onNodeWithTag("product.averageCost").performScrollTo().performTextInput("7500")
+        composeRule.onNodeWithTag("product.price").performTextInput("12500")
+        composeRule.onNodeWithTag("product.stock").performTextReplacement("3")
+        composeRule.onNodeWithTag("product.save").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("product.card.$sku").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag("nav.cashier").performClick()
+        composeRule.onNodeWithTag("cashier.search").performTextInput(barcode)
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("cashier.add.$sku").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("cashier.add.$sku").performClick()
+        composeRule.onNodeWithText("QRIS Statis", substring = false).performScrollTo().performClick()
+
+        composeRule.onAllNodesWithTag("cashier.qris.image").assertCountEquals(1)
+        composeRule.onAllNodesWithTag("cashier.qris.confirmation").assertCountEquals(1)
+        composeRule.onNodeWithTag("cashier.qris.pending").performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithTag("cashier.checkout").performScrollTo().assertIsNotEnabled()
+
+        val dao = testApplication.instrumentationDatabase.posDao()
+        assertEquals(0, dao.getAllTransactionsForBackup().size)
+
+        composeRule.onNodeWithTag("cashier.qris.pending").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("cashier.receipt.title").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onAllNodesWithText("Status pembayaran: Menunggu verifikasi (belum dikonfirmasi)")
+            .assertCountEquals(1)
+        composeRule.onAllNodesWithText("Dibayar: Rp 0").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Kembalian: Rp 0").assertCountEquals(1)
+
+        val sale = dao.getAllTransactionsForBackup().single()
+        assertEquals("QRIS_STATIC", sale.paymentMethod)
+        assertEquals("PENDING_VERIFICATION", sale.paymentStatus)
+        assertEquals(0L, sale.paidRupiah)
+        assertEquals(0L, sale.changeRupiah)
+        assertEquals(null, sale.paymentConfirmedAtEpochMillis)
+        assertEquals(null, sale.paymentReference)
+        assertEquals(2L, dao.getAllProductsForBackup().single { it.sku == sku }.stockQuantity)
+    }
+
+    @Test
+    fun failedPendingQrisPersistenceKeepsCartAndStockUnchanged() = runBlocking {
+        val suffix = UUID.randomUUID().toString().take(8).uppercase()
+        val productName = "E2E QRIS FAILURE $suffix"
+        val sku = "E2E-QRIS-FAIL-$suffix"
+        val barcode = "89976543" + suffix.filter(Char::isDigit).padEnd(5, '0').take(5)
+        testSku = sku
+
+        prepareNonPaymentTestImageAndEnableQris()
+
+        composeRule.onNodeWithTag("nav.products").performClick()
+        composeRule.onNodeWithTag("products.add").performClick()
+        composeRule.onNodeWithTag("product.name").performTextInput(productName)
+        composeRule.onNodeWithTag("product.sku").performTextInput(sku)
+        composeRule.onNodeWithTag("product.barcode").performScrollTo().performTextInput(barcode)
+        composeRule.onNodeWithTag("product.averageCost").performScrollTo().performTextInput("7500")
+        composeRule.onNodeWithTag("product.price").performTextInput("12500")
+        composeRule.onNodeWithTag("product.stock").performTextReplacement("3")
+        composeRule.onNodeWithTag("product.save").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("product.card.$sku").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag("nav.cashier").performClick()
+        composeRule.onNodeWithTag("cashier.search").performTextInput(barcode)
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("cashier.add.$sku").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("cashier.add.$sku").performClick()
+        composeRule.onNodeWithText("QRIS Statis", substring = false).performScrollTo().performClick()
+
+        val database = testApplication.instrumentationDatabase
+        database.openHelper.writableDatabase.execSQL(
+            """
+            CREATE TRIGGER fail_prompt31_cashier_checkout
+            BEFORE INSERT ON sales_transactions
+            BEGIN
+                SELECT RAISE(ABORT, 'simulated cashier persistence failure');
+            END
+            """.trimIndent()
+        )
+
+        try {
+            composeRule.onNodeWithTag("cashier.qris.pending").performScrollTo().performClick()
+            composeRule.onNodeWithTag("cashier.list").performScrollToNode(hasText("Tutup"))
+            composeRule.onAllNodesWithText("Tutup", substring = false).assertCountEquals(1)
+
+            val cartRemoveDescription = "Hapus $productName dari keranjang"
+            composeRule.onNodeWithTag("cashier.list")
+                .performScrollToNode(hasContentDescription(cartRemoveDescription))
+            composeRule.onNodeWithContentDescription(cartRemoveDescription).assertIsEnabled()
+            assertEquals(0, database.posDao().getAllTransactionsForBackup().size)
+            assertEquals(
+                3L,
+                database.posDao().getAllProductsForBackup().single { it.sku == sku }.stockQuantity
+            )
+        } finally {
+            database.openHelper.writableDatabase.execSQL(
+                "DROP TRIGGER IF EXISTS fail_prompt31_cashier_checkout"
+            )
+        }
+    }
+
     private suspend fun prepareNonPaymentTestImageAndEnableQris() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val values = ContentValues().apply {
@@ -239,6 +367,16 @@ class PosCashierHappyPathTest {
 
         val preferences = testApplication.container.production.preferencesRepository
         preferences.saveStaticQris("SIMULASI MERCHANT UJI", uri)
+        val legacyConfiguration = preferences.staticQrisConfiguration.first()
+        assertEquals(true, legacyConfiguration.isConfigured)
+        assertEquals(null, legacyConfiguration.merchantId)
+
+        preferences.saveStaticQris(
+            merchantName = "SIMULASI MERCHANT UJI",
+            sourceUri = uri,
+            merchantId = "  MID-TEST_001  "
+        )
+        assertEquals("MID-TEST_001", preferences.staticQrisConfiguration.first().merchantId)
         preferences.setStaticQrisEnabled(true)
     }
 
@@ -268,7 +406,9 @@ class PosCashierHappyPathTest {
                 .filter { it.sku == sku }
                 .forEach { product -> dao.deleteProduct(product) }
         }
-        testApplication.container.production.preferencesRepository.removeStaticQris()
+        val qrisPreferences = testApplication.container.production.preferencesRepository
+        qrisPreferences.removeStaticQris()
+        assertEquals(null, qrisPreferences.staticQrisConfiguration.first().merchantId)
         qrisTestImageUri?.let { uri ->
             testApplication.contentResolver.delete(uri, null, null)
         }

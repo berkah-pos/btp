@@ -58,11 +58,27 @@ class FinanceScreenExpenseManagementTest {
         composeRule.waitForIdle()
     }
 
-    @Test
-    fun expenseCanBeCreatedEditedAndSoftDeletedFromTheComposeFlow() {
+    /**
+     * The first Profit/Loss summary emission replaces the loading item in the LazyColumn.
+     * Wait for that initial layout to settle before calculating the scroll position; otherwise
+     * the expense action can move after performScrollToNode and remain outside the viewport.
+     */
+    private fun scrollToExpenseAddAction() {
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            viewModel.summary.value != null
+        }
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("finance.screen.list")
             .performScrollToNode(hasTestTag("finance.expense.add"))
-        composeRule.onNodeWithTag("finance.expense.add", useUnmergedTree = true).assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun expenseCanBeCreatedEditedAndSoftDeletedFromTheComposeFlow() {
+        scrollToExpenseAddAction()
+        composeRule.onNodeWithTag("finance.expense.add")
+            .assertIsDisplayed()
+            .performClick()
         composeRule.onNodeWithTag("finance.expense.category").performClick()
         composeRule.onNodeWithTag("finance.expense.category.SEWA").performClick()
         composeRule.onNodeWithTag("finance.expense.date").performClick()
@@ -104,9 +120,10 @@ class FinanceScreenExpenseManagementTest {
 
     @Test
     fun expenseFormRejectsZeroAmountAndKeepsEditorOpen() {
-        composeRule.onNodeWithTag("finance.screen.list")
-            .performScrollToNode(hasTestTag("finance.expense.add"))
-        composeRule.onNodeWithTag("finance.expense.add", useUnmergedTree = true).assertIsDisplayed().performClick()
+        scrollToExpenseAddAction()
+        composeRule.onNodeWithTag("finance.expense.add")
+            .assertIsDisplayed()
+            .performClick()
         composeRule.onNodeWithTag("finance.expense.category").performClick()
         composeRule.onNodeWithTag("finance.expense.category.LISTRIK_AIR").performClick()
         composeRule.onNodeWithTag("finance.expense.amount").performTextInput("0")

@@ -9,13 +9,21 @@ import id.berkahtigaputeri.basicpos.domain.model.SalesReturnRequest
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+/** One-shot navigation requests emitted by the transaction-history ViewModel. */
+sealed interface TransactionsNavigationEvent {
+    data object OpenQrisReconciliation : TransactionsNavigationEvent
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TransactionsViewModel(
@@ -24,9 +32,25 @@ class TransactionsViewModel(
     private val query = MutableStateFlow("")
     val searchQuery: StateFlow<String> = query.asStateFlow()
 
+    /**
+     * Includes every transaction returned by the repository, including pending QRIS sales.
+     * Each SaleSummary exposes its persisted paymentStatus to the presentation layer.
+     */
     val transactions: StateFlow<List<SaleSummary>> = query
         .flatMapLatest(repository::observeTransactions)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val navigationEventsChannel =
+        Channel<TransactionsNavigationEvent>(Channel.BUFFERED)
+    val navigationEvents: Flow<TransactionsNavigationEvent> =
+        navigationEventsChannel.receiveAsFlow()
+
+    /** Requests navigation to the secondary Offline QRIS Reconciliation destination. */
+    fun openQrisReconciliation() {
+        navigationEventsChannel.trySend(
+            TransactionsNavigationEvent.OpenQrisReconciliation
+        )
+    }
 
     private val mutableReceipt = MutableStateFlow<SaleReceipt?>(null)
     val receipt: StateFlow<SaleReceipt?> = mutableReceipt.asStateFlow()

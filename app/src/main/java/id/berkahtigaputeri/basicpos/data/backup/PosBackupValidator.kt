@@ -11,9 +11,11 @@ import id.berkahtigaputeri.basicpos.data.local.entity.OperatingExpenseEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.InventoryAdjustmentEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisReconciliationEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementBatchEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementEntryEntity
-import id.berkahtigaputeri.basicpos.data.local.entity.QrisReconciliationEntity
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementSourceType
+import id.berkahtigaputeri.basicpos.domain.model.QrisVerificationMethods
 import id.berkahtigaputeri.basicpos.domain.profit.model.PRODUCT_STOCK_UNIT_BASIS
 
 /** Validates every record and relationship before Room or DataStore is mutated. */
@@ -30,8 +32,8 @@ internal object PosBackupValidator {
         adjustments: List<InventoryAdjustmentEntity> = emptyList(),
         returns: List<SalesReturnEntity> = emptyList(),
         returnItems: List<SalesReturnItemEntity> = emptyList(),
-        qrisBatches: List<QrisStatementBatchEntity> = emptyList(),
-        qrisEntries: List<QrisStatementEntryEntity> = emptyList(),
+        qrisStatementBatches: List<QrisStatementBatchEntity> = emptyList(),
+        qrisStatementEntries: List<QrisStatementEntryEntity> = emptyList(),
         qrisReconciliations: List<QrisReconciliationEntity> = emptyList()
     ) {
         require(profile == null || (
@@ -50,8 +52,8 @@ internal object PosBackupValidator {
         uniqueIds(adjustments.map { it.id }, "penyesuaian persediaan")
         uniqueIds(returns.map { it.id }, "retur")
         uniqueIds(returnItems.map { it.id }, "item retur")
-        uniqueIds(qrisBatches.map { it.id }, "batch laporan QRIS")
-        uniqueIds(qrisEntries.map { it.id }, "entri laporan QRIS")
+        uniqueIds(qrisStatementBatches.map { it.id }, "batch pernyataan QRIS")
+        uniqueIds(qrisStatementEntries.map { it.id }, "entri pernyataan QRIS")
         uniqueIds(qrisReconciliations.map { it.id }, "rekonsiliasi QRIS")
 
         require(categories.all { it.name.isNotBlank() && it.createdAtEpochMillis >= 0 } &&
@@ -85,23 +87,28 @@ internal object PosBackupValidator {
                 ) &&
                 sale.paymentMethod in setOf("CASH", "QRIS_STATIC") &&
                 sale.paymentStatus in setOf("PAID", "PENDING_VERIFICATION") &&
+                when (sale.paymentStatus) {
+                    "PAID" -> sale.paidRupiah >= sale.totalRupiah &&
+                        sale.changeRupiah == sale.paidRupiah - sale.totalRupiah
+                    "PENDING_VERIFICATION" -> sale.paymentMethod == "QRIS_STATIC" &&
+                        sale.paidRupiah == 0L && sale.changeRupiah == 0L &&
+                        sale.paymentConfirmedAtEpochMillis == null
+                    else -> false
+                } &&
                 (sale.paymentReference == null ||
                     (sale.paymentReference.isNotBlank() && sale.paymentReference.length <= 100)) &&
                 when (sale.paymentMethod) {
                     "CASH" -> sale.paymentStatus == "PAID" &&
-                        sale.paidRupiah >= sale.totalRupiah &&
-                        sale.changeRupiah == sale.paidRupiah - sale.totalRupiah &&
                         sale.paymentReference == null &&
                         sale.paymentConfirmedAtEpochMillis == null
                     "QRIS_STATIC" -> when (sale.paymentStatus) {
-                        "PENDING_VERIFICATION" -> sale.paidRupiah == 0L &&
-                            sale.changeRupiah == 0L &&
-                            sale.paymentReference == null &&
-                            sale.paymentConfirmedAtEpochMillis == null
                         "PAID" -> sale.paidRupiah == sale.totalRupiah &&
                             sale.changeRupiah == 0L &&
                             sale.paymentConfirmedAtEpochMillis != null &&
                             sale.paymentConfirmedAtEpochMillis >= sale.createdAtEpochMillis
+                        "PENDING_VERIFICATION" -> sale.paidRupiah == 0L &&
+                            sale.changeRupiah == 0L &&
+                            sale.paymentConfirmedAtEpochMillis == null
                         else -> false
                     }
                     else -> false
@@ -118,74 +125,6 @@ internal object PosBackupValidator {
         require(transactions.map { it.transactionNumber }.toSet().size == transactions.size) {
             "Nomor transaksi ganda pada cadangan."
         }
-
-        val qrisBatchById = qrisBatches.associateBy { it.id }
-        val qrisEntryById = qrisEntries.associateBy { it.id }
-        require(qrisBatches.all { batch ->
-            batch.provider.isNotBlank() && batch.provider.length <= 100 &&
-                batch.sourceType in setOf("CSV", "MANUAL") &&
-                batch.fileName.isNotBlank() && batch.fileName.length <= 255 &&
-                batch.contentHash.isNotBlank() &&
-                batch.importedAtEpochMillis > 0L &&
-                batch.totalEntries > 0 && batch.validEntries >= 0 && batch.invalidEntries >= 0 &&
-                batch.totalEntries == batch.validEntries + batch.invalidEntries &&
-                (batch.statementStartAtEpochMillis == null || batch.statementStartAtEpochMillis > 0L) &&
-                (batch.statementEndAtEpochMillis == null || batch.statementEndAtEpochMillis > 0L) &&
-                (batch.statementStartAtEpochMillis == null || batch.statementEndAtEpochMillis == null ||
-                    batch.statementStartAtEpochMillis <= batch.statementEndAtEpochMillis) &&
-                batch.validationStatus in setOf("PENDING", "VALID", "PARTIALLY_VALID", "INVALID") &&
-                batch.importStatus in setOf("PENDING", "IMPORTED")
-        }) { "Metadata batch laporan QRIS pada cadangan tidak valid." }
-        require(qrisBatches.map { it.contentHash }.toSet().size == qrisBatches.size) {
-            "Hash batch laporan QRIS ganda pada cadangan."
-        }
-        require(qrisEntries.all { entry ->
-            val parent = qrisBatchById[entry.batchId]
-            parent != null && parent.provider == entry.provider &&
-                entry.provider.isNotBlank() && entry.providerTransactionReference.isNotBlank() &&
-                entry.providerTransactionReference.length <= 100 &&
-                (entry.rrn == null || entry.rrn.length <= 100) &&
-                (entry.merchantId == null || entry.merchantId.length <= 100) &&
-                entry.merchantScopeKey == entry.merchantId.orEmpty() &&
-                entry.amountRupiah > 0L && entry.providerTransactionDateEpochMillis > 0L &&
-                entry.providerTransactionStatus in setOf("SUCCESS", "FAILED", "PENDING", "REVERSED", "UNKNOWN") &&
-                entry.currencyCode == "IDR" &&
-                entry.validationStatus in setOf("VALID", "INVALID") &&
-                (entry.validationMessage == null || entry.validationMessage.isNotBlank())
-        }) { "Entri laporan QRIS pada cadangan tidak valid atau tidak memiliki batch." }
-        require(qrisEntries.map {
-            "${it.provider}\u0000${it.merchantScopeKey}\u0000${it.providerTransactionReference}"
-        }.toSet().size == qrisEntries.size) {
-            "Referensi transaksi provider ganda pada cadangan."
-        }
-        require(qrisEntries.filter { it.rrn != null }.map {
-            "${it.provider}\u0000${it.merchantScopeKey}\u0000${it.rrn}"
-        }.toSet().size == qrisEntries.count { it.rrn != null }) {
-            "RRN provider ganda pada cadangan."
-        }
-        require(qrisReconciliations.all { reconciliation ->
-            val sale = transactions.firstOrNull { it.id == reconciliation.posTransactionId }
-            val entry = qrisEntryById[reconciliation.statementEntryId]
-            val batch = entry?.let { qrisBatchById[it.batchId] }
-            sale != null && entry != null && batch != null &&
-                sale.paymentMethod == "QRIS_STATIC" && sale.paymentStatus == "PAID" &&
-                sale.totalRupiah == entry.amountRupiah && sale.paidRupiah == sale.totalRupiah &&
-                sale.paymentReference == entry.providerTransactionReference &&
-                entry.providerTransactionStatus == "SUCCESS" &&
-                entry.validationStatus == "VALID" && batch.importStatus == "IMPORTED" &&
-                batch.validationStatus != "INVALID" &&
-                reconciliation.verificationMethod == (
-                    if (batch.sourceType == "MANUAL") {
-                        "MANUAL_STATEMENT_ENTRY"
-                    } else {
-                        "STATEMENT_IMPORT"
-                    }
-                ) && reconciliation.reconciledAtEpochMillis > 0L
-        }) { "Relasi rekonsiliasi QRIS pada cadangan tidak konsisten." }
-        require(qrisReconciliations.map { it.posTransactionId }.toSet().size ==
-            qrisReconciliations.size &&
-            qrisReconciliations.map { it.statementEntryId }.toSet().size == qrisReconciliations.size
-        ) { "Transaksi POS atau entri laporan QRIS digunakan lebih dari satu rekonsiliasi." }
 
         require(items.all { item ->
             item.transactionId in transactionIds &&
@@ -332,6 +271,82 @@ internal object PosBackupValidator {
             val source = sourceItems[sourceId]
             source != null && rows.fold(0L) { sum, row -> Math.addExact(sum, row.quantity) } <= source.quantity
         }) { "Jumlah retur melebihi jumlah barang yang terjual." }
+
+        val batchesById = qrisStatementBatches.associateBy { it.id }
+        require(qrisStatementBatches.all { batch ->
+            batch.provider.isNotBlank() &&
+                batch.sourceType in setOf("CSV", "MANUAL") &&
+                batch.importedAtEpochMillis > 0L &&
+                batch.totalEntries >= 0 &&
+                batch.validEntries >= 0 &&
+                batch.invalidEntries >= 0 &&
+                batch.validEntries.toLong() + batch.invalidEntries.toLong() <= batch.totalEntries.toLong() &&
+                (batch.sourceType != "MANUAL" || batch.contentHash == null) &&
+                (batch.sourceType != "CSV" ||
+                    batch.contentHash?.matches(Regex("[0-9a-fA-F]{64}")) == true)
+        }) { "Metadata batch pernyataan QRIS tidak valid." }
+        val csvHashes = qrisStatementBatches
+            .filter { it.sourceType == "CSV" }
+            .map { it.provider to it.contentHash }
+        require(csvHashes.toSet().size == csvHashes.size) {
+            "Hash file CSV QRIS ganda untuk provider yang sama."
+        }
+
+        val entriesById = qrisStatementEntries.associateBy { it.id }
+        require(qrisStatementEntries.all { entry ->
+            val batch = batchesById[entry.batchId]
+            batch != null &&
+                entry.provider == batch.provider &&
+                entry.provider.isNotBlank() &&
+                entry.providerTransactionReference.isNotBlank() &&
+                entry.providerTransactionReference == entry.providerTransactionReference.trim() &&
+                entry.merchantScopeKey == entry.merchantId?.trim().orEmpty() &&
+                entry.amountRupiah > 0L &&
+                entry.providerTransactionDateEpochMillis > 0L &&
+                entry.providerTransactionStatus in setOf("SUCCESS", "FAILED", "REVERSED", "UNKNOWN")
+        }) { "Entri pernyataan QRIS atau relasi batch tidak valid." }
+        val providerReferences = qrisStatementEntries.map {
+            Triple(it.provider, it.merchantScopeKey, it.providerTransactionReference)
+        }
+        require(providerReferences.toSet().size == providerReferences.size) {
+            "Referensi transaksi provider QRIS ganda dalam cakupan merchant."
+        }
+
+        val transactionsById = transactions.associateBy { it.id }
+        require(qrisReconciliations.all { reconciliation ->
+            val sale = transactionsById[reconciliation.posTransactionId]
+            val entry = entriesById[reconciliation.statementEntryId]
+            val batch = entry?.let { batchesById[it.batchId] }
+            val isManualVerification =
+                reconciliation.verificationMethod == QrisVerificationMethods.MANUAL_STATEMENT_ENTRY
+            val verificationMethodMatchesSource = when (batch?.sourceType) {
+                QrisStatementSourceType.MANUAL.storageValue -> isManualVerification
+                QrisStatementSourceType.CSV.storageValue -> !isManualVerification
+                else -> false
+            }
+            sale != null &&
+                entry != null &&
+                batch != null &&
+                reconciliation.verificationMethod.isNotBlank() &&
+                verificationMethodMatchesSource &&
+                reconciliation.reconciledAtEpochMillis > 0L &&
+                reconciliation.reconciledAtEpochMillis >= sale.createdAtEpochMillis &&
+                sale.paymentMethod == "QRIS_STATIC" &&
+                sale.paymentStatus == "PAID" &&
+                sale.paidRupiah == sale.totalRupiah &&
+                sale.changeRupiah == 0L &&
+                sale.paymentReference == entry.providerTransactionReference &&
+                sale.paymentConfirmedAtEpochMillis == reconciliation.reconciledAtEpochMillis &&
+                entry.providerTransactionStatus == "SUCCESS" &&
+                entry.currencyCode == "IDR" &&
+                entry.amountRupiah == sale.totalRupiah
+        }) { "Relasi atau data audit rekonsiliasi QRIS tidak valid." }
+        require(qrisReconciliations.map { it.posTransactionId }.toSet().size == qrisReconciliations.size) {
+            "Satu transaksi POS tidak boleh direkonsiliasi lebih dari sekali."
+        }
+        require(qrisReconciliations.map { it.statementEntryId }.toSet().size == qrisReconciliations.size) {
+            "Satu entri pernyataan QRIS tidak boleh direkonsiliasi lebih dari sekali."
+        }
     }
 
     private fun uniqueIds(ids: List<Long>, label: String) {

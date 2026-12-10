@@ -19,8 +19,10 @@ import id.berkahtigaputeri.basicpos.domain.model.SalesReturnRequest
 import id.berkahtigaputeri.basicpos.domain.model.ProfitLossPeriod
 import id.berkahtigaputeri.basicpos.domain.model.ProfitLossSummary
 import id.berkahtigaputeri.basicpos.domain.model.ProfitLossExpenseRow
+import id.berkahtigaputeri.basicpos.domain.model.QrisCandidateMatchResult
+import id.berkahtigaputeri.basicpos.domain.model.QrisManualStatementEntryRequest
+import id.berkahtigaputeri.basicpos.domain.model.QrisMerchantInformation
 import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliation
-import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationCandidate
 import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationResult
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementBatch
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementEntry
@@ -44,32 +46,98 @@ interface PosRepository {
     suspend fun deleteProduct(productId: Long)
     suspend fun saveCategory(category: Category)
     suspend fun saveStoreProfile(profile: StoreProfile)
+    suspend fun checkout(request: CheckoutRequest): SaleReceipt
 
     /**
-     * Creates a QRIS sale that remains pending until it is reconciled against a statement.
-     * The existing checkout contract remains available for CASH and immediately confirmed QRIS.
+     * Creates a QRIS sale explicitly marked PENDING_VERIFICATION.
+     * Implementations must reject requests that are not explicitly pending QRIS.
+     *
+     * The default fails closed until the Room-backed implementation is supplied.
      */
-    suspend fun createPendingQrisTransaction(request: CheckoutRequest): SaleReceipt
-    fun observePendingQrisTransactions(): Flow<List<SaleSummary>>
+    suspend fun createPendingQrisTransaction(request: CheckoutRequest): SaleReceipt {
+        throw UnsupportedOperationException(
+            "Pending QRIS checkout is not implemented by this repository yet."
+        )
+    }
 
-    suspend fun checkout(request: CheckoutRequest): SaleReceipt
+    /** Observe only QRIS_STATIC sales whose payment status is PENDING_VERIFICATION. */
+    fun observePendingQrisTransactions(): Flow<List<SaleSummary>> {
+        throw UnsupportedOperationException(
+            "Pending QRIS observation is not implemented by this repository yet."
+        )
+    }
+
+    /**
+     * Persist a normalized statement batch and its valid entries.
+     * Invalid and duplicate row details remain in [importResult] for review.
+     */
+    suspend fun importQrisStatementBatch(
+        importResult: QrisStatementImportResult
+    ): QrisStatementImportResult {
+        throw UnsupportedOperationException(
+            "QRIS statement import is not implemented by this repository yet."
+        )
+    }
+
+    fun observeQrisStatementBatches(): Flow<List<QrisStatementBatch>> {
+        throw UnsupportedOperationException(
+            "QRIS statement batch observation is not implemented by this repository yet."
+        )
+    }
+
+    fun observeUnmatchedQrisStatementEntries(): Flow<List<QrisStatementEntry>> {
+        throw UnsupportedOperationException(
+            "Unmatched QRIS statement observation is not implemented by this repository yet."
+        )
+    }
+
+    /**
+     * Creates a MANUAL statement batch/entry only after explicit attestation against
+     * an actual provider statement. This does not represent a bank API verification.
+     */
+    suspend fun createManualQrisStatementEntry(
+        request: QrisManualStatementEntryRequest
+    ): QrisStatementEntry {
+        throw UnsupportedOperationException(
+            "Manual QRIS statement entry is not implemented by this repository yet."
+        )
+    }
+
+    /** Finds suggestions for one statement entry; suggestions never confirm payment. */
+    suspend fun findQrisMatchingCandidates(
+        statementEntryId: Long,
+        maxTimeDifferenceMillis: Long
+    ): QrisCandidateMatchResult {
+        throw UnsupportedOperationException(
+            "QRIS candidate matching is not implemented by this repository yet."
+        )
+    }
+
+    /**
+     * Revalidates and confirms one selected sale/statement pair.
+     * The repository implementation must commit the audit and PAID transition atomically.
+     */
+    suspend fun confirmQrisReconciliation(
+        posTransactionId: Long,
+        statementEntryId: Long,
+        expectedMerchantInformation: QrisMerchantInformation?,
+        verificationMethod: String,
+        reconciledAtEpochMillis: Long,
+        reconciledByLabel: String? = null
+    ): QrisReconciliationResult {
+        throw UnsupportedOperationException(
+            "QRIS reconciliation confirmation is not implemented by this repository yet."
+        )
+    }
+
+    fun observeQrisReconciliationHistory(): Flow<List<QrisReconciliation>> {
+        throw UnsupportedOperationException(
+            "QRIS reconciliation history is not implemented by this repository yet."
+        )
+    }
+
     suspend fun getTransactionItems(transactionId: Long): List<SaleItem>
     suspend fun getTransactionReceipt(transactionId: Long): SaleReceipt?
-
-    suspend fun importQrisStatementBatch(
-        batch: QrisStatementBatch,
-        entries: List<QrisStatementEntry>
-    ): QrisStatementImportResult
-    fun observeImportedQrisStatementBatches(): Flow<List<QrisStatementBatch>>
-    fun observeImportedQrisStatementEntries(): Flow<List<QrisStatementEntry>>
-    suspend fun createManualQrisStatementEntry(entry: QrisStatementEntry): QrisStatementEntry
-    suspend fun findMatchingPosTransactionCandidates(
-        statementEntry: QrisStatementEntry
-    ): List<QrisReconciliationCandidate>
-    suspend fun confirmQrisReconciliation(
-        reconciliation: QrisReconciliation
-    ): QrisReconciliationResult
-    fun observeQrisReconciliationHistory(): Flow<List<QrisReconciliation>>
 
     fun observePurchases(): Flow<List<PurchaseRecord>>
     suspend fun recordPurchase(request: PurchaseRequest): PurchaseRecord

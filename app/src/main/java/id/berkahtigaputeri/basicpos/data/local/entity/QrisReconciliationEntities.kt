@@ -1,6 +1,5 @@
 package id.berkahtigaputeri.basicpos.data.local.entity
 
-import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -10,7 +9,8 @@ import androidx.room.PrimaryKey
     tableName = "qris_statement_batches",
     indices = [
         Index(value = ["id", "provider"], unique = true),
-        Index(value = ["contentHash"]),
+        // A nullable hash lets MANUAL batches coexist while enforcing provider-scoped CSV deduplication.
+        Index(value = ["provider", "contentHash"], unique = true),
         Index(value = ["importedAtEpochMillis"]),
         Index(value = ["provider", "importedAtEpochMillis"])
     ]
@@ -19,23 +19,36 @@ data class QrisStatementBatchEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     /** Provider identifier, stored as a stable string value. */
     val provider: String,
-    /** Import source identifier, for example CSV or another supported statement format. */
+    /** Stable source identifier; the initial release supports CSV and MANUAL. */
     val sourceType: String,
-    val fileName: String,
-    val contentHash: String,
+    /** Null when the source did not originate from a file, such as a manual entry. */
+    val fileName: String? = null,
+    /** SHA-256 of the original CSV bytes; null for MANUAL batches. */
+    val contentHash: String? = null,
     val importedAtEpochMillis: Long,
     /** Optional cashier-entered import attribution. */
     val importedByLabel: String? = null,
     val totalEntries: Int,
     val validEntries: Int,
-    val invalidEntries: Int,
-    val statementStartAtEpochMillis: Long? = null,
-    val statementEndAtEpochMillis: Long? = null,
-    @ColumnInfo(defaultValue = "'VALID'")
-    val validationStatus: String = "VALID",
-    @ColumnInfo(defaultValue = "'IMPORTED'")
-    val importStatus: String = "IMPORTED"
-)
+    val invalidEntries: Int
+) {
+    init {
+        if (sourceType == "CSV") {
+            require(contentHash?.matches(SHA256_HEX_PATTERN) == true) {
+                "CSV statement batches must store a 64-character SHA-256 content hash."
+            }
+        }
+        if (sourceType == "MANUAL") {
+            require(contentHash == null) {
+                "Manual statement batches must not store a file content hash."
+            }
+        }
+    }
+
+    private companion object {
+        val SHA256_HEX_PATTERN = Regex("[0-9a-fA-F]{64}")
+    }
+}
 
 @Entity(
     tableName = "qris_statement_entries",
@@ -70,25 +83,34 @@ data class QrisStatementEntryEntity(
     val rrn: String? = null,
     val merchantId: String? = null,
     /**
-     * Non-null normalized merchant scope for the unique index.
-     * Empty string represents a statement entry without a merchant ID.
+     * Deterministic, non-null merchant scope used by the unique provider-reference index.
+     * Trimming prevents whitespace variants from creating separate uniqueness scopes;
+     * an absent merchant ID is represented by the empty string.
      */
-    val merchantScopeKey: String = merchantId.orEmpty(),
+    val merchantScopeKey: String = merchantId?.trim().orEmpty(),
     /** Integer Rupiah amount, consistent with the POS money-storage convention. */
     val amountRupiah: Long,
+    val currencyCode: String?,
     val providerTransactionDateEpochMillis: Long,
-    /** Provider status as reported by the statement, stored without lossy enum coercion. */
+    /**
+     * Normalized provider status. Only SUCCESS, FAILED, REVERSED, and UNKNOWN are stored.
+     * Unknown or unsupported source values must be mapped to UNKNOWN by the import adapter.
+     */
     val providerTransactionStatus: String,
-    @ColumnInfo(defaultValue = "'IDR'")
-    val currencyCode: String = "IDR",
-    @ColumnInfo(defaultValue = "'VALID'")
-    val validationStatus: String = "VALID",
-    val validationMessage: String? = null
+    /** Original provider status text, retained separately only for human review. */
+    val originalProviderStatusText: String? = null
 ) {
     init {
-        require(merchantScopeKey == merchantId.orEmpty()) {
-            "merchantScopeKey must match the optional merchantId."
+        require(merchantScopeKey == merchantId?.trim().orEmpty()) {
+            "merchantScopeKey must match the trimmed optional merchantId."
         }
+        require(providerTransactionStatus in NORMALIZED_PROVIDER_STATUSES) {
+            "Provider transaction status must be a normalized supported value."
+        }
+    }
+
+    private companion object {
+        val NORMALIZED_PROVIDER_STATUSES = setOf("SUCCESS", "FAILED", "REVERSED", "UNKNOWN")
     }
 }
 

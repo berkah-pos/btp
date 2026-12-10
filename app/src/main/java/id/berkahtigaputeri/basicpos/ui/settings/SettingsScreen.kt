@@ -58,8 +58,7 @@ fun SettingsScreen(
     onDarkThemeChange: (Boolean) -> Unit,
     onEnterDemoMode: () -> Unit,
     onResetDemoMode: () -> Unit,
-    onExitDemoMode: () -> Unit,
-    onOpenQrisReconciliation: () -> Unit
+    onExitDemoMode: () -> Unit
 ) {
     val profile by viewModel.profile.collectAsState()
     val message by viewModel.message.collectAsState()
@@ -87,7 +86,7 @@ fun SettingsScreen(
     val qrisImageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) viewModel.saveStaticQris(uri, qrisMerchantName)
+        if (uri != null) viewModel.saveStaticQris(uri, qrisMerchantName, qrisMerchantId)
     }
 
     var storeName by remember { mutableStateOf("") }
@@ -226,12 +225,6 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedButton(
-                        onClick = onOpenQrisReconciliation,
-                        modifier = Modifier.fillMaxWidth().testTag("settings.qris.reconciliation")
-                    ) {
-                        Text("Rekonsiliasi QRIS")
-                    }
                     if (isDemoMode) {
                         Text(
                             "Keluar dari mode demo untuk mengatur QRIS merchant.",
@@ -249,22 +242,17 @@ fun SettingsScreen(
                         )
                         OutlinedTextField(
                             value = qrisMerchantId,
-                            onValueChange = { qrisMerchantId = it.take(100) },
-                            modifier = Modifier.fillMaxWidth().testTag("settings.qris.merchant_id"),
+                            onValueChange = { qrisMerchantId = it.take(64) },
+                            modifier = Modifier.fillMaxWidth().testTag("settings.qris.merchantId"),
                             singleLine = true,
                             enabled = !saving && !backupBusy,
-                            label = { Text("ID merchant QRIS (opsional)") },
+                            label = { Text("MID (opsional)") },
                             supportingText = {
-                                Text("Gunakan ID merchant yang tercantum pada data resmi penyedia QRIS, bukan PIN atau kredensial.")
+                                Text(
+                                    "Digunakan hanya untuk membandingkan identitas merchant pada statement provider saat rekonsiliasi, jika statement menyertakan MID."
+                                )
                             }
                         )
-                        OutlinedButton(
-                            onClick = { viewModel.saveStaticQrisMerchantId(qrisMerchantId) },
-                            modifier = Modifier.fillMaxWidth().testTag("settings.qris.save_merchant_id"),
-                            enabled = !saving && !backupBusy
-                        ) {
-                            Text("Simpan ID merchant")
-                        }
                         OutlinedButton(
                             onClick = { qrisImageLauncher.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
                             modifier = Modifier.fillMaxWidth().testTag("settings.qris.upload"),

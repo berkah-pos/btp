@@ -5,9 +5,9 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
@@ -25,20 +25,11 @@ class ProfitIntelligenceNavigationTest {
 
     @Test
     fun dashboardActionOpensProfitIntelligenceRoute() {
-        // Wait for the initial Room summary so its loading-to-content height change
-        // cannot move the LazyColumn while the target item is being scrolled into view.
-        composeRule.waitUntil(timeoutMillis = 10_000L) {
-            composeRule.onAllNodesWithText("Total produk")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-
         composeRule.onNodeWithTag("dashboard.list")
             .performScrollToNode(hasTestTag("dashboard.open-profit-intelligence"))
 
-        // performScrollToNode already moves the LazyColumn to this item.
-        // A second performScrollTo query is redundant and can lose the lazily composed node.
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("dashboard.open-profit-intelligence")
+        composeRule.onNodeWithTag("dashboard.open-profit-intelligence", useUnmergedTree = true)
+            .performScrollTo()
             .assertIsDisplayed()
             .performClick()
 

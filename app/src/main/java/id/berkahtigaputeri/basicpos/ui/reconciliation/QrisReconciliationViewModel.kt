@@ -1,678 +1,649 @@
 package id.berkahtigaputeri.basicpos.ui.reconciliation
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import id.berkahtigaputeri.basicpos.domain.model.ProviderTransactionStatus
-import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliation
-import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationCandidate
+import id.berkahtigaputeri.basicpos.data.reconciliation.QrisStatementCsvParseResult
+import id.berkahtigaputeri.basicpos.data.reconciliation.QrisStatementCsvParser
+import id.berkahtigaputeri.basicpos.domain.model.QrisCandidateMatchResult
+import id.berkahtigaputeri.basicpos.domain.model.QrisManualStatementEntryRequest
+import id.berkahtigaputeri.basicpos.domain.model.QrisMerchantInformation
+import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransaction
+import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransactionStatus
 import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationResult
+import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationRules
+import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationValidationResult
+import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationWarning
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementBatch
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementEntry
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementImportResult
-import id.berkahtigaputeri.basicpos.domain.model.QrisStatementInvalidEntry
-import id.berkahtigaputeri.basicpos.domain.model.ReconciliationStatus
-import id.berkahtigaputeri.basicpos.domain.model.StatementSourceType
-import id.berkahtigaputeri.basicpos.domain.model.VerificationMethod
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementReconciliationState
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementSourceType
+import id.berkahtigaputeri.basicpos.domain.model.QrisVerificationMethods
 import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
-import java.nio.charset.StandardCharsets
-import java.security.MessageDigest
-import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.yield
+import kotlinx.coroutines.sync.Mutex
 
-enum class QrisStatementImportStage {
-    IDLE,
-    FILE_READY,
-    VALIDATING,
-    VALIDATED,
-    SAVING,
-    COMPLETED,
-    FAILED
+/**
+ * A document returned by the injected reader. The bytes are passed directly to the parser
+ * and are not retained in ViewModel state or persisted by this feature.
+ */
+data class QrisStatementDocument(
+    val fileName: String?,
+    val bytes: ByteArray
+)
+
+/** Reads a user-selected document without coupling this ViewModel to ContentResolver. */
+fun interface QrisStatementDocumentReader {
+    suspend fun read(uri: Uri): QrisStatementDocument
 }
 
-data class QrisStatementImportProgress(
-    val stage: QrisStatementImportStage = QrisStatementImportStage.IDLE,
-    val processedEntries: Int = 0,
-    val totalEntries: Int = 0
-) {
-    val isInProgress: Boolean
-        get() = stage == QrisStatementImportStage.VALIDATING ||
-            stage == QrisStatementImportStage.SAVING
+enum class QrisReconciliationOperation {
+    IDLE,
+    READING_DOCUMENT,
+    PARSING_STATEMENT,
+    SAVING_STATEMENT,
+    SAVING_MANUAL_ENTRY,
+    FINDING_CANDIDATES,
+    CONFIRMING_RECONCILIATION,
+    REFRESHING_HISTORY
+}
+
+enum class QrisReconciliationImportProgress {
+    IDLE,
+    READING,
+    PARSING,
+    READY_FOR_REVIEW,
+    SAVING,
+    COMPLETE,
+    FAILED
 }
 
 data class QrisReconciliationUiState(
     val pendingQrisTransactions: List<SaleSummary> = emptyList(),
-    val importedStatementBatches: List<QrisStatementBatch> = emptyList(),
+    val statementBatches: List<QrisStatementBatch> = emptyList(),
+    /**
+     * Current repository observation exposes unmatched entries. Reconciled statement facts
+     * are available through reconciliationHistory; this list is therefore the set of
+     * statement entries currently available for matching.
+     */
     val statementEntries: List<QrisStatementEntry> = emptyList(),
-    val draftStatementBatch: QrisStatementBatch? = null,
-    val draftStatementEntries: List<QrisStatementEntry> = emptyList(),
-    val matchingCandidates: List<QrisReconciliationCandidate> = emptyList(),
-    val validationResults: QrisStatementImportResult? = null,
-    val lastReconciliationResult: QrisReconciliationResult? = null,
-    val importProgress: QrisStatementImportProgress = QrisStatementImportProgress(),
-    val reconciliationHistory: List<QrisReconciliation> = emptyList(),
+    val unmatchedStatementEntries: List<QrisStatementEntry> = emptyList(),
+    val matchingCandidates: QrisCandidateMatchResult? = null,
+    val candidateSearchToleranceMillis: Long? = null,
     val selectedStatementEntry: QrisStatementEntry? = null,
-    val selectedVerificationMethod: VerificationMethod? = null,
-    val selectedCandidate: QrisReconciliationCandidate? = null,
-    val isBusy: Boolean = false,
+    val selectedCandidate: SaleSummary? = null,
+    val validationResult: QrisReconciliationValidationResult? = null,
+    val validationWarnings: List<QrisReconciliationWarning> = emptyList(),
+    val warnings: List<String> = emptyList(),
+    /** Parsed, not-yet-persisted import requiring review before save. */
+    val pendingImportResult: QrisStatementImportResult? = null,
+    /** Last result returned by the repository after an import save attempt. */
+    val lastImportResult: QrisStatementImportResult? = null,
+    val importProgress: QrisReconciliationImportProgress =
+        QrisReconciliationImportProgress.IDLE,
+    val reconciliationHistory: List<id.berkahtigaputeri.basicpos.domain.model.QrisReconciliation> =
+        emptyList(),
+    val reconciliationResult: QrisReconciliationResult? = null,
+    val operation: QrisReconciliationOperation = QrisReconciliationOperation.IDLE,
     val errorMessage: String? = null,
-    val operationSuccess: String? = null
-)
+    val operationSuccessMessage: String? = null
+) {
+    val isBusy: Boolean
+        get() = operation != QrisReconciliationOperation.IDLE
+}
 
+/**
+ * Orchestrates offline QRIS reconciliation state and user actions.
+ *
+ * Repository operations own persistence and transactional payment-state changes. Suggestions
+ * and local validation in this class never mark a sale paid; only the repository's explicit
+ * reconciliation confirmation can do that.
+ */
 class QrisReconciliationViewModel(
     private val repository: PosRepository,
+    private val documentReader: QrisStatementDocumentReader? = null,
+    private val csvParser: QrisStatementCsvParser = QrisStatementCsvParser(),
+    private val expectedMerchantInformation: QrisMerchantInformation? = null,
     private val nowProvider: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
 
-    private val mutableUiState = MutableStateFlow(QrisReconciliationUiState())
-    val uiState: StateFlow<QrisReconciliationUiState> = mutableUiState.asStateFlow()
+    private val mutableState = MutableStateFlow(QrisReconciliationUiState())
+    val state: StateFlow<QrisReconciliationUiState> = mutableState.asStateFlow()
 
-    // The entry model does not contain its source type. Track manual entries created in this
-    // session; callers can supply the method explicitly for entries loaded from older sessions.
-    private val manualStatementEntryIds = mutableSetOf<Long>()
+    private val operationMutex = Mutex()
 
     init {
-        viewModelScope.launch {
-            repository.observePendingQrisTransactions()
-                .catch { error -> recordObservationError(error) }
-                .collect { transactions ->
-                    mutableUiState.update { it.copy(pendingQrisTransactions = transactions) }
-                }
-        }
-        viewModelScope.launch {
-            repository.observeImportedQrisStatementBatches()
-                .catch { error -> recordObservationError(error) }
-                .collect { batches ->
-                    mutableUiState.update { it.copy(importedStatementBatches = batches) }
-                }
-        }
-        viewModelScope.launch {
-            repository.observeImportedQrisStatementEntries()
-                .catch { error -> recordObservationError(error) }
-                .collect { entries ->
-                    mutableUiState.update { it.copy(statementEntries = entries) }
-                }
-        }
-        viewModelScope.launch {
-            repository.observeQrisReconciliationHistory()
-                .catch { error -> recordObservationError(error) }
-                .collect { history ->
-                    mutableUiState.update { it.copy(reconciliationHistory = history) }
-                }
-        }
+        observeReconciliationData()
     }
 
-    /**
-     * Stages a CSV after the UI/file layer has read and parsed it locally.
-     * [fileContent] is hashed for duplicate-import protection; Android document access and
-     * provider-specific CSV parsing stay outside this ViewModel.
-     */
-    fun importStatementFile(
-        fileName: String,
-        provider: String,
-        fileContent: String,
-        parsedEntries: List<QrisStatementEntry>,
-        importedByLabel: String? = null,
-        parserRejectedEntryCount: Int = 0
-    ) {
-        if (!beginOperation()) return
-
+    private fun observeReconciliationData() {
         viewModelScope.launch {
-            try {
-                val normalizedFileName = fileName.trim()
-                val normalizedProvider = provider.trim().uppercase(Locale.ROOT)
-                require(normalizedFileName.isNotEmpty() && normalizedFileName.length <= 255) {
-                    "Nama file mutasi wajib diisi dan maksimal 255 karakter."
-                }
-                require(normalizedProvider.isNotEmpty()) {
-                    "Provider mutasi QRIS wajib diisi."
-                }
-                require(fileContent.isNotEmpty()) { "File mutasi QRIS kosong." }
-                require(parserRejectedEntryCount >= 0) {
-                    "Jumlah baris CSV yang ditolak parser tidak valid."
-                }
-                require(parsedEntries.isNotEmpty() || parserRejectedEntryCount > 0) {
-                    "File mutasi tidak berisi baris transaksi atau baris yang dapat diaudit."
-                }
-
-                val batch = QrisStatementBatch(
-                    id = 0L,
-                    provider = normalizedProvider,
-                    sourceType = StatementSourceType.CSV,
-                    fileName = normalizedFileName,
-                    contentHash = sha256Hex(fileContent),
-                    importedAtEpochMillis = nowProvider(),
-                    importedByLabel = importedByLabel?.trim()?.takeIf(String::isNotEmpty),
-                    totalEntries = Math.addExact(parsedEntries.size, parserRejectedEntryCount),
-                    validEntries = 0,
-                    invalidEntries = 0
+            combine(
+                repository.observePendingQrisTransactions(),
+                repository.observeQrisStatementBatches(),
+                repository.observeUnmatchedQrisStatementEntries(),
+                repository.observeQrisReconciliationHistory()
+            ) { pending, batches, unmatchedEntries, history ->
+                ObservedReconciliationData(
+                    pendingTransactions = pending,
+                    batches = batches,
+                    unmatchedEntries = unmatchedEntries,
+                    history = history
                 )
-                val normalizedEntries = parsedEntries.map { entry ->
-                    entry.copy(
-                        id = 0L,
-                        batchId = 0L,
-                        providerTransactionId = entry.providerTransactionId.trim(),
-                        retrievalReferenceNumber = entry.retrievalReferenceNumber
-                            ?.trim()
-                            ?.takeIf(String::isNotEmpty),
-                        merchantId = entry.merchantId?.trim()?.takeIf(String::isNotEmpty),
-                        matchingStatus = ReconciliationStatus.UNMATCHED
-                    )
-                }
-
-                mutableUiState.update {
+            }.catch { error ->
+                mutableState.update {
                     it.copy(
-                        draftStatementBatch = batch,
-                        draftStatementEntries = normalizedEntries,
-                        matchingCandidates = emptyList(),
-                        selectedStatementEntry = null,
-                        selectedVerificationMethod = null,
-                        selectedCandidate = null,
-                        validationResults = null,
-                        lastReconciliationResult = null,
-                        importProgress = QrisStatementImportProgress(
-                            stage = QrisStatementImportStage.FILE_READY,
-                            totalEntries = batch.totalEntries
-                        ),
-                        operationSuccess = "File mutasi siap divalidasi.",
-                        errorMessage = null
+                        errorMessage = error.message
+                            ?: "Data rekonsiliasi QRIS tidak dapat dimuat."
                     )
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                failOperation(
-                    error,
-                    "File mutasi QRIS tidak dapat diproses.",
-                    QrisStatementImportStage.FAILED
-                )
-            } finally {
-                finishOperation()
-            }
-        }
-    }
-
-    /** Validates statement row structure and duplicate references before persistence. */
-    fun validateStatement() {
-        if (!beginOperation()) return
-
-        viewModelScope.launch {
-            try {
-                val state = mutableUiState.value
-                val batch = state.draftStatementBatch
-                    ?: throw IllegalStateException("Pilih file mutasi QRIS terlebih dahulu.")
-                val entries = state.draftStatementEntries
-                val result = validateEntries(batch, entries)
-
-                mutableUiState.update {
-                    it.copy(
-                        validationResults = result,
-                        draftStatementBatch = batch.copy(
-                            validEntries = result.validEntries.size,
-                            invalidEntries = result.invalidEntries.size +
-                                result.duplicateEntries.size +
-                                (batch.totalEntries - entries.size).coerceAtLeast(0)
-                        ),
-                        importProgress = QrisStatementImportProgress(
-                            stage = QrisStatementImportStage.VALIDATED,
-                            processedEntries = batch.totalEntries,
-                            totalEntries = batch.totalEntries
-                        ),
-                        operationSuccess = buildValidationMessage(result),
-                        errorMessage = null
-                    )
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                failOperation(error, "Validasi mutasi QRIS gagal.", QrisStatementImportStage.FAILED)
-            } finally {
-                finishOperation()
-            }
-        }
-    }
-
-    /** Saves the staged batch through PosRepository; database operations remain in the repository. */
-    fun saveStatementBatch() {
-        if (!beginOperation()) return
-
-        viewModelScope.launch {
-            try {
-                val state = mutableUiState.value
-                val batch = state.draftStatementBatch
-                    ?: throw IllegalStateException("Tidak ada batch mutasi yang siap disimpan.")
-                val entries = state.draftStatementEntries
-
-                // Local validation provides UI feedback. Repository validation remains
-                // authoritative for duplicates already stored in the local database.
-                val localValidation = validateEntries(batch, entries)
-                mutableUiState.update {
-                    it.copy(
-                        validationResults = localValidation,
-                        importProgress = QrisStatementImportProgress(
-                            stage = QrisStatementImportStage.SAVING,
-                            processedEntries = (batch.totalEntries - entries.size).coerceAtLeast(0),
-                            totalEntries = batch.totalEntries
-                        )
-                    )
-                }
-
-                val importResult = repository.importQrisStatementBatch(batch, entries)
-                val nonSuccessfulCount = importResult.validEntries.count {
-                    it.providerStatus != ProviderTransactionStatus.SUCCESS
-                }
-                val result = if (nonSuccessfulCount > 0) {
-                    importResult.copy(
-                        warnings = importResult.warnings + (
-                            "$nonSuccessfulCount baris bukan berstatus SUCCESS dan tidak dapat " +
-                                "digunakan untuk mengonfirmasi pembayaran."
-                            )
-                    )
-                } else {
-                    importResult
-                }
-                mutableUiState.update { current ->
+            }.collect { observed ->
+                mutableState.update { current ->
                     current.copy(
-                        statementEntries = mergeEntries(current.statementEntries, result.validEntries),
-                        draftStatementBatch = null,
-                        draftStatementEntries = emptyList(),
-                        validationResults = result,
-                        importProgress = QrisStatementImportProgress(
-                            stage = QrisStatementImportStage.COMPLETED,
-                            processedEntries = batch.totalEntries,
-                            totalEntries = batch.totalEntries
-                        ),
-                        operationSuccess = buildImportMessage(result),
-                        errorMessage = null
+                        pendingQrisTransactions = observed.pendingTransactions,
+                        statementBatches = observed.batches,
+                        statementEntries = observed.unmatchedEntries,
+                        unmatchedStatementEntries = observed.unmatchedEntries,
+                        reconciliationHistory = observed.history
                     )
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                failOperation(error, "Batch mutasi QRIS tidak dapat disimpan.", QrisStatementImportStage.FAILED)
-            } finally {
-                finishOperation()
-            }
-        }
-    }
-
-    /** Creates a manual provider-statement entry in local storage. */
-    fun createManualStatementTransaction(
-        entry: QrisStatementEntry,
-        cashierAttested: Boolean = false
-    ) {
-        if (!cashierAttested) {
-            setError("Pernyataan pemeriksaan laporan resmi wajib disetujui sebelum menyimpan catatan manual.")
-            return
-        }
-        if (!beginOperation()) return
-
-        viewModelScope.launch {
-            try {
-                val manualEntry = entry.copy(
-                    id = 0L,
-                    batchId = 0L,
-                    providerTransactionId = entry.providerTransactionId.trim(),
-                    retrievalReferenceNumber = entry.retrievalReferenceNumber
-                        ?.trim()
-                        ?.takeIf(String::isNotEmpty),
-                    merchantId = entry.merchantId?.trim()?.takeIf(String::isNotEmpty),
-                    matchingStatus = ReconciliationStatus.UNMATCHED
-                )
-                val savedEntry = repository.createManualQrisStatementEntry(manualEntry)
-                manualStatementEntryIds += savedEntry.id
-
-                mutableUiState.update { current ->
-                    current.copy(
-                        statementEntries = mergeEntries(current.statementEntries, listOf(savedEntry)),
-                        selectedStatementEntry = savedEntry,
-                        selectedVerificationMethod = VerificationMethod.MANUAL_STATEMENT_ENTRY,
-                        matchingCandidates = emptyList(),
-                        selectedCandidate = null,
-                        lastReconciliationResult = null,
-                        operationSuccess = "Catatan mutasi manual berhasil disimpan.",
-                        errorMessage = null
-                    )
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                failOperation(error, "Catatan mutasi manual tidak dapat disimpan.")
-            } finally {
-                finishOperation()
             }
         }
     }
 
     /**
-     * Searches pending POS candidates for a saved statement entry. Supply [verificationMethod]
-     * for manual entries restored from an earlier ViewModel session because the entry model
-     * does not expose its batch source type.
+     * Reads only the selected URI through the injected reader, then parses the bytes in memory.
+     * Unsupported or invalid files are surfaced for review and are never persisted.
      */
-    fun searchMatchingPosTransactions(
-        statementEntry: QrisStatementEntry,
-        verificationMethod: VerificationMethod? = null
+    fun readSelectedDocument(
+        uri: Uri,
+        importedByLabel: String? = null
     ) {
-        if (!beginOperation()) return
+        executeOperation(QrisReconciliationOperation.READING_DOCUMENT) {
+            val reader = documentReader
+                ?: throw IllegalStateException(
+                    "Pembaca dokumen QRIS belum dikonfigurasi."
+                )
 
-        viewModelScope.launch {
-            val method = verificationMethod ?: if (statementEntry.id in manualStatementEntryIds) {
-                VerificationMethod.MANUAL_STATEMENT_ENTRY
-            } else {
-                VerificationMethod.STATEMENT_IMPORT
-            }
-            mutableUiState.update {
+            mutableState.update {
                 it.copy(
-                    selectedStatementEntry = statementEntry,
-                    selectedVerificationMethod = method,
-                    matchingCandidates = emptyList(),
-                    selectedCandidate = null,
-                    lastReconciliationResult = null
+                    importProgress = QrisReconciliationImportProgress.READING,
+                    pendingImportResult = null,
+                    lastImportResult = null,
+                    warnings = emptyList(),
+                    validationResult = null,
+                    validationWarnings = emptyList()
                 )
             }
 
-            try {
-                val candidates = repository.findMatchingPosTransactionCandidates(statementEntry)
-                mutableUiState.update {
-                    it.copy(
-                        matchingCandidates = candidates,
-                        operationSuccess = if (candidates.isEmpty()) {
-                            "Tidak ditemukan transaksi POS yang cocok."
-                        } else {
-                            "${candidates.size} kandidat transaksi POS ditemukan."
-                        },
-                        errorMessage = null
-                    )
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                failOperation(error, "Pencarian transaksi POS gagal.")
-            } finally {
-                finishOperation()
-            }
-        }
-    }
-
-    /** Selects a candidate from the latest repository search result. */
-    fun selectCandidate(candidate: QrisReconciliationCandidate) {
-        val current = mutableUiState.value
-        if (current.isBusy) return
-        val selected = current.matchingCandidates.firstOrNull { it.saleId == candidate.saleId }
-        if (selected == null) {
-            setError("Kandidat transaksi tidak termasuk dalam hasil pencarian aktif.")
-            return
-        }
-        mutableUiState.update {
-            it.copy(
-                selectedCandidate = selected,
-                lastReconciliationResult = null,
-                errorMessage = null,
-                operationSuccess = "Kandidat ${selected.transactionNumber} dipilih."
-            )
-        }
-    }
-
-    /** Confirms the selected pair through the repository's atomic reconciliation operation. */
-    fun confirmReconciliation(cashierLabel: String? = null) {
-        val current = mutableUiState.value
-        val statementEntry = current.selectedStatementEntry
-        val candidate = current.selectedCandidate
-        if (statementEntry == null || candidate == null) {
-            setError("Pilih catatan mutasi dan kandidat transaksi POS terlebih dahulu.")
-            return
-        }
-        if (!beginOperation()) return
-
-        viewModelScope.launch {
-            try {
-                val request = QrisReconciliation(
-                    id = 0L,
-                    saleId = candidate.saleId,
-                    statementEntryId = statementEntry.id,
-                    verificationMethod = current.selectedVerificationMethod
-                        ?: VerificationMethod.STATEMENT_IMPORT,
-                    reconciledAtEpochMillis = nowProvider(),
-                    cashierLabel = cashierLabel?.trim()?.takeIf(String::isNotEmpty)
+            val document = reader.read(uri)
+            mutableState.update {
+                it.copy(
+                    operation = QrisReconciliationOperation.PARSING_STATEMENT,
+                    importProgress = QrisReconciliationImportProgress.PARSING
                 )
-                val result = repository.confirmQrisReconciliation(request)
-
-                if (result.success) {
-                    mutableUiState.update {
-                        val updatedHistory = result.verificationMetadata?.let { metadata ->
-                            (listOf(metadata) + it.reconciliationHistory)
-                                .distinctBy(QrisReconciliation::id)
-                        } ?: it.reconciliationHistory
-                        it.copy(
-                            reconciliationHistory = updatedHistory,
-                            lastReconciliationResult = result,
-                            matchingCandidates = emptyList(),
-                            selectedCandidate = null,
-                            operationSuccess = "Rekonsiliasi QRIS berhasil dikonfirmasi.",
-                            errorMessage = null
-                        )
-                    }
-                } else {
-                    mutableUiState.update {
-                        it.copy(
-                            lastReconciliationResult = result,
-                            operationSuccess = null,
-                            errorMessage = result.error ?: "Rekonsiliasi QRIS gagal."
-                        )
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                failOperation(error, "Rekonsiliasi QRIS gagal.")
-            } finally {
-                finishOperation()
             }
+            parseDocument(document, importedByLabel)
         }
     }
 
-    /** Re-reads reconciliation history from the repository. */
-    fun refreshReconciliationHistory() {
-        if (!beginOperation()) return
-
-        viewModelScope.launch {
-            try {
-                val latestHistory = repository.observeQrisReconciliationHistory().first()
-                mutableUiState.update {
-                    it.copy(
-                        reconciliationHistory = latestHistory,
-                        operationSuccess = "Riwayat rekonsiliasi berhasil diperbarui.",
-                        errorMessage = null
-                    )
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                failOperation(error, "Riwayat rekonsiliasi tidak dapat diperbarui.")
-            } finally {
-                finishOperation()
-            }
-        }
-    }
-
-    fun clearMessages() {
-        mutableUiState.update { it.copy(errorMessage = null, operationSuccess = null) }
-    }
-
-    private suspend fun validateEntries(
-        batch: QrisStatementBatch,
-        entries: List<QrisStatementEntry>
-    ): QrisStatementImportResult {
-        val validEntries = mutableListOf<QrisStatementEntry>()
-        val invalidEntries = mutableListOf<QrisStatementInvalidEntry>()
-        val duplicateEntries = mutableListOf<QrisStatementEntry>()
-        val seenReferences = mutableSetOf<String>()
-        val provider = batch.provider.trim().uppercase(Locale.ROOT)
-        val parserRejectedCount = (batch.totalEntries - entries.size).coerceAtLeast(0)
-
-        entries.forEachIndexed { index, input ->
-            val reference = input.providerTransactionId.trim()
-            val merchantId = input.merchantId?.trim()?.takeIf(String::isNotEmpty)
-            val rrn = input.retrievalReferenceNumber?.trim()?.takeIf(String::isNotEmpty)
-            val invalidReason = when {
-                reference.isEmpty() -> "Referensi transaksi provider wajib diisi."
-                reference.length > 100 -> "Referensi transaksi provider melebihi 100 karakter."
-                merchantId != null && merchantId.length > 100 -> "ID merchant melebihi 100 karakter."
-                rrn?.length?.let { it > 100 } == true -> "RRN melebihi 100 karakter."
-                input.amountRupiah <= 0L -> "Nominal mutasi harus lebih besar dari nol."
-                input.transactionAtEpochMillis <= 0L -> "Tanggal transaksi provider tidak valid."
-                else -> null
-            }
-            val normalizedEntry = input.copy(
-                id = 0L,
-                batchId = 0L,
-                providerTransactionId = reference,
-                retrievalReferenceNumber = rrn,
-                merchantId = merchantId,
-                matchingStatus = ReconciliationStatus.UNMATCHED
-            )
-
-            if (invalidReason != null) {
-                invalidEntries += QrisStatementInvalidEntry(
-                    rowNumber = index + 1,
-                    reason = invalidReason
-                )
-            } else {
-                val referenceKey = "$provider\u0000${merchantId.orEmpty()}\u0000$reference"
-                if (!seenReferences.add(referenceKey)) {
-                    duplicateEntries += normalizedEntry
-                } else {
-                    validEntries += normalizedEntry
-                }
-            }
-
-            if ((index + 1) % 20 == 0 || index == entries.lastIndex) {
-                mutableUiState.update {
-                    it.copy(
-                        importProgress = QrisStatementImportProgress(
-                            stage = QrisStatementImportStage.VALIDATING,
-                            processedEntries = parserRejectedCount + index + 1,
-                            totalEntries = batch.totalEntries
-                        )
-                    )
-                }
-                yield()
-            }
-        }
-
-        return QrisStatementImportResult(
-            validEntries = validEntries,
-            invalidEntries = invalidEntries,
-            duplicateEntries = duplicateEntries,
-            warnings = buildList {
-                if (duplicateEntries.isNotEmpty()) {
-                    add("${duplicateEntries.size} baris duplikat dalam file akan dilewati.")
-                }
-                if (invalidEntries.isNotEmpty()) {
-                    add("${invalidEntries.size} baris tidak valid akan dilewati.")
-                }
-                val nonSuccessfulCount = validEntries.count {
-                    it.providerStatus != ProviderTransactionStatus.SUCCESS
-                }
-                if (nonSuccessfulCount > 0) {
-                    add(
-                        "$nonSuccessfulCount baris bukan berstatus SUCCESS dan tidak dapat " +
-                            "digunakan untuk mengonfirmasi pembayaran."
-                    )
-                }
-            }
-        )
-    }
-
-    private fun buildValidationMessage(result: QrisStatementImportResult): String =
-        "Validasi selesai: ${result.validEntries.size} valid, " +
-            "${result.invalidEntries.size} tidak valid, " +
-            "${result.duplicateEntries.size} duplikat."
-
-    private fun buildImportMessage(result: QrisStatementImportResult): String =
-        "Impor selesai: ${result.validEntries.size} baris disimpan, " +
-            "${result.invalidEntries.size} tidak valid, " +
-            "${result.duplicateEntries.size} duplikat dilewati."
-
-    private fun mergeEntries(
-        current: List<QrisStatementEntry>,
-        additions: List<QrisStatementEntry>
-    ): List<QrisStatementEntry> =
-        (additions + current).distinctBy(QrisStatementEntry::id)
-
-    private fun sha256Hex(value: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(value.toByteArray(StandardCharsets.UTF_8))
-        val hex = "0123456789abcdef"
-        return buildString(digest.size * 2) {
-            digest.forEach { byte ->
-                val unsigned = byte.toInt() and 0xff
-                append(hex[unsigned ushr 4])
-                append(hex[unsigned and 0x0f])
-            }
-        }
-    }
-
-    private fun beginOperation(): Boolean {
-        if (mutableUiState.value.isBusy) return false
-        mutableUiState.update {
-            it.copy(isBusy = true, errorMessage = null, operationSuccess = null)
-        }
-        return true
-    }
-
-    private fun finishOperation() {
-        mutableUiState.update { it.copy(isBusy = false) }
-    }
-
-    private fun setError(message: String) {
-        mutableUiState.update {
-            it.copy(errorMessage = message, operationSuccess = null)
-        }
-    }
-
-    private fun failOperation(
-        error: Exception,
-        fallbackMessage: String,
-        importStage: QrisStatementImportStage? = null
+    /** Parses an already-read document, useful for repository-owned document readers and tests. */
+    fun parseStatementDocument(
+        document: QrisStatementDocument,
+        importedByLabel: String? = null
     ) {
-        mutableUiState.update {
-            it.copy(
-                errorMessage = error.message ?: fallbackMessage,
-                operationSuccess = null,
-                importProgress = if (importStage == null) {
-                    it.importProgress
-                } else {
-                    it.importProgress.copy(stage = importStage)
+        executeOperation(QrisReconciliationOperation.PARSING_STATEMENT) {
+            mutableState.update {
+                it.copy(
+                    importProgress = QrisReconciliationImportProgress.PARSING,
+                    pendingImportResult = null,
+                    lastImportResult = null,
+                    warnings = emptyList(),
+                    validationResult = null,
+                    validationWarnings = emptyList()
+                )
+            }
+            parseDocument(document, importedByLabel)
+        }
+    }
+
+    private fun parseDocument(
+        document: QrisStatementDocument,
+        importedByLabel: String?
+    ) {
+        when (
+            val result = csvParser.parse(
+                content = document.bytes,
+                fileName = document.fileName,
+                importedAtEpochMillis = nowProvider(),
+                importedByLabel = importedByLabel
+            )
+        ) {
+            is QrisStatementCsvParseResult.Parsed -> {
+                mutableState.update {
+                    it.copy(
+                        pendingImportResult = result.importResult,
+                        importProgress = QrisReconciliationImportProgress.READY_FOR_REVIEW,
+                        warnings = result.importResult.warnings,
+                        errorMessage = null,
+                        operationSuccessMessage =
+                            "CSV berhasil dibaca. Tinjau baris valid, tidak valid, dan duplikat sebelum menyimpan."
+                    )
                 }
+            }
+
+            is QrisStatementCsvParseResult.UnsupportedFormat -> {
+                mutableState.update {
+                    it.copy(
+                        importProgress = QrisReconciliationImportProgress.FAILED,
+                        errorMessage = result.reason,
+                        warnings = emptyList()
+                    )
+                }
+            }
+
+            is QrisStatementCsvParseResult.InvalidFile -> {
+                mutableState.update {
+                    it.copy(
+                        importProgress = QrisReconciliationImportProgress.FAILED,
+                        errorMessage = result.reason,
+                        warnings = emptyList()
+                    )
+                }
+            }
+        }
+    }
+
+    /** Saves only the parsed result currently awaiting cashier review. */
+    fun saveValidatedStatementBatch() {
+        executeOperation(QrisReconciliationOperation.SAVING_STATEMENT) {
+            val importResult = mutableState.value.pendingImportResult
+                ?: throw IllegalStateException(
+                    "Tidak ada hasil impor CSV yang siap disimpan."
+                )
+
+            mutableState.update {
+                it.copy(importProgress = QrisReconciliationImportProgress.SAVING)
+            }
+
+            val savedResult = repository.importQrisStatementBatch(importResult)
+            mutableState.update {
+                it.copy(
+                    pendingImportResult = null,
+                    lastImportResult = savedResult,
+                    importProgress = QrisReconciliationImportProgress.COMPLETE,
+                    warnings = savedResult.warnings,
+                    operationSuccessMessage =
+                        "Hasil statement disimpan secara lokal. Impor tidak mengonfirmasi pembayaran QRIS."
+                )
+            }
+        }
+    }
+
+    /** Creates a manual statement record only when the request includes explicit attestation. */
+    fun createManualStatementEntry(request: QrisManualStatementEntryRequest) {
+        executeOperation(QrisReconciliationOperation.SAVING_MANUAL_ENTRY) {
+            val entry = repository.createManualQrisStatementEntry(request)
+            mutableState.update {
+                it.copy(
+                    selectedStatementEntry = entry,
+                    matchingCandidates = null,
+                    selectedCandidate = null,
+                    validationResult = null,
+                    validationWarnings = emptyList(),
+                    reconciliationResult = null,
+                    operationSuccessMessage =
+                        "Catatan statement manual disimpan. Pembayaran POS belum dikonfirmasi."
+                )
+            }
+        }
+    }
+
+    /** Gets suggestions for the selected statement entry using the caller-supplied tolerance. */
+    fun findMatchingCandidates(maxTimeDifferenceMillis: Long) {
+        executeOperation(QrisReconciliationOperation.FINDING_CANDIDATES) {
+            require(maxTimeDifferenceMillis >= 0L) {
+                "Toleransi waktu pencarian kandidat tidak boleh negatif."
+            }
+            val entry = mutableState.value.selectedStatementEntry
+                ?: throw IllegalStateException("Pilih entri statement QRIS terlebih dahulu.")
+
+            val result = repository.findQrisMatchingCandidates(
+                statementEntryId = entry.id,
+                maxTimeDifferenceMillis = maxTimeDifferenceMillis
+            )
+            mutableState.update {
+                it.copy(
+                    matchingCandidates = result,
+                    candidateSearchToleranceMillis = maxTimeDifferenceMillis,
+                    selectedCandidate = null,
+                    validationResult = null,
+                    validationWarnings = emptyList(),
+                    warnings = emptyList(),
+                    reconciliationResult = null,
+                    operationSuccessMessage = if (result.candidates.isEmpty()) {
+                        "Tidak ditemukan kandidat transaksi POS yang sesuai."
+                    } else {
+                        "Kandidat ditemukan. Pilih transaksi POS yang tepat; saran ini bukan konfirmasi pembayaran."
+                    }
+                )
+            }
+        }
+    }
+
+    /** Selecting a candidate performs local validation but never changes payment status. */
+    fun selectCandidate(candidate: SaleSummary) {
+        if (mutableState.value.isBusy) return
+        val current = mutableState.value
+        val entry = current.selectedStatementEntry
+        val isCurrentCandidate = current.matchingCandidates
+            ?.candidates
+            ?.any { it.id == candidate.id } == true
+
+        if (entry == null || !isCurrentCandidate) {
+            mutableState.update {
+                it.copy(errorMessage = "Kandidat tidak tersedia untuk entri statement yang dipilih.")
+            }
+            return
+        }
+
+        val validation = QrisReconciliationRules.validate(
+            providerTransaction = entry.toProviderTransaction(),
+            posTransaction = candidate,
+            expectedMerchantInformation = expectedMerchantInformation
+        )
+        mutableState.update {
+            it.copy(
+                selectedCandidate = candidate,
+                validationResult = validation,
+                validationWarnings = validation.warnings,
+                warnings = validation.warnings.map(QrisReconciliationWarning::displayMessage),
+                reconciliationResult = null,
+                errorMessage = null,
+                operationSuccessMessage =
+                    "Kandidat dipilih. Pembayaran tetap menunggu konfirmasi rekonsiliasi."
             )
         }
     }
 
-    private fun recordObservationError(error: Throwable) {
-        mutableUiState.update {
-            it.copy(errorMessage = error.message ?: "Data rekonsiliasi tidak dapat dimuat.")
+    /**
+     * Re-fetches candidates and revalidates the selected pair immediately before asking the
+     * repository to perform its atomic reconciliation transaction.
+     */
+    fun confirmSelectedReconciliation(reconciledByLabel: String? = null) {
+        executeOperation(QrisReconciliationOperation.CONFIRMING_RECONCILIATION) {
+            val current = mutableState.value
+            val entry = current.selectedStatementEntry
+                ?: throw IllegalStateException("Entri statement QRIS belum dipilih.")
+            val candidate = current.selectedCandidate
+                ?: throw IllegalStateException("Transaksi POS belum dipilih.")
+            val tolerance = current.candidateTimeToleranceMillis
+                ?: throw IllegalStateException(
+                    "Cari kandidat kembali dengan toleransi waktu yang ditentukan."
+                )
+
+            val refreshedCandidates = repository.findQrisMatchingCandidates(
+                statementEntryId = entry.id,
+                maxTimeDifferenceMillis = tolerance
+            )
+            mutableState.update {
+                it.copy(
+                    matchingCandidates = refreshedCandidates,
+                    selectedCandidate = candidate
+                )
+            }
+
+            if (refreshedCandidates.candidates.none { it.id == candidate.id }) {
+                val failure = QrisReconciliationResult(
+                    success = false,
+                    message = "Kandidat tidak lagi berstatus menunggu verifikasi. Perbarui pilihan transaksi."
+                )
+                mutableState.update {
+                    it.copy(
+                        reconciliationResult = failure,
+                        errorMessage = failure.message
+                    )
+                }
+                return@executeOperation
+            }
+
+            val validation = QrisReconciliationRules.validate(
+                providerTransaction = entry.toProviderTransaction(),
+                posTransaction = candidate,
+                expectedMerchantInformation = expectedMerchantInformation
+            )
+            mutableState.update {
+                it.copy(
+                    validationResult = validation,
+                    validationWarnings = validation.warnings,
+                    warnings = validation.warnings.map(QrisReconciliationWarning::displayMessage)
+                )
+            }
+
+            if (!validation.isValid) {
+                val failure = QrisReconciliationResult(
+                    success = false,
+                    violations = validation.violations,
+                    warnings = validation.warnings,
+                    message = "Validasi QRIS gagal. Periksa kembali data statement dan transaksi POS."
+                )
+                mutableState.update {
+                    it.copy(
+                        reconciliationResult = failure,
+                        errorMessage = failure.message
+                    )
+                }
+                return@executeOperation
+            }
+
+            val batch = mutableState.value.statementBatches
+                .firstOrNull { it.id == entry.batchId }
+                ?: throw IllegalStateException("Batch statement untuk entri terpilih tidak ditemukan.")
+
+            val verificationMethod = when (batch.sourceType) {
+                QrisStatementSourceType.MANUAL ->
+                    QrisVerificationMethods.MANUAL_STATEMENT_ENTRY
+                QrisStatementSourceType.CSV ->
+                    CSV_STATEMENT_REVIEW_METHOD
+            }
+
+            val result = repository.confirmQrisReconciliation(
+                posTransactionId = candidate.id,
+                statementEntryId = entry.id,
+                expectedMerchantInformation = expectedMerchantInformation,
+                verificationMethod = verificationMethod,
+                reconciledAtEpochMillis = nowProvider(),
+                reconciledByLabel = reconciledByLabel
+            )
+
+            mutableState.update {
+                it.copy(
+                    reconciliationResult = result,
+                    errorMessage = if (result.success) null else result.message,
+                    operationSuccessMessage = if (result.success) {
+                        result.message
+                    } else {
+                        null
+                    },
+                    validationWarnings = result.warnings,
+                    warnings = result.warnings.map(QrisReconciliationWarning::displayMessage),
+                    selectedStatementEntry = if (result.success) null else entry,
+                    selectedCandidate = if (result.success) null else candidate,
+                    matchingCandidates = if (result.success) null else refreshedCandidates
+                )
+            }
         }
     }
+
+    /** Refreshes the observable reconciliation history on demand. */
+    fun refreshHistory() {
+        executeOperation(QrisReconciliationOperation.REFRESHING_HISTORY) {
+            val latestHistory = repository.observeQrisReconciliationHistory().first()
+            mutableState.update {
+                it.copy(
+                    reconciliationHistory = latestHistory,
+                    operationSuccessMessage = "Riwayat rekonsiliasi berhasil diperbarui."
+                )
+            }
+        }
+    }
+
+    fun selectStatementEntry(entry: QrisStatementEntry) {
+        if (mutableState.value.isBusy) return
+        if (entry.reconciliationState != QrisStatementReconciliationState.UNMATCHED) {
+            mutableState.update {
+                it.copy(errorMessage = "Hanya entri statement yang belum direkonsiliasi yang dapat dipilih.")
+            }
+            return
+        }
+        mutableState.update {
+            it.copy(
+                selectedStatementEntry = entry,
+                matchingCandidates = null,
+                selectedCandidate = null,
+                validationResult = null,
+                validationWarnings = emptyList(),
+                warnings = emptyList(),
+                reconciliationResult = null,
+                errorMessage = null,
+                operationSuccessMessage = null
+            )
+        }
+    }
+
+    fun clearSelection() {
+        if (mutableState.value.isBusy) return
+        mutableState.update {
+            it.copy(
+                selectedStatementEntry = null,
+                matchingCandidates = null,
+                selectedCandidate = null,
+                validationResult = null,
+                validationWarnings = emptyList(),
+                warnings = emptyList(),
+                reconciliationResult = null
+            )
+        }
+    }
+
+    fun clearImportReview() {
+        if (mutableState.value.isBusy) return
+        mutableState.update {
+            it.copy(
+                pendingImportResult = null,
+                importProgress = QrisReconciliationImportProgress.IDLE,
+                warnings = emptyList()
+            )
+        }
+    }
+
+    fun dismissMessages() {
+        mutableState.update {
+            it.copy(errorMessage = null, operationSuccessMessage = null)
+        }
+    }
+
+    private fun executeOperation(
+        operation: QrisReconciliationOperation,
+        action: suspend () -> Unit
+    ) {
+        if (!operationMutex.tryLock()) return
+
+        mutableState.update {
+            it.copy(
+                operation = operation,
+                errorMessage = null,
+                operationSuccessMessage = null
+            )
+        }
+
+        viewModelScope.launch {
+            try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableState.update {
+                    it.copy(
+                        importProgress = if (
+                            operation == QrisReconciliationOperation.READING_DOCUMENT ||
+                            operation == QrisReconciliationOperation.PARSING_STATEMENT ||
+                            operation == QrisReconciliationOperation.SAVING_STATEMENT
+                        ) {
+                            QrisReconciliationImportProgress.FAILED
+                        } else {
+                            it.importProgress
+                        },
+                        errorMessage = error.message
+                            ?: "Operasi rekonsiliasi QRIS tidak dapat diselesaikan."
+                    )
+                }
+            } finally {
+                mutableState.update {
+                    it.copy(operation = QrisReconciliationOperation.IDLE)
+                }
+                operationMutex.unlock()
+            }
+        }
+    }
+
+    private fun QrisStatementEntry.toProviderTransaction() = QrisProviderTransaction(
+        providerTransactionReference = providerTransactionReference,
+        status = providerTransactionStatus,
+        amountRupiah = amountRupiah,
+        currency = currency,
+        transactionAtEpochMillis = providerTransactionDateEpochMillis,
+        merchantInformation = merchantId?.let { merchantId ->
+            QrisMerchantInformation(merchantId = merchantId)
+        },
+        isReversed = providerTransactionStatus == QrisProviderTransactionStatus.REVERSED
+    )
+
+    private data class ObservedReconciliationData(
+        val pendingTransactions: List<SaleSummary>,
+        val batches: List<QrisStatementBatch>,
+        val unmatchedEntries: List<QrisStatementEntry>,
+        val history: List<id.berkahtigaputeri.basicpos.domain.model.QrisReconciliation>
+    )
 
     class Factory(
-        private val repository: PosRepository
+        private val repository: PosRepository,
+        private val documentReader: QrisStatementDocumentReader? = null,
+        private val csvParser: QrisStatementCsvParser = QrisStatementCsvParser(),
+        private val expectedMerchantInformation: QrisMerchantInformation? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(QrisReconciliationViewModel::class.java)) {
-                return QrisReconciliationViewModel(repository) as T
+                return QrisReconciliationViewModel(
+                    repository = repository,
+                    documentReader = documentReader,
+                    csvParser = csvParser,
+                    expectedMerchantInformation = expectedMerchantInformation
+                ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }
+
+    private companion object {
+        const val CSV_STATEMENT_REVIEW_METHOD = "CSV_STATEMENT_REVIEW"
+    }
 }
+
+/** Candidate search tolerance is retained for the pre-confirmation revalidation. */
+private val QrisReconciliationUiState.candidateTimeToleranceMillis: Long?
+    get() = candidateSearchToleranceMillis
+

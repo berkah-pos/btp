@@ -37,7 +37,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.QrisReconciliationEntity
         QrisStatementEntryEntity::class,
         QrisReconciliationEntity::class
     ],
-    version = 8,
+    version = 7,
     exportSchema = true
 )
 abstract class BerkahPosDatabase : RoomDatabase() {
@@ -281,23 +281,17 @@ abstract class BerkahPosDatabase : RoomDatabase() {
         }
 
         /**
-         * Adds payment verification metadata and the offline QRIS statement/reconciliation
-         * ledger. The column check also tolerates v6 installs that already received the
-         * paymentStatus field from an intermediate build that did not bump the Room version.
-         *
-         * Existing sales rows receive PAID through the SQL default; the sales tables and
-         * their existing data are never rebuilt or copied during this migration.
+         * Registers local QRIS statement and reconciliation history without altering existing
+         * sales, receipt, inventory, or financial rows. Historical sales remain PAID.
          */
         val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(database: SupportSQLiteDatabase) {
+                // Some historical v6 installations predate paymentStatus even though the
+                // current entity already declares it. Never infer pending status for old sales.
                 database.ensureColumn(
                     "sales_transactions",
                     "paymentStatus",
                     "TEXT NOT NULL DEFAULT 'PAID'"
-                )
-                database.execSQL(
-                    "UPDATE sales_transactions SET paymentStatus = 'PAID' " +
-                        "WHERE paymentStatus IS NULL OR TRIM(paymentStatus) = ''"
                 )
 
                 database.execSQL("""
@@ -305,8 +299,8 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                         id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
                         provider TEXT NOT NULL,
                         sourceType TEXT NOT NULL,
-                        fileName TEXT NOT NULL,
-                        contentHash TEXT NOT NULL,
+                        fileName TEXT,
+                        contentHash TEXT,
                         importedAtEpochMillis INTEGER NOT NULL,
                         importedByLabel TEXT,
                         totalEntries INTEGER NOT NULL,
@@ -319,8 +313,8 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                         "ON qris_statement_batches(id, provider)"
                 )
                 database.execSQL(
-                    "CREATE INDEX IF NOT EXISTS index_qris_statement_batches_contentHash " +
-                        "ON qris_statement_batches(contentHash)"
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_qris_statement_batches_provider_contentHash " +
+                        "ON qris_statement_batches(provider, contentHash)"
                 )
                 database.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_qris_statement_batches_importedAtEpochMillis " +
@@ -341,8 +335,10 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                         merchantId TEXT,
                         merchantScopeKey TEXT NOT NULL,
                         amountRupiah INTEGER NOT NULL,
+                        currencyCode TEXT,
                         providerTransactionDateEpochMillis INTEGER NOT NULL,
                         providerTransactionStatus TEXT NOT NULL,
+                        originalProviderStatusText TEXT,
                         FOREIGN KEY(batchId, provider)
                             REFERENCES qris_statement_batches(id, provider)
                             ON UPDATE NO ACTION ON DELETE RESTRICT
@@ -402,60 +398,6 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                 database.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_qris_reconciliations_verificationMethod " +
                         "ON qris_reconciliations(verificationMethod)"
-                )
-            }
-        }
-
-        /**
-         * Adds statement-period, validation/import status and currency metadata without
-         * rebuilding any existing table. Existing QRIS entries are backfilled as IDR and
-         * valid because v7 persisted only rows that passed repository validation.
-         */
-        val MIGRATION_7_8 = object : Migration(7, 8) {
-            override fun migrate(database: SupportSQLiteDatabase) {
-                database.ensureColumn("qris_statement_batches", "statementStartAtEpochMillis", "INTEGER")
-                database.ensureColumn("qris_statement_batches", "statementEndAtEpochMillis", "INTEGER")
-                database.ensureColumn(
-                    "qris_statement_batches",
-                    "validationStatus",
-                    "TEXT NOT NULL DEFAULT 'VALID'"
-                )
-                database.ensureColumn(
-                    "qris_statement_batches",
-                    "importStatus",
-                    "TEXT NOT NULL DEFAULT 'IMPORTED'"
-                )
-                database.ensureColumn(
-                    "qris_statement_entries",
-                    "currencyCode",
-                    "TEXT NOT NULL DEFAULT 'IDR'"
-                )
-                database.ensureColumn(
-                    "qris_statement_entries",
-                    "validationStatus",
-                    "TEXT NOT NULL DEFAULT 'VALID'"
-                )
-                database.ensureColumn("qris_statement_entries", "validationMessage", "TEXT")
-
-                database.execSQL(
-                    """
-                    UPDATE qris_statement_batches
-                    SET statementStartAtEpochMillis = (
-                            SELECT MIN(entry.providerTransactionDateEpochMillis)
-                            FROM qris_statement_entries AS entry
-                            WHERE entry.batchId = qris_statement_batches.id
-                        ),
-                        statementEndAtEpochMillis = (
-                            SELECT MAX(entry.providerTransactionDateEpochMillis)
-                            FROM qris_statement_entries AS entry
-                            WHERE entry.batchId = qris_statement_batches.id
-                        ),
-                        validationStatus = CASE
-                            WHEN invalidEntries > 0 AND validEntries > 0 THEN 'PARTIALLY_VALID'
-                            WHEN invalidEntries > 0 AND validEntries = 0 THEN 'INVALID'
-                            ELSE 'VALID'
-                        END
-                    """.trimIndent()
                 )
             }
         }

@@ -1,162 +1,99 @@
 package id.berkahtigaputeri.basicpos.domain.model
 
-enum class StatementSourceType {
-    CSV,
-    MANUAL
+/**
+ * Origin of a locally stored QRIS statement batch.
+ *
+ * [storageValue] is the stable value used only when mapping to persistence.
+ */
+enum class QrisStatementSourceType(val storageValue: String) {
+    CSV("CSV"),
+    MANUAL("MANUAL")
 }
 
-enum class QrisStatementBatchValidationStatus {
-    PENDING,
-    VALID,
-    PARTIALLY_VALID,
-    INVALID
+/** Whether a statement entry has already been consumed by a reconciliation. */
+enum class QrisStatementReconciliationState(val storageValue: String) {
+    UNMATCHED("UNMATCHED"),
+    RECONCILED("RECONCILED")
 }
 
-enum class QrisStatementImportStatus {
-    PENDING,
-    IMPORTED
-}
-
-enum class QrisStatementEntryValidationStatus {
-    VALID,
-    INVALID
-}
-
-enum class ProviderTransactionStatus {
-    SUCCESS,
-    FAILED,
-    PENDING,
-    REVERSED,
-    UNKNOWN
-}
-
-enum class ReconciliationStatus {
-    UNMATCHED,
-    MATCHED
-}
-
-enum class VerificationMethod {
-    STATEMENT_IMPORT,
-    MANUAL_STATEMENT_ENTRY
-}
-
+/** Domain representation of one imported or manually recorded statement batch. */
 data class QrisStatementBatch(
-    val id: Long,
+    val id: Long = 0L,
     val provider: String,
-    val sourceType: StatementSourceType,
+    val sourceType: QrisStatementSourceType,
     val fileName: String? = null,
     val contentHash: String? = null,
     val importedAtEpochMillis: Long,
     val importedByLabel: String? = null,
     val totalEntries: Int,
     val validEntries: Int,
-    val invalidEntries: Int,
-    val statementStartAtEpochMillis: Long? = null,
-    val statementEndAtEpochMillis: Long? = null,
-    val validationStatus: QrisStatementBatchValidationStatus =
-        QrisStatementBatchValidationStatus.PENDING,
-    val importStatus: QrisStatementImportStatus = QrisStatementImportStatus.PENDING
+    val invalidEntries: Int
 )
 
+/** Normalized statement transaction, without any Room or Android types. */
 data class QrisStatementEntry(
-    val id: Long,
+    val id: Long = 0L,
     val batchId: Long,
-    val providerTransactionId: String,
-    val retrievalReferenceNumber: String? = null,
+    val provider: String,
+    val providerTransactionReference: String,
+    val rrn: String? = null,
     val merchantId: String? = null,
     val amountRupiah: Long,
-    val transactionAtEpochMillis: Long,
-    val providerStatus: ProviderTransactionStatus,
-    val matchingStatus: ReconciliationStatus,
-    /** Required provider identifier for imported and manually entered statement rows. */
-    val provider: String? = null,
-    /** BERKAH POS stores QRIS amounts as whole Rupiah; other currencies fail validation. */
-    val currencyCode: String = "IDR",
-    val validationStatus: QrisStatementEntryValidationStatus =
-        QrisStatementEntryValidationStatus.VALID,
-    val validationMessage: String? = null,
-    /** Original provider text is retained only when useful for human review. */
-    val originalProviderStatusText: String? = null
-) {
-    // Canonical domain terminology aliases; existing repository callers remain source-compatible.
-    val providerTransactionReference: String
-        get() = providerTransactionId
-    val rrn: String?
-        get() = retrievalReferenceNumber
-    val currency: String
-        get() = currencyCode
-    val providerTransactionDateTimeEpochMillis: Long
-        get() = transactionAtEpochMillis
-    val normalizedProviderStatus: ProviderTransactionStatus
-        get() = providerStatus
-    val reconciliationState: ReconciliationStatus
-        get() = matchingStatus
-}
+    val currency: String?,
+    val providerTransactionDateEpochMillis: Long,
+    val providerTransactionStatus: QrisProviderTransactionStatus,
+    val originalProviderStatusText: String? = null,
+    val reconciliationState: QrisStatementReconciliationState =
+        QrisStatementReconciliationState.UNMATCHED
+)
 
+/** Reconciliation audit information exposed to the domain and presentation layers. */
 data class QrisReconciliation(
-    val id: Long,
-    val saleId: Long,
+    val id: Long = 0L,
+    val posTransactionId: Long,
     val statementEntryId: Long,
-    val verificationMethod: VerificationMethod,
+    /** Stable verification-method identifier; mapped to persistence at the repository boundary. */
+    val verificationMethod: String,
     val reconciledAtEpochMillis: Long,
-    val cashierLabel: String? = null
-) {
-    val posTransactionId: Long
-        get() = saleId
-    val reconciledByLabel: String?
-        get() = cashierLabel
-}
+    val reconciledByLabel: String? = null
+)
 
-data class QrisReconciliationCandidate(
-    val saleId: Long,
-    val transactionNumber: String,
-    val saleAmountRupiah: Long,
-    /** Display-ready sale date, formatted by the caller. */
-    val saleDate: String,
-    val matchWarnings: List<String> = emptyList(),
-    val saleAtEpochMillis: Long? = null,
-    /** Uses the existing pure-domain match type declared in QrisReconciliationRules.kt. */
-    val matchType: QrisCandidateMatchType = QrisCandidateMatchType.AMOUNT_AND_TIME_SUGGESTION,
-    val matchSuggestionWarning: String =
-        "Kandidat ini hanya saran pencocokan, bukan konfirmasi pembayaran."
-) {
-    val posTransactionId: Long
-        get() = saleId
-    val saleTotalRupiah: Long
-        get() = saleAmountRupiah
-
-    /** Explicitly communicates that this candidate is not a payment confirmation. */
-    val isPaymentConfirmed: Boolean
-        get() = false
-}
-
-/** A statement row that could not be accepted during import. */
-data class QrisStatementInvalidEntry(
+/** A row-level issue retained for cashier review after statement import. */
+data class QrisStatementImportIssue(
     val rowNumber: Int? = null,
+    val providerTransactionReference: String? = null,
     val reason: String
 )
 
-/** A duplicate statement row and the reason it was excluded from persistence. */
-data class QrisStatementDuplicateEntry(
-    val entry: QrisStatementEntry,
-    val reason: String
-)
-
+/** Result of normalizing a statement before the repository persists its valid entries. */
 data class QrisStatementImportResult(
-    val validEntries: List<QrisStatementEntry> = emptyList(),
-    val invalidEntries: List<QrisStatementInvalidEntry> = emptyList(),
-    val duplicateEntries: List<QrisStatementEntry> = emptyList(),
-    val warnings: List<String> = emptyList(),
-    val batch: QrisStatementBatch? = null,
-    val duplicateReasons: List<String> = emptyList()
+    val batch: QrisStatementBatch,
+    val validEntries: List<QrisStatementEntry>,
+    val invalidEntries: List<QrisStatementImportIssue> = emptyList(),
+    val duplicateEntries: List<QrisStatementImportIssue> = emptyList(),
+    val warnings: List<String> = emptyList()
 )
 
+/** Explicitly attested manual statement entry; it is not a bank API verification. */
+data class QrisManualStatementEntryRequest(
+    val provider: String,
+    val transaction: QrisProviderTransaction,
+    val rrn: String? = null,
+    val attestedAgainstActualStatement: Boolean,
+    val enteredAtEpochMillis: Long,
+    val enteredByLabel: String? = null
+)
+
+/** Stable verification method stored for an audit record created from a manual statement. */
+object QrisVerificationMethods {
+    const val MANUAL_STATEMENT_ENTRY = "MANUAL_STATEMENT_ENTRY"
+}
+
+/** Result of attempting to reconcile a selected POS sale and statement entry. */
 data class QrisReconciliationResult(
     val success: Boolean,
-    val error: String? = null,
-    val reconciledTransaction: SaleSummary? = null,
-    val verificationMetadata: QrisReconciliation? = null,
-    val reconciliationId: Long? = verificationMetadata?.id,
-    val validationViolations: List<String> = emptyList(),
-    val explanatoryMessage: String? = error
+    val reconciliationId: Long? = null,
+    val violations: List<QrisReconciliationViolation> = emptyList(),
+    val warnings: List<QrisReconciliationWarning> = emptyList(),
+    val message: String
 )

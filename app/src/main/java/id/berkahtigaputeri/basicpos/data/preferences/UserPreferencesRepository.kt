@@ -55,6 +55,8 @@ class UserPreferencesRepository(
                 merchantName = preferences[staticQrisMerchantNameKey].orEmpty(),
                 qrImagePath = imageFile?.takeIf { it.isFile }?.absolutePath,
                 merchantId = preferences[staticQrisMerchantIdKey]
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
             )
         }
 
@@ -67,8 +69,13 @@ class UserPreferencesRepository(
         }
     }
 
-    suspend fun saveStaticQris(merchantName: String, sourceUri: Uri) {
+    suspend fun saveStaticQris(
+        merchantName: String,
+        sourceUri: Uri,
+        merchantId: String? = null
+    ) {
         val normalizedName = merchantName.trim()
+        val normalizedMerchantId = normalizeMerchantId(merchantId)
         require(normalizedName.isNotEmpty()) { "Nama merchant QRIS wajib diisi." }
         require(normalizedName.length <= MAX_MERCHANT_NAME_LENGTH) {
             "Nama merchant QRIS maksimal $MAX_MERCHANT_NAME_LENGTH karakter."
@@ -82,6 +89,11 @@ class UserPreferencesRepository(
                 // displayed QR and verifies that the registered merchant identity matches.
                 preferences[staticQrisEnabledKey] = false
                 preferences[staticQrisMerchantNameKey] = normalizedName
+                if (normalizedMerchantId == null) {
+                    preferences.remove(staticQrisMerchantIdKey)
+                } else {
+                    preferences[staticQrisMerchantIdKey] = normalizedMerchantId
+                }
                 preferences[staticQrisImageFileNameKey] = importedFileName
             }
         } catch (error: Exception) {
@@ -91,20 +103,6 @@ class UserPreferencesRepository(
         previousFileName
             ?.takeIf { it != importedFileName }
             ?.let { File(staticQrisDirectory, it).delete() }
-    }
-
-    suspend fun setStaticQrisMerchantId(merchantId: String?) {
-        val normalized = merchantId?.trim()?.takeIf(String::isNotEmpty)
-        require(normalized == null || normalized.length <= MAX_MERCHANT_ID_LENGTH) {
-            "ID merchant QRIS maksimal $MAX_MERCHANT_ID_LENGTH karakter."
-        }
-        settingsDataStore.edit { preferences ->
-            if (normalized == null) {
-                preferences.remove(staticQrisMerchantIdKey)
-            } else {
-                preferences[staticQrisMerchantIdKey] = normalized
-            }
-        }
     }
 
     suspend fun setStaticQrisEnabled(enabled: Boolean) {
@@ -128,6 +126,17 @@ class UserPreferencesRepository(
             preferences.remove(staticQrisImageFileNameKey)
         }
         previousFileName?.let { File(staticQrisDirectory, it).delete() }
+    }
+
+    private fun normalizeMerchantId(merchantId: String?): String? {
+        val normalized = merchantId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        require(normalized.length <= MAX_MERCHANT_ID_LENGTH) {
+            "ID merchant QRIS maksimal $MAX_MERCHANT_ID_LENGTH karakter."
+        }
+        require(normalized.none { Character.isISOControl(it) }) {
+            "ID merchant QRIS tidak boleh berisi karakter kontrol."
+        }
+        return normalized
     }
 
     private suspend fun importStaticQrImage(sourceUri: Uri): String =
@@ -196,7 +205,7 @@ class UserPreferencesRepository(
         const val MIN_LOW_STOCK_THRESHOLD = 0L
         const val MAX_LOW_STOCK_THRESHOLD = 1_000_000L
         const val MAX_MERCHANT_NAME_LENGTH = 100
-        const val MAX_MERCHANT_ID_LENGTH = 100
+        const val MAX_MERCHANT_ID_LENGTH = 64
         const val MAX_QRIS_IMAGE_BYTES = 8L * 1024L * 1024L
         const val MIN_QRIS_IMAGE_DIMENSION = 96
         const val MAX_QRIS_IMAGE_DIMENSION = 4096

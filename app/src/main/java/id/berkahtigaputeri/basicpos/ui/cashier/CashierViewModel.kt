@@ -161,37 +161,40 @@ class CashierViewModel(
         paymentMethod: PaymentMethod = PaymentMethod.CASH,
         paymentReference: String? = null,
         paymentConfirmedByCashier: Boolean = false,
-        saveQrisAsPendingVerification: Boolean = false
+        paymentStatus: PaymentStatus = PaymentStatus.PAID
     ) {
         if (mutableSubmitting.value) return
+
+        if (paymentStatus == PaymentStatus.PENDING_VERIFICATION && paymentMethod != PaymentMethod.QRIS_STATIC) {
+            mutableMessage.value = "Status menunggu verifikasi hanya berlaku untuk pembayaran QRIS Statis."
+            return
+        }
+        val isPendingQris = paymentMethod == PaymentMethod.QRIS_STATIC &&
+            paymentStatus == PaymentStatus.PENDING_VERIFICATION
+        if (isPendingQris && paymentConfirmedByCashier) {
+            mutableMessage.value = "QRIS menunggu verifikasi tidak boleh ditandai telah dikonfirmasi."
+            return
+        }
         if (paymentMethod == PaymentMethod.QRIS_STATIC && !staticQrisConfiguration.value.let {
                 it.enabled && it.isConfigured
             }) {
             mutableMessage.value = "QRIS Statis belum diaktifkan pada Pengaturan."
             return
         }
-        if (saveQrisAsPendingVerification && paymentMethod != PaymentMethod.QRIS_STATIC) {
-            mutableMessage.value = "Verifikasi tertunda hanya tersedia untuk pembayaran QRIS."
-            return
-        }
-        if (saveQrisAsPendingVerification && paymentConfirmedByCashier) {
-            mutableMessage.value = "Pilih konfirmasi pembayaran QRIS atau simpan sebagai menunggu verifikasi."
-            return
-        }
         if (
             paymentMethod == PaymentMethod.QRIS_STATIC &&
-            !paymentConfirmedByCashier &&
-            !saveQrisAsPendingVerification
+            paymentStatus == PaymentStatus.PAID &&
+            !paymentConfirmedByCashier
         ) {
             mutableMessage.value = "Konfirmasi pembayaran QRIS setelah memeriksa dana pada kanal merchant BRI."
             return
         }
-        if (paymentMethod == PaymentMethod.QRIS_STATIC && paymentReference.orEmpty().length > 100) {
+        if (
+            paymentMethod == PaymentMethod.QRIS_STATIC &&
+            !isPendingQris &&
+            paymentReference.orEmpty().length > 100
+        ) {
             mutableMessage.value = "Nomor referensi pembayaran maksimal 100 karakter."
-            return
-        }
-        if (saveQrisAsPendingVerification && !paymentReference.isNullOrBlank()) {
-            mutableMessage.value = "Referensi pembayaran hanya dapat dicatat setelah pembayaran QRIS diverifikasi."
             return
         }
         val currentCart = mutableCart.value
@@ -203,9 +206,7 @@ class CashierViewModel(
         viewModelScope.launch {
             mutableSubmitting.value = true
             try {
-                val isPendingQris = paymentMethod == PaymentMethod.QRIS_STATIC &&
-                    saveQrisAsPendingVerification
-                val checkoutRequest = CheckoutRequest(
+                val request = CheckoutRequest(
                     lines = currentCart.map {
                         CheckoutLine(productId = it.product.id, quantity = it.quantity)
                     },
@@ -213,29 +214,24 @@ class CashierViewModel(
                     taxRupiah = taxRupiah,
                     paidRupiah = if (isPendingQris) 0L else paidRupiah,
                     paymentMethod = paymentMethod,
-                    paymentReference = paymentReference,
-                    paymentConfirmedByCashier = paymentConfirmedByCashier,
-                    paymentStatus = if (isPendingQris) {
-                        PaymentStatus.PENDING_VERIFICATION
-                    } else {
-                        PaymentStatus.PAID
-                    }
+                    paymentReference = if (isPendingQris) null else paymentReference,
+                    paymentConfirmedByCashier = if (isPendingQris) false else paymentConfirmedByCashier,
+                    paymentStatus = paymentStatus
                 )
                 val savedReceipt = if (isPendingQris) {
-                    repository.createPendingQrisTransaction(checkoutRequest)
+                    repository.createPendingQrisTransaction(request)
                 } else {
-                    repository.checkout(checkoutRequest)
+                    repository.checkout(request)
                 }
-
-                // Keep the cart intact unless the repository has successfully persisted the sale.
                 mutableCart.value = emptyList()
                 mutableReceipt.value = savedReceipt
                 mutableMessage.value = when {
-                    savedReceipt.sale.paymentStatus == PaymentStatus.PENDING_VERIFICATION ->
-                        "Transaksi QRIS tersimpan dan menunggu verifikasi pembayaran. Pembayaran belum dinyatakan berhasil."
+                    isPendingQris ->
+                        "Transaksi QRIS disimpan dan menunggu verifikasi. Pembayaran belum dikonfirmasi."
                     paymentMethod == PaymentMethod.QRIS_STATIC ->
                         "Pembayaran QRIS yang telah Anda verifikasi berhasil dicatat."
-                    else -> "Transaksi berhasil disimpan."
+                    else ->
+                        "Transaksi berhasil disimpan."
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

@@ -54,7 +54,6 @@ data class StaticQrisConfiguration(
     val enabled: Boolean = false,
     val merchantName: String = "",
     val qrImagePath: String? = null,
-    /** Optional public merchant identifier used to validate imported QRIS statements. */
     val merchantId: String? = null
 ) {
     val isConfigured: Boolean
@@ -83,11 +82,10 @@ data class SaleSummary(
                     paymentMethod == PaymentMethod.QRIS_STATIC &&
                         paidRupiah == 0L &&
                         changeRupiah == 0L &&
-                        paymentReference.isNullOrBlank() &&
                         paymentConfirmedAtEpochMillis == null
                     )
         ) {
-            "QRIS pending harus tanpa pembayaran, referensi provider, atau konfirmasi kasir."
+            "QRIS pending harus tanpa pembayaran tercatat atau konfirmasi kasir."
         }
     }
 }
@@ -119,7 +117,7 @@ data class CheckoutRequest(
     val paymentReference: String? = null,
     /** True only after the cashier manually verifies funds in the official merchant channel. */
     val paymentConfirmedByCashier: Boolean = false,
-    /** Defaults to PAID; pending verification must be explicitly selected by the caller. */
+    /** Pending verification is opt-in; ordinary checkout requests remain PAID by default. */
     val paymentStatus: PaymentStatus = PaymentStatus.PAID
 ) {
     init {
@@ -128,11 +126,10 @@ data class CheckoutRequest(
                 (
                     paymentMethod == PaymentMethod.QRIS_STATIC &&
                         !paymentConfirmedByCashier &&
-                        paidRupiah == 0L &&
-                        paymentReference.isNullOrBlank()
+                        paidRupiah == 0L
                     )
         ) {
-            "QRIS pending harus memiliki pembayaran nol, tanpa referensi provider, dan belum dikonfirmasi kasir."
+            "QRIS pending harus memiliki pembayaran nol dan belum dikonfirmasi kasir."
         }
         require(
             paymentStatus != PaymentStatus.PAID ||
