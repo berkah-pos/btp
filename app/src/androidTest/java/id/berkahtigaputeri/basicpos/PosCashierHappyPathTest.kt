@@ -3,6 +3,7 @@ package id.berkahtigaputeri.basicpos
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -294,13 +296,10 @@ class PosCashierHappyPathTest {
 
         try {
             composeRule.onNodeWithTag("cashier.qris.pending").performScrollTo().performClick()
-            composeRule.waitUntil(timeoutMillis = 10_000) {
-                composeRule.onAllNodesWithText(
-                    "simulated cashier persistence failure",
-                    substring = true
-                ).fetchSemanticsNodes().isNotEmpty()
-            }
+            composeRule.onNodeWithTag("cashier.list").performScrollToNode(hasText("Tutup"))
+            composeRule.onAllNodesWithText("Tutup", substring = false).assertCountEquals(1)
 
+            composeRule.onNodeWithTag("cashier.list").performScrollToNode(hasText(productName))
             composeRule.onAllNodesWithText(productName, substring = true).assertCountEquals(1)
             assertEquals(0, database.posDao().getAllTransactionsForBackup().size)
             assertEquals(
