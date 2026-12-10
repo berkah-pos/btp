@@ -3,7 +3,7 @@ package id.berkahtigaputeri.basicpos
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -31,7 +31,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -300,11 +299,10 @@ class PosCashierHappyPathTest {
             composeRule.onNodeWithTag("cashier.list").performScrollToNode(hasText("Tutup"))
             composeRule.onAllNodesWithText("Tutup", substring = false).assertCountEquals(1)
 
-            composeRule.onNodeWithTag("cashier.list").performScrollToNode(hasText(productName))
-            assertTrue(
-                composeRule.onAllNodesWithText(productName, substring = true)
-                    .fetchSemanticsNodes().isNotEmpty()
-            )
+            val cartRemoveDescription = "Hapus $productName dari keranjang"
+            composeRule.onNodeWithTag("cashier.list")
+                .performScrollToNode(hasContentDescription(cartRemoveDescription))
+            composeRule.onNodeWithContentDescription(cartRemoveDescription).assertIsEnabled()
             assertEquals(0, database.posDao().getAllTransactionsForBackup().size)
             assertEquals(
                 3L,
