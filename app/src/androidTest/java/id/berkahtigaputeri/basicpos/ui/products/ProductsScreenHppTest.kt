@@ -1,6 +1,8 @@
 package id.berkahtigaputeri.basicpos.ui.products
 
 import androidx.compose.material3.MaterialTheme
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -30,6 +32,7 @@ class ProductsScreenHppTest {
     private lateinit var database: BerkahPosDatabase
     private lateinit var repository: PosRepositoryImpl
     private lateinit var viewModel: ProductsViewModel
+    private val viewModelStore = ViewModelStore()
 
     @Before
     fun setUp() {
@@ -38,7 +41,10 @@ class ProductsScreenHppTest {
             .allowMainThreadQueries()
             .build()
         repository = PosRepositoryImpl(database)
-        viewModel = ProductsViewModel(repository)
+        viewModel = ViewModelProvider(
+            viewModelStore,
+            ProductsViewModel.Factory(repository)
+        ).get(ProductsViewModel::class.java)
         composeRule.setContent {
             MaterialTheme {
                 ProductsScreen(
@@ -51,6 +57,9 @@ class ProductsScreenHppTest {
 
     @After
     fun tearDown() {
+        composeRule.runOnIdle {
+            viewModelStore.clear()
+        }
         database.close()
     }
 
