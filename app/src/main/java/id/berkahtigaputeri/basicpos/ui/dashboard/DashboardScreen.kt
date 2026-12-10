@@ -18,12 +18,20 @@ import androidx.compose.material3.Text
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -45,6 +53,13 @@ fun DashboardScreen(
     val growthState by viewModel.salesGrowth.collectAsStateWithLifecycle()
     val selectedSalesPeriod by viewModel.selectedSalesPeriod.collectAsStateWithLifecycle()
     val predictiveState by viewModel.predictiveIntelligence.collectAsStateWithLifecycle()
+    val applicationContext = LocalContext.current.applicationContext
+    val reportGenerator = remember(applicationContext) {
+        DashboardPdfReportGenerator(applicationContext)
+    }
+    val coroutineScope = rememberCoroutineScope()
+    var isGeneratingReport by remember { mutableStateOf(false) }
+    var reportStatusMessage by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = { BerkahPosTopAppBar(pageTitle = "Ringkasan usaha") }
@@ -68,6 +83,51 @@ fun DashboardScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Button(
+                    onClick = {
+                        val reportData = DashboardPdfReportData(
+                            summary = summary,
+                            salesGrowth = growthState,
+                            predictive = predictiveState,
+                            selectedSalesPeriod = selectedSalesPeriod,
+                            generatedAtEpochMillis = System.currentTimeMillis()
+                        )
+                        isGeneratingReport = true
+                        reportStatusMessage = null
+                        coroutineScope.launch {
+                            try {
+                                val reportFile = withContext(Dispatchers.IO) {
+                                    reportGenerator.generate(reportData)
+                                }
+                                reportStatusMessage =
+                                    "PDF tersimpan di cache aplikasi: ${reportFile.name}"
+                            } catch (failure: Exception) {
+                                reportStatusMessage =
+                                    "Gagal membuat PDF: ${failure.message ?: "Terjadi kesalahan."}"
+                            } finally {
+                                isGeneratingReport = false
+                            }
+                        }
+                    },
+                    enabled = !isGeneratingReport,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dashboard.generate-pdf-report")
+                ) {
+                    Text(if (isGeneratingReport) "Membuat laporan PDF…" else "Buat laporan PDF")
+                }
+                reportStatusMessage?.let { message ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (message.startsWith("Gagal")) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.testTag("dashboard.pdf-report-status")
+                    )
+                }
             }
 
             item {
