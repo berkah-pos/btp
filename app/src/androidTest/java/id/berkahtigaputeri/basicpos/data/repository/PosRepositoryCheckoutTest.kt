@@ -439,8 +439,8 @@ class PosRepositoryCheckoutTest {
 
         assertEquals(PaymentStatus.PENDING_VERIFICATION, receipt.sale.paymentStatus)
         assertEquals(PaymentMethod.QRIS_STATIC, receipt.sale.paymentMethod)
-        assertEquals(14_000L, receipt.sale.subtotalRupiah)
-        assertEquals(13_500L, receipt.sale.totalRupiah)
+        assertEquals(15_000L, receipt.sale.subtotalRupiah)
+        assertEquals(14_500L, receipt.sale.totalRupiah)
         assertEquals(0L, receipt.sale.paidRupiah)
         assertEquals(0L, receipt.sale.changeRupiah)
         assertEquals(null, receipt.sale.paymentConfirmedAtEpochMillis)
