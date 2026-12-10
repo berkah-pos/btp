@@ -14,6 +14,8 @@ import id.berkahtigaputeri.basicpos.data.local.entity.SalesReturnItemEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.QrisReconciliationEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementBatchEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementEntryEntity
+import id.berkahtigaputeri.basicpos.domain.model.QrisStatementSourceType
+import id.berkahtigaputeri.basicpos.domain.model.QrisVerificationMethods
 import id.berkahtigaputeri.basicpos.domain.profit.model.PRODUCT_STOCK_UNIT_BASIS
 
 /** Validates every record and relationship before Room or DataStore is mutated. */
@@ -316,9 +318,19 @@ internal object PosBackupValidator {
         require(qrisReconciliations.all { reconciliation ->
             val sale = transactionsById[reconciliation.posTransactionId]
             val entry = entriesById[reconciliation.statementEntryId]
+            val batch = entry?.let { batchesById[it.batchId] }
+            val isManualVerification =
+                reconciliation.verificationMethod == QrisVerificationMethods.MANUAL_STATEMENT_ENTRY
+            val verificationMethodMatchesSource = when (batch?.sourceType) {
+                QrisStatementSourceType.MANUAL.storageValue -> isManualVerification
+                QrisStatementSourceType.CSV.storageValue -> !isManualVerification
+                else -> false
+            }
             sale != null &&
                 entry != null &&
+                batch != null &&
                 reconciliation.verificationMethod.isNotBlank() &&
+                verificationMethodMatchesSource &&
                 reconciliation.reconciledAtEpochMillis > 0L &&
                 reconciliation.reconciledAtEpochMillis >= sale.createdAtEpochMillis &&
                 sale.paymentMethod == "QRIS_STATIC" &&
