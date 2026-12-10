@@ -56,7 +56,7 @@ Preferences DataStore menyimpan ambang stok rendah pengguna (0–1.000.000 unit,
 
 ### Status pembayaran dan checkout
 
-Domain menggunakan `PaymentStatus.PAID` dan `PaymentStatus.PENDING_VERIFICATION`. `CheckoutRequest.paymentStatus` tetap default ke `PAID`; pending tidak disimpulkan dari tidak adanya konfirmasi, tetapi harus dipilih secara eksplisit oleh pemanggil. Pembayaran CASH tetap `PAID). QRIS yang langsung dikonfirmasi tetap memerlukan konfirmasi kasir dan nominal tepat sebesar tagihan. Mode pending hanya berlaku untuk `QRIS_STATIC`, menyimpan `paidRupiah = 0`, `changeRupiah = 0`, dan tanpa timestamp konfirmasi. Pengurangan stok, header transaksi, dan snapshot item checkout disimpan bersama dalam satu transaksi Room.
+Domain menggunakan `PaymentStatus.PAID` dan `PaymentStatus.PENDING_VERIFICATION`. `CheckoutRequest.paymentStatus` tetap default ke `PAID`; pending tidak disimpulkan dari tidak adanya konfirmasi, tetapi harus dipilih secara eksplisit oleh pemanggil. Pembayaran CASH tetap menggunakan status `PAID`. QRIS yang langsung dikonfirmasi tetap memerlukan konfirmasi kasir dan nominal tepat sebesar tagihan. Mode pending hanya berlaku untuk `QRIS_STATIC`, menyimpan `paidRupiah = 0`, `changeRupiah = 0`, dan tanpa timestamp konfirmasi. Pengurangan stok, header transaksi, dan snapshot item checkout disimpan bersama dalam satu transaksi Room.
 
 ### Skema Room dan relasi
 
