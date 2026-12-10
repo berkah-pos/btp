@@ -33,7 +33,7 @@ internal data class DashboardPdfReportData(
 )
 
 /** Creates a PDF using only the data already held by the Ringkasan dashboard. */
-class DashboardPdfReportGenerator(context: Context) {
+internal class DashboardPdfReportGenerator(context: Context) {
     private val cacheDirectory = context.applicationContext.cacheDir
 
     fun generate(report: DashboardPdfReportData): File {
