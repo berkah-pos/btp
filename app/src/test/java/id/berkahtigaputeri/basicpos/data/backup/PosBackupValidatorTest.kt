@@ -573,6 +573,41 @@ class PosBackupValidatorTest {
     }
 
     @Test
+    fun acceptsPendingQrisWithOptionalCallerSuppliedReference() {
+        val pendingQris = transaction.copy(
+            paidRupiah = 0L,
+            changeRupiah = 0L,
+            paymentMethod = "QRIS_STATIC",
+            paymentReference = "CASHIER-REF-001",
+            paymentConfirmedAtEpochMillis = null,
+            paymentStatus = "PENDING_VERIFICATION"
+        )
+        validateQrisSnapshot(
+            sales = listOf(pendingQris),
+            batches = emptyList(),
+            entries = emptyList(),
+            reconciliations = emptyList()
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                sales = listOf(pendingQris.copy(paymentReference = "   ")),
+                batches = emptyList(),
+                entries = emptyList(),
+                reconciliations = emptyList()
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateQrisSnapshot(
+                sales = listOf(pendingQris.copy(paymentReference = "R".repeat(101))),
+                batches = emptyList(),
+                entries = emptyList(),
+                reconciliations = emptyList()
+            )
+        }
+    }
+
+    @Test
     fun rejectsPendingCashAndUnsupportedPaymentStatuses() {
         assertThrows(IllegalArgumentException::class.java) {
             validateQrisSnapshot(
