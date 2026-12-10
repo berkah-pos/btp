@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import id.berkahtigaputeri.basicpos.data.reconciliation.QrisStatementCsvParser
 import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.QrisManualStatementEntryRequest
@@ -50,6 +51,8 @@ import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransaction
 import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransactionStatus
 import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -114,7 +117,7 @@ fun QrisReconciliationScreen(
                         "Pilih file laporan QRIS dengan ekstensi .csv."
                     }
                     val bytes = context.contentResolver.openInputStream(uri)
-                        ?.use { input -> input.readBytes() }
+                        ?.use { input -> input.readBytesAtMost(QrisStatementCsvParser.MAX_FILE_BYTES.toLong()) }
                         ?: throw IllegalArgumentException("File laporan QRIS tidak dapat dibuka.")
                     QrisStatementDocument(fileName = fileName, bytes = bytes)
                 }
@@ -140,7 +143,8 @@ fun QrisReconciliationScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 16.dp)
+                .testTag("qris_reconciliation.screen"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
@@ -830,6 +834,24 @@ private fun MessageCard(
             }
         }
     }
+}
+
+private fun InputStream.readBytesAtMost(maxBytes: Long): ByteArray {
+    require(maxBytes >= 0L)
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    var totalBytes = 0L
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) break
+        if (count == 0) continue
+        require(count.toLong() <= maxBytes - totalBytes) {
+            "Ukuran file laporan QRIS maksimal 10 MB."
+        }
+        totalBytes += count
+        output.write(buffer, 0, count)
+    }
+    return output.toByteArray()
 }
 
 private fun Context.displayName(uri: Uri): String? =

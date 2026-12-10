@@ -324,6 +324,14 @@ class QrisStatementCsvParser(
         val normalizedFileName = fileName?.trim()?.takeIf(String::isNotEmpty)
         val provider = adapter.providerName.trim().uppercase(Locale.ROOT)
         require(provider.isNotEmpty()) { "Statement provider is required." }
+        if (content.size > MAX_FILE_BYTES) {
+            return QrisStatementCsvParseResult.InvalidFile(
+                provider = provider,
+                fileName = normalizedFileName,
+                contentHash = contentHash,
+                reason = "CSV file exceeds the 10 MB size limit."
+            )
+        }
 
         val decoded = try {
             decodeUtf8(content)
@@ -668,6 +676,10 @@ class QrisStatementCsvParser(
 
     private fun normalizeHeader(value: String): String =
         normalizeQrisCsvToken(value.removePrefix("\uFEFF"))
+
+    companion object {
+        const val MAX_FILE_BYTES = 10 * 1024 * 1024
+    }
 }
 
 private fun normalizeQrisCsvToken(value: String): String =

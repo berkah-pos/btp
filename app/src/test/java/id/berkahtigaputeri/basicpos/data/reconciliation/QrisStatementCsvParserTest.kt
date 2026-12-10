@@ -248,6 +248,15 @@ class QrisStatementCsvParserTest {
     }
 
     @Test
+    fun oversizedCsvIsRejectedBeforeDecoding() {
+        val result = parser.parse(ByteArray(QrisStatementCsvParser.MAX_FILE_BYTES + 1))
+        val invalid = result as QrisStatementCsvParseResult.InvalidFile
+
+        assertTrue(invalid.reason.contains("10 MB"))
+        assertEquals(64, invalid.contentHash.length)
+    }
+
+    @Test
     fun emptyFileIsRejectedWithoutInventingHeaders() {
         val result = parser.parse(byteArrayOf())
 

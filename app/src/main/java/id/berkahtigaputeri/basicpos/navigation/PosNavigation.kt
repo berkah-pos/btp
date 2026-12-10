@@ -15,6 +15,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -31,6 +32,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import id.berkahtigaputeri.basicpos.BerkahPosApplication
+import id.berkahtigaputeri.basicpos.domain.model.QrisMerchantInformation
+import id.berkahtigaputeri.basicpos.domain.model.StaticQrisConfiguration
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import id.berkahtigaputeri.basicpos.ui.cashier.CashierScreen
 import id.berkahtigaputeri.basicpos.ui.cashier.CashierViewModel
@@ -44,9 +47,12 @@ import id.berkahtigaputeri.basicpos.ui.products.ProductsScreen
 import id.berkahtigaputeri.basicpos.ui.products.ProductsViewModel
 import id.berkahtigaputeri.basicpos.ui.profit.ProfitIntelligenceRoute
 import id.berkahtigaputeri.basicpos.ui.profit.ProfitIntelligenceViewModel
+import id.berkahtigaputeri.basicpos.ui.reconciliation.QrisReconciliationScreen
+import id.berkahtigaputeri.basicpos.ui.reconciliation.QrisReconciliationViewModel
 import id.berkahtigaputeri.basicpos.ui.settings.SettingsScreen
 import id.berkahtigaputeri.basicpos.ui.settings.SettingsViewModel
 import id.berkahtigaputeri.basicpos.ui.transactions.TransactionsScreen
+import id.berkahtigaputeri.basicpos.ui.transactions.TransactionsNavigationEvent
 import id.berkahtigaputeri.basicpos.ui.transactions.TransactionsViewModel
 import kotlinx.coroutines.launch
 
@@ -55,6 +61,7 @@ private object PosRoute {
     const val PRODUCTS = "products"
     const val CASHIER = "cashier"
     const val TRANSACTIONS = "transactions"
+    const val QRIS_RECONCILIATION = "qris-reconciliation"
     const val SETTINGS = "settings"
     const val PURCHASES = "purchases"
     const val FINANCE = "finance"
@@ -215,7 +222,38 @@ private fun PosNavigationContent(
                 val transactionsViewModel: TransactionsViewModel = viewModel(
                     factory = TransactionsViewModel.Factory(runtime.posRepository)
                 )
+                LaunchedEffect(transactionsViewModel) {
+                    transactionsViewModel.navigationEvents.collect { event ->
+                        when (event) {
+                            TransactionsNavigationEvent.OpenQrisReconciliation -> {
+                                navController.navigate(PosRoute.QRIS_RECONCILIATION) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        }
+                    }
+                }
                 TransactionsScreen(viewModel = transactionsViewModel)
+            }
+            composable(PosRoute.QRIS_RECONCILIATION) {
+                val qrisConfiguration by runtime.preferencesRepository.staticQrisConfiguration
+                    .collectAsState(initial = StaticQrisConfiguration())
+                val expectedMerchantInformation = QrisMerchantInformation(
+                    merchantId = qrisConfiguration.merchantId,
+                    merchantName = qrisConfiguration.merchantName
+                        .takeIf(String::isNotBlank)
+                ).takeIf { information ->
+                    !information.merchantId.isNullOrBlank() ||
+                        !information.merchantName.isNullOrBlank()
+                }
+                val reconciliationViewModel: QrisReconciliationViewModel = viewModel(
+                    key = "qris-reconciliation-${qrisConfiguration.merchantId.orEmpty()}-${qrisConfiguration.merchantName}",
+                    factory = QrisReconciliationViewModel.Factory(
+                        repository = runtime.posRepository,
+                        expectedMerchantInformation = expectedMerchantInformation
+                    )
+                )
+                QrisReconciliationScreen(viewModel = reconciliationViewModel)
             }
             composable(PosRoute.PURCHASES) {
                 val purchaseViewModel: PurchaseViewModel = viewModel(
