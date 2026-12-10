@@ -9,7 +9,7 @@ QRIS Statis memiliki dua jalur pencatatan di Kasir:
 - **Konfirmasi sekarang** — kasir telah melihat dana masuk pada kanal resmi merchant dan mencatat penjualan sebagai `PAID`.
 - **Simpan menunggu verifikasi** — penjualan dan pengurangan stok disimpan sebagai `PENDING_VERIFICATION`; status ini bukan bukti bahwa pembayaran telah diterima.
 
-**Ketersediaan rekonsiliasi di antarmuka saat ini:** model domain, parser CSV BRI, repository lokal, operasi Room, dan ViewModel rekonsiliasi sudah tersedia. Namun, layar Compose `QrisReconciliationScreen` dan destination navigasinya belum terintegrasi. Karena itu, impor statement, entri manual, pemilihan kandidat, konfirmasi rekonsiliasi, dan tampilan riwayat belum tersedia sebagai alur kasir yang dapat diselesaikan melalui layar aplikasi. Bagian rekonsiliasi di bawah menjelaskan aturan dan perilaku lapisan lokal yang sudah diimplementasikan; bagian ini bukan petunjuk bahwa tombol atau layar tersebut sudah dapat digunakan.
+**Ketersediaan rekonsiliasi di antarmuka:** buka **Riwayat transaksi → Rekonsiliasi QRIS**. Layar menyediakan impor dan peninjauan CSV BRI, pencatatan statement manual dengan attestasi kasir, pemilihan entri dan kandidat, validasi, konfirmasi eksplisit, serta riwayat rekonsiliasi. CSV dibaca secara lokal dan dibatasi maksimum 10 MB. Tidak ada verifikasi otomatis melalui API bank; hanya konfirmasi rekonsiliasi yang disimpan secara atomik pada database lokal dapat mengubah transaksi pending menjadi `PAID`.
 
 ## Konfigurasi merchant
 
@@ -58,7 +58,7 @@ Menampilkan atau memindai QRIS tidak mengubah status pembayaran. Pelanggan tetap
 
 ## Aturan statement dan rekonsiliasi QRIS
 
-Bagian ini menjelaskan aturan parser, domain, dan repository yang sudah ada. UI untuk menjalankan langkah-langkah berikut belum terintegrasi, sebagaimana dijelaskan pada bagian Ruang lingkup.
+Bagian ini menjelaskan aturan parser, domain, repository, dan alur yang dapat dijalankan dari layar **Riwayat transaksi → Rekonsiliasi QRIS**.
 
 ### Impor CSV BRI
 
@@ -96,7 +96,7 @@ Aturan validasi final mensyaratkan semua hal berikut:
 - Nominal provider positif dan sama persis dengan total POS.
 - Entri statement belum pernah direkonsiliasi.
 - Penjualan POS masih pending, dengan nilai dibayar nol, kembalian nol, dan tanpa waktu konfirmasi.
-- Informasi MID atau nama merchant yang tersedia pada kedua sisi harus cocok. Jika statement memiliki data merchant tetapi POS tidak mempunyai informasi pembanding, identitas merchant dinyatakan belum dapat diverifikasi; aplikasi tidak boleh mengklaim kecocokan tersebut.
+- MID dibandingkan bila tersedia pada statement yang tersimpan dan konfigurasi POS. Nama merchant dari CSV tidak disimpan pada record statement saat ini; bila MID tidak tersedia atau informasi merchant tidak dapat dibandingkan, aplikasi menampilkan peringatan dan kasir wajib memeriksa nama merchant/MID secara manual pada statement asli sebelum konfirmasi. Aplikasi tidak boleh mengklaim bahwa identitas merchant telah cocok bila tidak ada data pembanding.
 
 Pencarian kandidat tidak sama dengan konfirmasi pembayaran:
 
@@ -131,7 +131,7 @@ Backup dibatasi maksimum 25 MB. File backup JSON tidak dienkripsi oleh aplikasi;
 - Saat perangkat POS offline, gambar QRIS lokal tetap dapat ditampilkan dan transaksi dapat disimpan sebagai pending. Status pending tetap belum terverifikasi.
 - Settlement/payout totals tidak dapat menggantikan bukti transaksi individual.
 - Jangan menyatakan bahwa impor, pencocokan nominal/waktu, atau pemilihan kandidat telah mengonfirmasi pembayaran.
-- Layar impor dan rekonsiliasi belum tersedia sampai integrasi Compose dan navigasi diselesaikan.
+- Layar rekonsiliasi memerlukan tindakan kasir dan bukti pada statement transaksi individual; aplikasi tidak memverifikasi pembayaran secara otomatis melalui bank.
 
 ## Validasi simulasi UI QRIS
 

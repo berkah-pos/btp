@@ -174,6 +174,27 @@ class QrisReconciliationRulesTest {
     }
 
     @Test
+    fun warnsWhenConfiguredMerchantInformationCannotBeComparedToStatement() {
+        val result = QrisReconciliationRules.validate(
+            providerTransaction = providerTransaction(merchantInformation = null),
+            posTransaction = pendingQrisSale(),
+            expectedMerchantInformation = QrisMerchantInformation(
+                merchantId = "BRI-MID-POS",
+                merchantName = "BERKAH POS"
+            )
+        )
+
+        assertTrue(result.violations.toString(), result.isValid)
+        assertTrue(
+            result.warnings.toString(),
+            QrisReconciliationWarning.MERCHANT_INFORMATION_NOT_COMPARABLE in result.warnings
+        )
+        assertTrue(
+            result.warnings.single().displayMessage.contains("Periksa nama merchant atau MID")
+        )
+    }
+
+    @Test
     fun rejectsPreviouslyUsedProviderReference() {
         val result = QrisReconciliationRules.validate(
             providerTransaction = providerTransaction(),

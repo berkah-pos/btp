@@ -14,6 +14,7 @@ Fondasi MVP POS tersedia pada `main` melalui [PR #1](https://github.com/berkah-p
 - Kasir, keranjang, diskon/pajak nominal, pembayaran, kembalian, dan checkout Room atomik.
 - Riwayat transaksi, detail item snapshot, dan berbagi struk. Identitas toko dan rincian item disimpan sebagai snapshot saat checkout agar struk historis tidak berubah ketika master data diperbarui.
 - Backup/restore JSON lokal melalui Android Storage Access Framework.
+- Fondasi rekonsiliasi QRIS offline pada `main` mencakup status pembayaran pending, impor statement lokal, validasi, catatan audit Room, serta backup/restore. PR #80 pada branch ini menambahkan layar Compose dan route **Riwayat transaksi → Rekonsiliasi QRIS**; PR tersebut masih terbuka, belum merged, dan belum termasuk aplikasi yang dirilis.
 - Informasi pemilik dan kontak resmi aplikasi: Berkah Tiga Puteri, admin@berkahtigaputeri.co.id, +6288298980621, dan https://berkahtigaputeri.co.id/.
 - Katalog contoh dasar tiga produk yang tidak membuat transaksi palsu.
 - Interactive Demo Mode terisolasi dengan 24 produk, enam kategori, 120 hari kalender lengkap histori sintetis, lebih dari 500 transaksi demo, dan data yang memadai untuk memperlihatkan kesiapan analitik Sales Growth dan Predictive Intelligence. Mode ini memakai file Room, DataStore, repository, serta backup service terpisah; data usaha utama tidak dicampur. Lihat [docs/DEMO_MODE.md](docs/DEMO_MODE.md).
@@ -56,9 +57,9 @@ Artifacts:
 
 ## Keputusan teknis
 
-- Room memakai schema versi 3 dengan migration berantai `1 → 2 → 3`; migration barcode menambahkan kolom nullable dan indeks unik tanpa mengubah data produk yang sudah ada. Schema v1 asli dan bentuk historis diuji dengan fixture SQLite nyata.
+- Room memakai schema versi 7 dengan migrasi berantai `1 → 2 → 3 → 4 → 5 → 6 → 7`. Migrasi 6 → 7 menambahkan `paymentStatus` dengan default `PAID` untuk penjualan historis dan membuat tabel statement serta audit rekonsiliasi QRIS tanpa mengubah transaksi lama menjadi pending.
 - Checkout menyimpan header transaksi, item snapshot, pengurangan stok, dan snapshot profil toko dalam satu transaksi Room.
-- Backup JSON versi 4 menerima format versi 2 dan 3; barcode produk ikut diekspor, sedangkan backup lama memulihkannya sebagai null. Validator memeriksa relasi, nominal, duplikasi ID/SKU/barcode/nomor transaksi, dan overflow sebelum restore.
+- Backup JSON versi 8 mengekspor status pembayaran, batch/entri statement QRIS, dan catatan rekonsiliasi. Restore menerima format versi 2–8; backup legacy tanpa `paymentStatus` dipulihkan sebagai `PAID`. Validator memeriksa relasi, nominal, duplikasi ID/SKU/barcode/nomor transaksi, dan overflow sebelum restore.
 - Room dan Preferences DataStore tidak berbagi satu transaksi ACID. Restore memakai kompensasi preference dan satu operation gate aplikasi untuk menyerialkan backup/restore dengan mutasi profil dan ambang stok.
 - File backup JSON tidak dienkripsi oleh aplikasi; pengguna harus menyimpannya secara aman.
 
@@ -70,7 +71,8 @@ Application ID yang ditetapkan pemilik untuk build berikutnya: `id.co.berkahtiga
 
 - [PR #1 — Android foundation](https://github.com/berkah-pos/btp/pull/1), [PR #2 — koreksi dokumentasi pasca-merge](https://github.com/berkah-pos/btp/pull/2), dan [PR #3 — koreksi Android SDK/CI](https://github.com/berkah-pos/btp/pull/3) telah merged pada 27 November 2026.
 - [PR #4 — hardening fondasi, backup, Room migration, POS checkout, dan aksesibilitas](https://github.com/berkah-pos/btp/pull/4) tetap **open, draft, dan belum merged**.
-- Semua perubahan lanjutan berada di `feat/basic-pos-mvp`; tidak ada commit langsung ke `main`.
+- [PR #81 — fondasi data Offline QRIS Reconciliation](https://github.com/berkah-pos/btp/pull/81) telah merged; [PR #80 — layar Compose, route navigasi, dan verifikasi integrasi](https://github.com/berkah-pos/btp/pull/80) tetap **open dan belum merged**.
+- Perubahan fitur ini berada di `feat/offline-qris-reconciliation-phase-complete`; tidak ada commit langsung ke `main`.
 - Android CI #125 dan POS/Room instrumentation #75 lulus pada source head `1eda036`. JUnit XML membuktikan 35 JVM tests dan 5 emulator instrumentation tests lulus. PR #4 tetap draft dan belum merged.
 
 ## Cloud build
@@ -104,7 +106,7 @@ BTP_SAAS_URL tetap kosong secara default. BTP_SUPPORT_EMAIL dapat mengganti emai
 
 ## Backup dan privasi
 
-Backup JSON versi 3 berada di lokasi pilihan pengguna dan **tidak dienkripsi oleh aplikasi**. File memuat profil toko, kategori, produk, stok, transaksi, snapshot identitas toko per transaksi, rincian struk, dan preferensi ambang stok rendah. Restore tetap menerima backup versi 2; transaksi lama tanpa snapshot tetap menampilkan identitas toko sebagai tidak tersedia, bukan mengambil profil terbaru. Decoder UTF-8 strict menolak byte sequence malformed atau truncated alih-alih diam-diam menggantinya dengan karakter pengganti; ketiga test decoder lulus pada Android CI #125. Automatic Android backup dan transfer perangkat dikecualikan melalui manifest serta aturan backup legacy/Android 12+. Backup POS tetap dilakukan manual melalui file JSON yang dipilih pengguna.
+Backup JSON versi 8 berada di lokasi pilihan pengguna dan **tidak dienkripsi oleh aplikasi**. File memuat profil toko, kategori, produk, stok, transaksi beserta status pembayaran, pembelian, biaya, penyesuaian, retur, batch/entri statement QRIS yang dinormalisasi, catatan audit rekonsiliasi, dan preferensi ambang stok rendah. Restore menerima backup versi 2–8; pada versi lama yang tidak memiliki `paymentStatus`, transaksi dipulihkan sebagai `PAID`. Data QRIS dan transaksi demo dipisahkan dari data produksi. Aplikasi tidak menyimpan file CSV asli atau kredensial bank. Automatic Android backup dan transfer perangkat dikecualikan melalui manifest serta aturan backup legacy/Android 12+. Backup POS tetap dilakukan manual melalui file JSON yang dipilih pengguna.
 
 ## Repository public
 
