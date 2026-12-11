@@ -25,11 +25,10 @@ Status: pre-release review remains **BLOCKED**. Latest source on main is commit 
 
 ## Dependency verification review
 
-- Candidate source: Android CI Run #110, commit `403fcf21a3b57037f6b24319431727ceda98e36a`, quality job successful.
-- Source artifact ID `15230362895`, archive SHA-256 `93c62c7389f631186775b8c2fcc9345015cbd066fe1bdc990d3b6632c36238fb`; downloaded archive digest verified.
-- Metadata SHA-256 `6d0c1f37295c615c9621fda3b6ea3a32ab0da463c117766ba6b6fe06795a08f3`: **578 components / 960 unique SHA-256 artifact entries**; Runs #111, #112, and #125 resolved the same metadata.
-- Structural validation found no duplicate or malformed checksum entries. Run #110's graph differs from Run #106 because AGP 9.3.1 resolves a different build/test tooling graph; release runtime inventory was reviewed separately.
-- `verify-metadata=true`, `verify-signatures=false`. The candidate baseline is not committed and clean strict dependency verification has **not passed**.
+- gradle/verification-metadata.xml berada dalam version control dan memuat verify-metadata=true serta verify-signatures=false. Checksum pinning bukan autentikasi tanda tangan publisher.
+- Android CI #870 berhasil menjalankan quality gates terhadap dependency hashes yang ditinjau.
+- Job terpisah Clean strict dependency verification dilewati pada event pull request. Job tersebut belum dapat ditandai lulus.
+
 
 ## Identitas dan kompatibilitas
 - [ ] Konfirmasi applicationId candidate `id.co.berkahtigaputeri.btp` dan periksa keunikan di Play Console.
@@ -37,7 +36,7 @@ Status: pre-release review remains **BLOCKED**. Latest source on main is commit 
 - [x] Syarat closed testing khusus akun Personal baru (12 tester/14 hari): **NOT APPLICABLE** untuk submission melalui akun Organization ini. Persyaratan resmi 12/14 hari dibatasi pada akun Personal yang dibuat setelah 13 November 2023. Lihat [persyaratan testing resmi Google Play](https://support.google.com/googleplay/android-developer/answer/14151465).
 - [x] `targetSdk=36`; memenuhi minimum API 36 yang berlaku pada tanggal pemeriksaan.
 - [x] Merged release manifest: `minSdk=24`, `targetSdk=36`; compile SDK 37.1 pada konfigurasi build.
-- [x] Jalankan dan periksa dua Room migration instrumentation test dengan `connectedDebugAndroidTest` pada API 36 cloud emulator: Run #75, 2/2 lulus.
+- [x] Jalankan POS/Room instrumentation pada API 36 cloud emulator; Run #687 selesai success dan mengunggah laporan migrasi Room.
 - [x] Capture 11 screenshot aktual dari aplikasi yang berjalan pada API 36 emulator, viewport 1080×1920, melalui Android UI screenshot capture API dan isolated Room instrumentation database: [PR #10](https://github.com/berkah-pos/btp/pull/10), [workflow run #167](https://github.com/berkah-pos/btp/actions/runs/46369799198), artifact `berkah-pos-phone-screenshots-167` (11 PNG, 1,263,042 bytes; tersedia sampai 28 Februari 2027).
 - [ ] Review dan kurasi maksimal 8 screenshot untuk listing phone Google Play; set 11 screenshot lengkap tetap menjadi bukti internal/marketing. Jangan menganggap seluruh 11 harus diunggah ke satu device listing.
 - [ ] Unduh dan arsipkan artifact screenshot di penyimpanan release internal sebelum masa retensi GitHub Actions berakhir; cek ulang dimensi, framing, teks, dan tidak ada data personal sebelum upload Play Console.
@@ -59,7 +58,7 @@ Google Play's current organization onboarding requires the organization identity
 Google states that D-U-N-S registration is free and can take up to 30 days. Start this identity work early. Read [required organization account information](https://support.google.com/googleplay/android-developer/answer/13628312) and [organization identity verification](https://support.google.com/android-developer-console/answer/16641416).
 
 ## Keamanan dan privasi
-- [x] Inspeksi merged release manifest: tidak ada INTERNET atau permission sensitif; satu app-defined signature permission.
+- [x] Inspeksi merged release manifest pada Run #870: source tidak meminta INTERNET; CAMERA dipakai untuk pemindaian barcode offline, dan app-defined signature permission digunakan untuk dynamic receivers.
 - [x] Inspeksi `releaseRuntimeClasspath`: tidak teridentifikasi SDK ads, analytics, Firebase, crash-reporting, atau HTTP client.
 - [x] Automatic Android backup dinonaktifkan dan aturan backup/extraction mengecualikan data aplikasi.
 - [x] Prepare Privacy Policy Bahasa Indonesia with owner identity and official contact: https://berkahtigaputeri.co.id/kebijakan-privasi/.
@@ -73,10 +72,10 @@ Google states that D-U-N-S registration is free and can take up to 30 days. Star
 ## Build dan signing
 - [x] Jalankan quality job Android CI pada Run #870; unit-test/lint/debug-build job selesai sukses.
 - [x] Lint/debug quality job selesai sukses pada Run #870.
-- [x] Bangun debug APK pada GitHub-hosted runner; artifact diunggah pada Run #125.
+- [x] Bangun debug APK pada GitHub-hosted runner; artifact diunggah pada Run #870.
 - [x] Capture merged release manifest dan release runtime dependency inventory pada Run #870.
-- [x] Review artifact candidate Run #110: 578 komponen / 960 artifact; archive SHA-256 93c62c7389f631186775b8c2fcc9345015cbd066fe1bdc990d3b6632c36238fb; XML SHA-256 6d0c1f37295c615c9621fda3b6ea3a32ab0da463c117766ba6b6fe06795a08f3. Ini baseline kandidat yang dipin dari Run #110 untuk toolchain AGP 9.3.1 / Gradle 9.7.0; belum dikomit dan clean strict verification belum lulus.
-- [ ] Commit baseline metadata ke branch feature dan jalankan clean strict dependency verification; workflow guarded manual disiapkan, tetapi belum dijalankan.
+- [x] Review dependency verification metadata yang telah dikomit; quality gates terhadap hash yang ditinjau lulus pada Run #870.
+- [ ] Jalankan clean strict dependency verification secara terpisah; job tersebut dilewati pada Run #870 karena event pull request.
 - [x] Verify debug APK 16 KB ZIP alignment dan native ELF 16 KB audit pada Run #870.
 - [x] Build and validate an unsigned release AAB candidate; Bundletool `PAGE_ALIGNMENT_16K` and native ELF 16 KB audit passed on Run #870. The upload step was skipped and this is not a signed release.
 - [ ] Verify the signed release AAB reports `PAGE_ALIGNMENT_16K` and passes the native ELF audit when an authorized release build is eventually run.
