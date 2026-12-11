@@ -110,4 +110,38 @@ class DashboardPdfReportGeneratorTest {
             file.delete()
         }
     }
+    @Test
+    fun emptyDashboardCollectionsStillCreateAValidReport() {
+        val summary = DashboardSummary(
+            totalSalesTodayRupiah = 0L,
+            transactionCountToday = 0L,
+            productCount = 0L,
+            lowStockThreshold = 5L,
+            lowStockCount = 0L,
+            lowStockProducts = emptyList(),
+            recentTransactions = emptyList()
+        )
+        val file = DashboardPdfReportGenerator(context).generate(
+            DashboardPdfReportData(
+                summary = summary,
+                salesGrowth = SalesGrowthUiState.Loading,
+                predictive = PredictiveIntelligenceUiState.Loading,
+                selectedSalesPeriod = SalesPeriodType.DAILY,
+                generatedAtEpochMillis = 1_800_000_000_000L
+            )
+        )
+
+        assertTrue(file.isFile)
+        assertTrue(file.length() > 0L)
+        val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        val renderer = PdfRenderer(descriptor)
+        try {
+            assertEquals(1, renderer.pageCount)
+        } finally {
+            renderer.close()
+            descriptor.close()
+            file.delete()
+        }
+    }
+
 }
