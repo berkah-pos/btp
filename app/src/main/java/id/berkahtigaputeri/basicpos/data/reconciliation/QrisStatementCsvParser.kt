@@ -51,9 +51,13 @@ interface QrisStatementCsvProviderAdapter {
 }
 
 /**
- * BRI QRIS CSV adapter.
+ * Provisional BRI QRIS CSV adapter.
  *
- * This is the explicit, testable list of supported header aliases for this parser version.
+ * Header aliases are parser configuration, not an official BRI CSV schema. The current parser
+ * tests use synthetic CSV strings generated in test code; no real BRImerchant export has been
+ * used to validate compatibility. Do not describe a merchant report format as supported until
+ * an actual, redacted export has been checked against these aliases and value normalizers.
+ *
  * Header matching is name-based only; unrecognized or ambiguous required columns are never
  * inferred from their position.
  */
