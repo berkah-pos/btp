@@ -1,5 +1,6 @@
 package id.berkahtigaputeri.basicpos.ui.dashboard
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -18,12 +21,20 @@ import androidx.compose.material3.Text
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -45,6 +56,17 @@ fun DashboardScreen(
     val growthState by viewModel.salesGrowth.collectAsStateWithLifecycle()
     val selectedSalesPeriod by viewModel.selectedSalesPeriod.collectAsStateWithLifecycle()
     val predictiveState by viewModel.predictiveIntelligence.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val applicationContext = context.applicationContext
+    val reportGenerator = remember(applicationContext) {
+        DashboardPdfReportGenerator(applicationContext)
+    }
+    val reportSharer = remember(applicationContext) {
+        DashboardPdfReportSharer(applicationContext)
+    }
+    val coroutineScope = rememberCoroutineScope()
+    var isSharingReport by remember { mutableStateOf(false) }
+    var reportStatusMessage by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = { BerkahPosTopAppBar(pageTitle = "Ringkasan usaha") }
@@ -68,6 +90,70 @@ fun DashboardScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Button(
+                    onClick = {
+                        if (isSharingReport) return@Button
+                        val currentSummary = summary ?: return@Button
+                        val reportData = DashboardPdfReportData(
+                            summary = currentSummary,
+                            salesGrowth = growthState,
+                            predictive = predictiveState,
+                            selectedSalesPeriod = selectedSalesPeriod,
+                            generatedAtEpochMillis = System.currentTimeMillis()
+                        )
+                        isSharingReport = true
+                        reportStatusMessage = null
+                        coroutineScope.launch {
+                            try {
+                                val reportFile = withContext(Dispatchers.IO) {
+                                    reportGenerator.generate(reportData)
+                                }
+                                try {
+                                    val sendIntent = reportSharer.createShareIntent(reportFile)
+                                    context.startActivity(
+                                        Intent.createChooser(
+                                            sendIntent,
+                                            "Bagikan Ringkasan"
+                                        )
+                                    )
+                                } catch (failure: Exception) {
+                                    reportStatusMessage =
+                                        "Gagal membuka menu berbagi: ${failure.message ?: "Terjadi kesalahan."}"
+                                }
+                            } catch (failure: Exception) {
+                                reportStatusMessage =
+                                    "Gagal membuat PDF Ringkasan: ${failure.message ?: "Terjadi kesalahan."}"
+                            } finally {
+                                isSharingReport = false
+                            }
+                        }
+                    },
+                    enabled = summary != null && !isSharingReport,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dashboard.share-pdf-report")
+                ) {
+                    if (isSharingReport) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(if (isSharingReport) "Menyiapkan Ringkasan…" else "Bagikan Ringkasan")
+                }
+                reportStatusMessage?.let { message ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (message.startsWith("Gagal")) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.testTag("dashboard.pdf-report-status")
+                    )
+                }
             }
 
             item {

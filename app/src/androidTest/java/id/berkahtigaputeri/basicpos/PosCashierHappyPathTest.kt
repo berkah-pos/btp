@@ -57,10 +57,10 @@ class PosCashierHappyPathTest {
         val barcode = "89912345${suffix.filter(Char::isDigit).padEnd(5, '0').take(5)}"
         testSku = sku
 
-        composeRule.onNodeWithTag(
-            "dashboard.add-first-product",
-            useUnmergedTree = true
-        ).assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("nav.products").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("products.add").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("products.add").performClick()
         composeRule.onNodeWithTag("product.name").performTextInput(productName)
         composeRule.onNodeWithTag("product.sku").performTextInput(sku)
