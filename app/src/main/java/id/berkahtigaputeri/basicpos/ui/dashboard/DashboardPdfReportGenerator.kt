@@ -32,6 +32,15 @@ internal data class DashboardPdfReportData(
     val generatedAtEpochMillis: Long
 )
 
+internal fun dashboardSummaryReportRows(summary: DashboardSummary): List<Pair<String, String>> = listOf(
+    "Total nilai transaksi hari ini (termasuk pajak)" to
+        Rupiah.from(summary.totalSalesTodayRupiah).formatIdr(),
+    "Transaksi hari ini" to summary.transactionCountToday.toString(),
+    "Total produk" to summary.productCount.toString(),
+    "Stok rendah" to summary.lowStockCount.toString(),
+    "Ambang stok rendah" to "${summary.lowStockThreshold} unit"
+)
+
 /** Creates a PDF using only the data already held by the Ringkasan dashboard. */
 internal class DashboardPdfReportGenerator(context: Context) {
     private val cacheDirectory = File(context.applicationContext.cacheDir, "reports")
@@ -83,14 +92,9 @@ internal class DashboardPdfReportGenerator(context: Context) {
             return
         }
 
-        writer.labelValue(
-            "Total nilai transaksi hari ini (termasuk pajak)",
-            Rupiah.from(summary.totalSalesTodayRupiah).formatIdr()
-        )
-        writer.labelValue("Transaksi hari ini", summary.transactionCountToday.toString())
-        writer.labelValue("Total produk", summary.productCount.toString())
-        writer.labelValue("Stok rendah", summary.lowStockCount.toString())
-        writer.labelValue("Ambang stok rendah", "${summary.lowStockThreshold} unit")
+        dashboardSummaryReportRows(summary).forEach { (label, value) ->
+            writer.labelValue(label, value)
+        }
     }
 
     private fun writeSalesGrowth(
