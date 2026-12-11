@@ -233,7 +233,7 @@ Mesin **Insight Penjualan / Analisis Otomatis lokal** adalah aturan deterministi
 
 Batasan: data transaksi belum memiliki status pembatalan, retur/refund, HPP, kategori historis pada item, atau distribusi diskon per item. Maka metrik ini bukan laba/keuntungan, bukan omzet setelah retur, dan tidak dapat menjelaskan penyebab kenaikan maupun mengatribusikan omzet pada produk. Tidak ada data transaksi contoh yang dibuat oleh fitur ini; katalog produk contoh tidak dihitung sebagai penjualan.
 
-Perubahan hanya menambah query baca Room, projection, model, repository Flow, ViewModel, Canvas Compose, dan pengujian. Entity, Room schema version 2, migration, serta backup JSON tetap tidak berubah.
+Pada saat modul analitik ini pertama kali ditambahkan, perubahan hanya menambah query baca Room, projection, model, repository Flow, ViewModel, Canvas Compose, dan pengujian; entity, migrasi, serta backup JSON tidak diubah. Versi Room/backup saat ini tercantum pada bagian keputusan teknis terkini.
 
 ## Level 2 — Prediksi & Pemantauan Penjualan
 
@@ -241,7 +241,7 @@ Dashboard menambahkan prediksi omzet tujuh hari lengkap berikutnya, estimasi laj
 
 Omzet Level 2 tetap subtotalRupiah - discountRupiah, setelah diskon dan sebelum pajak. Definisi KPI lama yang menggunakan total transaksi tidak berubah. Prediksi tidak dibuat saat data kurang dari 56 hari kalender lengkap dan berurutan. Estimasi cakupan stok memerlukan jendela transaksi lengkap 28 hari dan penjualan pada minimal tiga tanggal berbeda; perhitungan tidak mengetahui penerimaan stok maupun koreksi stok. Kandidat anomali hanya menunjukkan deviasi statistik dan harus ditafsirkan manusia.
 
-Implementasi hanya menambah query baca/proyeksi Room; entity, database version 2, file schema, migrasi, dan JSON backup tidak berubah.
+Pada saat fitur ini pertama kali ditambahkan, implementasi hanya menambah query baca/proyeksi Room; entity, file schema, migrasi, dan JSON backup tidak diubah. Versi Room/backup saat ini tercantum pada bagian keputusan teknis terkini.
 
 
 ## Profit Intelligence — status implementasi terintegrasi
