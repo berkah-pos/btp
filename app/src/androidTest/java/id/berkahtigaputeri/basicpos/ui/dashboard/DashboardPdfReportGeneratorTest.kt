@@ -39,7 +39,8 @@ class DashboardPdfReportGeneratorTest {
                 discountRupiah = 0L,
                 taxRupiah = 0L,
                 totalRupiah = 10_000L,
-                paidRupiah = 10_000L
+                paidRupiah = 10_000L,
+                changeRupiah = 0L
             )
         }
         val summary = DashboardSummary(
