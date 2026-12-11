@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
@@ -33,7 +35,6 @@ import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -64,8 +65,7 @@ fun DashboardScreen(
         DashboardPdfReportSharer(applicationContext)
     }
     val coroutineScope = rememberCoroutineScope()
-    var isGeneratingReport by remember { mutableStateOf(false) }
-    var generatedReportFile by remember { mutableStateOf<File?>(null) }
+    var isSharingReport by remember { mutableStateOf(false) }
     var reportStatusMessage by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
@@ -92,62 +92,55 @@ fun DashboardScreen(
                 )
                 Button(
                     onClick = {
+                        if (isSharingReport) return@Button
+                        val currentSummary = summary ?: return@Button
                         val reportData = DashboardPdfReportData(
-                            summary = summary,
+                            summary = currentSummary,
                             salesGrowth = growthState,
                             predictive = predictiveState,
                             selectedSalesPeriod = selectedSalesPeriod,
                             generatedAtEpochMillis = System.currentTimeMillis()
                         )
-                        isGeneratingReport = true
-                        generatedReportFile = null
+                        isSharingReport = true
                         reportStatusMessage = null
                         coroutineScope.launch {
                             try {
                                 val reportFile = withContext(Dispatchers.IO) {
                                     reportGenerator.generate(reportData)
                                 }
-                                generatedReportFile = reportFile
-                                reportStatusMessage =
-                                    "PDF tersimpan di cache aplikasi: ${reportFile.name}"
+                                try {
+                                    val sendIntent = reportSharer.createShareIntent(reportFile)
+                                    context.startActivity(
+                                        Intent.createChooser(
+                                            sendIntent,
+                                            "Bagikan Ringkasan"
+                                        )
+                                    )
+                                } catch (failure: Exception) {
+                                    reportStatusMessage =
+                                        "Gagal membuka menu berbagi: ${failure.message ?: "Terjadi kesalahan."}"
+                                }
                             } catch (failure: Exception) {
                                 reportStatusMessage =
-                                    "Gagal membuat PDF: ${failure.message ?: "Terjadi kesalahan."}"
+                                    "Gagal membuat PDF Ringkasan: ${failure.message ?: "Terjadi kesalahan."}"
                             } finally {
-                                isGeneratingReport = false
+                                isSharingReport = false
                             }
                         }
                     },
-                    enabled = !isGeneratingReport,
+                    enabled = summary != null && !isSharingReport,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("dashboard.generate-pdf-report")
+                        .testTag("dashboard.share-pdf-report")
                 ) {
-                    Text(if (isGeneratingReport) "Membuat laporan PDF…" else "Buat laporan PDF")
-                }
-                generatedReportFile?.let { reportFile ->
-                    Button(
-                        onClick = {
-                            try {
-                                val sendIntent = reportSharer.createShareIntent(reportFile)
-                                context.startActivity(
-                                    Intent.createChooser(
-                                        sendIntent,
-                                        "Bagikan laporan Ringkasan"
-                                    )
-                                )
-                            } catch (failure: Exception) {
-                                reportStatusMessage =
-                                    "Gagal membagikan PDF: ${failure.message ?: "Terjadi kesalahan."}"
-                            }
-                        },
-                        enabled = !isGeneratingReport,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("dashboard.share-pdf-report")
-                    ) {
-                        Text("Bagikan laporan PDF")
+                    if (isSharingReport) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                     }
+                    Text(if (isSharingReport) "Menyiapkan Ringkasan…" else "Bagikan Ringkasan")
                 }
                 reportStatusMessage?.let { message ->
                     Text(
