@@ -28,7 +28,15 @@ class ProfitIntelligenceNavigationTest {
         composeRule.onNodeWithTag("dashboard.list")
             .performScrollToNode(hasTestTag("dashboard.open-profit-intelligence"))
 
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodesWithTag(
+                "dashboard.open-profit-intelligence",
+                useUnmergedTree = true
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+
         composeRule.onNodeWithTag("dashboard.open-profit-intelligence", useUnmergedTree = true)
+            .performScrollTo()
             .assertIsDisplayed()
             .performClick()
 
