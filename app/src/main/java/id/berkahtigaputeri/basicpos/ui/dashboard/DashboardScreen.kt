@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
+import id.berkahtigaputeri.basicpos.domain.model.PaymentStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -318,6 +319,18 @@ fun DashboardScreen(
                                         style = MaterialTheme.typography.bodyMedium
                                     )
                                 }
+                                Text(
+                                    text = "Status pembayaran: ${dashboardPaymentStatusLabel(transaction.paymentStatus)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (transaction.paymentStatus == PaymentStatus.PENDING_VERIFICATION) {
+                                        MaterialTheme.colorScheme.tertiary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.testTag(
+                                        "dashboard.transaction-payment-status.${transaction.id}"
+                                    )
+                                )
                             }
                         }
                     }
