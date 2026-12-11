@@ -38,6 +38,12 @@ data class DailyPredictiveSalesProjection(
     val transactionCount: Long
 )
 
+/** Count and bill total for all QRIS payments still awaiting verification, across dates. */
+data class PendingQrisSummaryProjection(
+    val transactionCount: Long,
+    val totalRupiah: Long
+)
+
 /** Exact accounting aggregates for one bounded local-calendar period. */
 data class ProfitLossProjection(
     val grossSalesRupiah: Long,
@@ -767,6 +773,18 @@ interface PosDao {
 
     @Query("SELECT COUNT(*) FROM sales_transactions WHERE paymentStatus = 'PAID' AND createdAtEpochMillis >= :startInclusive AND createdAtEpochMillis < :endExclusive")
     fun observeTransactionCountBetween(startInclusive: Long, endExclusive: Long): Flow<Long>
+
+    @Query(
+        """
+        SELECT
+            COUNT(*) AS transactionCount,
+            COALESCE(SUM(totalRupiah), 0) AS totalRupiah
+        FROM sales_transactions
+        WHERE paymentMethod = 'QRIS_STATIC'
+          AND paymentStatus = 'PENDING_VERIFICATION'
+        """
+    )
+    fun observePendingQrisSummary(): Flow<PendingQrisSummaryProjection>
 
     /**
      * Aggregates sales after discount and before tax. The indexed timestamp predicate stays

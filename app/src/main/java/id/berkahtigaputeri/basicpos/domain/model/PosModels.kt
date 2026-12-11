@@ -157,5 +157,7 @@ data class DashboardSummary(
     val lowStockThreshold: Long,
     val lowStockCount: Long,
     val lowStockProducts: List<Product>,
-    val recentTransactions: List<SaleSummary>
+    val recentTransactions: List<SaleSummary>,
+    val pendingQrisTransactionCount: Long = 0L,
+    val pendingQrisTotalRupiah: Long = 0L
 )

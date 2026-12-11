@@ -17,13 +17,18 @@ class DashboardPdfReportContentTest {
             lowStockThreshold = 5L,
             lowStockCount = 2L,
             lowStockProducts = emptyList(),
-            recentTransactions = emptyList()
+            recentTransactions = emptyList(),
+            pendingQrisTransactionCount = 2L,
+            pendingQrisTotalRupiah = 45_000L
         )
 
         assertEquals(
             listOf(
-                "Total nilai transaksi hari ini (termasuk pajak)" to "Rp 300.000",
-                "Transaksi hari ini" to "7",
+                "Total nilai transaksi terkonfirmasi hari ini (termasuk pajak)" to "Rp 300.000",
+                "Transaksi terkonfirmasi hari ini" to "7",
+                "QRIS menunggu verifikasi" to "2 transaksi",
+                "Total tagihan QRIS menunggu verifikasi" to "Rp 45.000",
+                "Catatan pembayaran pending" to "Mencakup seluruh transaksi QRIS yang masih pending, termasuk hari sebelumnya; tidak masuk omzet atau laba sampai pembayaran dikonfirmasi.",
                 "Total produk" to "12",
                 "Stok rendah" to "2",
                 "Ambang stok rendah" to "5 unit"
@@ -62,14 +67,14 @@ class DashboardPdfReportContentTest {
 
         assertEquals(
             listOf(
-                "Total" to "Rp 12.000",
+                "Nilai tagihan" to "Rp 12.000",
                 "Status pembayaran" to "Lunas"
             ),
             dashboardRecentTransactionReportRows(paid)
         )
         assertEquals(
             listOf(
-                "Total" to "Rp 20.000",
+                "Nilai tagihan" to "Rp 20.000",
                 "Status pembayaran" to "Menunggu verifikasi QRIS"
             ),
             dashboardRecentTransactionReportRows(pending)

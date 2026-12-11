@@ -296,13 +296,15 @@ class PosRepositoryImpl(
                 dao.observeLowStockCount(threshold),
                 dao.observeLowStockProducts(threshold = threshold, limit = 5)
             ) { count, preview -> count to preview }
+            val pendingQrisSummary = dao.observePendingQrisSummary()
 
             combine(
                 salesSummary,
                 dao.observeProductCount(),
                 lowStockSummary,
+                pendingQrisSummary,
                 dao.observeRecentTransactions(limit = 5)
-            ) { sales, productCount, lowStock, recent ->
+            ) { sales, productCount, lowStock, pendingQris, recent ->
                 DashboardSummary(
                     totalSalesTodayRupiah = sales.first,
                     transactionCountToday = sales.second,
@@ -310,7 +312,9 @@ class PosRepositoryImpl(
                     lowStockThreshold = threshold,
                     lowStockCount = lowStock.first,
                     lowStockProducts = lowStock.second.map(::toDomain),
-                    recentTransactions = recent.map(::toDomain)
+                    recentTransactions = recent.map(::toDomain),
+                    pendingQrisTransactionCount = pendingQris.transactionCount,
+                    pendingQrisTotalRupiah = pendingQris.totalRupiah
                 )
             }
         }
