@@ -61,6 +61,9 @@ class PosCashierHappyPathTest {
             "dashboard.add-first-product",
             useUnmergedTree = true
         ).assertIsEnabled().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("products.add").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("products.add").performClick()
         composeRule.onNodeWithTag("product.name").performTextInput(productName)
         composeRule.onNodeWithTag("product.sku").performTextInput(sku)
