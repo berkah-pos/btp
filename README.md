@@ -57,11 +57,11 @@ Application ID yang ditetapkan pemilik untuk build berikutnya: `id.co.berkahtiga
 
 Workflow memakai GitHub-hosted `ubuntu-24.04`, JDK 17, AGP 9.3.1, Kotlin/Compose Compiler 2.4.21, KSP 2.3.14, Android SDK API 37.1, Build Tools 36.0.0, dan Gradle 9.7.0.
 
-Kombinasi AGP/Gradle berada dalam irisan rentang fully-supported Kotlin 2.4.21: Gradle 7.6.3–9.7.0 dan AGP 8.5.2–9.3.1. AGP 9.3.1 adalah minimum untuk compile SDK API 37.1. Android CI #125 membuktikan 35 JVM tests, Compose plugin resolution, lint, debug build, dan audit APK 16 KiB berhasil pada toolchain tersebut. POS/Room instrumentation #75 membuktikan lima test pada emulator API 36.
+Toolchain CI yang terkonfigurasi menggunakan GitHub-hosted ubuntu-24.04, JDK 17, AGP 9.3.1, Kotlin/Compose Compiler 2.4.21, KSP 2.3.14, Android SDK API 37.1, Build Tools 36.0.0, dan Gradle 9.7.0. Run #870 memvalidasi build pada tree yang sama dengan main; Android CI #125 dan POS/Room #75 adalah bukti historis dari source head sebelumnya.
 
-Lint menghasilkan tiga warning dan nol error: `OldTargetApi` (target SDK 36), rekomendasi Gradle 9.9.3, dan rekomendasi AGP 9.5.3/9.3.3. Versi yang lebih baru tidak dipilih karena akan keluar dari batas fully-supported Kotlin 2.4.21.
+Catatan lint tiga warning dan nol error berasal dari Run #125 dan merupakan bukti historis, bukan hasil lint terbaru.
 
-Dependency baseline kandidat dari Run #110: 578 komponen, 960 SHA-256 artifact entries; XML SHA-256 `6d0c1f37295c615c9621fda3b6ea3a32ab0da463c117766ba6b6fe06795a08f3`. Metadata identik pada Run #125. File belum dikomit dan strict dependency verification belum lulus. PR quality workflow menghasilkan unsigned AAB candidate yang lolos Bundletool/16 KiB audit; signed release AAB tetap tidak dibuat pada PR.
+Dependency verification: gradle/verification-metadata.xml sekarang berada dalam version control. Konfigurasinya verify-metadata=true dan verify-signatures=false; checksum pinning bukan autentikasi tanda tangan publisher. Android CI #870 berhasil menjalankan quality gates terhadap dependency hashes yang ditinjau. Job terpisah Clean strict dependency verification dilewati pada event pull request; status job tersebut belum terverifikasi.
 
 ## Konfigurasi promosi dan dukungan
 
