@@ -34,7 +34,7 @@ internal data class DashboardPdfReportData(
 
 /** Creates a PDF using only the data already held by the Ringkasan dashboard. */
 internal class DashboardPdfReportGenerator(context: Context) {
-    private val cacheDirectory = context.applicationContext.cacheDir
+    private val cacheDirectory = File(context.applicationContext.cacheDir, "reports")
 
     fun generate(report: DashboardPdfReportData): File {
         val document = PdfDocument()
@@ -47,8 +47,8 @@ internal class DashboardPdfReportGenerator(context: Context) {
             writeReport(writer, report)
             writer.finish()
 
-            if (!cacheDirectory.exists() && !cacheDirectory.mkdirs()) {
-                throw IllegalStateException("Direktori cache aplikasi tidak dapat dibuat.")
+            if (!cacheDirectory.isDirectory && !cacheDirectory.mkdirs()) {
+                throw IllegalStateException("Direktori cache laporan tidak dapat dibuat.")
             }
             FileOutputStream(outputFile).use { output ->
                 document.writeTo(output)
