@@ -1,5 +1,6 @@
 package id.berkahtigaputeri.basicpos.ui.dashboard
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,6 +33,7 @@ import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,12 +55,17 @@ fun DashboardScreen(
     val growthState by viewModel.salesGrowth.collectAsStateWithLifecycle()
     val selectedSalesPeriod by viewModel.selectedSalesPeriod.collectAsStateWithLifecycle()
     val predictiveState by viewModel.predictiveIntelligence.collectAsStateWithLifecycle()
-    val applicationContext = LocalContext.current.applicationContext
+    val context = LocalContext.current
+    val applicationContext = context.applicationContext
     val reportGenerator = remember(applicationContext) {
         DashboardPdfReportGenerator(applicationContext)
     }
+    val reportSharer = remember(applicationContext) {
+        DashboardPdfReportSharer(applicationContext)
+    }
     val coroutineScope = rememberCoroutineScope()
     var isGeneratingReport by remember { mutableStateOf(false) }
+    var generatedReportFile by remember { mutableStateOf<File?>(null) }
     var reportStatusMessage by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
@@ -93,12 +100,14 @@ fun DashboardScreen(
                             generatedAtEpochMillis = System.currentTimeMillis()
                         )
                         isGeneratingReport = true
+                        generatedReportFile = null
                         reportStatusMessage = null
                         coroutineScope.launch {
                             try {
                                 val reportFile = withContext(Dispatchers.IO) {
                                     reportGenerator.generate(reportData)
                                 }
+                                generatedReportFile = reportFile
                                 reportStatusMessage =
                                     "PDF tersimpan di cache aplikasi: ${reportFile.name}"
                             } catch (failure: Exception) {
@@ -115,6 +124,30 @@ fun DashboardScreen(
                         .testTag("dashboard.generate-pdf-report")
                 ) {
                     Text(if (isGeneratingReport) "Membuat laporan PDF…" else "Buat laporan PDF")
+                }
+                generatedReportFile?.let { reportFile ->
+                    Button(
+                        onClick = {
+                            try {
+                                val sendIntent = reportSharer.createShareIntent(reportFile)
+                                context.startActivity(
+                                    Intent.createChooser(
+                                        sendIntent,
+                                        "Bagikan laporan Ringkasan"
+                                    )
+                                )
+                            } catch (failure: Exception) {
+                                reportStatusMessage =
+                                    "Gagal membagikan PDF: ${failure.message ?: "Terjadi kesalahan."}"
+                            }
+                        },
+                        enabled = !isGeneratingReport,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dashboard.share-pdf-report")
+                    ) {
+                        Text("Bagikan laporan PDF")
+                    }
                 }
                 reportStatusMessage?.let { message ->
                     Text(
