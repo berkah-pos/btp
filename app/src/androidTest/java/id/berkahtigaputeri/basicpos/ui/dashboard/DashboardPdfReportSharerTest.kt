@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
@@ -31,11 +32,16 @@ class DashboardPdfReportSharerTest {
             assertEquals(Intent.ACTION_SEND, intent.action)
             assertEquals("application/pdf", intent.type)
             assertNotNull(uri)
-            assertEquals("content", uri?.scheme)
-            assertEquals("${context.packageName}.fileprovider", uri?.authority)
+            val contentUri = requireNotNull(uri)
+            assertEquals("content", contentUri.scheme)
+            assertEquals("${context.packageName}.fileprovider", contentUri.authority)
+            val sharedBytes = requireNotNull(context.contentResolver.openInputStream(contentUri)).use {
+                it.readBytes()
+            }
+            assertArrayEquals(reportFile.readBytes(), sharedBytes)
             assertTrue((intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
             assertTrue((intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == 0)
-            assertEquals(uri, intent.clipData?.getItemAt(0)?.uri)
+            assertEquals(contentUri, intent.clipData?.getItemAt(0)?.uri)
         } finally {
             reportFile.delete()
         }
