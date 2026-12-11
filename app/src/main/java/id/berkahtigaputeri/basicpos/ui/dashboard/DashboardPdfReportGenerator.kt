@@ -8,6 +8,8 @@ import android.graphics.pdf.PdfDocument
 import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.DashboardSummary
+import id.berkahtigaputeri.basicpos.domain.model.PaymentStatus
+import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
 import id.berkahtigaputeri.basicpos.domain.model.ProductCoverageStatus
 import id.berkahtigaputeri.basicpos.domain.model.SalesAnomalyMetric
 import id.berkahtigaputeri.basicpos.domain.model.SalesForecastStatus
@@ -39,6 +41,18 @@ internal fun dashboardSummaryReportRows(summary: DashboardSummary): List<Pair<St
     "Total produk" to summary.productCount.toString(),
     "Stok rendah" to summary.lowStockCount.toString(),
     "Ambang stok rendah" to "${summary.lowStockThreshold} unit"
+)
+
+internal fun dashboardPaymentStatusLabel(status: PaymentStatus): String = when (status) {
+    PaymentStatus.PAID -> "Lunas"
+    PaymentStatus.PENDING_VERIFICATION -> "Menunggu verifikasi QRIS"
+}
+
+internal fun dashboardRecentTransactionReportRows(
+    transaction: SaleSummary
+): List<Pair<String, String>> = listOf(
+    "Total" to Rupiah.from(transaction.totalRupiah).formatIdr(),
+    "Status pembayaran" to dashboardPaymentStatusLabel(transaction.paymentStatus)
 )
 
 /** Creates a PDF using only the data already held by the Ringkasan dashboard. */
@@ -384,7 +398,9 @@ internal class DashboardPdfReportGenerator(context: Context) {
         summary.recentTransactions.forEach { transaction ->
             writer.paragraph(transaction.transactionNumber)
             writer.labelValue("Tanggal", formatTimestamp(transaction.createdAtEpochMillis))
-            writer.labelValue("Total", Rupiah.from(transaction.totalRupiah).formatIdr())
+            dashboardRecentTransactionReportRows(transaction).forEach { (label, value) ->
+                writer.labelValue(label, value)
+            }
         }
     }
 
