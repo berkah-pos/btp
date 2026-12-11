@@ -2,40 +2,29 @@
 
 Status: **NOT SUBMITTED / NOT FINAL**. The evidence below is a source/build review, not a completed Play Console declaration.
 
-## Latest release-variant evidence
+## Latest source and release-variant evidence
 
-Android CI [run #125](https://github.com/berkah-pos/btp/actions/runs/46083906927) completed successfully on source head `1eda0369eedb3d88cff9ba7c3a077cebb24ce8c5`. Its uploaded artifact was downloaded and independently inspected:
-- Merged release manifest: `minSdk=24`, `targetSdk=36`, `allowBackup=false`, cleartext traffic disabled, and no `INTERNET` permission; the only declared permission is the app-defined signature permission for dynamic receivers.
-- Release runtime dependency inventory captured; no Firebase, analytics, Crashlytics, advertising SDK, OkHttp, Retrofit, or other HTTP client was identified by the targeted dependency review.
-- `testDebugUnitTest`: **35 tests, 0 failures, 0 errors, 0 skipped**, verified from seven JUnit XML reports.
-- `compileDebugAndroidTestKotlin`: successful; `lintDebug`: **0 errors, 3 warnings** (`OldTargetApi` and two `AndroidGradlePluginVersion` recommendations).
-- Debug APK built and uploaded. APK ZIP alignment and all four packaged 64-bit native ELF 16 KiB checks passed.
-- Play Store icon and feature graphic rendered and uploaded.
-- Unsigned release AAB candidate was built, validated by Bundletool 1.18.3, and passed the `PAGE_ALIGNMENT_16K` plus four 64-bit native ELF checks. It is not signed or release-ready.
-- Signed release AAB and clean strict dependency-verification jobs were skipped on the pull-request event; this is not signed-AAB or strict-verification evidence.
+Current main source: commit `585f5ac86fd0e3e53089b6d0512098e39161cbb2`, tree `d594636a6c994ce2f690cbf5353539211450b126`.
 
-Artifacts:
-- [Debug APK, JUnit/lint reports, Room schemas, and release audit](https://github.com/berkah-pos/btp/actions/runs/46083906927/artifacts/15238826460).
-- [Play Store listing graphics](https://github.com/berkah-pos/btp/actions/runs/46083906927/artifacts/15238596711).
-- [Unsigned AAB candidate](https://github.com/berkah-pos/btp/actions/runs/46083906927/artifacts/15238796397), extracted AAB SHA-256 `1d38a5c4814ebb861b0bf0b695726399c26708c14070248947fb40bb8c4ac336`.
+- Android CI [run #871](https://github.com/berkah-pos/btp/actions/runs/48736491563) completed successfully on the current main commit.
+- Android CI [run #870](https://github.com/berkah-pos/btp/actions/runs/48735024073) completed successfully on a PR head with the **same tree SHA** as current main. The workflow captured the merged release manifest and release runtime dependency inventory; its quality job passed.
+- The debug APK was built and uploaded. The APK 16 KB alignment audit passed.
+- An unsigned release AAB candidate was built and validated by Bundletool. `PAGE_ALIGNMENT_16K` was present and the packaged native ELF 16 KB audit passed. Candidate SHA-256: `ef8783448a8290ec255ebc4701d74bd54cfa13e800f4acf36e998b7962895916`. The AAB upload step and signed-release job were skipped on the pull-request event. This candidate is **not** a signed release binary.
+- POS and Room Instrumentation [run #687](https://github.com/berkah-pos/btp/actions/runs/48735024192) completed successfully on the API 36 emulator, on the same tree SHA as current main. The instrumentation report and authentic emulator screenshots were uploaded.
+- Artifacts: [debug APK, JUnit/lint reports, Room schemas and release audit](https://github.com/berkah-pos/btp/actions/runs/48735024073/artifacts/16496661405); [Play Store assets](https://github.com/berkah-pos/btp/actions/runs/48735024073/artifacts/16496681349); [POS/Room screenshots](https://github.com/berkah-pos/btp/actions/runs/48735024192/artifacts/16496787834); [Room migration report](https://github.com/berkah-pos/btp/actions/runs/48735024192/artifacts/16496722977).
 
-POS and Room Instrumentation Tests [run #75](https://github.com/berkah-pos/btp/actions/runs/46083906878) completed successfully on the API 36 GitHub-hosted emulator:
-- **5 tests, 0 failures, 0 errors, 0 skipped**, verified from the uploaded JUnit XML; instrumentation exit code 0.
-- Two original/historical Room v1 SQLite fixtures migrated through production `MIGRATION_1_2`.
-- Three repository-level checkout tests cover duplicate-line aggregation and receipt snapshots, rollback after a conditional stock-decrement failure, and concurrent checkout of the final stock unit (one receipt, one rejection, zero stock, one transaction).
-- [POS/Room instrumentation report and emulator artifacts](https://github.com/berkah-pos/btp/actions/runs/46083906878/artifacts/15238442704).
-
-The debug release-variant manifest and dependency inventory are inspection evidence for this source head, not a signed release binary or a completed Play Console declaration.
+The CI workflow captured the release-variant manifest/dependency inventory, but this is not a substitute for inspecting a signed release binary or completing the Play Console declaration.
 
 ## Observasi implementasi
 
-- Profil toko, kategori, produk, stok, header transaksi, item transaksi, and low-stock threshold preferences are stored locally using Room/SQLite and Preferences DataStore.
-- No account or registration flow exists.
-- The app does not declare the Android INTERNET permission and POS workflows are designed to work offline.
-- Manual JSON backup uses Android Storage Access Framework. The user chooses the destination or source file. Backup JSON is not encrypted by the app.
-- Receipt sharing uses Android's system chooser after the user selects Share; the user selects the receiving app.
-- The SaaS information link opens an external browser only when a real HTTPS URL has been configured. Support email opens the user's selected email app.
-- The app does not upload POS data to a BERKAH TIGA PUTERI backend.
+- Profil toko, kategori, produk, stok, header transaksi, item transaksi, batch/entri statement QRIS, catatan rekonsiliasi, dan preferensi ambang stok rendah disimpan lokal menggunakan Room/SQLite dan Preferences DataStore.
+- Tidak ada alur akun atau registrasi.
+- Source manifest mendeklarasikan CAMERA untuk pemindaian barcode offline dan tidak mendeklarasikan INTERNET. Run #870 berhasil mengumpulkan merged release manifest dan inventory dependency runtime untuk tree source yang sama dengan main.
+- Impor statement QRIS dilakukan dari file lokal yang dipilih pengguna melalui Android Storage Access Framework; file CSV asli tidak disimpan. Aplikasi tidak menyimpan kredensial bank.
+- Backup JSON manual menggunakan Android Storage Access Framework. Pengguna memilih lokasi ekspor/impor. Backup JSON tidak dienkripsi oleh aplikasi.
+- Berbagi struk dimulai pengguna. Fitur Bagikan Ringkasan menghasilkan PDF di cache lokal cache/reports, lalu membuka Sharesheet Android. File dibagikan sebagai content URI melalui FileProvider non-exported, yang hanya mengizinkan cache/reports dan memberikan izin baca sementara; tidak ada upload otomatis ke layanan pengembang.
+- Link informasi SaaS membuka browser eksternal hanya ketika URL HTTPS asli telah dikonfigurasi. Email dukungan membuka aplikasi email yang dipilih pengguna.
+- Aplikasi tidak mengunggah data POS ke backend BERKAH TIGA PUTERI.
 
 ## Interpretasi kebijakan untuk diverifikasi
 
@@ -43,10 +32,10 @@ Google Play's Data Safety rules distinguish data processed only on-device from d
 
 ## Candidate declaration, subject to final binary and console review
 
-- Data collected off-device by BERKAH POS: candidate **No**.
-- Data shared by developer-operated services: candidate **No**; user-directed export/share must be assessed under the user-initiated transfer rule.
-- Data processed locally: shop profile, categories, products, SKU, prices, stock, sales, receipt details, and low-stock preferences.
-- Data in transit: the app has no INTERNET permission in the inspected merged release manifest. JSON backups are not encrypted by the app at rest; the app does not upload them.
+- Data collected off-device by BERKAH POS: candidate **No**, subject to review of the exact final binary and all SDK behavior.
+- Data shared by developer-operated services: candidate **No**; user-directed PDF/receipt sharing and backup export must be assessed under the current user-initiated transfer rule.
+- Data processed locally: shop profile, categories, products, SKU, prices, stock, sales, receipt details, QRIS statement data and reconciliation records, and low-stock preferences.
+- Data in transit: source manifest does not declare INTERNET. Run #870 captured the merged release manifest for the current source tree. User-selected PDF/receipt sharing transfers a file to the app the user selects through Android Sharesheet; this is distinct from developer-operated data collection. JSON backups are not encrypted by the app at rest.
 - Account deletion: not applicable while no account/login exists. The app has no in-app wipe-all-data control; users can clear app storage or uninstall through Android.
 - SDKs: release runtime inventory reviewed as above. Re-review all transitive dependencies on every dependency change.
 
@@ -66,4 +55,4 @@ Google Play's Data Safety rules distinguish data processed only on-device from d
 - Kontak privasi dan alamat resmi pengendali belum tersedia.
 - Data Safety and Ads declarations have not yet been submitted in Play Console.
 - Signed release AAB, upload-certificate verification, and physical-device verification remain outstanding. The unsigned PR candidate is not a substitute.
-- The reviewed dependency candidate remains Run #110: 578 components / 960 unique SHA-256 artifact entries, metadata SHA-256 `6d0c1f37295c615c9621fda3b6ea3a32ab0da463c117766ba6b6fe06795a08f3`. Android CI #125 independently regenerated byte-identical metadata. The baseline is still uncommitted and clean strict verification has not passed; Gradle publisher-signature verification remains disabled (`verify-signatures=false`).
+- Dependency verification metadata is committed. Android CI #870 passed its quality gates against reviewed hashes; the separate clean strict verification job was skipped on the pull-request event, and publisher-signature verification remains disabled (`verify-signatures=false`).

@@ -166,23 +166,16 @@ Pohon di atas adalah snapshot struktur POS saat blueprint awal ditulis, bukan in
 - Backup: semua file dalam `data/backup/`
 - Pengujian POS/Profit Intelligence kini mencakup test domain, DAO/repository, migration Room, ViewModel, Compose UI, checkout, expense persistence, QRIS Static, dan navigasi; daftar serta hasil current-head dicatat pada laporan Tahap 7.
 
-## 6. Validasi yang teramati
+## 6. Validasi yang teramati — source terkini
 
-Android CI #125 (source head `1eda0369eedb3d88cff9ba7c3a077cebb24ce8c5`; commit ini menambahkan blueprint dokumentasi): https://github.com/berkah-pos/btp/actions/runs/46083906927
+- Source main saat ini: commit `585f5ac86fd0e3e53089b6d0512098e39161cbb2`, tree `d594636a6c994ce2f690cbf5353539211450b126`.
+- Android CI [#871](https://github.com/berkah-pos/btp/actions/runs/48736491563) pada push ke main selesai **success**.
+- Android CI [#870](https://github.com/berkah-pos/btp/actions/runs/48735024073) selesai **success** pada commit PR `9c8aa253f70fbbb779c02840a6ff21ea3430456a`, dengan tree SHA yang sama persis dengan main. Quality gates terhadap dependency hashes yang ditinjau lulus, debug build/lint job sukses, merged release manifest dan runtime dependency inventory terkumpul, serta audit alignment 16 KB lulus.
+- Run #870 membangun kandidat AAB unsigned dan Bundletool memvalidasinya; konfigurasi `PAGE_ALIGNMENT_16K` hadir dan pemeriksaan native ELF 16 KB berhasil. SHA-256 kandidat: `ef8783448a8290ec255ebc4701d74bd54cfa13e800f4acf36e998b7962895916`. Upload AAB dan signing dilewati pada event pull request. Kandidat unsigned bukan release siap Play Console.
+- POS and Room Instrumentation [#687](https://github.com/berkah-pos/btp/actions/runs/48735024192) selesai **success** pada emulator API 36 dan tree SHA yang sama. Job pengujian berhasil serta mengunggah [laporan migrasi Room](https://github.com/berkah-pos/btp/actions/runs/48735024192/artifacts/16496722977) dan [screenshot emulator](https://github.com/berkah-pos/btp/actions/runs/48735024192/artifacts/16496787834).
+- Artefak Android CI: [debug APK, JUnit/lint reports dan audit](https://github.com/berkah-pos/btp/actions/runs/48735024073/artifacts/16496661405), [Play Store assets](https://github.com/berkah-pos/btp/actions/runs/48735024073/artifacts/16496681349), serta [Room v5 KSP schema](https://github.com/berkah-pos/btp/actions/runs/48735024073/artifacts/16497120093).
 
-- 35 unit tests: 0 failure, 0 error, 0 skipped.
-- Compile instrumented Kotlin, lint, debug APK, merged release manifest, dan runtime dependency inventory berhasil.
-- Unsigned release AAB dibangun, Bundletool validation berhasil, PAGE_ALIGNMENT_16K terdeteksi, dan pemeriksaan native ELF 16 KB lulus.
-- AAB SHA-256: `1d38a5c4814ebb861b0bf0b695726399c26708c14070248947fb40bb8c4ac336`.
-
-POS/Room instrumentation #75: https://github.com/berkah-pos/btp/actions/runs/46083906878
-
-- Lima tes API 36 emulator: 0 failure, 0 error, 0 skipped.
-- Mencakup migrasi Room v1 dan checkout termasuk rollback serta race pada stok terakhir.
-
-Dua test checkout tambahan ditambahkan pada commit `07c1d41`: rollback ketika insert item struk gagal setelah stok/header ditulis, dan preservasi snapshot struk setelah produk dihapus. Keduanya hanya boleh dihitung lulus setelah PR-head Android CI dan POS/Room instrumentation menyelesaikan runner dan JUnit report menunjukkan nol failure/error/skip.
-
-Android CI #125 dan POS/Room instrumentation #75 selesai sukses pada head `1eda0369eedb3d88cff9ba7c3a077cebb24ce8c5`. Commit tersebut menambahkan blueprint dokumentasi, bukan perubahan source aplikasi. Run #125 membuktikan 35 JVM tests lulus; Run #75 membuktikan lima instrumentation tests pada emulator API 36. AAB kandidat Run #125 tidak ditandatangani dan bukan binary produksi siap Play Console.
+Hasil historis Android CI #125 dan instrumentation #75 tetap merupakan bukti untuk source head lama, bukan validasi terbaru. CI pada tree saat ini tidak membuktikan signed release, instalasi perangkat fisik, atau status submission Play Console.
 
 ## 7. Batch pekerjaan lanjutan
 
@@ -240,7 +233,7 @@ Mesin **Insight Penjualan / Analisis Otomatis lokal** adalah aturan deterministi
 
 Batasan: data transaksi belum memiliki status pembatalan, retur/refund, HPP, kategori historis pada item, atau distribusi diskon per item. Maka metrik ini bukan laba/keuntungan, bukan omzet setelah retur, dan tidak dapat menjelaskan penyebab kenaikan maupun mengatribusikan omzet pada produk. Tidak ada data transaksi contoh yang dibuat oleh fitur ini; katalog produk contoh tidak dihitung sebagai penjualan.
 
-Perubahan hanya menambah query baca Room, projection, model, repository Flow, ViewModel, Canvas Compose, dan pengujian. Entity, Room schema version 2, migration, serta backup JSON tetap tidak berubah.
+Pada saat modul analitik ini pertama kali ditambahkan, perubahan hanya menambah query baca Room, projection, model, repository Flow, ViewModel, Canvas Compose, dan pengujian; entity, migrasi, serta backup JSON tidak diubah. Versi Room/backup saat ini tercantum pada bagian keputusan teknis terkini.
 
 ## Level 2 — Prediksi & Pemantauan Penjualan
 
@@ -248,7 +241,7 @@ Dashboard menambahkan prediksi omzet tujuh hari lengkap berikutnya, estimasi laj
 
 Omzet Level 2 tetap subtotalRupiah - discountRupiah, setelah diskon dan sebelum pajak. Definisi KPI lama yang menggunakan total transaksi tidak berubah. Prediksi tidak dibuat saat data kurang dari 56 hari kalender lengkap dan berurutan. Estimasi cakupan stok memerlukan jendela transaksi lengkap 28 hari dan penjualan pada minimal tiga tanggal berbeda; perhitungan tidak mengetahui penerimaan stok maupun koreksi stok. Kandidat anomali hanya menunjukkan deviasi statistik dan harus ditafsirkan manusia.
 
-Implementasi hanya menambah query baca/proyeksi Room; entity, database version 2, file schema, migrasi, dan JSON backup tidak berubah.
+Pada saat fitur ini pertama kali ditambahkan, implementasi hanya menambah query baca/proyeksi Room; entity, file schema, migrasi, dan JSON backup tidak diubah. Versi Room/backup saat ini tercantum pada bagian keputusan teknis terkini.
 
 
 ## Profit Intelligence — status implementasi terintegrasi
@@ -277,6 +270,6 @@ Retur mengurangi penjualan pada periode saat retur dicatat, tidak memindahkan ta
 
 Kelengkapan HPP dan kerugian persediaan merupakan dua dimensi independen: laba kotor dapat tetap definitif ketika HPP lengkap meskipun LOSS belum lengkap, tetapi estimasi laba operasional final membutuhkan keduanya lengkap. Pada `NO_SALES`, status tanpa penjualan dan margin null dipertahankan; bila ada biaya/kerugian terukur, estimasi operasional mengikuti basis Finance/P&L `0 − biaya operasional − kerugian persediaan`. Nilai LOSS yang belum diketahui menahan hasil final tanpa menghapus subtotal yang diketahui.
 
-Room saat ini berada pada schema version **6** dengan migrasi berurutan 1→2→3→4→5→6. Backup JSON saat ini schema version **7** dan menerima format lama v2–v6 serta v7. Versi backup dan Room merupakan dua nomor terpisah.
+Room saat ini berada pada schema version **7** dengan migrasi berurutan 1→2→3→4→5→6→7; migrasi 6→7 menambahkan dukungan data rekonsiliasi QRIS dan paymentStatus dengan default historis PAID. Backup JSON saat ini schema version **8** dan restore menerima format v2–v8; transaksi dari backup lama yang belum memiliki paymentStatus dipulihkan sebagai PAID. Versi backup dan Room merupakan dua nomor terpisah.
 
 Validasi sumber menunjukkan implementasi masih lokal/offline: merged Android manifest tidak meminta `android.permission.INTERNET`; dependency yang terdaftar untuk aplikasi adalah AndroidX/Compose/Room/DataStore/Coroutines/CameraX/ZXing, JUnit, dan AndroidX Test. Tidak ada backend, analytics, telemetry, atau remote ML untuk Profit Intelligence.
