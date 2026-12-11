@@ -65,7 +65,7 @@ class DashboardPdfReportGeneratorTest {
 
         assertTrue(file.isFile)
         assertTrue(file.length() > 0L)
-        assertEquals(context.cacheDir.canonicalFile, file.parentFile?.canonicalFile)
+        assertEquals(File(context.cacheDir, "reports").canonicalFile, file.parentFile?.canonicalFile)
 
         val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         val renderer = PdfRenderer(descriptor)
