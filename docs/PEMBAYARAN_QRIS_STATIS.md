@@ -60,23 +60,36 @@ Menampilkan atau memindai QRIS tidak mengubah status pembayaran. Pelanggan tetap
 
 Bagian ini menjelaskan aturan parser, domain, repository, dan alur yang dapat dijalankan dari layar **Riwayat transaksi → Rekonsiliasi QRIS**.
 
-### Impor CSV BRI
+### Status kompatibilitas ekspor CSV BRI
 
-Adapter CSV yang tersedia saat ini ditujukan untuk statement transaksi QRIS BRI. Pencocokan header dilakukan berdasarkan nama kolom yang dikenali parser, bukan dengan menebak posisi kolom. Kolom transaksi yang diperlukan mencakup:
+**Belum diverifikasi terhadap file ekspor merchant BRI yang sebenarnya.** Implementasi saat ini memiliki `BriQrisStatementAdapter` dengan daftar alias header yang dikonfigurasi di source. Daftar tersebut adalah kontrak parser sementara, bukan spesifikasi resmi BRI dan belum membuktikan bahwa nama kolom pada ekspor BRImerchant cocok.
 
-- Referensi transaksi provider.
-- Nominal transaksi.
-- Mata uang.
-- Tanggal dan waktu transaksi.
-- Status transaksi.
+Bukti yang tersedia saat ini hanya membuktikan perilaku parser terhadap fixture sintetis:
+- `QrisStatementCsvParserTest` membuat string CSV langsung di dalam test Kotlin, termasuk contoh header `Reference, RRN, Merchant ID, Merchant Name, Amount, Currency, Transaction Date Time, Status, Transaction Type`.
+- Test lain membangun kombinasi header dari alias yang sudah didefinisikan oleh adapter itu sendiri. Test tersebut membuktikan alias yang dikonfigurasi dapat diproses parser; bukan bukti bahwa BRImerchant benar-benar menghasilkan header tersebut.
+- Repository Android dan file yang tersedia untuk peninjauan ini tidak memuat ekspor CSV BRImerchant asli untuk dijadikan fixture.
 
-RRN, MID, nama merchant, jenis baris, dan penanda reversal dapat disertakan bila tersedia. Format dengan header wajib yang tidak dikenali atau ambigu ditolak sebagai format yang tidak didukung; jangan menganggap setiap CSV BRI otomatis kompatibel.
+Materi publik BRI yang ditemukan menjelaskan bahwa merchant dapat mengunduh laporan transaksi dan settlement; salah satu RIPLAY umum menyebut format CSV atau PDF dan merangkum data seperti waktu, metode pembayaran, nominal, dan status. Materi tersebut tidak menyediakan contoh file CSV atau spesifikasi header lengkap yang dapat digunakan untuk memvalidasi alias parser. Panduan BRI juga membedakan alur laporan Transaksi dan Settlement. Karena itu, nama kolom pada contoh settlement/EDC atau nama laporan tidak boleh dipakai untuk menebak skema CSV transaksi QRIS.
 
-Baris yang dapat dinormalisasi harus memiliki referensi tidak kosong, nominal Rupiah positif, mata uang IDR, waktu transaksi valid, dan status provider yang dikenali. Status yang tidak dikenal dan transaksi reversal tidak dapat digunakan untuk rekonsiliasi. Status `FAILED` dapat dipertahankan sebagai data statement, tetapi tidak memenuhi syarat untuk mengonfirmasi penjualan. Hanya status `SUCCESS` yang dapat lolos validasi konfirmasi.
+Referensi resmi yang menjelaskan fitur laporan, bukan spesifikasi header CSV:
+- [RIPLAY umum BRImerchant](https://bri.co.id/documents/20123/0/RIPLAY%2BUMUM%2BBRIMERCHANT.pdf/76aba846-ef65-639b-72a7-b7c56c43f425?t=1762334949967).
+- [RIPLAY BRImerchant dengan langkah unduh laporan transaksi dan settlement](https://bri.co.id/documents/20123/0/RIPLAY_UMUM%2BBRIMERCHANT%2B%281%29.pdf/8048c277-eb20-4056-61d6-536c8c3161fb?t=1773031241905).
 
-Parser memisahkan baris valid, tidak valid, dan duplikat untuk ditinjau. Hash SHA-256 file digunakan untuk mendeteksi impor CSV yang sama pada provider yang sama. Referensi transaksi juga diperiksa dalam cakupan provider dan merchant.
+**Status klaim saat ini:** belum ada dasar untuk menyatakan parser kompatibel dengan ekspor `BRImerchant Transaction Report`, `BRImerchant Settlement Report`, atau semua variasi CSV BRI. Parser hanya mencocokkan header berdasarkan alias yang ada; header wajib yang tidak dikenali atau ambigu tetap ditolak. Jenis laporan dan format ekspor harus diidentifikasi dari file merchant aktual sebelum dukungan dinyatakan.
 
-Statement harus berisi **baris transaksi individual**. Total settlement, payout, ringkasan, atau baris non-transaksi bukan bukti transaksi QRIS individual dan tidak diterima sebagai entri rekonsiliasi.
+Sebelum kompatibilitas diklaim, validasi harus menggunakan salinan yang disamarkan dari ekspor merchant yang benar-benar diunduh untuk setiap jenis laporan yang hendak didukung. Pertahankan nama header, urutan kolom, delimiter, encoding/BOM, quoting, bentuk baris, serta pola tanggal, nominal, dan status; samarkan nilai sensitif secara konsisten. Catat jenis laporan dan pilihan ekspor yang menghasilkan file. Jangan menambahkan alias header baru hanya berdasarkan dugaan atau contoh buatan.
+
+### Perilaku parser yang sudah diuji secara sintetis
+
+Jika header yang dikonfigurasi cocok, parser:
+- mencocokkan nama header, bukan posisi kolom;
+- menolak header wajib yang tidak dikenal atau ambigu;
+- memproses CSV UTF-8, BOM, quoted field, escaped quote, dan record CRLF;
+- memvalidasi referensi, nominal Rupiah bulat positif, mata uang IDR, waktu, status, jenis baris, dan reversal;
+- memisahkan baris valid, tidak valid, dan duplikat untuk ditinjau;
+- menghitung hash SHA-256 tanpa menyimpan byte atau salinan file sumber.
+
+Perilaku tersebut adalah cakupan tes parser sintetis, bukan hasil validasi pada ekspor merchant BRI. Statement tetap harus berisi **baris transaksi individual**. Total settlement, payout, ringkasan, atau baris non-transaksi bukan bukti transaksi QRIS individual dan tidak diterima sebagai entri rekonsiliasi.
 
 ### Entri statement manual
 
