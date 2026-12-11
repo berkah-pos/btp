@@ -168,12 +168,12 @@ fun DashboardScreen(
                         ) {
                             SummaryCard(
                                 modifier = Modifier.weight(1f),
-                                label = "Total nilai transaksi hari ini (termasuk pajak)",
+                                label = "Total nilai transaksi terkonfirmasi hari ini (termasuk pajak)",
                                 value = Rupiah.from(summary!!.totalSalesTodayRupiah).formatIdr()
                             )
                             SummaryCard(
                                 modifier = Modifier.weight(1f),
-                                label = "Transaksi hari ini",
+                                label = "Transaksi terkonfirmasi hari ini",
                                 value = summary!!.transactionCountToday.toString()
                             )
                         }
@@ -192,6 +192,27 @@ fun DashboardScreen(
                                 value = summary!!.lowStockCount.toString()
                             )
                         }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SummaryCard(
+                                modifier = Modifier.weight(1f).testTag("dashboard.pending-qris-count"),
+                                label = "QRIS menunggu verifikasi",
+                                value = "${summary!!.pendingQrisTransactionCount} transaksi"
+                            )
+                            SummaryCard(
+                                modifier = Modifier.weight(1f).testTag("dashboard.pending-qris-total"),
+                                label = "Total tagihan QRIS menunggu verifikasi",
+                                value = Rupiah.from(summary!!.pendingQrisTotalRupiah).formatIdr()
+                            )
+                        }
+                        Text(
+                            text = "Mencakup seluruh transaksi QRIS yang masih pending, termasuk hari sebelumnya. Nilainya tidak termasuk penjualan atau laba sampai pembayaran dikonfirmasi.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("dashboard.pending-qris-note")
+                        )
                     }
                 }
             }
@@ -315,7 +336,7 @@ fun DashboardScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = Rupiah.from(transaction.totalRupiah).formatIdr(),
+                                        text = "Nilai tagihan: ${Rupiah.from(transaction.totalRupiah).formatIdr()}",
                                         style = MaterialTheme.typography.bodyMedium
                                     )
                                 }

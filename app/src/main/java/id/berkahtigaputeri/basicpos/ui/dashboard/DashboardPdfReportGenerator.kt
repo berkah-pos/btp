@@ -35,9 +35,14 @@ internal data class DashboardPdfReportData(
 )
 
 internal fun dashboardSummaryReportRows(summary: DashboardSummary): List<Pair<String, String>> = listOf(
-    "Total nilai transaksi hari ini (termasuk pajak)" to
+    "Total nilai transaksi terkonfirmasi hari ini (termasuk pajak)" to
         Rupiah.from(summary.totalSalesTodayRupiah).formatIdr(),
-    "Transaksi hari ini" to summary.transactionCountToday.toString(),
+    "Transaksi terkonfirmasi hari ini" to summary.transactionCountToday.toString(),
+    "QRIS menunggu verifikasi" to "${summary.pendingQrisTransactionCount} transaksi",
+    "Total tagihan QRIS menunggu verifikasi" to
+        Rupiah.from(summary.pendingQrisTotalRupiah).formatIdr(),
+    "Catatan pembayaran pending" to
+        "Mencakup seluruh transaksi QRIS yang masih pending, termasuk hari sebelumnya; tidak masuk omzet atau laba sampai pembayaran dikonfirmasi.",
     "Total produk" to summary.productCount.toString(),
     "Stok rendah" to summary.lowStockCount.toString(),
     "Ambang stok rendah" to "${summary.lowStockThreshold} unit"
@@ -51,7 +56,7 @@ internal fun dashboardPaymentStatusLabel(status: PaymentStatus): String = when (
 internal fun dashboardRecentTransactionReportRows(
     transaction: SaleSummary
 ): List<Pair<String, String>> = listOf(
-    "Total" to Rupiah.from(transaction.totalRupiah).formatIdr(),
+    "Nilai tagihan" to Rupiah.from(transaction.totalRupiah).formatIdr(),
     "Status pembayaran" to dashboardPaymentStatusLabel(transaction.paymentStatus)
 )
 

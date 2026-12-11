@@ -72,6 +72,63 @@ class SalesGrowthAggregationTest {
     }
 
     @Test
+    fun pendingQrisSummaryIncludesAllOutstandingQrisRegardlessOfCreationDate() = runBlocking {
+        val dao = database.posDao()
+        dao.insertTransaction(transaction("PAID-CASH", 1_100L, 10_000L, 0L, 0L, 10_000L))
+        dao.insertTransaction(
+            transaction("PAID-QRIS", 1_150L, 5_000L, 0L, 0L, 5_000L)
+                .copy(paymentMethod = "QRIS_STATIC")
+        )
+        dao.insertTransaction(
+            transaction("PENDING-QRIS-OLD", 900L, 9_000L, 0L, 0L, 9_000L)
+                .copy(paymentMethod = "QRIS_STATIC", paymentStatus = "PENDING_VERIFICATION", paidRupiah = 0L)
+        )
+        dao.insertTransaction(
+            transaction("PENDING-QRIS-1", 1_250L, 20_000L, 0L, 0L, 20_000L)
+                .copy(paymentMethod = "QRIS_STATIC", paymentStatus = "PENDING_VERIFICATION", paidRupiah = 0L)
+        )
+        dao.insertTransaction(
+            transaction("PENDING-QRIS-2", 1_500L, 7_000L, 0L, 0L, 7_000L)
+                .copy(paymentMethod = "QRIS_STATIC", paymentStatus = "PENDING_VERIFICATION", paidRupiah = 0L)
+        )
+
+        val pending = dao.observePendingQrisSummary().first()
+        assertEquals(3L, pending.transactionCount)
+        assertEquals(36_000L, pending.totalRupiah)
+
+        // Pending amounts from every date stay outside paid revenue and transaction counts.
+        assertEquals(15_000L, dao.observeSalesBetween(1_000L, 2_000L).first())
+        assertEquals(2L, dao.observeTransactionCountBetween(1_000L, 2_000L).first())
+    }
+
+    @Test
+    fun dashboardSummarySeparatesPendingQrisFromConfirmedSales() = runBlocking {
+        val now = System.currentTimeMillis()
+        val dao = database.posDao()
+        dao.insertTransaction(transaction("PAID-CASH-TODAY", now, 10_000L, 0L, 0L, 10_000L))
+        dao.insertTransaction(
+            transaction("PENDING-QRIS-TODAY", now + 1L, 20_000L, 0L, 0L, 20_000L)
+                .copy(
+                    paymentMethod = "QRIS_STATIC",
+                    paymentStatus = "PENDING_VERIFICATION",
+                    paidRupiah = 0L
+                )
+        )
+
+        val repository = PosRepositoryImpl(
+            database = database,
+            nowProvider = { now },
+            timeZoneProvider = { TimeZone.getDefault() }
+        )
+        val summary = repository.observeDashboardSummary().first()
+
+        assertEquals(10_000L, summary.totalSalesTodayRupiah)
+        assertEquals(1L, summary.transactionCountToday)
+        assertEquals(1L, summary.pendingQrisTransactionCount)
+        assertEquals(20_000L, summary.pendingQrisTotalRupiah)
+    }
+
+    @Test
     fun observableSalesGrowthAggregationUpdatesAfterNewTransaction() = runBlocking {
         val dao = database.posDao()
         val emissions = Channel<List<DailySalesGrowthProjection>>(Channel.UNLIMITED)
