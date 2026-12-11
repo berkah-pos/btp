@@ -33,7 +33,8 @@ class DashboardPdfReportSharerTest {
             assertNotNull(uri)
             assertEquals("content", uri?.scheme)
             assertEquals("${context.packageName}.fileprovider", uri?.authority)
-            assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+            assertTrue((intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
+            assertTrue((intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == 0)
             assertEquals(uri, intent.clipData?.getItemAt(0)?.uri)
         } finally {
             reportFile.delete()
