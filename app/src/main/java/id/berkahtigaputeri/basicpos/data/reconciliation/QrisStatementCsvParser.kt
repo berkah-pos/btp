@@ -565,7 +565,7 @@ class QrisStatementCsvParser(
         if (missing.isNotEmpty()) {
             return ColumnResolution(
                 indices = emptyMap(),
-                error = "Unsupported ${adapter.providerName} CSV format. Missing recognized columns: ${missing.joinToString()}."
+                error = "Unsupported provider CSV format. Missing recognized columns: ${missing.joinToString()}."
             )
         }
         return ColumnResolution(resolved)

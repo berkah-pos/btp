@@ -90,7 +90,7 @@ fun QrisReconciliationScreen(
     var fileError by remember { mutableStateOf<String?>(null) }
     var showConfirmationDialog by remember { mutableStateOf(false) }
 
-    var provider by remember { mutableStateOf("BRI") }
+    var provider by remember { mutableStateOf("") }
     var transactionReference by remember { mutableStateOf("") }
     var retrievalReference by remember { mutableStateOf("") }
     var merchantId by remember { mutableStateOf("") }
@@ -234,7 +234,7 @@ fun QrisReconciliationScreen(
             item {
                 SectionTitle(
                     title = "Import laporan QRIS",
-                    description = "Pilih file CSV BRI Merchant. File dibaca dan diproses di perangkat."
+                    description = "Pilih file laporan CSV QRIS dengan format yang didukung. File dibaca dan diproses di perangkat."
                 )
                 OutlinedButton(
                     onClick = { filePicker.launch(qrisCsvMimeTypes) },
@@ -255,7 +255,7 @@ fun QrisReconciliationScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text("Tinjau hasil impor sebelum disimpan", style = MaterialTheme.typography.titleSmall)
-                            Text("Provider: ${pendingImport.batch.provider}")
+                            Text("Jenis data: Laporan QRIS")
                             Text("File: ${pendingImport.batch.fileName.orEmpty()}")
                             Text("Baris valid: ${pendingImport.validEntries.size}")
                             Text("Baris tidak valid: ${pendingImport.invalidEntries.size}")
@@ -324,7 +324,7 @@ fun QrisReconciliationScreen(
                     onValueChange = { provider = it.take(100) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("Provider") }
+                    label = { Text("Nama penyedia QRIS") }
                 )
                 OutlinedTextField(
                     value = transactionReference,
@@ -412,7 +412,7 @@ fun QrisReconciliationScreen(
                         val parsedDate = parseQrisDateTime(transactionDateText)
                         manualValidationError = when {
                             normalizedProvider.isEmpty() ->
-                                "Provider wajib diisi."
+                                "Nama penyedia QRIS wajib diisi."
                             normalizedReference.isEmpty() ->
                                 "Referensi transaksi atau RRN wajib diisi."
                             parsedAmount == null || parsedAmount <= 0L ->
@@ -472,7 +472,7 @@ fun QrisReconciliationScreen(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(batch.provider, style = MaterialTheme.typography.titleSmall)
+                            Text("Laporan QRIS", style = MaterialTheme.typography.titleSmall)
                             Text("Sumber: ${batch.sourceType.name}")
                             Text("File: ${batch.fileName ?: "Catatan manual"}")
                             Text("Diimpor: ${formatQrisDate(batch.importedAtEpochMillis)}")
@@ -514,7 +514,7 @@ fun QrisReconciliationScreen(
                         description = "Pencarian memakai referensi persis, atau nominal dan rentang waktu sebagai saran."
                     )
                     Text(
-                        "Terpilih: ${selectedEntry.provider} • ${selectedEntry.providerTransactionReference}",
+                        "Referensi terpilih: ${selectedEntry.providerTransactionReference}",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     OutlinedTextField(
@@ -737,7 +737,7 @@ private fun StatementEntryCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(entry.provider, style = MaterialTheme.typography.titleSmall)
+            Text("Entri QRIS", style = MaterialTheme.typography.titleSmall)
             Text("Referensi: ${entry.providerTransactionReference}")
             entry.rrn?.let { Text("RRN: $it") }
             entry.merchantId?.let { Text("Merchant ID: $it") }

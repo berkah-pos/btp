@@ -128,7 +128,7 @@ class QrisStatementCsvParserTest {
         val unsupported = result as QrisStatementCsvParseResult.UnsupportedFormat
 
         assertEquals(listOf("Column A", "Column B", "Column C", "Column D", "Column E"), unsupported.detectedHeaders)
-        assertTrue(unsupported.reason.contains("Unsupported BRI CSV format"))
+        assertTrue(unsupported.reason.contains("Unsupported provider CSV format"))
         assertTrue(unsupported.reason.contains("TRANSACTION_REFERENCE"))
         assertEquals(64, unsupported.contentHash.length)
     }

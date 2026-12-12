@@ -64,7 +64,7 @@ Room schema versi 7 menggunakan migrasi `MIGRATION_6_7`. Migrasi menambahkan kol
 
 ### Parser dan batas adapter provider
 
-`QrisStatementCsvParser` adalah parser Kotlin untuk byte CSV yang diberikan oleh pemanggil; pemilihan dan pembacaan dokumen berada di lapisan pemanggil, bukan parser. `QrisStatementCsvProviderAdapter` memisahkan tokenisasi CSV dari alias header dan normalisasi nilai provider. Adapter yang tersedia pada implementasi ini adalah `BriQrisStatementAdapter`, dengan tabel alias header BRI yang eksplisit. Pencocokan kolom berdasarkan nama header, bukan posisi; header yang tidak dikenal atau ambigu menghasilkan hasil format tidak didukung. Parser menghitung SHA-256 byte sumber untuk deduplikasi, memproses isi di memori, dan tidak menyimpan byte/file CSV asli. Status yang tidak dikenali dinormalisasi menjadi `UNKNOWN`, bukan dianggap berhasil.
+`QrisStatementCsvParser` adalah parser Kotlin untuk byte CSV yang diberikan oleh pemanggil; pemilihan dan pembacaan dokumen berada di lapisan pemanggil, bukan parser. `QrisStatementCsvProviderAdapter` memisahkan tokenisasi CSV dari alias header dan normalisasi nilai provider. Implementasi saat ini menyertakan satu adapter format penyedia dengan daftar alias header tertentu; adapter ini tidak berarti seluruh format CSV penyedia QRIS didukung. Pencocokan kolom berdasarkan nama header, bukan posisi; header yang tidak dikenal atau ambigu menghasilkan hasil format tidak didukung. Parser menghitung SHA-256 byte sumber untuk deduplikasi, memproses isi di memori, dan tidak menyimpan byte/file CSV asli. Status yang tidak dikenali dinormalisasi menjadi `UNKNOWN`, bukan dianggap berhasil.
 
 ### Aturan domain, repository, dan transaksi
 
