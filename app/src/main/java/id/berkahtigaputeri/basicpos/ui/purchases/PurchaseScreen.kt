@@ -1,5 +1,7 @@
 package id.berkahtigaputeri.basicpos.ui.purchases
 
+import androidx.compose.foundation.layout.WindowInsets
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,6 +79,7 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { BerkahPosTopAppBar(pageTitle = "Pembelian & persediaan") }
     ) { innerPadding ->
         LazyColumn(
