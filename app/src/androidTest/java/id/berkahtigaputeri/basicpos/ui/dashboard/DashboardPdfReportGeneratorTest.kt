@@ -2,8 +2,6 @@ package id.berkahtigaputeri.basicpos.ui.dashboard
 
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
-import android.os.Build
-import androidx.annotation.RequiresApi
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.domain.model.DashboardSummary
@@ -14,9 +12,9 @@ import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import androidx.test.filters.SdkSuppress
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.Assume.assumeTrue
 import org.junit.runner.RunWith
 import java.io.File
 
@@ -151,9 +149,8 @@ class DashboardPdfReportGeneratorTest {
     }
 
     @Test
-    @RequiresApi(35)
+    @SdkSuppress(minSdkVersion = 35)
     fun generatedPdfTextContainsPendingRowsExplanationAndEveryRecentPaymentStatus() {
-        assumeTrue("PdfRenderer text extraction requires API 35 or newer.", Build.VERSION.SDK_INT >= 35)
 
         val paid = transaction(
             id = 11L,
@@ -183,7 +180,7 @@ class DashboardPdfReportGeneratorTest {
 
         assertTrue(text.contains("TRX-PDF-PAID"))
         assertTrue(text.contains("TRX-PDF-PENDING"))
-        assertTrue(text.contains("QRIS menunggu verifikasi: 1 transaksi"))
+        assertTrue("PDF text extraction: [$text]", text.contains("QRIS menunggu verifikasi: 1 transaksi"))
         assertTrue(text.contains("Total tagihan QRIS menunggu verifikasi: Rp 14.000"))
         assertTrue(text.contains("tidak masuk omzet atau laba sampai pembayaran dikonfirmasi"))
         assertTrue(text.contains("Status pembayaran: Lunas"))
@@ -193,9 +190,8 @@ class DashboardPdfReportGeneratorTest {
     }
 
     @Test
-    @RequiresApi(35)
+    @SdkSuppress(minSdkVersion = 35)
     fun generatedPdfTextPreservesEmptyOnlyPendingAndOnlyPaidStates() {
-        assumeTrue("PdfRenderer text extraction requires API 35 or newer.", Build.VERSION.SDK_INT >= 35)
 
         val emptySummary = DashboardSummary(
             totalSalesTodayRupiah = 0L,
@@ -209,7 +205,7 @@ class DashboardPdfReportGeneratorTest {
             pendingQrisTotalRupiah = 0L
         )
         val emptyText = generatedPdfText(emptySummary)
-        assertTrue(emptyText.contains("QRIS menunggu verifikasi: 0 transaksi"))
+        assertTrue("PDF text extraction: [$emptyText]", emptyText.contains("QRIS menunggu verifikasi: 0 transaksi"))
         assertTrue(emptyText.contains("Total tagihan QRIS menunggu verifikasi: Rp 0"))
         assertTrue(emptyText.contains("Belum ada transaksi tersimpan"))
 
@@ -296,7 +292,7 @@ class DashboardPdfReportGeneratorTest {
         paymentStatus = status
     )
 
-    @RequiresApi(35)
+    @androidx.annotation.RequiresApi(35)
     private fun generatedPdfText(summary: DashboardSummary): String {
         val generatedAt = 1_800_000_000_000L
         val file = DashboardPdfReportGenerator(context).generate(
