@@ -4,11 +4,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
@@ -88,15 +91,20 @@ class SettingsBackupDisclosureTest {
             .performScrollToNode(hasTestTag("settings.privacy.open"))
         composeRule.onNodeWithTag("settings.privacy.open").performClick()
 
-        composeRule.onNodeWithTag("settings.privacy.content").assertIsDisplayed()
+        val privacyContent = composeRule.onNodeWithTag("settings.privacy.content")
+        privacyContent.assertIsDisplayed()
+        privacyContent.performScrollToNode(
+            hasText("File backup JSON tidak memiliki perlindungan enkripsi dari aplikasi")
+        )
         composeRule.onNodeWithText(
             "File backup JSON tidak memiliki perlindungan enkripsi dari aplikasi",
             substring = true
-        ).assertExists()
+        ).assertIsDisplayed()
+        privacyContent.performScrollToNode(hasText("Aplikasi tidak menyediakan pemulihan kata sandi."))
         composeRule.onNodeWithText(
             "Aplikasi tidak menyediakan pemulihan kata sandi.",
             substring = true
-        ).assertExists()
+        ).assertIsDisplayed()
         composeRule.onNodeWithText("Tutup").performClick()
     }
 }
