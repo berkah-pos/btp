@@ -260,7 +260,7 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx "berkah-pos-android-10"
 
           AVD_DETAILS="$(avdmanager list avd)"
-          AVD_PATH="$(printf '%s\\n' "$AVD_DETAILS" | awk '
+          AVD_PATH="$(printf '%s\n' "$AVD_DETAILS" | awk '
             /^    Name: berkah-pos-android-10$/ { target=1; next }
             target && /^    Path: / {
               sub(/^    Path: /, "")
@@ -269,7 +269,7 @@ jobs:
             }
           ')"
           test -n "$AVD_PATH" || {
-            printf '%s\\n' "$AVD_DETAILS"
+            printf '%s\n' "$AVD_DETAILS"
             echo "::error::Could not resolve the actual path of the created Android 10 AVD."
             exit 1
           }
@@ -290,8 +290,8 @@ jobs:
             exit 1
           }
 
-          printf 'Resolved AVD path: %s\\n' "$AVD_PATH"
-          printf 'Validated AVD config: %s\\n' "$AVD_CONFIG"
+          printf 'Resolved AVD path: %s\n' "$AVD_PATH"
+          printf 'Validated AVD config: %s\n' "$AVD_CONFIG"
 
       - name: Boot Android 10 emulator
         timeout-minutes: 15
