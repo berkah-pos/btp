@@ -186,7 +186,7 @@ class CashierViewModel(
             paymentStatus == PaymentStatus.PAID &&
             !paymentConfirmedByCashier
         ) {
-            mutableMessage.value = "Konfirmasi pembayaran QRIS setelah memeriksa dana pada kanal merchant BRI."
+            mutableMessage.value = "Konfirmasi pembayaran QRIS setelah memeriksa dana pada kanal resmi merchant melalui penyedia QRIS."
             return
         }
         if (

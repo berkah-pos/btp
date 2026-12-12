@@ -109,7 +109,7 @@ class UserPreferencesRepository(
         if (enabled) {
             val current = staticQrisConfiguration.first()
             require(current.isConfigured) {
-                "Unggah QRIS Statis resmi BRI dan isi nama merchant sebelum mengaktifkannya."
+                "Unggah QRIS Statis resmi yang digunakan usaha ini dan isi nama merchant sebelum mengaktifkannya."
             }
         }
         settingsDataStore.edit { preferences ->

@@ -15,7 +15,7 @@ This decision is approved as the governing QRIS architecture direction for BERKA
 
 ## 2. Approved V1 method
 
-1. **One provider-neutral payment method:** retain `QRIS_STATIC` as the QRIS payment method in the POS domain. Do not create separate payment methods for BRI, BCA, BNI, Mandiri, OCBC, or other QRIS providers merely because the merchant changes providers.
+1. **One provider-neutral payment method:** retain `QRIS_STATIC` as the QRIS payment method in the POS domain. Do not create separate payment methods for individual banks or QRIS providers merely because the merchant changes providers.
 2. **Merchant's existing QRIS:** V1 may use the simplest valid QRIS merchant code already available to the shop, provided the merchant is authorized to use that QRIS for business acceptance under the provider's applicable terms.
 3. **Customer payment:** the customer scans the shop's QRIS using a QRIS-capable payment application and completes payment.
 4. **Pending-first when the POS has no verified payment result:** BERKAH POS records the sale as `PENDING_VERIFICATION` when payment has not yet been verified from the merchant side. Displaying a QR code, a customer assertion, or a customer screenshot does not itself prove successful receipt.
@@ -28,7 +28,7 @@ This decision is approved as the governing QRIS architecture direction for BERKA
 
 The following are **not prerequisites** for the initial QRIS release:
 
-- BRI-specific CSV, XLS, or XLSX report samples;
+- provider-specific CSV, XLS, or XLSX report samples;
 - CSV/XLSX import or automated statement parsing;
 - a bank API, PJP API, payment-gateway SDK, or gateway integration;
 - a bank-specific adapter or bank-specific POS payment method;
@@ -37,21 +37,21 @@ The following are **not prerequisites** for the initial QRIS release:
 - backend services, user accounts, cloud synchronization, or Internet access added solely for QRIS verification;
 - reverse QR scanning of the customer's phone as a mandatory checkout path.
 
-These capabilities may be evaluated separately in a later release only when there is a concrete need and reliable provider evidence. They must not be added merely to make V1 appear more sophisticated.
+These capabilities are outside the approved V1 scope and are not part of the current QRIS workflow. They must not be assumed to exist or added without a separate, explicit Product Owner decision.
 
 ## 4. Provider independence and minimum validity boundary
 
 Provider independence means the POS business logic does not depend on one named bank. It does **not** mean that any arbitrary personal transfer QR or unverified QR image can be treated as a valid merchant QRIS. The code used for business acceptance must be a valid QRIS merchant code that the shop is permitted to use. Provider-specific terms, merchant eligibility, settlement, and applicable MDR remain matters between the merchant and its payment provider.
 
-## 5. Future import capability
+## 5. Statement handling in the current implementation
 
-Statement import is optional and outside the V1 prerequisite set. It may be added later for operational convenience or higher transaction volumes. Any provider adapter must be based on an authentic sample/export format from that provider and tested against it. Column names, transaction-reference fields, status values, date formats, and amount formats must never be invented. Lack of a sample blocks only that provider-specific adapter; it does not block the provider-neutral manual V1 workflow.
+The current QRIS reconciliation workflow uses manual statement entry only. File-based statement import and automated statement parsing are not included. A cashier records a transaction only after checking it against the merchant's actual statement or official merchant channel and explicitly attests to that check. Any future proposal to add file import is a separate product decision and requires explicit Product Owner approval before implementation.
 
 ## 6. Constraints on implementation
 
 Implementation must preserve the existing BERKAH POS offline-first architecture and existing cash-payment behavior. It must not widen the scope into a banking platform, payment gateway, merchant-management system, remote POS database, or new authority model. Do not weaken existing transaction atomicity, stock handling, audit history, or payment-state rules to simplify QRIS.
 
-Do not introduce new external integrations, permissions, backend dependencies, or bank-specific behavior without a separate, explicit approval. Do not alter a merchant's bank account, QRIS registration, settlement configuration, or provider account under this authorization.
+Do not introduce new external integrations, permissions, backend dependencies, or provider-specific behavior without a separate, explicit approval. Do not alter a merchant's bank account, QRIS registration, settlement configuration, or provider account under this authorization.
 
 ## 7. Authorization boundary and permanence
 
@@ -63,7 +63,7 @@ For durable project-level permanence on the default branch, this ADR must be rev
 
 ## 8. Change control
 
-No future prompt, implementation, or reviewer may silently reverse this decision by making BRI, another individual bank, CSV/XLSX import, a gateway, or an API mandatory for V1. Any change to this principle requires an explicit, documented Product Owner decision that supersedes ADR-QRIS-001.
+No future prompt, implementation, or reviewer may silently reverse this decision by making any named bank or payment provider, CSV/XLSX import, a gateway, or an API mandatory for V1. Any change to this principle requires an explicit, documented Product Owner decision that supersedes ADR-QRIS-001.
 
 ---
 

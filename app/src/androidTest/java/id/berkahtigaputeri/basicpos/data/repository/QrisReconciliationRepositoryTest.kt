@@ -10,12 +10,11 @@ import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
 import id.berkahtigaputeri.basicpos.domain.model.PaymentStatus
 import id.berkahtigaputeri.basicpos.domain.model.Product
 import id.berkahtigaputeri.basicpos.domain.model.QrisMerchantInformation
+import id.berkahtigaputeri.basicpos.domain.model.QrisManualStatementEntryRequest
+import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransaction
+import id.berkahtigaputeri.basicpos.domain.model.QrisVerificationMethods
 import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransactionStatus
 import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationViolation
-import id.berkahtigaputeri.basicpos.domain.model.QrisStatementBatch
-import id.berkahtigaputeri.basicpos.domain.model.QrisStatementEntry
-import id.berkahtigaputeri.basicpos.domain.model.QrisStatementImportResult
-import id.berkahtigaputeri.basicpos.domain.model.QrisStatementSourceType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -48,87 +47,30 @@ class QrisReconciliationRepositoryTest {
     }
 
     @Test
-    fun importsBatchAndValidEntriesAndObservesThemAsUnmatched() = runBlocking {
-        val imported = importEntry(
-            reference = "BRI-IMPORT-001",
-            amountRupiah = 12_500L,
-            merchantId = "MID-IMPORT",
-            hashChar = 'a'
-        )
-
-        assertTrue(imported.batch.id > 0L)
-        assertEquals("BRI", imported.batch.provider)
-        assertEquals(QrisStatementSourceType.CSV, imported.batch.sourceType)
-        assertEquals(1, imported.batch.totalEntries)
-        assertEquals(1, imported.batch.validEntries)
-        assertEquals(0, imported.batch.invalidEntries)
-        assertEquals(1, imported.validEntries.size)
-        assertEquals(imported.batch.id, imported.validEntries.single().batchId)
-        assertEquals("BRI-IMPORT-001", imported.validEntries.single().providerTransactionReference)
-
-        val batches = repository.observeQrisStatementBatches().first()
-        assertEquals(1, batches.size)
-        assertEquals(imported.batch.id, batches.single().id)
-
-        val unmatched = repository.observeUnmatchedQrisStatementEntries().first()
-        assertEquals(1, unmatched.size)
-        assertEquals(imported.validEntries.single().id, unmatched.single().id)
-        assertEquals("BRI-IMPORT-001", unmatched.single().providerTransactionReference)
-    }
-
-    @Test
-    fun duplicateContentHashIsRejectedForTheSameProvider() = runBlocking {
-        val first = importEntry(
-            reference = "BRI-HASH-FIRST",
-            amountRupiah = 10_000L,
-            hashChar = 'b'
-        )
-        val duplicate = repository.importQrisStatementBatch(
-            importRequest(
-                reference = "BRI-HASH-SECOND",
-                amountRupiah = 20_000L,
-                hashChar = 'b'
-            )
-        )
-
-        assertEquals(1, first.validEntries.size)
-        assertTrue(duplicate.validEntries.isEmpty())
-        assertEquals(1, duplicate.duplicateEntries.size)
-        assertTrue(duplicate.duplicateEntries.single().reason.contains("already been imported"))
-        assertEquals(1, repository.observeQrisStatementBatches().first().size)
-        assertEquals(1, repository.observeUnmatchedQrisStatementEntries().first().size)
-    }
-
-    @Test
     fun duplicateProviderReferenceIsRejectedWithinProviderAndMerchantScope() = runBlocking {
-        val first = importEntry(
-            reference = "BRI-SCOPED-REF",
+        val first = manualEntry(
+            reference = "PROVIDER-SCOPED-REF",
             amountRupiah = 10_000L,
-            merchantId = "MID-A",
-            hashChar = 'c'
+            merchantId = "MID-A"
         )
-        val duplicate = repository.importQrisStatementBatch(
-            importRequest(
-                reference = "BRI-SCOPED-REF",
+        val duplicate = runCatching {
+            manualEntry(
+                reference = "PROVIDER-SCOPED-REF",
                 amountRupiah = 10_000L,
-                merchantId = "MID-A",
-                hashChar = 'd'
+                merchantId = "MID-A"
             )
-        )
-        val otherMerchant = repository.importQrisStatementBatch(
-            importRequest(
-                reference = "BRI-SCOPED-REF",
-                amountRupiah = 10_000L,
-                merchantId = "MID-B",
-                hashChar = 'e'
-            )
+        }
+        val otherMerchant = manualEntry(
+            reference = "PROVIDER-SCOPED-REF",
+            amountRupiah = 10_000L,
+            merchantId = "MID-B"
         )
 
-        assertEquals(1, first.validEntries.size)
-        assertTrue(duplicate.validEntries.isEmpty())
-        assertEquals(1, duplicate.duplicateEntries.size)
-        assertEquals(1, otherMerchant.validEntries.size)
-        assertEquals("MID-B", otherMerchant.validEntries.single().merchantId)
+        assertTrue(duplicate.isFailure)
+        assertEquals("MID-A", first.merchantId)
+        assertEquals("MID-B", otherMerchant.merchantId)
+        assertEquals(2, repository.observeQrisStatementBatches().first().size)
+        assertEquals(2, repository.observeUnmatchedQrisStatementEntries().first().size)
     }
 
     @Test
@@ -145,12 +87,11 @@ class QrisReconciliationRepositoryTest {
     @Test
     fun amountAndDateCandidateLookupIsOnlyAManualSuggestion() = runBlocking {
         val sale = createPendingSale("CANDIDATE-SUGGESTION", 18_000L)
-        val entry = importEntry(
-            reference = "BRI-SUGGESTION-REF",
+        val entry = manualEntry(
+            reference = "PROVIDER-SUGGESTION-REF",
             amountRupiah = sale.sale.totalRupiah,
             transactionAtEpochMillis = sale.sale.createdAtEpochMillis,
-            hashChar = 'f'
-        ).validEntries.single()
+        )
 
         val candidates = repository.findQrisMatchingCandidates(
             statementEntryId = entry.id,
@@ -177,14 +118,13 @@ class QrisReconciliationRepositoryTest {
         val sale = createPendingSale(
             sku = "CANDIDATE-EXACT",
             priceRupiah = 22_000L,
-            paymentReference = "BRI-EXACT-REF"
+            paymentReference = "PROVIDER-EXACT-REF"
         )
-        val entry = importEntry(
-            reference = "BRI-EXACT-REF",
+        val entry = manualEntry(
+            reference = "PROVIDER-EXACT-REF",
             amountRupiah = sale.sale.totalRupiah,
             transactionAtEpochMillis = sale.sale.createdAtEpochMillis,
-            hashChar = 'a'
-        ).validEntries.single()
+        )
 
         val candidates = repository.findQrisMatchingCandidates(
             statementEntryId = entry.id,
@@ -209,13 +149,12 @@ class QrisReconciliationRepositoryTest {
     fun successfulReconciliationPaysOnlySelectedSaleAndPersistsReferenceTimestampAndHistory() = runBlocking {
         val selectedSale = createPendingSale("SELECTED-SALE", 25_000L)
         val otherSale = createPendingSale("OTHER-SALE", 17_000L)
-        val entry = importEntry(
-            reference = "BRI-CONFIRMED-25000",
+        val entry = manualEntry(
+            reference = "PROVIDER-CONFIRMED-25000",
             amountRupiah = selectedSale.sale.totalRupiah,
             merchantId = "MID-SELECTED",
             transactionAtEpochMillis = selectedSale.sale.createdAtEpochMillis,
-            hashChar = 'b'
-        ).validEntries.single()
+        )
         val reconciledAt = 1_800_000_000_123L
 
         val result = confirm(
@@ -234,7 +173,7 @@ class QrisReconciliationRepositoryTest {
         assertEquals("QRIS_STATIC", selectedStored?.paymentMethod)
         assertEquals(selectedStored?.totalRupiah, selectedStored?.paidRupiah)
         assertEquals(0L, selectedStored?.changeRupiah)
-        assertEquals("BRI-CONFIRMED-25000", selectedStored?.paymentReference)
+        assertEquals("PROVIDER-CONFIRMED-25000", selectedStored?.paymentReference)
         assertEquals(reconciledAt, selectedStored?.paymentConfirmedAtEpochMillis)
 
         val otherStored = database.posDao().getTransactionById(otherSale.sale.id)
@@ -248,7 +187,7 @@ class QrisReconciliationRepositoryTest {
         assertEquals(result.reconciliationId, history.single().id)
         assertEquals(selectedSale.sale.id, history.single().posTransactionId)
         assertEquals(entry.id, history.single().statementEntryId)
-        assertEquals("CSV_STATEMENT_REVIEW", history.single().verificationMethod)
+        assertEquals(QrisVerificationMethods.MANUAL_STATEMENT_ENTRY, history.single().verificationMethod)
         assertEquals(reconciledAt, history.single().reconciledAtEpochMillis)
 
         val pendingIds = repository.observePendingQrisTransactions().first().map { it.id }
@@ -260,12 +199,11 @@ class QrisReconciliationRepositoryTest {
     fun reusingStatementEntryOrPosSaleIsRejectedWithoutDuplicateHistory() = runBlocking {
         val firstSale = createPendingSale("REUSE-FIRST", 30_000L)
         val secondSale = createPendingSale("REUSE-SECOND", 31_000L)
-        val firstEntry = importEntry(
-            reference = "BRI-REUSE-ENTRY",
+        val firstEntry = manualEntry(
+            reference = "PROVIDER-REUSE-ENTRY",
             amountRupiah = firstSale.sale.totalRupiah,
             transactionAtEpochMillis = firstSale.sale.createdAtEpochMillis,
-            hashChar = 'c'
-        ).validEntries.single()
+        )
         val firstResult = confirm(firstSale.sale.id, firstEntry.id)
         assertTrue(firstResult.message, firstResult.success)
 
@@ -273,12 +211,11 @@ class QrisReconciliationRepositoryTest {
         assertFalse(reusedEntryResult.success)
         assertTrue(reusedEntryResult.message.contains("already been reconciled"))
 
-        val secondEntry = importEntry(
-            reference = "BRI-REUSE-SALE",
+        val secondEntry = manualEntry(
+            reference = "PROVIDER-REUSE-SALE",
             amountRupiah = firstSale.sale.totalRupiah,
             transactionAtEpochMillis = firstSale.sale.createdAtEpochMillis,
-            hashChar = 'd'
-        ).validEntries.single()
+        )
         val reusedSaleResult = confirm(firstSale.sale.id, secondEntry.id)
         assertFalse(reusedSaleResult.success)
         assertTrue(reusedSaleResult.message.contains("already been reconciled"))
@@ -294,12 +231,11 @@ class QrisReconciliationRepositoryTest {
     @Test
     fun wrongStatementAmountIsRejectedAndSaleRemainsPending() = runBlocking {
         val sale = createPendingSale("WRONG-AMOUNT", 40_000L)
-        val entry = importEntry(
-            reference = "BRI-WRONG-AMOUNT",
+        val entry = manualEntry(
+            reference = "PROVIDER-WRONG-AMOUNT",
             amountRupiah = 39_999L,
             transactionAtEpochMillis = sale.sale.createdAtEpochMillis,
-            hashChar = 'e'
-        ).validEntries.single()
+        )
 
         val result = confirm(sale.sale.id, entry.id)
 
@@ -313,28 +249,23 @@ class QrisReconciliationRepositoryTest {
     }
 
     @Test
-    fun failedReversedAndUnknownProviderStatusesAreRejected() = runBlocking {
+    fun manualEntryRejectsFailedReversedAndUnknownProviderStatuses() = runBlocking {
         val statuses = listOf(
             QrisProviderTransactionStatus.FAILED,
             QrisProviderTransactionStatus.REVERSED,
             QrisProviderTransactionStatus.UNKNOWN
         )
-        statuses.forEachIndexed { index, status ->
+        statuses.forEach { status ->
             val sale = createPendingSale("STATUS-${status.name}", 45_000L)
-            val entry = importEntry(
-                reference = "BRI-STATUS-${status.name}",
-                amountRupiah = sale.sale.totalRupiah,
-                transactionAtEpochMillis = sale.sale.createdAtEpochMillis,
-                status = status,
-                hashChar = ('f'.code - index).toChar()
-            ).validEntries.single()
-
-            val result = confirm(sale.sale.id, entry.id)
-            assertFalse("Unexpected acceptance for $status.", result.success)
-            assertTrue(
-                "Missing unsuccessful-status violation for $status: ${result.violations}",
-                QrisReconciliationViolation.PROVIDER_TRANSACTION_NOT_SUCCESSFUL in result.violations
-            )
+            val result = runCatching {
+                manualEntry(
+                    reference = "PROVIDER-STATUS-${status.name}",
+                    amountRupiah = sale.sale.totalRupiah,
+                    transactionAtEpochMillis = sale.sale.createdAtEpochMillis,
+                    status = status
+                )
+            }
+            assertTrue("Unexpected manual entry acceptance for $status.", result.isFailure)
             assertEquals(
                 "PENDING_VERIFICATION",
                 database.posDao().getTransactionById(sale.sale.id)?.paymentStatus
@@ -344,23 +275,18 @@ class QrisReconciliationRepositoryTest {
     }
 
     @Test
-    fun unsupportedCurrencyIsRejected() = runBlocking {
+    fun manualEntryRejectsUnsupportedCurrency() = runBlocking {
         val sale = createPendingSale("UNSUPPORTED-CURRENCY", 50_000L)
-        val entry = importEntry(
-            reference = "BRI-UNSUPPORTED-CURRENCY",
-            amountRupiah = sale.sale.totalRupiah,
-            currency = "USD",
-            transactionAtEpochMillis = sale.sale.createdAtEpochMillis,
-            hashChar = 'a'
-        ).validEntries.single()
+        val result = runCatching {
+            manualEntry(
+                reference = "PROVIDER-UNSUPPORTED-CURRENCY",
+                amountRupiah = sale.sale.totalRupiah,
+                currency = "USD",
+                transactionAtEpochMillis = sale.sale.createdAtEpochMillis
+            )
+        }
 
-        val result = confirm(sale.sale.id, entry.id)
-
-        assertFalse(result.success)
-        assertTrue(
-            result.violations.toString(),
-            QrisReconciliationViolation.UNSUPPORTED_CURRENCY in result.violations
-        )
+        assertTrue(result.isFailure)
         assertEquals(
             "PENDING_VERIFICATION",
             database.posDao().getTransactionById(sale.sale.id)?.paymentStatus
@@ -370,13 +296,12 @@ class QrisReconciliationRepositoryTest {
     @Test
     fun merchantMismatchIsRejected() = runBlocking {
         val sale = createPendingSale("MERCHANT-MISMATCH", 55_000L)
-        val entry = importEntry(
-            reference = "BRI-MERCHANT-MISMATCH",
+        val entry = manualEntry(
+            reference = "PROVIDER-MERCHANT-MISMATCH",
             amountRupiah = sale.sale.totalRupiah,
             merchantId = "MID-STATEMENT",
             transactionAtEpochMillis = sale.sale.createdAtEpochMillis,
-            hashChar = 'b'
-        ).validEntries.single()
+        )
 
         val result = confirm(
             saleId = sale.sale.id,
@@ -399,12 +324,11 @@ class QrisReconciliationRepositoryTest {
     @Test
     fun internalPaymentUpdateFailureRollsBackReconciliationRecordAndSaleUpdate() = runBlocking {
         val sale = createPendingSale("ROLLBACK-RECONCILIATION", 60_000L)
-        val entry = importEntry(
-            reference = "BRI-ROLLBACK-REF",
+        val entry = manualEntry(
+            reference = "PROVIDER-ROLLBACK-REF",
             amountRupiah = sale.sale.totalRupiah,
             transactionAtEpochMillis = sale.sale.createdAtEpochMillis,
-            hashChar = 'c'
-        ).validEntries.single()
+        )
 
         database.openHelper.writableDatabase.execSQL(
             """
@@ -432,12 +356,11 @@ class QrisReconciliationRepositoryTest {
     @Test
     fun repeatedConfirmationDoesNotDuplicateAuditOrChangePayment() = runBlocking {
         val sale = createPendingSale("REPEATED-CONFIRMATION", 65_000L)
-        val entry = importEntry(
-            reference = "BRI-REPEATED-REF",
+        val entry = manualEntry(
+            reference = "PROVIDER-REPEATED-REF",
             amountRupiah = sale.sale.totalRupiah,
             transactionAtEpochMillis = sale.sale.createdAtEpochMillis,
-            hashChar = 'd'
-        ).validEntries.single()
+        )
 
         val first = confirm(sale.sale.id, entry.id, reconciledAt = 1_800_000_000_100L)
         val second = confirm(sale.sale.id, entry.id, reconciledAt = 1_800_000_000_200L)
@@ -452,7 +375,7 @@ class QrisReconciliationRepositoryTest {
         assertEquals(65_000L, stored?.paidRupiah)
         assertEquals(0L, stored?.changeRupiah)
         assertEquals(1_800_000_000_100L, stored?.paymentConfirmedAtEpochMillis)
-        assertEquals("BRI-REPEATED-REF", stored?.paymentReference)
+        assertEquals("PROVIDER-REPEATED-REF", stored?.paymentReference)
     }
 
     private suspend fun createPendingSale(
@@ -480,56 +403,29 @@ class QrisReconciliationRepositoryTest {
         )
     }
 
-    private suspend fun importEntry(
+    private suspend fun manualEntry(
         reference: String,
         amountRupiah: Long,
         merchantId: String? = null,
         currency: String? = "IDR",
         transactionAtEpochMillis: Long = 1_800_000_000_000L,
-        status: QrisProviderTransactionStatus = QrisProviderTransactionStatus.SUCCESS,
-        hashChar: Char
-    ) = repository.importQrisStatementBatch(
-        importRequest(
-            reference = reference,
-            amountRupiah = amountRupiah,
-            merchantId = merchantId,
-            currency = currency,
-            transactionAtEpochMillis = transactionAtEpochMillis,
-            status = status,
-            hashChar = hashChar
-        )
-    )
-
-    private fun importRequest(
-        reference: String,
-        amountRupiah: Long,
-        merchantId: String? = null,
-        currency: String? = "IDR",
-        transactionAtEpochMillis: Long = 1_800_000_000_000L,
-        status: QrisProviderTransactionStatus = QrisProviderTransactionStatus.SUCCESS,
-        hashChar: Char
-    ) = QrisStatementImportResult(
-        batch = QrisStatementBatch(
-            provider = "BRI",
-            sourceType = QrisStatementSourceType.CSV,
-            fileName = "synthetic-$hashChar.csv",
-            contentHash = hashChar.toString().repeat(64),
-            importedAtEpochMillis = 1_800_000_000_000L,
-            totalEntries = 1,
-            validEntries = 1,
-            invalidEntries = 0
-        ),
-        validEntries = listOf(
-            QrisStatementEntry(
-                batchId = 0L,
-                provider = "BRI",
+        status: QrisProviderTransactionStatus = QrisProviderTransactionStatus.SUCCESS
+    ) = repository.createManualQrisStatementEntry(
+        QrisManualStatementEntryRequest(
+            provider = "TEST_PROVIDER",
+            transaction = QrisProviderTransaction(
                 providerTransactionReference = reference,
-                merchantId = merchantId,
+                status = status,
                 amountRupiah = amountRupiah,
                 currency = currency,
-                providerTransactionDateEpochMillis = transactionAtEpochMillis,
-                providerTransactionStatus = status
-            )
+                transactionAtEpochMillis = transactionAtEpochMillis,
+                merchantInformation = merchantId?.let {
+                    QrisMerchantInformation(merchantId = it)
+                }
+            ),
+            attestedAgainstActualStatement = true,
+            enteredAtEpochMillis = transactionAtEpochMillis,
+            enteredByLabel = "Synthetic cashier"
         )
     )
 
@@ -542,7 +438,7 @@ class QrisReconciliationRepositoryTest {
         posTransactionId = saleId,
         statementEntryId = entryId,
         expectedMerchantInformation = merchantInformation,
-        verificationMethod = "CSV_STATEMENT_REVIEW",
+        verificationMethod = QrisVerificationMethods.MANUAL_STATEMENT_ENTRY,
         reconciledAtEpochMillis = reconciledAt,
         reconciledByLabel = "Synthetic cashier"
     )

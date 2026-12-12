@@ -2,21 +2,21 @@
 
 ## Ruang lingkup
 
-BERKAH POS Android menggunakan QRIS MPM Statis milik merchant. Aplikasi menyimpan dan menampilkan gambar QRIS resmi secara lokal. Aplikasi tidak menggunakan BRIAPI, backend pembayaran, kredensial merchant, callback bank, atau gateway untuk memverifikasi pembayaran.
+BERKAH POS Android menggunakan QRIS MPM Statis milik merchant. Aplikasi menyimpan dan menampilkan gambar QRIS resmi secara lokal. Aplikasi tidak menggunakan API bank/PJP, backend pembayaran, kredensial merchant, callback, atau gateway untuk memverifikasi pembayaran.
 
 QRIS Statis memiliki dua jalur pencatatan di Kasir:
 
 - **Konfirmasi sekarang** — kasir telah melihat dana masuk pada kanal resmi merchant dan mencatat penjualan sebagai `PAID`.
 - **Simpan menunggu verifikasi** — penjualan dan pengurangan stok disimpan sebagai `PENDING_VERIFICATION`; status ini bukan bukti bahwa pembayaran telah diterima.
 
-**Ketersediaan rekonsiliasi di antarmuka:** buka **Riwayat transaksi → Rekonsiliasi QRIS**. Layar menyediakan impor dan peninjauan CSV BRI, pencatatan statement manual dengan attestasi kasir, pemilihan entri dan kandidat, validasi, konfirmasi eksplisit, serta riwayat rekonsiliasi. CSV dibaca secara lokal dan dibatasi maksimum 10 MB. Tidak ada verifikasi otomatis melalui API bank; hanya konfirmasi rekonsiliasi yang disimpan secara atomik pada database lokal dapat mengubah transaksi pending menjadi `PAID`.
+**Ketersediaan rekonsiliasi di antarmuka:** buka **Riwayat transaksi → Rekonsiliasi QRIS**. Layar menyediakan pencatatan statement manual dengan attestasi kasir, pemilihan entri dan kandidat, validasi, konfirmasi eksplisit, serta riwayat rekonsiliasi. File laporan tidak diimpor; kasir memasukkan data transaksi secara manual setelah memeriksa statement asli. Tidak ada verifikasi otomatis melalui API bank; hanya konfirmasi rekonsiliasi yang disimpan secara atomik pada database lokal dapat mengubah transaksi pending menjadi `PAID`.
 
 ## Konfigurasi merchant
 
 1. Buka **Pengaturan → Pembayaran QRIS Statis**.
-2. Isi nama merchant persis sesuai identitas yang terdaftar di BRI.
-3. Unggah gambar QRIS MPM Statis resmi dari BRI (PNG, JPEG, atau WebP; maksimum 8 MB).
-4. Periksa QR yang ditampilkan dan cocokkan nama merchant serta rekening penerima melalui kanal resmi BRI.
+2. Isi nama merchant persis sesuai data pendaftaran pada penyedia QRIS.
+3. Unggah gambar QRIS MPM Statis resmi yang digunakan usaha (PNG, JPEG, atau WebP; maksimum 8 MB).
+4. Periksa QR yang ditampilkan dan cocokkan nama merchant serta rekening penerima melalui kanal resmi penyedia QRIS.
 5. Aktifkan QRIS hanya setelah pemeriksaan tersebut selesai.
 
 Gambar disalin ke direktori privat aplikasi. URI sumber tidak disimpan. Berkas QRIS tidak disertakan dalam backup POS; setelah pindah perangkat atau instalasi baru, merchant harus mengunggah ulang QR resmi. Mode demonstrasi menggunakan preferensi dan database terpisah dan tidak dapat mengatur QR merchant nyata.
@@ -28,7 +28,7 @@ Gambar disalin ke direktori privat aplikasi. URI sumber tidak disimpan. Berkas Q
 1. Kasir memilih **QRIS Statis** pada halaman Kasir.
 2. BERKAH POS menampilkan QR merchant dan total transaksi yang harus dibayar.
 3. Pelanggan memindai QR dan membayar nominal persis sebesar total tagihan.
-4. Kasir memeriksa dana masuk pada aplikasi atau kanal merchant BRI yang resmi. Screenshot pelanggan bukan bukti penerimaan dana.
+4. Kasir memeriksa dana masuk pada aplikasi atau kanal resmi merchant melalui penyedia QRIS. Screenshot pelanggan bukan bukti penerimaan dana.
 5. Setelah dana benar-benar terlihat, kasir mencentang konfirmasi pembayaran dan memilih **Konfirmasi sekarang**.
 6. Checkout menyimpan penjualan sebagai `PAID`, metode `QRIS_STATIC`, nominal dibayar sama dengan total tagihan, kembalian nol, dan waktu konfirmasi kasir. Penjualan dan pengurangan stok dilakukan dalam transaksi Room yang sama.
 
@@ -58,31 +58,13 @@ Menampilkan atau memindai QRIS tidak mengubah status pembayaran. Pelanggan tetap
 
 ## Aturan statement dan rekonsiliasi QRIS
 
-Bagian ini menjelaskan aturan parser, domain, repository, dan alur yang dapat dijalankan dari layar **Riwayat transaksi → Rekonsiliasi QRIS**.
-
-### Impor CSV BRI
-
-Adapter CSV yang tersedia saat ini ditujukan untuk statement transaksi QRIS BRI. Pencocokan header dilakukan berdasarkan nama kolom yang dikenali parser, bukan dengan menebak posisi kolom. Kolom transaksi yang diperlukan mencakup:
-
-- Referensi transaksi provider.
-- Nominal transaksi.
-- Mata uang.
-- Tanggal dan waktu transaksi.
-- Status transaksi.
-
-RRN, MID, nama merchant, jenis baris, dan penanda reversal dapat disertakan bila tersedia. Format dengan header wajib yang tidak dikenali atau ambigu ditolak sebagai format yang tidak didukung; jangan menganggap setiap CSV BRI otomatis kompatibel.
-
-Baris yang dapat dinormalisasi harus memiliki referensi tidak kosong, nominal Rupiah positif, mata uang IDR, waktu transaksi valid, dan status provider yang dikenali. Status yang tidak dikenal dan transaksi reversal tidak dapat digunakan untuk rekonsiliasi. Status `FAILED` dapat dipertahankan sebagai data statement, tetapi tidak memenuhi syarat untuk mengonfirmasi penjualan. Hanya status `SUCCESS` yang dapat lolos validasi konfirmasi.
-
-Parser memisahkan baris valid, tidak valid, dan duplikat untuk ditinjau. Hash SHA-256 file digunakan untuk mendeteksi impor CSV yang sama pada provider yang sama. Referensi transaksi juga diperiksa dalam cakupan provider dan merchant.
-
-Statement harus berisi **baris transaksi individual**. Total settlement, payout, ringkasan, atau baris non-transaksi bukan bukti transaksi QRIS individual dan tidak diterima sebagai entri rekonsiliasi.
+Bagian ini menjelaskan aturan domain, repository, dan alur yang dapat dijalankan dari layar **Riwayat transaksi → Rekonsiliasi QRIS**.
 
 ### Entri statement manual
 
 Lapisan repository mendukung pencatatan statement manual dengan batch bertipe `MANUAL`. Data yang diperlukan meliputi provider, referensi transaksi, nominal positif, mata uang IDR, tanggal/waktu transaksi, status sukses dan tidak reversal. RRN, MID, dan informasi merchant dapat disimpan bila tersedia.
 
-Pencatatan manual mensyaratkan attestasi kasir bahwa informasi tersebut telah diperiksa terhadap statement provider yang sebenarnya. Entri manual bukan verifikasi melalui API bank dan tidak dengan sendirinya mengubah penjualan POS menjadi `PAID`.
+Pencatatan manual mensyaratkan attestasi kasir bahwa informasi tersebut telah diperiksa terhadap statement provider yang sebenarnya. Entri manual bukan verifikasi melalui API bank dan tidak dengan sendirinya mengubah penjualan POS menjadi `PAID`. Setiap catatan harus mewakili satu transaksi individual; total settlement, payout, atau ringkasan tidak dapat menggantikan bukti transaksi individual.
 
 ### Pemilihan kandidat dan konfirmasi
 
@@ -96,7 +78,7 @@ Aturan validasi final mensyaratkan semua hal berikut:
 - Nominal provider positif dan sama persis dengan total POS.
 - Entri statement belum pernah direkonsiliasi.
 - Penjualan POS masih pending, dengan nilai dibayar nol, kembalian nol, dan tanpa waktu konfirmasi.
-- MID dibandingkan bila tersedia pada statement yang tersimpan dan konfigurasi POS. Nama merchant dari CSV tidak disimpan pada record statement saat ini; bila MID tidak tersedia atau informasi merchant tidak dapat dibandingkan, aplikasi menampilkan peringatan dan kasir wajib memeriksa nama merchant/MID secara manual pada statement asli sebelum konfirmasi. Aplikasi tidak boleh mengklaim bahwa identitas merchant telah cocok bila tidak ada data pembanding.
+- MID dibandingkan bila tersedia pada statement yang tersimpan dan konfigurasi POS. Informasi merchant yang tidak tersedia pada catatan manual tidak boleh dianggap cocok; bila MID tidak tersedia atau informasi merchant tidak dapat dibandingkan, aplikasi menampilkan peringatan dan kasir wajib memeriksa nama merchant/MID pada statement asli sebelum konfirmasi. Aplikasi tidak boleh mengklaim bahwa identitas merchant telah cocok bila tidak ada data pembanding.
 
 Pencarian kandidat tidak sama dengan konfirmasi pembayaran:
 
@@ -104,11 +86,11 @@ Pencarian kandidat tidak sama dengan konfirmasi pembayaran:
 - Kecocokan nominal dan waktu hanyalah saran untuk membantu peninjauan. Toleransi waktu diberikan secara eksplisit oleh pemanggil; saran ini selalu memerlukan pemilihan manual.
 - Nominal saja, tanpa referensi yang cocok atau waktu transaksi untuk perbandingan, tidak menghasilkan kandidat yang dapat diterima otomatis.
 
-Impor, penyimpanan batch, dan saran kandidat tidak pernah menandai penjualan sebagai dibayar. Hanya operasi konfirmasi repository yang melakukan validasi ulang dan menyimpan catatan rekonsiliasi bersama perubahan status penjualan secara atomik. Jika berhasil, penjualan berubah menjadi `PAID`, nilai dibayar menjadi total transaksi, kembalian tetap nol, referensi provider disimpan, dan waktu rekonsiliasi dicatat sebagai waktu konfirmasi. Jika salah satu perubahan gagal, transaksi database harus dibatalkan seluruhnya.
+Pencatatan manual, penyimpanan batch, dan saran kandidat tidak pernah menandai penjualan sebagai dibayar. Hanya operasi konfirmasi repository yang melakukan validasi ulang dan menyimpan catatan rekonsiliasi bersama perubahan status penjualan secara atomik. Jika berhasil, penjualan berubah menjadi `PAID`, nilai dibayar menjadi total transaksi, kembalian tetap nol, referensi provider disimpan, dan waktu rekonsiliasi dicatat sebagai waktu konfirmasi. Jika salah satu perubahan gagal, transaksi database harus dibatalkan seluruhnya.
 
 ## Riwayat dan backup
 
-Setelah rekonsiliasi berhasil, aplikasi menyimpan catatan audit yang menghubungkan penjualan POS dengan entri statement, metode verifikasi, waktu rekonsiliasi, dan label kasir bila tersedia. Data batch, entri statement, dan catatan rekonsiliasi menggunakan tabel Room lokal; riwayat tidak boleh dianggap sebagai bukti bahwa BRI melakukan verifikasi melalui API.
+Setelah rekonsiliasi berhasil, aplikasi menyimpan catatan audit yang menghubungkan penjualan POS dengan entri statement, metode verifikasi, waktu rekonsiliasi, dan label kasir bila tersedia. Data batch, entri statement, dan catatan rekonsiliasi menggunakan tabel Room lokal; riwayat tidak boleh dianggap sebagai bukti bahwa penyedia melakukan verifikasi melalui API.
 
 Versi Room saat ini adalah **7**, termasuk tabel lokal untuk batch statement, entri statement, dan riwayat rekonsiliasi. Format backup JSON saat ini adalah **versi 8**. Backup mencakup status pembayaran penjualan, batch statement, entri statement yang dinormalisasi, dan catatan rekonsiliasi. Pemulihan versi backup lama 2–7 tetap didukung sesuai aturan migrasi backup aplikasi.
 
@@ -116,9 +98,9 @@ Backup dibatasi maksimum 25 MB. File backup JSON tidak dienkripsi oleh aplikasi;
 
 ## Data lokal dan privasi
 
-- File CSV dibaca dan diparse di memori. Aplikasi tidak menyimpan salinan isi atau file CSV asli.
-- Aplikasi menyimpan data transaksi statement yang telah dinormalisasi dan diperlukan untuk rekonsiliasi, seperti provider, referensi transaksi, RRN, MID bila tersedia, nominal, mata uang, waktu transaksi, status, hash file, serta metadata batch dan audit.
-- Data rekonsiliasi disimpan pada database lokal perangkat. Fitur ini tidak mengunggah statement ke server BERKAH POS dan tidak memanggil BRI, API bank, callback, atau gateway pembayaran.
+- Aplikasi tidak menyediakan impor file CSV; data statement dimasukkan secara manual oleh kasir setelah pemeriksaan pada sumber resmi.
+- Aplikasi menyimpan data transaksi statement yang dimasukkan secara manual dan diperlukan untuk rekonsiliasi, seperti provider, referensi transaksi, RRN, MID bila tersedia, nominal, mata uang, waktu transaksi, status, serta metadata batch dan audit. Metadata CSV lama tetap dibaca untuk kompatibilitas data/backup sebelumnya.
+- Data rekonsiliasi disimpan pada database lokal perangkat. Fitur ini tidak mengunggah statement ke server BERKAH POS dan tidak memanggil API penyedia, callback, atau gateway pembayaran.
 - Aplikasi tidak meminta atau menyimpan kredensial bank maupun kata sandi rekening.
 - Pengguna tetap bertanggung jawab atas file statement sumber, keamanan perangkat, dan keamanan file backup JSON.
 - OCR tidak termasuk dalam fitur yang didokumentasikan ini.
@@ -130,11 +112,11 @@ Backup dibatasi maksimum 25 MB. File backup JSON tidak dienkripsi oleh aplikasi;
 - Pembayaran pelanggan tetap diproses melalui aplikasi pembayaran dan kanal merchant yang sesuai; BERKAH POS tidak menjadi gateway pembayaran.
 - Saat perangkat POS offline, gambar QRIS lokal tetap dapat ditampilkan dan transaksi dapat disimpan sebagai pending. Status pending tetap belum terverifikasi.
 - Settlement/payout totals tidak dapat menggantikan bukti transaksi individual.
-- Jangan menyatakan bahwa impor, pencocokan nominal/waktu, atau pemilihan kandidat telah mengonfirmasi pembayaran.
+- Jangan menyatakan bahwa pencatatan manual, pencocokan nominal/waktu, atau pemilihan kandidat telah mengonfirmasi pembayaran.
 - Layar rekonsiliasi memerlukan tindakan kasir dan bukti pada statement transaksi individual; aplikasi tidak memverifikasi pembayaran secara otomatis melalui bank.
 
 ## Validasi simulasi UI QRIS
 
 POS/Room instrumentation test pada API 36 mencakup checkout CASH, konfirmasi QRIS langsung, penyimpanan QRIS pending tanpa checkbox konfirmasi langsung, status struk pending dengan pembayaran/kembalian nol, dan kegagalan penyimpanan pending yang harus mempertahankan keranjang serta stok.
 
-Test UI menggunakan gambar visual dummy non-scannable yang dibuat saat test dan konfigurasi lokal. Gambar fixture tersebut **bukan QRIS payload, bukan QR merchant BRI, dan tidak dapat menerima pembayaran**. Test hanya memvalidasi perilaku UI dan penyimpanan lokal; test atau screenshot aplikasi tidak dapat menggantikan pemeriksaan dana masuk pada kanal merchant BRI resmi.
+Test UI menggunakan gambar visual dummy non-scannable yang dibuat saat test dan konfigurasi lokal. Gambar fixture tersebut **bukan QRIS payload merchant sebenarnya dan tidak dapat menerima pembayaran**. Test hanya memvalidasi perilaku UI dan penyimpanan lokal; test atau screenshot aplikasi tidak dapat menggantikan pemeriksaan dana masuk pada kanal resmi merchant.

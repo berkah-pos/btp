@@ -339,10 +339,10 @@ fun CashierScreen(
                                 modifier = Modifier.fillMaxWidth().testTag("cashier.qris.reference"),
                                 singleLine = true,
                                 enabled = !isSubmitting,
-                                label = { Text("Nomor referensi BRI (opsional)") }
+                                label = { Text("Nomor referensi pembayaran (opsional)") }
                             )
                             Text(
-                                "Penting: periksa pembayaran berhasil pada aplikasi atau kanal resmi merchant BRI. Jangan mengandalkan screenshot pelanggan. BERKAH POS tidak memverifikasi dana secara otomatis.",
+                                "Penting: periksa pembayaran berhasil melalui aplikasi atau kanal resmi penyedia QRIS untuk merchant. Jangan mengandalkan screenshot atau pernyataan pelanggan. BERKAH POS tidak memverifikasi dana secara otomatis.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
@@ -354,7 +354,7 @@ fun CashierScreen(
                                     enabled = canSaveQris
                                 )
                                 Text(
-                                    "Saya sudah memeriksa kanal merchant BRI dan memastikan dana dengan nominal ini diterima.",
+                                    "Saya sudah memeriksa kanal resmi merchant dan memastikan dana dengan nominal ini diterima.",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
@@ -528,7 +528,7 @@ fun CashierScreen(
                         Text("Status pembayaran: Menunggu verifikasi (belum dikonfirmasi)")
                     }
                     saved.sale.paymentReference?.takeIf(String::isNotBlank)?.let {
-                        Text("Referensi BRI: $it")
+                        Text("Referensi pembayaran: $it")
                     }
                     Text("Dibayar: ${Rupiah.from(saved.sale.paidRupiah).formatIdr()}")
                     Text("Kembalian: ${Rupiah.from(saved.sale.changeRupiah).formatIdr()}")

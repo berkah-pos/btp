@@ -359,21 +359,6 @@ interface PosDao {
     @Query("SELECT * FROM qris_statement_batches WHERE id = :batchId LIMIT 1")
     suspend fun getQrisStatementBatchById(batchId: Long): QrisStatementBatchEntity?
 
-    @Query(
-        """
-        SELECT EXISTS(
-            SELECT 1 FROM qris_statement_batches
-            WHERE provider = :provider
-              AND sourceType = 'CSV'
-              AND contentHash = :contentHash
-        )
-        """
-    )
-    suspend fun hasExistingQrisStatementBatchContentHash(
-        provider: String,
-        contentHash: String
-    ): Boolean
-
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertQrisStatementEntries(entries: List<QrisStatementEntryEntity>): List<Long>
 

@@ -108,7 +108,7 @@ class SettingsViewModel(
                     preferencesRepository.setStaticQrisEnabled(enabled)
                 }
                 mutableMessage.value = if (enabled) {
-                    "QRIS Statis diaktifkan. Pastikan nama merchant pada QR cocok dengan data BRI."
+                    "QRIS Statis diaktifkan. Pastikan nama merchant pada QR cocok dengan data pendaftaran merchant."
                 } else {
                     "Pembayaran QRIS Statis dinonaktifkan."
                 }

@@ -223,7 +223,7 @@ fun SettingsScreen(
                         if (isDemoMode) {
                             "Pembayaran QRIS nyata dinonaktifkan selama mode demonstrasi. Gunakan data sintetis hanya untuk menguji alur POS."
                         } else {
-                            "Gunakan satu QRIS MPM Statis resmi dari BRI. Pelanggan memasukkan nominal transaksi pada aplikasi pembayaran mereka."
+                            "Gunakan QRIS MPM Statis resmi yang terdaftar untuk usaha ini. Pelanggan memasukkan nominal transaksi pada aplikasi pembayaran yang mendukung QRIS."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -241,7 +241,7 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth().testTag("settings.qris.merchant"),
                             singleLine = true,
                             enabled = !saving && !backupBusy,
-                            label = { Text("Nama merchant sesuai registrasi BRI") }
+                            label = { Text("Nama merchant sesuai data pendaftaran QRIS") }
                         )
                         OutlinedTextField(
                             value = qrisMerchantId,
@@ -309,7 +309,7 @@ fun SettingsScreen(
                             }
                         }
                         Text(
-                            "File disimpan hanya pada perangkat ini. BERKAH POS tidak menghubungi BRI dan tidak memverifikasi pembayaran otomatis. Setelah pelanggan membayar, periksa transaksi berhasil pada kanal resmi merchant BRI sebelum menekan konfirmasi di Kasir. Screenshot pelanggan bukan bukti dana diterima.",
+                            "File disimpan hanya pada perangkat ini. BERKAH POS tidak menghubungi penyedia QRIS dan tidak memverifikasi pembayaran otomatis. Setelah pelanggan membayar, periksa transaksi berhasil melalui kanal resmi merchant pada penyedia QRIS sebelum menekan konfirmasi di Kasir. Screenshot pelanggan bukan bukti dana diterima.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -642,7 +642,7 @@ Alamat korespondensi tidak dipublikasikan pada halaman kontak resmi. Gunakan ema
             title = { Text("Verifikasi QRIS merchant") },
             text = {
                 Text(
-                    "Sebelum QRIS tersedia di Kasir, pastikan gambar yang diunggah adalah QRIS Statis resmi yang diterbitkan BRI untuk usaha ini, nama merchant pada QR cocok dengan nama yang terdaftar, dan dana masuk ke rekening merchant yang benar. BERKAH POS hanya menyimpan serta menampilkan gambar; aplikasi tidak membaca atau memverifikasi identitas QR maupun status pembayaran."
+                    "Sebelum QRIS tersedia di Kasir, pastikan gambar yang diunggah adalah QRIS Statis resmi dari penyedia QRIS yang digunakan usaha ini, nama merchant pada QR cocok dengan data pendaftaran, dan dana masuk ke rekening merchant yang benar. BERKAH POS hanya menyimpan serta menampilkan gambar; aplikasi tidak membaca atau memverifikasi identitas QR maupun status pembayaran."
                 )
             },
             confirmButton = {

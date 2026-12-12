@@ -1,11 +1,8 @@
 package id.berkahtigaputeri.basicpos.ui.reconciliation
 
-import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import id.berkahtigaputeri.basicpos.data.reconciliation.QrisStatementCsvParseResult
-import id.berkahtigaputeri.basicpos.data.reconciliation.QrisStatementCsvParser
 import id.berkahtigaputeri.basicpos.domain.model.QrisCandidateMatchResult
 import id.berkahtigaputeri.basicpos.domain.model.QrisManualStatementEntryRequest
 import id.berkahtigaputeri.basicpos.domain.model.QrisMerchantInformation
@@ -17,7 +14,6 @@ import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationValidationRes
 import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationWarning
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementBatch
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementEntry
-import id.berkahtigaputeri.basicpos.domain.model.QrisStatementImportResult
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementReconciliationState
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementSourceType
 import id.berkahtigaputeri.basicpos.domain.model.QrisVerificationMethods
@@ -25,7 +21,6 @@ import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
@@ -35,39 +30,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 
-/**
- * A document returned by the injected reader. The bytes are passed directly to the parser
- * and are not retained in ViewModel state or persisted by this feature.
- */
-data class QrisStatementDocument(
-    val fileName: String?,
-    val bytes: ByteArray
-)
-
-/** Reads a user-selected document without coupling this ViewModel to ContentResolver. */
-fun interface QrisStatementDocumentReader {
-    suspend fun read(uri: Uri): QrisStatementDocument
-}
-
 enum class QrisReconciliationOperation {
     IDLE,
-    READING_DOCUMENT,
-    PARSING_STATEMENT,
-    SAVING_STATEMENT,
     SAVING_MANUAL_ENTRY,
     FINDING_CANDIDATES,
     CONFIRMING_RECONCILIATION,
     REFRESHING_HISTORY
-}
-
-enum class QrisReconciliationImportProgress {
-    IDLE,
-    READING,
-    PARSING,
-    READY_FOR_REVIEW,
-    SAVING,
-    COMPLETE,
-    FAILED
 }
 
 data class QrisReconciliationUiState(
@@ -87,12 +55,6 @@ data class QrisReconciliationUiState(
     val validationResult: QrisReconciliationValidationResult? = null,
     val validationWarnings: List<QrisReconciliationWarning> = emptyList(),
     val warnings: List<String> = emptyList(),
-    /** Parsed, not-yet-persisted import requiring review before save. */
-    val pendingImportResult: QrisStatementImportResult? = null,
-    /** Last result returned by the repository after an import save attempt. */
-    val lastImportResult: QrisStatementImportResult? = null,
-    val importProgress: QrisReconciliationImportProgress =
-        QrisReconciliationImportProgress.IDLE,
     val reconciliationHistory: List<id.berkahtigaputeri.basicpos.domain.model.QrisReconciliation> =
         emptyList(),
     val reconciliationResult: QrisReconciliationResult? = null,
@@ -113,8 +75,6 @@ data class QrisReconciliationUiState(
  */
 class QrisReconciliationViewModel(
     private val repository: PosRepository,
-    private val documentReader: QrisStatementDocumentReader? = null,
-    private val csvParser: QrisStatementCsvParser = QrisStatementCsvParser(),
     private val expectedMerchantInformation: QrisMerchantInformation? = null,
     private val nowProvider: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
@@ -159,135 +119,6 @@ class QrisReconciliationViewModel(
                         reconciliationHistory = observed.history
                     )
                 }
-            }
-        }
-    }
-
-    /**
-     * Reads only the selected URI through the injected reader, then parses the bytes in memory.
-     * Unsupported or invalid files are surfaced for review and are never persisted.
-     */
-    fun readSelectedDocument(
-        uri: Uri,
-        importedByLabel: String? = null
-    ) {
-        executeOperation(QrisReconciliationOperation.READING_DOCUMENT) {
-            val reader = documentReader
-                ?: throw IllegalStateException(
-                    "Pembaca dokumen QRIS belum dikonfigurasi."
-                )
-
-            mutableState.update {
-                it.copy(
-                    importProgress = QrisReconciliationImportProgress.READING,
-                    pendingImportResult = null,
-                    lastImportResult = null,
-                    warnings = emptyList(),
-                    validationResult = null,
-                    validationWarnings = emptyList()
-                )
-            }
-
-            val document = reader.read(uri)
-            mutableState.update {
-                it.copy(
-                    operation = QrisReconciliationOperation.PARSING_STATEMENT,
-                    importProgress = QrisReconciliationImportProgress.PARSING
-                )
-            }
-            parseDocument(document, importedByLabel)
-        }
-    }
-
-    /** Parses an already-read document, useful for repository-owned document readers and tests. */
-    fun parseStatementDocument(
-        document: QrisStatementDocument,
-        importedByLabel: String? = null
-    ) {
-        executeOperation(QrisReconciliationOperation.PARSING_STATEMENT) {
-            mutableState.update {
-                it.copy(
-                    importProgress = QrisReconciliationImportProgress.PARSING,
-                    pendingImportResult = null,
-                    lastImportResult = null,
-                    warnings = emptyList(),
-                    validationResult = null,
-                    validationWarnings = emptyList()
-                )
-            }
-            parseDocument(document, importedByLabel)
-        }
-    }
-
-    private fun parseDocument(
-        document: QrisStatementDocument,
-        importedByLabel: String?
-    ) {
-        when (
-            val result = csvParser.parse(
-                content = document.bytes,
-                fileName = document.fileName,
-                importedAtEpochMillis = nowProvider(),
-                importedByLabel = importedByLabel
-            )
-        ) {
-            is QrisStatementCsvParseResult.Parsed -> {
-                mutableState.update {
-                    it.copy(
-                        pendingImportResult = result.importResult,
-                        importProgress = QrisReconciliationImportProgress.READY_FOR_REVIEW,
-                        warnings = result.importResult.warnings,
-                        errorMessage = null,
-                        operationSuccessMessage =
-                            "CSV berhasil dibaca. Tinjau baris valid, tidak valid, dan duplikat sebelum menyimpan."
-                    )
-                }
-            }
-
-            is QrisStatementCsvParseResult.UnsupportedFormat -> {
-                mutableState.update {
-                    it.copy(
-                        importProgress = QrisReconciliationImportProgress.FAILED,
-                        errorMessage = result.reason,
-                        warnings = emptyList()
-                    )
-                }
-            }
-
-            is QrisStatementCsvParseResult.InvalidFile -> {
-                mutableState.update {
-                    it.copy(
-                        importProgress = QrisReconciliationImportProgress.FAILED,
-                        errorMessage = result.reason,
-                        warnings = emptyList()
-                    )
-                }
-            }
-        }
-    }
-
-    /** Saves only the parsed result currently awaiting cashier review. */
-    fun saveValidatedStatementBatch() {
-        executeOperation(QrisReconciliationOperation.SAVING_STATEMENT) {
-            val importResult = mutableState.value.pendingImportResult
-                ?: throw IllegalStateException(
-                    "Tidak ada hasil impor CSV yang siap disimpan."
-                )
-
-            mutableState.update {
-                it.copy(importProgress = QrisReconciliationImportProgress.SAVING)
-            }
-
-            val savedResult = repository.importQrisStatementBatch(importResult)
-            mutableState.update {
-                it.copy(
-                    pendingImportResult = null,
-                    lastImportResult = savedResult,
-                    importProgress = QrisReconciliationImportProgress.COMPLETE,
-                    warnings = savedResult.warnings,
-                    operationSuccessMessage =
-                        "Hasil statement disimpan secara lokal. Impor tidak mengonfirmasi pembayaran QRIS."
-                )
             }
         }
     }
@@ -538,17 +369,6 @@ class QrisReconciliationViewModel(
         }
     }
 
-    fun clearImportReview() {
-        if (mutableState.value.isBusy) return
-        mutableState.update {
-            it.copy(
-                pendingImportResult = null,
-                importProgress = QrisReconciliationImportProgress.IDLE,
-                warnings = emptyList()
-            )
-        }
-    }
-
     fun dismissMessages() {
         mutableState.update {
             it.copy(errorMessage = null, operationSuccessMessage = null)
@@ -577,15 +397,6 @@ class QrisReconciliationViewModel(
             } catch (error: Exception) {
                 mutableState.update {
                     it.copy(
-                        importProgress = if (
-                            operation == QrisReconciliationOperation.READING_DOCUMENT ||
-                            operation == QrisReconciliationOperation.PARSING_STATEMENT ||
-                            operation == QrisReconciliationOperation.SAVING_STATEMENT
-                        ) {
-                            QrisReconciliationImportProgress.FAILED
-                        } else {
-                            it.importProgress
-                        },
                         errorMessage = error.message
                             ?: "Operasi rekonsiliasi QRIS tidak dapat diselesaikan."
                     )
@@ -620,8 +431,6 @@ class QrisReconciliationViewModel(
 
     class Factory(
         private val repository: PosRepository,
-        private val documentReader: QrisStatementDocumentReader? = null,
-        private val csvParser: QrisStatementCsvParser = QrisStatementCsvParser(),
         private val expectedMerchantInformation: QrisMerchantInformation? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -629,8 +438,6 @@ class QrisReconciliationViewModel(
             if (modelClass.isAssignableFrom(QrisReconciliationViewModel::class.java)) {
                 return QrisReconciliationViewModel(
                     repository = repository,
-                    documentReader = documentReader,
-                    csvParser = csvParser,
                     expectedMerchantInformation = expectedMerchantInformation
                 ) as T
             }

@@ -1,12 +1,6 @@
 package id.berkahtigaputeri.basicpos.ui.reconciliation
 
 import androidx.compose.foundation.layout.WindowInsets
-
-import android.content.Context
-import android.net.Uri
-import android.provider.OpenableColumns
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,15 +30,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import id.berkahtigaputeri.basicpos.data.reconciliation.QrisStatementCsvParser
 import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.QrisManualStatementEntryRequest
@@ -53,29 +44,14 @@ import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransaction
 import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransactionStatus
 import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
-import java.io.ByteArrayOutputStream
-import java.io.InputStream
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-
-private val qrisCsvMimeTypes = arrayOf(
-    "text/csv",
-    "application/csv",
-    "text/comma-separated-values",
-    "application/vnd.ms-excel",
-    "application/octet-stream",
-    "*/*"
-)
 
 /**
- * Offline reconciliation UI. Parsing, candidate selection, and local validation never mark a
+ * Offline reconciliation UI. Manual entry, candidate selection, and local validation never mark a
  * sale paid. Only confirmSelectedReconciliation can request the repository's atomic transition.
  */
 @Composable
@@ -83,14 +59,10 @@ fun QrisReconciliationScreen(
     viewModel: QrisReconciliationViewModel
 ) {
     val state by viewModel.state.collectAsState()
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    var isReadingFile by remember { mutableStateOf(false) }
-    var fileError by remember { mutableStateOf<String?>(null) }
+    var inputError by remember { mutableStateOf<String?>(null) }
     var showConfirmationDialog by remember { mutableStateOf(false) }
 
-    var provider by remember { mutableStateOf("BRI") }
+    var provider by remember { mutableStateOf("") }
     var transactionReference by remember { mutableStateOf("") }
     var retrievalReference by remember { mutableStateOf("") }
     var merchantId by remember { mutableStateOf("") }
@@ -105,37 +77,6 @@ fun QrisReconciliationScreen(
     var manualAttestation by remember { mutableStateOf(false) }
     var manualValidationError by remember { mutableStateOf<String?>(null) }
 
-    val filePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            isReadingFile = true
-            fileError = null
-            try {
-                val document = withContext(Dispatchers.IO) {
-                    val fileName = context.displayName(uri)
-                        ?: throw IllegalArgumentException("Nama file laporan tidak dapat dibaca.")
-                    require(fileName.endsWith(".csv", ignoreCase = true)) {
-                        "Pilih file laporan QRIS dengan ekstensi .csv."
-                    }
-                    val bytes = context.contentResolver.openInputStream(uri)
-                        ?.use { input -> input.readBytesAtMost(QrisStatementCsvParser.MAX_FILE_BYTES.toLong()) }
-                        ?: throw IllegalArgumentException("File laporan QRIS tidak dapat dibuka.")
-                    QrisStatementDocument(fileName = fileName, bytes = bytes)
-                }
-                viewModel.parseStatementDocument(document)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                fileError = error.message ?: "File laporan QRIS tidak dapat dibaca."
-            } finally {
-                isReadingFile = false
-            }
-        }
-    }
-
-    val pendingImport = state.pendingImportResult
     val candidateRows = state.matchingCandidates?.candidates.orEmpty()
     val selectedEntry = state.selectedStatementEntry
     val selectedCandidate = state.selectedCandidate
@@ -174,7 +115,7 @@ fun QrisReconciliationScreen(
                 }
             }
 
-            if (state.isBusy || isReadingFile) {
+            if (state.isBusy) {
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -183,8 +124,7 @@ fun QrisReconciliationScreen(
                     ) {
                         CircularProgressIndicator()
                         Text(
-                            if (isReadingFile) "Membaca file CSV secara lokal..." else
-                                "Memproses rekonsiliasi...",
+                            "Memproses rekonsiliasi...",
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -205,9 +145,9 @@ fun QrisReconciliationScreen(
                     }
                 }
             }
-            fileError?.let { message ->
+            inputError?.let { message ->
                 item {
-                    MessageCard(message = message, isError = true) { fileError = null }
+                    MessageCard(message = message, isError = true) { inputError = null }
                 }
             }
             state.warnings.forEach { warning ->
@@ -233,89 +173,6 @@ fun QrisReconciliationScreen(
 
             item {
                 SectionTitle(
-                    title = "Import laporan QRIS",
-                    description = "Pilih file CSV BRI Merchant. File dibaca dan diproses di perangkat."
-                )
-                OutlinedButton(
-                    onClick = { filePicker.launch(qrisCsvMimeTypes) },
-                    enabled = !state.isBusy && !isReadingFile,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("qris_reconciliation.import")
-                ) {
-                    Text("Pilih file laporan CSV")
-                }
-            }
-
-            if (pendingImport != null) {
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text("Tinjau hasil impor sebelum disimpan", style = MaterialTheme.typography.titleSmall)
-                            Text("Provider: ${pendingImport.batch.provider}")
-                            Text("File: ${pendingImport.batch.fileName.orEmpty()}")
-                            Text("Baris valid: ${pendingImport.validEntries.size}")
-                            Text("Baris tidak valid: ${pendingImport.invalidEntries.size}")
-                            Text("Baris duplikat: ${pendingImport.duplicateEntries.size}")
-                            pendingImport.warnings.forEach { warning ->
-                                Text(
-                                    warning,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            pendingImport.invalidEntries.take(10).forEach { issue ->
-                                Text(
-                                    "Baris ${issue.rowNumber ?: "?"}: ${issue.reason}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                            pendingImport.duplicateEntries.take(10).forEach { issue ->
-                                Text(
-                                    "Duplikat ${issue.providerTransactionReference.orEmpty()}: ${issue.reason}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = viewModel::saveValidatedStatementBatch,
-                                    enabled = !state.isBusy
-                                ) {
-                                    Text("Simpan batch lokal")
-                                }
-                                OutlinedButton(
-                                    onClick = viewModel::clearImportReview,
-                                    enabled = !state.isBusy
-                                ) {
-                                    Text("Batalkan")
-                                }
-                            }
-                            Text(
-                                "Menyimpan hasil impor hanya menyimpan data laporan. Impor CSV tidak mengonfirmasi pembayaran atau mengubah transaksi menjadi PAID.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            state.lastImportResult?.let { result ->
-                item {
-                    MessageCard(
-                        message = "Batch ${result.batch.id} tersimpan: ${result.validEntries.size} entri valid, ${result.invalidEntries.size} tidak valid, ${result.duplicateEntries.size} duplikat. Pembayaran tetap menunggu konfirmasi rekonsiliasi.",
-                        isError = false
-                    )
-                }
-            }
-
-            item {
-                SectionTitle(
                     title = "Catatan statement manual",
                     description = "Gunakan hanya setelah memeriksa transaksi pada laporan/kanal resmi penyedia. Catatan manual bukan verifikasi bank otomatis."
                 )
@@ -324,7 +181,7 @@ fun QrisReconciliationScreen(
                     onValueChange = { provider = it.take(100) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("Provider") }
+                    label = { Text("Nama penyedia QRIS") }
                 )
                 OutlinedTextField(
                     value = transactionReference,
@@ -412,7 +269,7 @@ fun QrisReconciliationScreen(
                         val parsedDate = parseQrisDateTime(transactionDateText)
                         manualValidationError = when {
                             normalizedProvider.isEmpty() ->
-                                "Provider wajib diisi."
+                                "Nama penyedia QRIS wajib diisi."
                             normalizedReference.isEmpty() ->
                                 "Referensi transaksi atau RRN wajib diisi."
                             parsedAmount == null || parsedAmount <= 0L ->
@@ -456,12 +313,12 @@ fun QrisReconciliationScreen(
 
             item {
                 SectionTitle(
-                    title = "Batch laporan tersimpan",
-                    description = "Setiap batch disimpan terpisah; impor baru tidak menimpa riwayat lama."
+                    title = "Catatan statement tersimpan",
+                    description = "Setiap catatan disimpan terpisah; catatan baru tidak menimpa riwayat lama."
                 )
             }
             if (state.statementBatches.isEmpty()) {
-                item { EmptyState("Belum ada batch laporan QRIS.") }
+                item { EmptyState("Belum ada catatan statement QRIS.") }
             } else {
                 items(
                     items = state.statementBatches,
@@ -472,10 +329,10 @@ fun QrisReconciliationScreen(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(batch.provider, style = MaterialTheme.typography.titleSmall)
+                            Text("Laporan QRIS", style = MaterialTheme.typography.titleSmall)
                             Text("Sumber: ${batch.sourceType.name}")
-                            Text("File: ${batch.fileName ?: "Catatan manual"}")
-                            Text("Diimpor: ${formatQrisDate(batch.importedAtEpochMillis)}")
+                            batch.fileName?.let { Text("File lama: $it") }
+                            Text("Dicatat: ${formatQrisDate(batch.importedAtEpochMillis)}")
                             Text(
                                 "Entri: ${batch.totalEntries} • Valid: ${batch.validEntries} • Tidak valid: ${batch.invalidEntries}"
                             )
@@ -486,7 +343,7 @@ fun QrisReconciliationScreen(
 
             item {
                 SectionTitle(
-                    title = "Entri laporan yang belum cocok",
+                    title = "Entri statement yang belum cocok",
                     description = "Pilih satu entri untuk mencari transaksi POS. Saran kandidat tidak mengubah status pembayaran."
                 )
             }
@@ -514,7 +371,7 @@ fun QrisReconciliationScreen(
                         description = "Pencarian memakai referensi persis, atau nominal dan rentang waktu sebagai saran."
                     )
                     Text(
-                        "Terpilih: ${selectedEntry.provider} • ${selectedEntry.providerTransactionReference}",
+                        "Referensi terpilih: ${selectedEntry.providerTransactionReference}",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     OutlinedTextField(
@@ -529,14 +386,14 @@ fun QrisReconciliationScreen(
                         onClick = {
                             val minutes = timeToleranceMinutes.toLongOrNull()
                             if (minutes == null || minutes < 0L) {
-                                fileError = "Masukkan toleransi waktu dalam menit."
+                                inputError = "Masukkan toleransi waktu dalam menit."
                             } else {
                                 try {
                                     val toleranceMillis = Math.multiplyExact(minutes, 60_000L)
-                                    fileError = null
+                                    inputError = null
                                     viewModel.findMatchingCandidates(toleranceMillis)
                                 } catch (_: ArithmeticException) {
-                                    fileError = "Toleransi waktu terlalu besar."
+                                    inputError = "Toleransi waktu terlalu besar."
                                 }
                             }
                         },
@@ -737,7 +594,7 @@ private fun StatementEntryCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(entry.provider, style = MaterialTheme.typography.titleSmall)
+            Text("Entri QRIS", style = MaterialTheme.typography.titleSmall)
             Text("Referensi: ${entry.providerTransactionReference}")
             entry.rrn?.let { Text("RRN: $it") }
             entry.merchantId?.let { Text("Merchant ID: $it") }
@@ -841,40 +698,6 @@ private fun MessageCard(
         }
     }
 }
-
-private fun InputStream.readBytesAtMost(maxBytes: Long): ByteArray {
-    require(maxBytes >= 0L)
-    val output = ByteArrayOutputStream()
-    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-    var totalBytes = 0L
-    while (true) {
-        val count = read(buffer)
-        if (count < 0) break
-        if (count == 0) continue
-        require(count.toLong() <= maxBytes - totalBytes) {
-            "Ukuran file laporan QRIS maksimal 10 MB."
-        }
-        totalBytes += count
-        output.write(buffer, 0, count)
-    }
-    return output.toByteArray()
-}
-
-private fun Context.displayName(uri: Uri): String? =
-    contentResolver.query(
-        uri,
-        arrayOf(OpenableColumns.DISPLAY_NAME),
-        null,
-        null,
-        null
-    )?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (index >= 0) cursor.getString(index) else null
-        } else {
-            null
-        }
-    }
 
 private fun parseQrisDateTime(value: String): Long? {
     val normalized = value.trim()
