@@ -1,5 +1,7 @@
 package id.berkahtigaputeri.basicpos.ui.profit
 
+import androidx.compose.foundation.layout.WindowInsets
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -92,6 +94,7 @@ fun ProfitIntelligenceScreen(
     onOpenFinance: () -> Unit
 ) {
     androidx.compose.material3.Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { BerkahPosTopAppBar(pageTitle = "Profit Intelligence") }
     ) { innerPadding ->
         LazyColumn(
