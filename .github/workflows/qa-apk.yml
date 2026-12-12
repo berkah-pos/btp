@@ -301,7 +301,9 @@ jobs:
           UPDATE_OUTPUT="$(adb install -r "$QA_CURRENT_APK")"
           printf '%s\n' "$UPDATE_OUTPUT"
           grep -q "Success" <<< "$UPDATE_OUTPUT"
-          adb shell dumpsys package "$PACKAGE_ID" | grep -Fq "versionCode=$GITHUB_RUN_NUMBER"
+          PACKAGE_DETAILS="$(adb shell dumpsys package "$PACKAGE_ID" | tr -d '\r')"
+          grep -Fq "versionCode=$GITHUB_RUN_NUMBER" <<< "$PACKAGE_DETAILS"
+          adb shell pm path "$PACKAGE_ID" | grep -q '^package:'
           AFTER_UPDATE="$(adb shell "run-as $PACKAGE_ID cat files/qa-install-preservation.marker" | tr -d '\r')"
           test "$AFTER_UPDATE" = "$MARKER" || {
             echo "::error::App-private data marker was not preserved by in-place update."
@@ -319,7 +321,7 @@ jobs:
             echo "::error::Updated QA app process did not remain alive after launch."
             exit 1
           }
-          RUNTIME_CRASHES="$(adb logcat -d -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION|Process: id.co\\.berkahtigaputeri\\.btp\\.qa\\.preview' || true)"
+          RUNTIME_CRASHES="$(adb logcat -d -s AndroidRuntime:E | grep -F 'FATAL EXCEPTION' || true)"
           test -z "$RUNTIME_CRASHES" || {
             printf '%s\n' "$RUNTIME_CRASHES"
             echo "::error::AndroidRuntime reported a fatal exception during QA app launch."
