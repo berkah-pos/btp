@@ -59,8 +59,9 @@ Workflow QA:
 5. Membangun dua APK bertanda tangan sama: version code sebelumnya (**GITHUB_RUN_NUMBER - 1**) untuk simulasi instalasi awal, dan version code sekarang (**GITHUB_RUN_NUMBER**) sebagai APK yang akan dibagikan.
 6. Memverifikasi package ID, version code, debuggable state, 16 KB alignment, dan fingerprint sertifikat untuk kedua APK.
 7. Memastikan system image Android 10 memiliki file `devices.xml` yang valid. Jika image resmi tidak menyertakannya, workflow membuat manifest kosong yang valid dengan namespace Android SDK devices/7 sebelum memanggil `avdmanager`; ini mencegah kegagalan pembacaan profil perangkat pada command-line tools runner.
-8. Menjalankan uji instalasi pada Android 10/API 29 emulator: clean install versi sebelumnya, membuka aplikasi, menulis marker di private app storage, memasang APK versi baru dengan **adb install -r**, memastikan version code naik, memastikan marker tetap ada, lalu membuka aplikasi yang sudah diperbarui.
-9. Mengunggah APK hanya setelah seluruh validasi dan uji instalasi/update berhasil.
+8. Membuat AVD `pixel_2`, mengambil lokasi aktualnya dari output `avdmanager list avd`, lalu memvalidasi `config.ini` pada lokasi tersebut. Workflow tidak mengasumsikan AVD selalu berada di `$HOME/.android/avd`, karena Android command-line tools dapat memakai direktori konfigurasi XDG seperti `$HOME/.config/.android/avd`.
+9. Menjalankan uji instalasi pada Android 10/API 29 emulator: clean install versi sebelumnya, membuka aplikasi, menulis marker di private app storage, memasang APK versi baru dengan **adb install -r**, memastikan version code naik, memastikan marker tetap ada, lalu membuka aplikasi yang sudah diperbarui.
+10. Mengunggah APK hanya setelah seluruh validasi dan uji instalasi/update berhasil.
 
 Kontrak build:
 ~~~bash
@@ -91,6 +92,7 @@ Workflow hanya boleh mengunggah APK setelah semua pemeriksaan berikut sukses:
 - Kedua APK lolos pemeriksaan **apksigner verify**.
 - SHA-256 certificate fingerprint kedua APK sama persis dengan **ANDROID_QA_CERT_SHA256**.
 - System image Android 10 memiliki device manifest XML yang lolos parsing dan `avdmanager` dapat membuat AVD `pixel_2` dengan image Android 10/API 29 yang benar.
+- Workflow mengambil lokasi AVD aktual dari `avdmanager list avd` dan memvalidasi `config.ini` tanpa mengasumsikan satu direktori home tertentu.
 - Uji emulator Android 10/API 29 berhasil melakukan clean install APK pembanding.
 - Aplikasi berhasil dibuka dan prosesnya tetap hidup setelah peluncuran awal.
 - Update ke APK baru berhasil tanpa uninstall dan tanpa clear data.
