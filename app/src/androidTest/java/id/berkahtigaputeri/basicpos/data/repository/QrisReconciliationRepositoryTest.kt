@@ -4,6 +4,8 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementBatchEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementEntryEntity
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutLine
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
 import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
@@ -71,6 +73,97 @@ class QrisReconciliationRepositoryTest {
         assertEquals("MID-B", otherMerchant.merchantId)
         assertEquals(2, repository.observeQrisStatementBatches().first().size)
         assertEquals(2, repository.observeUnmatchedQrisStatementEntries().first().size)
+    }
+
+    @Test
+    fun duplicateProviderReferenceIsRejectedWhenEitherMerchantScopeIsMissing() = runBlocking {
+        manualEntry(
+            reference = "PROVIDER-REFERENCE-WITH-MID",
+            amountRupiah = 10_000L,
+            merchantId = "MID-A"
+        )
+        val missingMidDuplicate = runCatching {
+            manualEntry(
+                reference = "PROVIDER-REFERENCE-WITH-MID",
+                amountRupiah = 10_000L,
+                merchantId = null
+            )
+        }
+
+        manualEntry(
+            reference = "PROVIDER-REFERENCE-WITHOUT-MID",
+            amountRupiah = 10_000L,
+            merchantId = null
+        )
+        val knownMidDuplicate = runCatching {
+            manualEntry(
+                reference = "PROVIDER-REFERENCE-WITHOUT-MID",
+                amountRupiah = 10_000L,
+                merchantId = "MID-B"
+            )
+        }
+
+        assertTrue("A missing MID must not bypass an existing scoped reference.", missingMidDuplicate.isFailure)
+        assertTrue("A known MID must not bypass an existing unscoped reference.", knownMidDuplicate.isFailure)
+        assertEquals(2, repository.observeQrisStatementBatches().first().size)
+        assertEquals(2, repository.observeUnmatchedQrisStatementEntries().first().size)
+    }
+
+    @Test
+    fun confirmationRejectsLegacyDuplicateWhenEitherMerchantScopeIsMissing() = runBlocking {
+        val sale = createPendingSale("LEGACY-AMBIGUOUS-REFERENCE", 12_000L)
+        val reference = "PROVIDER-LEGACY-AMBIGUOUS-REFERENCE"
+        val selectedEntry = manualEntry(
+            reference = reference,
+            amountRupiah = sale.sale.totalRupiah,
+            merchantId = "MID-A",
+            transactionAtEpochMillis = sale.sale.createdAtEpochMillis
+        )
+
+        // Simulate an ambiguous row already present from an earlier database/backup state.
+        // The repository path now blocks new rows like this, but confirmation must also fail closed.
+        val legacyBatchId = database.posDao().insertQrisStatementBatch(
+            QrisStatementBatchEntity(
+                provider = "TEST_PROVIDER",
+                sourceType = "MANUAL",
+                importedAtEpochMillis = sale.sale.createdAtEpochMillis + 1L,
+                totalEntries = 1,
+                validEntries = 1,
+                invalidEntries = 0
+            )
+        )
+        database.posDao().insertQrisStatementEntries(
+            listOf(
+                QrisStatementEntryEntity(
+                    batchId = legacyBatchId,
+                    provider = "TEST_PROVIDER",
+                    providerTransactionReference = reference,
+                    merchantId = null,
+                    amountRupiah = sale.sale.totalRupiah,
+                    currencyCode = "IDR",
+                    providerTransactionDateEpochMillis = sale.sale.createdAtEpochMillis,
+                    providerTransactionStatus = "SUCCESS"
+                )
+            )
+        )
+
+        val result = confirm(
+            saleId = sale.sale.id,
+            entryId = selectedEntry.id,
+            reconciledAt = sale.sale.createdAtEpochMillis + 2_000L,
+            merchantInformation = QrisMerchantInformation(merchantId = "MID-A")
+        )
+
+        assertFalse(result.success)
+        assertTrue(
+            result.violations.toString(),
+            QrisReconciliationViolation.PROVIDER_TRANSACTION_REFERENCE_ALREADY_USED in result.violations
+        )
+        assertEquals(
+            "PENDING_VERIFICATION",
+            database.posDao().getTransactionById(sale.sale.id)?.paymentStatus
+        )
+        assertTrue(repository.observeQrisReconciliationHistory().first().isEmpty())
     }
 
     @Test
