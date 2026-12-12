@@ -141,6 +141,8 @@ class SettingsViewModel(
 
     fun exportBackup(uri: Uri) {
         if (mutableBackupBusy.value) return
+        // Clear an earlier success before starting; cancellation must not leave stale success UI.
+        mutableMessage.value = null
         viewModelScope.launch {
             mutableBackupBusy.value = true
             try {
@@ -158,6 +160,8 @@ class SettingsViewModel(
 
     fun restoreBackup(uri: Uri) {
         if (mutableBackupBusy.value) return
+        // Clear an earlier success before starting; cancellation must not leave stale success UI.
+        mutableMessage.value = null
         viewModelScope.launch {
             mutableBackupBusy.value = true
             try {
