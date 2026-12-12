@@ -25,7 +25,9 @@ class QrisReconciliationNavigationTest {
 
         composeRule.onNodeWithTag("qris_reconciliation.screen").assertIsDisplayed()
         composeRule.onNodeWithText("Transaksi QRIS menunggu verifikasi").assertIsDisplayed()
-        composeRule.onNodeWithText("Pilih file laporan CSV").assertIsDisplayed()
+        composeRule.onNodeWithText("Catatan statement manual")
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 
     @Test
