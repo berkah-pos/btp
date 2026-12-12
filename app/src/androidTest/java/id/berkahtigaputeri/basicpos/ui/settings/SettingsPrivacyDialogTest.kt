@@ -31,6 +31,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class SettingsPrivacyDialogTest {
@@ -42,6 +43,7 @@ class SettingsPrivacyDialogTest {
     private lateinit var preferences: UserPreferencesRepository
     private lateinit var viewModel: SettingsViewModel
     private lateinit var viewModelStore: ViewModelStore
+    private val dataStoreName = "in-app-privacy-${UUID.randomUUID()}"
 
     private lateinit var profileBefore: StoreProfile
     private lateinit var qrisBefore: StaticQrisConfiguration
@@ -56,7 +58,7 @@ class SettingsPrivacyDialogTest {
         repository = PosRepositoryImpl(database)
         preferences = UserPreferencesRepository(
             context = context,
-            dataStoreName = "in-app-privacy-instrumentation"
+            dataStoreName = dataStoreName
         )
         viewModelStore = ViewModelStore()
 
