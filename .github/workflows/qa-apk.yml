@@ -258,10 +258,40 @@ jobs:
             --package "system-images;android-29;google_apis;x86_64" \
             --device pixel_2
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx "berkah-pos-android-10"
-          AVD_CONFIG="$HOME/.android/avd/berkah-pos-android-10.avd/config.ini"
-          test -s "$AVD_CONFIG"
-          grep -Fq "image.sysdir.1=system-images/android-29/google_apis/x86_64/" "$AVD_CONFIG"
-          grep -Fq "hw.device.name=pixel_2" "$AVD_CONFIG"
+
+          AVD_DETAILS="$(avdmanager list avd)"
+          AVD_PATH="$(printf '%s\n' "$AVD_DETAILS" | awk '
+            /^    Name: berkah-pos-android-10$/ { target=1; next }
+            target && /^    Path: / {
+              sub(/^    Path: /, "")
+              print
+              exit
+            }
+          ')"
+          test -n "$AVD_PATH" || {
+            printf '%s\n' "$AVD_DETAILS"
+            echo "::error::Could not resolve the actual path of the created Android 10 AVD."
+            exit 1
+          }
+
+          AVD_CONFIG="$AVD_PATH/config.ini"
+          test -s "$AVD_CONFIG" || {
+            echo "::error::AVD config.ini was not found at the path reported by avdmanager: $AVD_CONFIG"
+            exit 1
+          }
+          grep -Fq "image.sysdir.1=system-images/android-29/google_apis/x86_64/" "$AVD_CONFIG" || {
+            cat "$AVD_CONFIG"
+            echo "::error::Created AVD does not reference the expected Android 10 system image."
+            exit 1
+          }
+          grep -Fq "hw.device.name=pixel_2" "$AVD_CONFIG" || {
+            cat "$AVD_CONFIG"
+            echo "::error::Created AVD does not use the expected Pixel 2 device profile."
+            exit 1
+          }
+
+          printf 'Resolved AVD path: %s\n' "$AVD_PATH"
+          printf 'Validated AVD config: %s\n' "$AVD_CONFIG"
 
       - name: Boot Android 10 emulator
         timeout-minutes: 15
