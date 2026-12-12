@@ -43,9 +43,9 @@ These capabilities may be evaluated separately in a later release only when ther
 
 Provider independence means the POS business logic does not depend on one named bank. It does **not** mean that any arbitrary personal transfer QR or unverified QR image can be treated as a valid merchant QRIS. The code used for business acceptance must be a valid QRIS merchant code that the shop is permitted to use. Provider-specific terms, merchant eligibility, settlement, and applicable MDR remain matters between the merchant and its payment provider.
 
-## 5. Future import capability
+## 5. Statement handling in the current implementation
 
-Statement import is optional and outside the V1 prerequisite set. It may be added later for operational convenience or higher transaction volumes. Any provider adapter must be based on an authentic sample/export format from that provider and tested against it. Column names, transaction-reference fields, status values, date formats, and amount formats must never be invented. Lack of a sample blocks only that provider-specific adapter; it does not block the provider-neutral manual V1 workflow.
+The current QRIS reconciliation workflow uses manual statement entry only. File-based statement import and automated statement parsing are not included. A cashier records a transaction only after checking it against the merchant's actual statement or official merchant channel and explicitly attests to that check. Any future proposal to add file import is a separate product decision and requires explicit Product Owner approval before implementation.
 
 ## 6. Constraints on implementation
 
