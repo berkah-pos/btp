@@ -5,4 +5,5 @@ The workflow requires the protected android-qa Environment and validates the per
 
 
 
-Build QA Preview for latest main commit 8902c24fd447b8eb7014a319f43cfcdda69736a3 on 2026-12-12.
+
+Build QA Preview for latest main commit f1768a985fc37f437619ef5fca2a5038cfa13548 on 2026-12-12.
