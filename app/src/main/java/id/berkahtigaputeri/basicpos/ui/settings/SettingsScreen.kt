@@ -559,15 +559,6 @@ fun SettingsScreen(
                 ) {
                     Text(
                         """BERKAH POS — Syarat dan Ketentuan
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 440.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        """BERKAH POS — Syarat dan Ketentuan
 Versi 1.1 — berlaku 30 November 2026.
 Pengelola: Berkah Tiga Puteri.
 Website resmi: https://berkahtigaputeri.co.id/.
