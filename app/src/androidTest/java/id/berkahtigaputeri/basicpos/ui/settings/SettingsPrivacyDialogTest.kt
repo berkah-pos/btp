@@ -131,6 +131,9 @@ class SettingsPrivacyDialogTest {
         privacyContent.assertIsDisplayed()
         privacyContent.performScrollToNode(hasText("Hak dan kontak"))
         composeRule.onNodeWithText("Hak dan kontak").assertIsDisplayed()
+        privacyContent.performScrollToNode(
+            hasText("Jangan mengirim file backup atau data pelanggan melalui email")
+        )
         composeRule.onNodeWithText(
             "Jangan mengirim file backup atau data pelanggan melalui email",
             substring = true
@@ -152,6 +155,5 @@ class SettingsPrivacyDialogTest {
         assertFalse(viewModel.isBackupBusy.value)
         assertNull(viewModel.message.value)
         assertEquals(0, darkThemeChangeCount)
-        Unit
     }
 }
