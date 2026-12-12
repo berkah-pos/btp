@@ -37,7 +37,7 @@ The following are **not prerequisites** for the initial QRIS release:
 - backend services, user accounts, cloud synchronization, or Internet access added solely for QRIS verification;
 - reverse QR scanning of the customer's phone as a mandatory checkout path.
 
-These capabilities may be evaluated separately in a later release only when there is a concrete need and reliable provider evidence. They must not be added merely to make V1 appear more sophisticated.
+These capabilities are outside the approved V1 scope and are not part of the current QRIS workflow. They must not be assumed to exist or added without a separate, explicit Product Owner decision.
 
 ## 4. Provider independence and minimum validity boundary
 
