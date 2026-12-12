@@ -26,7 +26,6 @@ import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliation
 import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationResult
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementBatch
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementEntry
-import id.berkahtigaputeri.basicpos.domain.model.QrisStatementImportResult
 import kotlinx.coroutines.flow.Flow
 
 interface PosRepository {
@@ -64,18 +63,6 @@ interface PosRepository {
     fun observePendingQrisTransactions(): Flow<List<SaleSummary>> {
         throw UnsupportedOperationException(
             "Pending QRIS observation is not implemented by this repository yet."
-        )
-    }
-
-    /**
-     * Persist a normalized statement batch and its valid entries.
-     * Invalid and duplicate row details remain in [importResult] for review.
-     */
-    suspend fun importQrisStatementBatch(
-        importResult: QrisStatementImportResult
-    ): QrisStatementImportResult {
-        throw UnsupportedOperationException(
-            "QRIS statement import is not implemented by this repository yet."
         )
     }
 
