@@ -8,7 +8,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.datastore.preferences.preferencesDataStoreFile
@@ -94,7 +93,7 @@ class SettingsBackupDisclosureTest {
         val privacyContent = composeRule.onNodeWithTag("settings.privacy.content")
         privacyContent.assertIsDisplayed()
         privacyContent.performScrollToNode(
-            hasText("File backup JSON tidak memiliki perlindungan enkripsi dari aplikasi")
+            hasText("File backup JSON tidak memiliki perlindungan enkripsi dari aplikasi", substring = true)
         )
         composeRule.onNodeWithText(
             "File backup JSON tidak memiliki perlindungan enkripsi dari aplikasi",
