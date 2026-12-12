@@ -1,12 +1,12 @@
 package id.berkahtigaputeri.basicpos.ui.settings
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -27,6 +27,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -136,7 +137,10 @@ class SettingsPrivacyDialogTest {
         ).assertIsDisplayed()
 
         composeRule.onNodeWithText("Tutup").performClick()
-        composeRule.onNodeWithTag("settings.privacy.content").assertDoesNotExist()
+        assertTrue(
+            composeRule.onAllNodesWithTag("settings.privacy.content")
+                .fetchSemanticsNodes().isEmpty()
+        )
         composeRule.waitForIdle()
 
         assertEquals(profileBefore, runBlocking { repository.observeStoreProfile().first() })
