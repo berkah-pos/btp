@@ -131,7 +131,7 @@ class PosRepositoryQrisReconciliationTest {
             posTransactionId = sale.sale.id,
             statementEntryId = entry.id,
             expectedMerchantInformation = QrisMerchantInformation(merchantId = "MID-MANUAL"),
-            verificationMethod = "CSV_STATEMENT_REVIEW",
+            verificationMethod = "INVALID_VERIFICATION_METHOD",
             reconciledAtEpochMillis = now + 2_000L
         )
         assertFalse(wrongMethod.success)
