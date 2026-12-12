@@ -58,8 +58,9 @@ Workflow QA:
 4. Membuka signing JKS dari Environment **android-qa**.
 5. Membangun dua APK bertanda tangan sama: version code sebelumnya (**GITHUB_RUN_NUMBER - 1**) untuk simulasi instalasi awal, dan version code sekarang (**GITHUB_RUN_NUMBER**) sebagai APK yang akan dibagikan.
 6. Memverifikasi package ID, version code, debuggable state, 16 KB alignment, dan fingerprint sertifikat untuk kedua APK.
-7. Menjalankan uji instalasi pada Android 10/API 29 emulator: clean install versi sebelumnya, membuka aplikasi, menulis marker di private app storage, memasang APK versi baru dengan **adb install -r**, memastikan version code naik, memastikan marker tetap ada, lalu membuka aplikasi yang sudah diperbarui.
-8. Mengunggah APK hanya setelah seluruh validasi dan uji instalasi/update berhasil.
+7. Memastikan system image Android 10 memiliki file `devices.xml` yang valid. Jika image resmi tidak menyertakannya, workflow membuat manifest kosong yang valid dengan namespace Android SDK devices/7 sebelum memanggil `avdmanager`; ini mencegah kegagalan pembacaan profil perangkat pada command-line tools runner.
+8. Menjalankan uji instalasi pada Android 10/API 29 emulator: clean install versi sebelumnya, membuka aplikasi, menulis marker di private app storage, memasang APK versi baru dengan **adb install -r**, memastikan version code naik, memastikan marker tetap ada, lalu membuka aplikasi yang sudah diperbarui.
+9. Mengunggah APK hanya setelah seluruh validasi dan uji instalasi/update berhasil.
 
 Kontrak build:
 ~~~bash
@@ -89,6 +90,7 @@ Workflow hanya boleh mengunggah APK setelah semua pemeriksaan berikut sukses:
 - Kedua APK lolos **zipalign -c -P 16 -v 4**.
 - Kedua APK lolos pemeriksaan **apksigner verify**.
 - SHA-256 certificate fingerprint kedua APK sama persis dengan **ANDROID_QA_CERT_SHA256**.
+- System image Android 10 memiliki device manifest XML yang lolos parsing dan `avdmanager` dapat membuat AVD `pixel_2` dengan image Android 10/API 29 yang benar.
 - Uji emulator Android 10/API 29 berhasil melakukan clean install APK pembanding.
 - Aplikasi berhasil dibuka dan prosesnya tetap hidup setelah peluncuran awal.
 - Update ke APK baru berhasil tanpa uninstall dan tanpa clear data.
@@ -105,7 +107,7 @@ Artifact standar bernama **berkah-pos-qa-<run-number>**, retensi **7 hari**, dan
 - **INSTALL-GUIDE.txt**
 - **INSTALL-TEST-RESULT.txt**
 
-Diagnostik emulator/logcat hanya diunggah ketika uji gagal dan memiliki retensi **1 hari**. Artifact gagal tidak boleh diperlakukan sebagai APK yang lolos instalasi.
+Diagnostik emulator, AVD manager, system image, dan logcat diunggah ketika uji gagal dan memiliki retensi **1 hari**. File diagnostik lingkungan dibuat meskipun emulator belum berhasil dibuat, sehingga kegagalan sebelum boot tetap menyisakan bukti. Artifact gagal tidak boleh diperlakukan sebagai APK yang lolos instalasi.
 
 ## 6. Prosedur instalasi pertama pada perangkat Android
 
