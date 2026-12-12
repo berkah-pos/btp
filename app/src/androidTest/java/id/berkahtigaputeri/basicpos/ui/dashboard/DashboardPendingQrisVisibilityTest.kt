@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -111,6 +112,8 @@ class DashboardPendingQrisVisibilityTest {
         assertEquals(PaymentStatus.PAID, paid.sale.paymentStatus)
         assertEquals(PaymentStatus.PENDING_VERIFICATION, pending.sale.paymentStatus)
 
+        composeRule.onNodeWithTag("dashboard.list")
+            .performScrollToNode(hasTestTag("dashboard.pending-qris-count"))
         composeRule.onNodeWithTag("dashboard.pending-qris-count").assertIsDisplayed()
         composeRule.onNodeWithTag("dashboard.pending-qris-total").assertIsDisplayed()
 
