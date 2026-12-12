@@ -93,6 +93,78 @@ class PosRepositoryQrisReconciliationTest {
     }
 
     @Test
+    fun dashboardKeepsPaidTotalsSeparateAndIncludesPendingAcrossDifferentDates() = runBlocking {
+        val yesterday = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 9)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+            add(java.util.Calendar.DAY_OF_YEAR, -1)
+        }.timeInMillis
+        var transactionTimestamp = yesterday
+        val clockedRepository = PosRepositoryImpl(
+            database = database,
+            nowProvider = { transactionTimestamp }
+        )
+        clockedRepository.saveProduct(
+            Product(
+                name = "Dashboard QRIS",
+                sku = "DASHBOARD-QRIS-01",
+                priceRupiah = 5_000L,
+                stockQuantity = 6L,
+                inputAverageCostRupiah = 2_000L
+            )
+        )
+        val product = clockedRepository.observeProducts().first()
+            .single { it.sku == "DASHBOARD-QRIS-01" }
+
+        val yesterdayPending = clockedRepository.createPendingQrisTransaction(
+            pendingRequest(product.id).copy(taxRupiah = 500L)
+        )
+
+        transactionTimestamp = System.currentTimeMillis()
+        val todayPending = clockedRepository.createPendingQrisTransaction(
+            pendingRequest(product.id).copy(taxRupiah = 500L)
+        )
+        val paidToday = clockedRepository.checkout(
+            CheckoutRequest(
+                lines = listOf(CheckoutLine(product.id, 1L)),
+                taxRupiah = 1_000L,
+                paidRupiah = 6_000L
+            )
+        )
+
+        val summary = clockedRepository.observeDashboardSummary().first()
+
+        assertEquals(PaymentStatus.PAID, paidToday.sale.paymentStatus)
+        assertEquals(PaymentStatus.PENDING_VERIFICATION, yesterdayPending.sale.paymentStatus)
+        assertEquals(PaymentStatus.PENDING_VERIFICATION, todayPending.sale.paymentStatus)
+        assertEquals(1L, summary.transactionCountToday)
+        assertEquals(paidToday.sale.totalRupiah, summary.totalSalesTodayRupiah)
+        assertEquals(2L, summary.pendingQrisTransactionCount)
+        assertEquals(
+            Math.addExact(
+                yesterdayPending.sale.totalRupiah,
+                todayPending.sale.totalRupiah
+            ),
+            summary.pendingQrisTotalRupiah
+        )
+        assertEquals(6_000L, summary.totalSalesTodayRupiah)
+        assertEquals(11_000L, summary.pendingQrisTotalRupiah)
+        assertEquals(
+            setOf(PaymentStatus.PAID, PaymentStatus.PENDING_VERIFICATION),
+            summary.recentTransactions.map { it.paymentStatus }.toSet()
+        )
+
+        val profitProjection = database.posDao().observeProfitLossBetween(
+            yesterday,
+            System.currentTimeMillis() + 60_000L
+        ).first()
+        assertEquals(1L, profitProjection.transactionCount)
+        assertEquals(paidToday.sale.subtotalRupiah, profitProjection.grossSalesRupiah)
+    }
+
+    @Test
     fun suppliedPendingReferenceCanIdentifyExactCandidateWithoutConfirmingPayment() = runBlocking {
         val product = insertProduct("QRIS Exact Reference", "QRIS-EXACT-01")
         val providerReference = "BRI-REF-EXACT-01"
