@@ -64,7 +64,7 @@ Bagian ini menjelaskan aturan domain, repository, dan alur yang dapat dijalankan
 
 Lapisan repository mendukung pencatatan statement manual dengan batch bertipe `MANUAL`. Data yang diperlukan meliputi provider, referensi transaksi, nominal positif, mata uang IDR, tanggal/waktu transaksi, status sukses dan tidak reversal. RRN, MID, dan informasi merchant dapat disimpan bila tersedia.
 
-Pencatatan manual mensyaratkan attestasi kasir bahwa informasi tersebut telah diperiksa terhadap statement provider yang sebenarnya. Entri manual bukan verifikasi melalui API bank dan tidak dengan sendirinya mengubah penjualan POS menjadi `PAID`.
+Pencatatan manual mensyaratkan attestasi kasir bahwa informasi tersebut telah diperiksa terhadap statement provider yang sebenarnya. Entri manual bukan verifikasi melalui API bank dan tidak dengan sendirinya mengubah penjualan POS menjadi `PAID`. Setiap catatan harus mewakili satu transaksi individual; total settlement, payout, atau ringkasan tidak dapat menggantikan bukti transaksi individual.
 
 ### Pemilihan kandidat dan konfirmasi
 
