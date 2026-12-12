@@ -3,10 +3,11 @@ package id.berkahtigaputeri.basicpos.domain.model
 /**
  * Origin of a locally stored QRIS statement batch.
  *
- * [storageValue] is the stable value used only when mapping to persistence.
+ * CSV is retained only to read existing database and backup records from earlier versions.
+ * New batches are created manually. [storageValue] remains stable for persistence.
  */
 enum class QrisStatementSourceType(val storageValue: String) {
-    CSV("CSV"),
+    CSV("CSV"), // Legacy persisted source type; no active file importer.
     MANUAL("MANUAL")
 }
 
@@ -16,7 +17,7 @@ enum class QrisStatementReconciliationState(val storageValue: String) {
     RECONCILED("RECONCILED")
 }
 
-/** Domain representation of one imported or manually recorded statement batch. */
+/** Domain representation of one manually recorded or legacy imported statement batch. */
 data class QrisStatementBatch(
     val id: Long = 0L,
     val provider: String,
