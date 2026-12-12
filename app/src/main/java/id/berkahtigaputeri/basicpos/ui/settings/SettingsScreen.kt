@@ -130,7 +130,8 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .testTag("settings.list"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -477,7 +478,7 @@ fun SettingsScreen(
 
             Text("Backup dan pemulihan", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Cadangan mencakup profil toko, kategori, produk, stok, transaksi, rincian struk, dan ambang stok rendah. QRIS Statis disimpan terpisah di perangkat ini dan perlu diunggah ulang pada perangkat baru. File JSON tidak dienkripsi oleh aplikasi; simpan di lokasi yang aman.",
+                "Backup JSON manual (BERKAH_POS_BACKUP, schema versi 8) mencakup profil toko, kategori/produk/stok, transaksi dan rincian item, pembelian, beban, penyesuaian, retur, ambang stok rendah, serta batch/entri statement QRIS dan catatan rekonsiliasi yang tersimpan. File CSV asli, konfigurasi/gambar QRIS merchant, dan pilihan tema tidak termasuk backup. Batas file 25 MB; JSON tidak dienkripsi dan pemulihan versi 2–8 didukung. Simpan file di lokasi aman.",
                 style = MaterialTheme.typography.bodyMedium
             )
             Button(
@@ -500,7 +501,10 @@ fun SettingsScreen(
             )
 
             Text("Informasi hukum", style = MaterialTheme.typography.titleLarge)
-            TextButton(onClick = { legalDocument = LegalDocument.PRIVACY }) {
+            TextButton(
+                onClick = { legalDocument = LegalDocument.PRIVACY },
+                modifier = Modifier.testTag("settings.privacy.open")
+            ) {
                 Text("Kebijakan Privasi")
             }
             TextButton(onClick = { uriHandler.openUri(BuildConfig.PRIVACY_POLICY_URL) }) {
@@ -525,37 +529,13 @@ fun SettingsScreen(
                 Column(
                     modifier = Modifier
                         .heightIn(max = 440.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(rememberScrollState())
+                        .testTag("settings.privacy.content"),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        """Kebijakan Privasi BERKAH POS
-Versi 1.0 — terakhir diperbarui 29 November 2026.
-
-Pengelola aplikasi
-Berkah Tiga Puteri adalah pemilik dan pengelola aplikasi BERKAH POS.
-Email dukungan dan privasi: admin@berkahtigaputeri.co.id.
-Telepon resmi: ${BuildConfig.SUPPORT_PHONE}.
-Website: https://berkahtigaputeri.co.id/.
-Kebijakan lengkap: https://berkahtigaputeri.co.id/kebijakan-privasi/.
-
-Data yang disimpan
-Aplikasi dapat menyimpan nama toko, nama pemilik toko, alamat dan nomor telepon toko, catatan struk, kategori, produk, SKU, harga, stok, transaksi, rincian item, serta preferensi ambang stok rendah. Data disimpan secara lokal melalui SQLite/Room dan Preferences DataStore.
-
-Pengiriman data
-Fungsi POS inti tidak memerlukan akun, sinkronisasi, atau server. Pada source/build yang diperiksa, aplikasi tidak mendeklarasikan izin INTERNET dan tidak menyertakan SDK iklan, analitik, Firebase, atau pelaporan crash pihak ketiga. Data POS lokal tidak dikirimkan ke server Berkah Tiga Puteri.
-
-Backup dan berbagi
-Backup JSON dibuat melalui pemilih file Android dan dapat memuat profil toko, kategori, produk, stok, transaksi, rincian struk, dan ambang stok rendah. File backup tidak dienkripsi oleh aplikasi; pengguna bertanggung jawab atas lokasi penyimpanan dan aksesnya. Berbagi struk hanya dilakukan setelah pengguna memilih aplikasi penerima.
-
-Retensi dan penghapusan
-Data lokal tetap tersimpan sampai pengguna mengubah atau menghapusnya, menghapus data aplikasi melalui pengaturan Android, atau menghapus aplikasi. File backup yang diekspor harus dihapus sendiri oleh pengguna bila tidak lagi diperlukan.
-
-Hak dan kontak
-Pertanyaan privasi atau permintaan terkait informasi yang dikirimkan secara sukarela kepada pengelola dapat disampaikan melalui admin@berkahtigaputeri.co.id. Pengelola tidak dapat mengakses atau menghapus data POS lokal dari jarak jauh.
-
-Jangan mengirim file backup atau data pelanggan melalui email kecuali benar-benar diperlukan dan Anda memahami isi file tersebut."""
-                    )
+                    inAppPrivacyPolicyParagraphs(BuildConfig.SUPPORT_PHONE).forEach { paragraph ->
+                        Text(paragraph)
+                    }
                 }
             },
             confirmButton = {
