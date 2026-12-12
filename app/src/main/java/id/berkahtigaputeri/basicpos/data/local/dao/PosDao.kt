@@ -386,13 +386,21 @@ interface PosDao {
         providerTransactionReference: String
     ): QrisStatementEntryEntity?
 
+    /**
+     * A same-reference row is a duplicate when the provider matches and either MID is missing
+     * or both MIDs are equal. Different nonblank MIDs remain separate merchant scopes.
+     */
     @Query(
         """
         SELECT EXISTS(
             SELECT 1 FROM qris_statement_entries
             WHERE provider = :provider
-              AND merchantScopeKey = :merchantScopeKey
               AND providerTransactionReference = :providerTransactionReference
+              AND (
+                  merchantScopeKey = :merchantScopeKey
+                  OR merchantScopeKey = ''
+                  OR :merchantScopeKey = ''
+              )
         )
         """
     )
@@ -462,8 +470,12 @@ interface PosDao {
         SELECT EXISTS(
             SELECT 1 FROM qris_statement_entries AS otherEntry
             WHERE otherEntry.provider = :provider
-              AND otherEntry.merchantScopeKey = :merchantScopeKey
               AND otherEntry.providerTransactionReference = :providerTransactionReference
+              AND (
+                  otherEntry.merchantScopeKey = :merchantScopeKey
+                  OR otherEntry.merchantScopeKey = ''
+                  OR :merchantScopeKey = ''
+              )
               AND otherEntry.id != :statementEntryId
         )
         """
