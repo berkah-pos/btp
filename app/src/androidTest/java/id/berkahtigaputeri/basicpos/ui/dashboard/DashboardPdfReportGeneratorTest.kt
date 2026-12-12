@@ -3,6 +3,7 @@ package id.berkahtigaputeri.basicpos.ui.dashboard
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.domain.model.DashboardSummary
@@ -150,6 +151,7 @@ class DashboardPdfReportGeneratorTest {
     }
 
     @Test
+    @RequiresApi(35)
     fun generatedPdfTextContainsPendingRowsExplanationAndEveryRecentPaymentStatus() {
         assumeTrue("PdfRenderer text extraction requires API 35 or newer.", Build.VERSION.SDK_INT >= 35)
 
@@ -191,6 +193,7 @@ class DashboardPdfReportGeneratorTest {
     }
 
     @Test
+    @RequiresApi(35)
     fun generatedPdfTextPreservesEmptyOnlyPendingAndOnlyPaidStates() {
         assumeTrue("PdfRenderer text extraction requires API 35 or newer.", Build.VERSION.SDK_INT >= 35)
 
@@ -293,6 +296,7 @@ class DashboardPdfReportGeneratorTest {
         paymentStatus = status
     )
 
+    @RequiresApi(35)
     private fun generatedPdfText(summary: DashboardSummary): String {
         val generatedAt = 1_800_000_000_000L
         val file = DashboardPdfReportGenerator(context).generate(
