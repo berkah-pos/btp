@@ -200,6 +200,38 @@ jobs:
           command -v avdmanager
           command -v adb
 
+      - name: Supply valid device manifest for Android 10 system image
+        run: |
+          set -euo pipefail
+          IMAGE_DIR="$ANDROID_SDK_ROOT/system-images/android-29/google_apis/x86_64"
+          test -d "$IMAGE_DIR"
+          DEVICE_XML="$IMAGE_DIR/devices.xml"
+
+          if [ ! -f "$DEVICE_XML" ]; then
+            cat > "$DEVICE_XML" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <d:devices
+              xmlns:d="http://schemas.android.com/sdk/devices/7"
+              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+          </d:devices>
+          EOF
+          fi
+
+          python3 - "$DEVICE_XML" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          device_xml = sys.argv[1]
+          root = ET.parse(device_xml).getroot()
+          expected = "{http://schemas.android.com/sdk/devices/7}devices"
+          if root.tag != expected:
+              raise SystemExit(f"Invalid Android device manifest root: {root.tag!r}")
+          print(f"Validated Android device manifest: {device_xml}")
+          PY
+
+          test -s "$DEVICE_XML"
+          ls -l "$DEVICE_XML"
+
       - name: Grant hosted runner access to KVM
         run: |
           set -euo pipefail
@@ -220,11 +252,16 @@ jobs:
       - name: Create Android 10 API 29 virtual device
         run: |
           set -euo pipefail
+          avdmanager list device --compact | grep -Fx "pixel_2"
           echo "no" | avdmanager create avd --force \
             --name berkah-pos-android-10 \
             --package "system-images;android-29;google_apis;x86_64" \
             --device pixel_2
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx "berkah-pos-android-10"
+          AVD_CONFIG="$HOME/.android/avd/berkah-pos-android-10.avd/config.ini"
+          test -s "$AVD_CONFIG"
+          grep -Fq "image.sysdir.1=system-images/android-29/google_apis/x86_64/" "$AVD_CONFIG"
+          grep -Fq "hw.device.name=pixel_2" "$AVD_CONFIG"
 
       - name: Boot Android 10 emulator
         timeout-minutes: 15
@@ -346,11 +383,57 @@ jobs:
         if: failure()
         run: |
           set +e
-          if adb devices | grep -Eq '^emulator-[0-9]+[[:space:]]+device$'; then
-            timeout 20s adb logcat -d -v brief > "$RUNNER_TEMP/qa-install-logcat.txt" 2>&1
+          DIAG_DIR="$RUNNER_TEMP/qa-install-diagnostics"
+          mkdir -p "$DIAG_DIR"
+
+          {
+            echo "workflow_run_number=$GITHUB_RUN_NUMBER"
+            echo "source_commit=$(git rev-parse HEAD 2>/dev/null || echo unavailable)"
+            echo "android_home=$ANDROID_HOME"
+            echo "android_sdk_root=$ANDROID_SDK_ROOT"
+            echo
+            echo "=== Android 10 system image ==="
+            IMAGE_DIR="$ANDROID_SDK_ROOT/system-images/android-29/google_apis/x86_64"
+            ls -la "$IMAGE_DIR" 2>&1
+            echo
+            echo "=== AVD manager ==="
+            avdmanager list device --compact 2>&1
+            avdmanager list avd 2>&1
+            echo
+            echo "=== Emulator ==="
+            "$ANDROID_HOME/emulator/emulator" -list-avds 2>&1
+            echo
+            echo "=== ADB devices ==="
+            adb devices -l 2>&1
+          } > "$DIAG_DIR/qa-environment-diagnostics.txt" 2>&1
+
+          if adb devices | grep -Eq '^emulator-[0-9]+[[:space:]]+device
+      - name: Upload QA installation failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: berkah-pos-qa-install-failure-${{ github.run_number }}
+          path: ${{ runner.temp }}/qa-install-diagnostics/
+          if-no-files-found: warn
+          retention-days: 1
+
+      - name: Upload verified persistent-signed QA APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: berkah-pos-qa-${{ github.run_number }}
+          path: |
+            qa-release/BERKAH-POS-QA.apk
+            qa-release/BUILD-METADATA.txt
+            qa-release/SHA256SUMS
+            qa-release/INSTALL-GUIDE.txt
+            qa-release/INSTALL-TEST-RESULT.txt
+          if-no-files-found: error
+          retention-days: 7
+; then
+            timeout 20s adb logcat -d -v brief > "$DIAG_DIR/qa-install-logcat.txt" 2>&1
           fi
           if [ -f "$RUNNER_TEMP/berkah-pos-android-10-emulator.log" ]; then
-            tail -n 300 "$RUNNER_TEMP/berkah-pos-android-10-emulator.log" > "$RUNNER_TEMP/qa-emulator-startup.txt"
+            tail -n 300 "$RUNNER_TEMP/berkah-pos-android-10-emulator.log" > "$DIAG_DIR/qa-emulator-startup.txt"
           fi
 
       - name: Upload QA installation failure diagnostics
