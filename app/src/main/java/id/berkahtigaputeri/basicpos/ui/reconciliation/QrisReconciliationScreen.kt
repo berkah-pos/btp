@@ -1,7 +1,6 @@
 package id.berkahtigaputeri.basicpos.ui.reconciliation
 
 import androidx.compose.foundation.layout.WindowInsets
-
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,7 +51,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Offline reconciliation UI. Parsing, candidate selection, and local validation never mark a
+ * Offline reconciliation UI. Manual entry, candidate selection, and local validation never mark a
  * sale paid. Only confirmSelectedReconciliation can request the repository's atomic transition.
  */
 @Composable
