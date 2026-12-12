@@ -86,7 +86,7 @@ class DashboardPendingQrisVisibilityTest {
         )
         val preferences = UserPreferencesRepository(
             context = context,
-            dataStoreName = "dashboard-pending-qris-ui-\${UUID.randomUUID()}"
+            dataStoreName = "dashboard-pending-qris-ui-${UUID.randomUUID()}"
         )
         val viewModel = ViewModelProvider(
             viewModelStore,
@@ -116,14 +116,14 @@ class DashboardPendingQrisVisibilityTest {
 
         composeRule.onNodeWithTag("dashboard.list")
             .performScrollToNode(hasText("Status pembayaran: Lunas"))
-        composeRule.onNodeWithTag("dashboard.transaction-payment-status.\${paid.sale.id}")
+        composeRule.onNodeWithTag("dashboard.transaction-payment-status.${paid.sale.id}")
             .assert(hasText("Status pembayaran: Lunas"))
             .assertIsDisplayed()
         composeRule.onNodeWithText("Nilai tagihan: Rp 7.000").assertIsDisplayed()
 
         composeRule.onNodeWithTag("dashboard.list")
             .performScrollToNode(hasText("Status pembayaran: Menunggu verifikasi QRIS"))
-        composeRule.onNodeWithTag("dashboard.transaction-payment-status.\${pending.sale.id}")
+        composeRule.onNodeWithTag("dashboard.transaction-payment-status.${pending.sale.id}")
             .assert(hasText("Status pembayaran: Menunggu verifikasi QRIS"))
             .assertIsDisplayed()
         composeRule.onNodeWithText("Nilai tagihan: Rp 14.000").assertIsDisplayed()
