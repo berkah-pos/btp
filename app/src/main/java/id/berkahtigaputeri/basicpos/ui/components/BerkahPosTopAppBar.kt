@@ -1,5 +1,7 @@
 package id.berkahtigaputeri.basicpos.ui.components
 
+import androidx.compose.foundation.layout.WindowInsets
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +32,7 @@ fun BerkahPosTopAppBar(
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     TopAppBar(
+        windowInsets = WindowInsets(0, 0, 0, 0),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
