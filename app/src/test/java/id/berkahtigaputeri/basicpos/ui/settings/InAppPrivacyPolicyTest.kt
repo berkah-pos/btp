@@ -42,9 +42,9 @@ class InAppPrivacyPolicyTest {
     fun identifiesExcludedMerchantQrisConfigurationAndOriginalCsvBytes() {
         assertTrue(disclosure.contains("gambar QR disimpan terpisah"))
         assertTrue(disclosure.contains("tidak termasuk file JSON"))
-        assertTrue(disclosure.contains("Byte atau salinan isi file CSV asli tidak disimpan"))
+        assertTrue(disclosure.contains("byte atau salinan isi file CSV asli tidak disimpan"))
         assertFalse(disclosure.contains("impor CSV melalui pemilih dokumen"))
-        assertFalse(disclosure.contains("API bank/penyedia pembayaran"))
+        assertTrue(disclosure.contains("tidak menghubungi API bank/penyedia pembayaran"))
     }
 
     @Test
