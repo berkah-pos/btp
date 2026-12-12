@@ -58,22 +58,6 @@ data class QrisReconciliation(
     val reconciledByLabel: String? = null
 )
 
-/** A row-level issue retained for cashier review after statement import. */
-data class QrisStatementImportIssue(
-    val rowNumber: Int? = null,
-    val providerTransactionReference: String? = null,
-    val reason: String
-)
-
-/** Result of normalizing a statement before the repository persists its valid entries. */
-data class QrisStatementImportResult(
-    val batch: QrisStatementBatch,
-    val validEntries: List<QrisStatementEntry>,
-    val invalidEntries: List<QrisStatementImportIssue> = emptyList(),
-    val duplicateEntries: List<QrisStatementImportIssue> = emptyList(),
-    val warnings: List<String> = emptyList()
-)
-
 /** Explicitly attested manual statement entry; it is not a bank API verification. */
 data class QrisManualStatementEntryRequest(
     val provider: String,
