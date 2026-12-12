@@ -15,7 +15,6 @@ import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransaction
 import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransactionStatus
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementSourceType
 import id.berkahtigaputeri.basicpos.domain.model.QrisVerificationMethods
-import id.berkahtigaputeri.basicpos.domain.model.QrisCandidateMatchType
 import id.berkahtigaputeri.basicpos.domain.model.SalesReturnLineInput
 import id.berkahtigaputeri.basicpos.domain.model.SalesReturnRequest
 import kotlinx.coroutines.flow.first
