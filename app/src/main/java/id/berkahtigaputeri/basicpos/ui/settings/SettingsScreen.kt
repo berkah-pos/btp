@@ -478,7 +478,7 @@ fun SettingsScreen(
 
             Text("Backup dan pemulihan", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Cadangan mencakup profil toko, kategori, produk, stok, transaksi, rincian struk, dan ambang stok rendah. QRIS Statis disimpan terpisah di perangkat ini dan perlu diunggah ulang pada perangkat baru. File JSON tidak dienkripsi oleh aplikasi; simpan di lokasi yang aman.",
+                "Backup JSON manual (BERKAH_POS_BACKUP, schema versi 8) mencakup profil toko, kategori/produk/stok, transaksi dan rincian item, pembelian, beban, penyesuaian, retur, ambang stok rendah, serta batch/entri statement QRIS dan catatan rekonsiliasi yang tersimpan. File CSV asli, konfigurasi/gambar QRIS merchant, dan pilihan tema tidak termasuk backup. Batas file 25 MB; JSON tidak dienkripsi dan pemulihan versi 2–8 didukung. Simpan file di lokasi aman.",
                 style = MaterialTheme.typography.bodyMedium
             )
             Button(
