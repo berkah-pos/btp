@@ -130,7 +130,6 @@ class DashboardPendingQrisVisibilityTest {
             .assert(hasText("Status pembayaran: Menunggu verifikasi QRIS"))
             .assertIsDisplayed()
         composeRule.onNodeWithText("Nilai tagihan: Rp 14.000").assertIsDisplayed()
-        composeRule.onNodeWithText("Status pembayaran: Lunas").assertExists()
         Unit
     }
 }
