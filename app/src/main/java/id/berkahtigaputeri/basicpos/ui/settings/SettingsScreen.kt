@@ -533,9 +533,9 @@ fun SettingsScreen(
                         .testTag("settings.privacy.content"),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        inAppPrivacyPolicyText(BuildConfig.SUPPORT_PHONE)
-                    )
+                    inAppPrivacyPolicyParagraphs(BuildConfig.SUPPORT_PHONE).forEach { paragraph ->
+                        Text(paragraph)
+                    }
                 }
             },
             confirmButton = {
