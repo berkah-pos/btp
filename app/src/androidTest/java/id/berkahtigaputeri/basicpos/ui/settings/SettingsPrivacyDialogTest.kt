@@ -132,7 +132,10 @@ class SettingsPrivacyDialogTest {
         privacyContent.performScrollToNode(hasText("Hak dan kontak"))
         composeRule.onNodeWithText("Hak dan kontak").assertIsDisplayed()
         privacyContent.performScrollToNode(
-            hasText("Jangan mengirim file backup atau data pelanggan melalui email")
+            hasText(
+                "Jangan mengirim file backup atau data pelanggan melalui email",
+                substring = true
+            )
         )
         composeRule.onNodeWithText(
             "Jangan mengirim file backup atau data pelanggan melalui email",
