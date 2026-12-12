@@ -155,6 +155,13 @@ class PosRepositoryQrisReconciliationTest {
             setOf(PaymentStatus.PAID, PaymentStatus.PENDING_VERIFICATION),
             summary.recentTransactions.map { it.paymentStatus }.toSet()
         )
+
+        val profitProjection = database.posDao().observeProfitLossBetween(
+            yesterday,
+            System.currentTimeMillis() + 60_000L
+        ).first()
+        assertEquals(1L, profitProjection.transactionCount)
+        assertEquals(paidToday.sale.subtotalRupiah, profitProjection.grossSalesRupiah)
     }
 
     @Test
