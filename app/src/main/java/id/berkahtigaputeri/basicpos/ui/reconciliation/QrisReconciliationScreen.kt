@@ -313,12 +313,12 @@ fun QrisReconciliationScreen(
 
             item {
                 SectionTitle(
-                    title = "Batch laporan tersimpan",
-                    description = "Setiap batch disimpan terpisah; impor baru tidak menimpa riwayat lama."
+                    title = "Catatan statement tersimpan",
+                    description = "Setiap catatan disimpan terpisah; catatan baru tidak menimpa riwayat lama."
                 )
             }
             if (state.statementBatches.isEmpty()) {
-                item { EmptyState("Belum ada batch laporan QRIS.") }
+                item { EmptyState("Belum ada catatan statement QRIS.") }
             } else {
                 items(
                     items = state.statementBatches,
@@ -331,8 +331,8 @@ fun QrisReconciliationScreen(
                         ) {
                             Text("Laporan QRIS", style = MaterialTheme.typography.titleSmall)
                             Text("Sumber: ${batch.sourceType.name}")
-                            Text("File: ${batch.fileName ?: "Catatan manual"}")
-                            Text("Diimpor: ${formatQrisDate(batch.importedAtEpochMillis)}")
+                            batch.fileName?.let { Text("File lama: $it") }
+                            Text("Dicatat: ${formatQrisDate(batch.importedAtEpochMillis)}")
                             Text(
                                 "Entri: ${batch.totalEntries} • Valid: ${batch.validEntries} • Tidak valid: ${batch.invalidEntries}"
                             )
@@ -343,7 +343,7 @@ fun QrisReconciliationScreen(
 
             item {
                 SectionTitle(
-                    title = "Entri laporan yang belum cocok",
+                    title = "Entri statement yang belum cocok",
                     description = "Pilih satu entri untuk mencari transaksi POS. Saran kandidat tidak mengubah status pembayaran."
                 )
             }
