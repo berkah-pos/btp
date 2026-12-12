@@ -1,5 +1,7 @@
 package id.berkahtigaputeri.basicpos.ui.cashier
 
+import androidx.compose.foundation.layout.WindowInsets
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -121,6 +123,7 @@ fun CashierScreen(
         qrisTotalValid
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { BerkahPosTopAppBar(pageTitle = "Kasir") }
     ) { innerPadding ->
         LazyColumn(
