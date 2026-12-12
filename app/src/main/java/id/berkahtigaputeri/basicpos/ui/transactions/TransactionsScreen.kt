@@ -1,5 +1,7 @@
 package id.berkahtigaputeri.basicpos.ui.transactions
 
+import androidx.compose.foundation.layout.WindowInsets
+
 import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +71,7 @@ fun TransactionsScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { BerkahPosTopAppBar(pageTitle = "Riwayat transaksi") }
     ) { innerPadding ->
         Column(

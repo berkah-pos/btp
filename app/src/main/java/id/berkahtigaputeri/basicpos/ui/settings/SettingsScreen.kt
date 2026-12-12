@@ -1,5 +1,7 @@
 package id.berkahtigaputeri.basicpos.ui.settings
 
+import androidx.compose.foundation.layout.WindowInsets
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
@@ -120,6 +122,7 @@ fun SettingsScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { BerkahPosTopAppBar(pageTitle = "Pengaturan") }
     ) { innerPadding ->
         Column(

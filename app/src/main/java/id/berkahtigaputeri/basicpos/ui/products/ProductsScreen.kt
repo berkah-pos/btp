@@ -1,5 +1,7 @@
 package id.berkahtigaputeri.basicpos.ui.products
 
+import androidx.compose.foundation.layout.WindowInsets
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,6 +68,7 @@ fun ProductsScreen(
     var showSampleConfirmation by remember { mutableStateOf(false) }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             BerkahPosTopAppBar(
                 pageTitle = "Produk",

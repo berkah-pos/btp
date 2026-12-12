@@ -1,5 +1,7 @@
 package id.berkahtigaputeri.basicpos.ui.reconciliation
 
+import androidx.compose.foundation.layout.WindowInsets
+
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -140,6 +142,7 @@ fun QrisReconciliationScreen(
     val validation = state.validationResult
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { BerkahPosTopAppBar(pageTitle = "Rekonsiliasi QRIS") }
     ) { innerPadding ->
         LazyColumn(

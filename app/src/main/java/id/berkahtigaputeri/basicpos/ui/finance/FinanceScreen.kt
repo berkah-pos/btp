@@ -1,4 +1,6 @@
 package id.berkahtigaputeri.basicpos.ui.finance
+
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -92,6 +94,7 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
     var showExpenseEditor by remember { mutableStateOf(false) }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = { BerkahPosTopAppBar(pageTitle = "Laporan laba-rugi") }
     ) { innerPadding ->

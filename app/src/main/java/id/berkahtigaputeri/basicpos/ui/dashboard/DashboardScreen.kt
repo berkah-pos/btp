@@ -1,5 +1,7 @@
 package id.berkahtigaputeri.basicpos.ui.dashboard
 
+import androidx.compose.foundation.layout.WindowInsets
+
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -70,6 +72,7 @@ fun DashboardScreen(
     var reportStatusMessage by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { BerkahPosTopAppBar(pageTitle = "Ringkasan usaha") }
     ) { innerPadding ->
         LazyColumn(
