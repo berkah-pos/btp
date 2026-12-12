@@ -41,7 +41,7 @@ jobs:
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           cmdline-tools-version: 15859902
-          packages: "platform-tools build-tools;36.0.0"
+          packages: "platform-tools emulator build-tools;36.0.0"
 
       - name: Install Android 17 API 37.1 compile platform
         run: |
@@ -84,7 +84,7 @@ jobs:
           chmod 600 "$RUNNER_TEMP/berkah-pos-qa.jks"
           echo "ANDROID_QA_KEYSTORE_PATH=$RUNNER_TEMP/berkah-pos-qa.jks" >> "$GITHUB_ENV"
 
-      - name: Build QA APK with strict dependency verification
+      - name: Build previous and current QA APK versions with persistent signing
         env:
           ORG_GRADLE_PROJECT_btpSaasUrl: ${{ vars.BTP_SAAS_URL }}
           ORG_GRADLE_PROJECT_btpSupportEmail: ${{ vars.BTP_SUPPORT_EMAIL }}
@@ -95,78 +95,282 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$ANDROID_QA_KEY_PASSWORD" || { echo "::error::Missing ANDROID_QA_KEY_PASSWORD in android-qa Environment."; exit 1; }
+          PREVIOUS_VERSION_CODE=$((GITHUB_RUN_NUMBER - 1))
+          test "$PREVIOUS_VERSION_CODE" -ge 1 || {
+            echo "::error::QA run number must be at least 2 to test an in-place upgrade."
+            exit 1
+          }
+          TEST_DIR="$RUNNER_TEMP/qa-install-test"
+          mkdir -p "$TEST_DIR"
+
+          gradle --no-daemon --dependency-verification=strict \
+            -PbtpRequirePersistentQaSigning=true \
+            -PbtpVersionCode="$PREVIOUS_VERSION_CODE" \
+            assembleQa --console=plain
+          cp app/build/outputs/apk/qa/app-qa.apk "$TEST_DIR/previous-qa.apk"
+
           gradle --no-daemon --dependency-verification=strict \
             -PbtpRequirePersistentQaSigning=true \
             -PbtpVersionCode="$GITHUB_RUN_NUMBER" \
             assembleQa --console=plain
+          cp app/build/outputs/apk/qa/app-qa.apk "$TEST_DIR/current-qa.apk"
 
-      - name: Validate APK package, version, alignment, and persistent signer
+          echo "QA_PREVIOUS_APK=$TEST_DIR/previous-qa.apk" >> "$GITHUB_ENV"
+          echo "QA_CURRENT_APK=$TEST_DIR/current-qa.apk" >> "$GITHUB_ENV"
+          echo "QA_PREVIOUS_VERSION_CODE=$PREVIOUS_VERSION_CODE" >> "$GITHUB_ENV"
+
+      - name: Validate both APK versions and persistent signing identity
         env:
           ANDROID_QA_CERT_SHA256: ${{ vars.ANDROID_QA_CERT_SHA256 }}
         run: |
           set -euo pipefail
-          APK="app/build/outputs/apk/qa/app-qa.apk"
-          test -s "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -Fq "package: name='id.co.berkahtigaputeri.btp.qa.preview'"
-
           APKANALYZER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer -print -quit)"
           test -x "$APKANALYZER"
-          test "$("$APKANALYZER" manifest debuggable "$APK")" = "true"
-          test "$("$APKANALYZER" manifest version-code "$APK")" = "$GITHUB_RUN_NUMBER"
-
-          SIGNER_OUTPUT="$RUNNER_TEMP/qa-signer.txt"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK" | tee "$SIGNER_OUTPUT"
-          ACTUAL_CERT_SHA256="$(sed -n 's/.*SHA-256 digest: //p' "$SIGNER_OUTPUT" | head -n 1 | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
           EXPECTED_CERT_SHA256="$(printf '%s' "$ANDROID_QA_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
           [[ "$EXPECTED_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]] || {
             echo "::error::Missing or invalid android-qa variable ANDROID_QA_CERT_SHA256."
             exit 1
           }
-          test "$ACTUAL_CERT_SHA256" = "$EXPECTED_CERT_SHA256" || {
-            echo "::error::The APK signer does not match the persistent QA certificate fingerprint."
+
+          for APK in "$QA_PREVIOUS_APK" "$QA_CURRENT_APK"; do
+            test -s "$APK"
+            "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$APK"
+            "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -Fq "package: name='id.co.berkahtigaputeri.btp.qa.preview'"
+            test "$("$APKANALYZER" manifest debuggable "$APK")" = "true"
+            SIGNER_OUTPUT="$RUNNER_TEMP/$(basename "$APK").signer.txt"
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK" | tee "$SIGNER_OUTPUT"
+            ACTUAL_CERT_SHA256="$(sed -n 's/.*SHA-256 digest: //p' "$SIGNER_OUTPUT" | head -n 1 | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+            test "$ACTUAL_CERT_SHA256" = "$EXPECTED_CERT_SHA256" || {
+              echo "::error::An APK does not match the persistent QA signing certificate."
+              exit 1
+            }
+          done
+
+          test "$("$APKANALYZER" manifest version-code "$QA_PREVIOUS_APK")" = "$QA_PREVIOUS_VERSION_CODE"
+          test "$("$APKANALYZER" manifest version-code "$QA_CURRENT_APK")" = "$GITHUB_RUN_NUMBER"
+          test "$GITHUB_RUN_NUMBER" -gt "$QA_PREVIOUS_VERSION_CODE"
+
+          mkdir -p qa-release
+          cp "$QA_CURRENT_APK" qa-release/BERKAH-POS-QA.apk
+          printf 'applicationId=id.co.berkahtigaputeri.btp.qa.preview\nversionCode=%s\nsignerCertificateSha256=%s\nsourceCommit=%s\nminimumSdk=24\n' \
+            "$GITHUB_RUN_NUMBER" "$EXPECTED_CERT_SHA256" "$(git rev-parse HEAD)" > qa-release/BUILD-METADATA.txt
+          (cd qa-release && sha256sum BERKAH-POS-QA.apk > SHA256SUMS)
+          (cd qa-release && sha256sum --check SHA256SUMS)
+          cat > qa-release/INSTALL-GUIDE.txt <<'EOF'
+          BERKAH POS QA PREVIEW — VERIFIED INSTALLATION AND UPDATE GUIDE
+
+          Package ID: id.co.berkahtigaputeri.btp.qa.preview
+          Production package ID: id.co.berkahtigaputeri.btp (separate app; this QA APK never replaces production)
+          Minimum Android version: Android 7.0 (API 24)
+
+          DOWNLOAD
+          1. Download the latest successful berkah-pos-qa-<run-number> artifact ZIP.
+          2. Extract the ZIP once using the Android file manager. Do not try to install the APK while it is still inside the ZIP.
+          3. Keep BERKAH-POS-QA.apk, BUILD-METADATA.txt, SHA256SUMS, INSTALL-TEST-RESULT.txt, and this guide in the same folder.
+          4. Check that BUILD-METADATA.txt names package id.co.berkahtigaputeri.btp.qa.preview and the expected version code.
+          5. Verify the APK checksum on a computer with sha256sum -c SHA256SUMS. On Windows PowerShell, compare SHA256SUMS with Get-FileHash .\BERKAH-POS-QA.apk -Algorithm SHA256.
+
+          FIRST INSTALL
+          1. Copy the extracted BERKAH-POS-QA.apk to the phone's Downloads folder.
+          2. Open it from the phone's File Manager and press Install.
+          3. If Android asks for permission to install unknown apps, allow it only for the File Manager currently opening the APK. Return to the installer and finish installation. The permission can be turned off again afterward.
+          4. Open BERKAH POS QA Preview from the app drawer. It is a separate app with its own empty local database; production records are not copied.
+
+          UPDATE AN EXISTING QA PREVIEW
+          1. Download and extract the new artifact.
+          2. Open the new BERKAH-POS-QA.apk and press Update/Install. Do not uninstall the old QA Preview first.
+          3. Do not use Clear storage/Clear data. The same package ID and persistent QA signing certificate allow Android to keep the existing QA app data during an in-place update.
+          4. Open the updated app and confirm it starts normally.
+
+          IMPORTANT
+          - This file is QA Preview, not the production APK. It cannot update id.co.berkahtigaputeri.btp.
+          - Never uninstall production BERKAH POS or clear its data to install QA Preview.
+          - If Android says App not installed, cancel and stop. Do not uninstall or clear data to force installation.
+          - Report the exact Android installer message. A signature conflict or version downgrade must be diagnosed, not bypassed.
+          - Use synthetic/test data only. Do not put real merchant/customer data into QA Preview.
+          EOF
+
+      - name: Install Android 10 API 29 emulator image
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-29" "system-images;android-29;google_apis;x86_64" --channel=0
+          test -s "$ANDROID_SDK_ROOT/platforms/android-29/android.jar"
+          test -s "$ANDROID_SDK_ROOT/system-images/android-29/google_apis/x86_64/package.xml"
+          test -x "$ANDROID_HOME/emulator/emulator"
+          command -v avdmanager
+          command -v adb
+
+      - name: Grant hosted runner access to KVM
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm || {
+            echo "::error::The hosted runner does not expose KVM for the Android install test."
+            exit 1
+          }
+          RUNNER_USER="$(id -un)"
+          if command -v setfacl >/dev/null 2>&1; then
+            sudo setfacl -m "u:${RUNNER_USER}:rw" /dev/kvm
+          else
+            sudo chown "$RUNNER_USER" /dev/kvm
+            sudo chmod u+rw /dev/kvm
+          fi
+          test -r /dev/kvm && test -w /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+
+      - name: Create Android 10 API 29 virtual device
+        run: |
+          set -euo pipefail
+          echo "no" | avdmanager create avd --force \
+            --name berkah-pos-android-10 \
+            --package "system-images;android-29;google_apis;x86_64" \
+            --device pixel_2
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx "berkah-pos-android-10"
+
+      - name: Boot Android 10 emulator
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          EMULATOR_LOG="$RUNNER_TEMP/berkah-pos-android-10-emulator.log"
+          nohup "$ANDROID_HOME/emulator/emulator" \
+            -avd berkah-pos-android-10 \
+            -no-window \
+            -gpu swiftshader_indirect \
+            -no-snapshot \
+            -noaudio \
+            -no-boot-anim \
+            -no-metrics \
+            -wipe-data \
+            -accel auto > "$EMULATOR_LOG" 2>&1 &
+          EMULATOR_PID=$!
+          echo "$EMULATOR_PID" > "$RUNNER_TEMP/berkah-pos-android-10-emulator.pid"
+          adb start-server
+          timeout 120s adb wait-for-device
+
+          DEADLINE=$((SECONDS + 600))
+          until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              tail -n 300 "$EMULATOR_LOG"
+              echo "::error::Android 10 emulator exited before boot completed."
+              exit 1
+            fi
+            if [ "$SECONDS" -ge "$DEADLINE" ]; then
+              tail -n 300 "$EMULATOR_LOG"
+              echo "::error::Android 10 emulator did not finish booting within 10 minutes."
+              exit 1
+            fi
+            sleep 5
+          done
+
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell svc power stayon true
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "29"
+
+      - name: Test clean install, app launch, in-place update, and data preservation
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          PACKAGE_ID="id.co.berkahtigaputeri.btp.qa.preview"
+          ACTIVITY="id.berkahtigaputeri.basicpos.MainActivity"
+          MARKER="qa-install-update-preserved"
+          test -s "$QA_PREVIOUS_APK"
+          test -s "$QA_CURRENT_APK"
+
+          FIRST_INSTALL_OUTPUT="$(adb install "$QA_PREVIOUS_APK")"
+          printf '%s\n' "$FIRST_INSTALL_OUTPUT"
+          grep -q "Success" <<< "$FIRST_INSTALL_OUTPUT"
+
+          adb logcat -c
+          FIRST_LAUNCH_OUTPUT="$(adb shell am start -W -n "$PACKAGE_ID/$ACTIVITY")"
+          printf '%s\n' "$FIRST_LAUNCH_OUTPUT"
+          grep -q "Status: ok" <<< "$FIRST_LAUNCH_OUTPUT"
+          sleep 8
+          FIRST_PID="$(adb shell pidof "$PACKAGE_ID" | tr -d '\r')"
+          test -n "$FIRST_PID" || {
+            adb logcat -d -s AndroidRuntime:E
+            echo "::error::QA app process did not remain alive after first launch on Android 10."
+            exit 1
+          }
+
+          adb shell "run-as $PACKAGE_ID sh -c 'printf \"%s\" \"$MARKER\" > files/qa-install-preservation.marker'"
+          BEFORE_UPDATE="$(adb shell "run-as $PACKAGE_ID cat files/qa-install-preservation.marker" | tr -d '\r')"
+          test "$BEFORE_UPDATE" = "$MARKER"
+          adb shell am force-stop "$PACKAGE_ID"
+
+          UPDATE_OUTPUT="$(adb install -r "$QA_CURRENT_APK")"
+          printf '%s\n' "$UPDATE_OUTPUT"
+          grep -q "Success" <<< "$UPDATE_OUTPUT"
+          adb shell dumpsys package "$PACKAGE_ID" | grep -Fq "versionCode=$GITHUB_RUN_NUMBER"
+          AFTER_UPDATE="$(adb shell "run-as $PACKAGE_ID cat files/qa-install-preservation.marker" | tr -d '\r')"
+          test "$AFTER_UPDATE" = "$MARKER" || {
+            echo "::error::App-private data marker was not preserved by in-place update."
+            exit 1
+          }
+
+          adb logcat -c
+          UPDATED_LAUNCH_OUTPUT="$(adb shell am start -W -n "$PACKAGE_ID/$ACTIVITY")"
+          printf '%s\n' "$UPDATED_LAUNCH_OUTPUT"
+          grep -q "Status: ok" <<< "$UPDATED_LAUNCH_OUTPUT"
+          sleep 8
+          UPDATED_PID="$(adb shell pidof "$PACKAGE_ID" | tr -d '\r')"
+          test -n "$UPDATED_PID" || {
+            adb logcat -d -s AndroidRuntime:E
+            echo "::error::Updated QA app process did not remain alive after launch."
+            exit 1
+          }
+          RUNTIME_CRASHES="$(adb logcat -d -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION|Process: id.co\\.berkahtigaputeri\\.btp\\.qa\\.preview' || true)"
+          test -z "$RUNTIME_CRASHES" || {
+            printf '%s\n' "$RUNTIME_CRASHES"
+            echo "::error::AndroidRuntime reported a fatal exception during QA app launch."
             exit 1
           }
 
           mkdir -p qa-release
-          cp "$APK" qa-release/BERKAH-POS-QA.apk
-          printf 'applicationId=id.co.berkahtigaputeri.btp.qa.preview\nversionCode=%s\nsignerCertificateSha256=%s\nsourceCommit=%s\n' \
-            "$GITHUB_RUN_NUMBER" "$ACTUAL_CERT_SHA256" "$(git rev-parse HEAD)" > qa-release/BUILD-METADATA.txt
-          (cd qa-release && sha256sum BERKAH-POS-QA.apk > SHA256SUMS)
-          (cd qa-release && sha256sum --check SHA256SUMS)
-          cat > qa-release/INSTALL-GUIDE.txt <<'EOF'
-          BERKAH POS QA PREVIEW — INSTALLATION AND UPDATE GUIDE
+          {
+            echo "device=Android 10 emulator (API 29)"
+            echo "first_install=PASS"
+            echo "first_launch=PASS"
+            echo "in_place_update=PASS"
+            echo "updated_launch=PASS"
+            echo "app_private_data_preservation=PASS"
+            echo "previous_version_code=$QA_PREVIOUS_VERSION_CODE"
+            echo "current_version_code=$GITHUB_RUN_NUMBER"
+            echo "package_id=$PACKAGE_ID"
+            echo "runtime_fatal_exception=NONE"
+          } > qa-release/INSTALL-TEST-RESULT.txt
 
-          Package ID: id.co.berkahtigaputeri.btp.qa.preview
-          Production package ID: id.co.berkahtigaputeri.btp (separate app; never replace it with this QA APK)
+      - name: Capture QA installation diagnostics on failure
+        if: failure()
+        run: |
+          set +e
+          if adb devices | grep -Eq '^emulator-[0-9]+[[:space:]]+device$'; then
+            timeout 20s adb logcat -d -v brief > "$RUNNER_TEMP/qa-install-logcat.txt" 2>&1
+          fi
+          if [ -f "$RUNNER_TEMP/berkah-pos-android-10-emulator.log" ]; then
+            tail -n 300 "$RUNNER_TEMP/berkah-pos-android-10-emulator.log" > "$RUNNER_TEMP/qa-emulator-startup.txt"
+          fi
 
-          FIRST INSTALL
-          1. Download the berkah-pos-qa-<run-number> GitHub Actions artifact ZIP from a successful BERKAH POS QA APK workflow run.
-          2. Extract the ZIP and keep BERKAH-POS-QA.apk, BUILD-METADATA.txt, SHA256SUMS, and this guide together.
-          3. Check BUILD-METADATA.txt. Confirm the package ID is exactly id.co.berkahtigaputeri.btp.qa.preview.
-          4. Verify the APK checksum before installation: run sha256sum -c SHA256SUMS on Linux/macOS, or compare the SHA256SUMS value with Get-FileHash .\BERKAH-POS-QA.apk -Algorithm SHA256 in Windows PowerShell.
-          5. Copy BERKAH-POS-QA.apk to the Android device, open it from the file manager, and select Install.
-          6. If Android asks for permission to install from that source, allow only the file manager/source used for this installation. After installation, disable that permission again.
-          7. Open BERKAH POS QA Preview. The first install has its own empty local data; production transactions are not copied.
-
-          UPDATING AN EXISTING QA INSTALLATION
-          1. Download and extract the newest successful QA artifact.
-          2. Verify its package ID, checksum, and BUILD-METADATA.txt.
-          3. Open the new BERKAH-POS-QA.apk and select Update/Install over the existing QA Preview app.
-          4. Do not uninstall QA Preview or use Clear data. A matching package ID and persistent signer with a higher version code allow an in-place update that retains the QA app's own data.
-
-          DATA-PROTECTION RULES
-          - This app is not the production app and must never replace id.co.berkahtigaputeri.btp.
-          - Never uninstall the production app or clear its data as part of QA.
-          - Do not uninstall QA Preview to work around a signature/version error. Stop and report the error for diagnosis.
-          - Use synthetic/test data only. Do not place real merchant or customer backups in QA artifacts.
-          EOF
-
+      - name: Upload QA installation failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: berkah-pos-qa-install-failure-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/qa-install-logcat.txt
+            ${{ runner.temp }}/qa-emulator-startup.txt
+          if-no-files-found: warn
+          retention-days: 1
 
       - name: Upload verified persistent-signed QA APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: berkah-pos-qa-${{ github.run_number }}
-          path: qa-release/
+          path: |
+            qa-release/BERKAH-POS-QA.apk
+            qa-release/BUILD-METADATA.txt
+            qa-release/SHA256SUMS
+            qa-release/INSTALL-GUIDE.txt
+            qa-release/INSTALL-TEST-RESULT.txt
           if-no-files-found: error
           retention-days: 7
