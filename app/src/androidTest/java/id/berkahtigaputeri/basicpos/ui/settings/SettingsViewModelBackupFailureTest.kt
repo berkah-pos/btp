@@ -1,0 +1,79 @@
+package id.berkahtigaputeri.basicpos.ui.settings
+
+import android.net.Uri
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import id.berkahtigaputeri.basicpos.data.backup.PosBackupService
+import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
+import id.berkahtigaputeri.basicpos.data.local.entity.StoreProfileEntity
+import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
+import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class SettingsViewModelBackupFailureTest {
+    @Test
+    fun unavailableSafReadAndWriteTargetsNeverShowSuccess() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.inMemoryDatabaseBuilder(context, BerkahPosDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val preferencesName = "prompt10-vm-${UUID.randomUUID()}"
+        val preferences = UserPreferencesRepository(context, preferencesName)
+        val viewModelStore = ViewModelStore()
+
+        try {
+            database.posDao().upsertStoreProfile(
+                StoreProfileEntity(
+                    id = 1,
+                    storeName = "Toko Uji",
+                    ownerName = "Pemilik Uji",
+                    updatedAtEpochMillis = 100L
+                )
+            )
+            preferences.setLowStockThreshold(13L)
+            val profileBefore = database.posDao().getStoreProfileForBackup()
+            val thresholdBefore = preferences.lowStockThreshold.first()
+            val repository = PosRepositoryImpl(database)
+            val backupService = PosBackupService(database, context.contentResolver, preferences)
+            val viewModel = ViewModelProvider(
+                viewModelStore,
+                SettingsViewModel.Factory(repository, backupService, preferences)
+            )[SettingsViewModel::class.java]
+            val unavailableUri = Uri.parse("content://prompt10-no-provider/backup.json")
+
+            viewModel.exportBackup(unavailableUri)
+            val exportMessage = withTimeout(10_000L) {
+                viewModel.message.first { it != null }
+            }
+            withTimeout(10_000L) { viewModel.isBackupBusy.first { !it } }
+            assertFalse(exportMessage.orEmpty().contains("berhasil", ignoreCase = true))
+
+            viewModel.dismissMessage()
+            viewModel.restoreBackup(unavailableUri)
+            val restoreMessage = withTimeout(10_000L) {
+                viewModel.message.first { it != null }
+            }
+            withTimeout(10_000L) { viewModel.isBackupBusy.first { !it } }
+            assertFalse(restoreMessage.orEmpty().contains("berhasil", ignoreCase = true))
+
+            assertEquals(profileBefore, database.posDao().getStoreProfileForBackup())
+            assertEquals(thresholdBefore, preferences.lowStockThreshold.first())
+        } finally {
+            viewModelStore.clear()
+            database.close()
+            context.preferencesDataStoreFile(preferencesName).delete()
+        }
+    }
+}
