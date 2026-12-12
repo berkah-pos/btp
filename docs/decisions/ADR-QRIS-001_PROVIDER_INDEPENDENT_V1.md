@@ -59,7 +59,7 @@ This record documents the Product Owner's explicit approval of the QRIS architec
 
 This record does not claim that source-code changes have already been implemented, tested, merged, released, or deployed. Those outcomes require their own execution evidence and repository records.
 
-For durable project-level permanence, this ADR must be committed to the canonical BERKAH POS Android repository (and referenced by relevant QRIS specifications) through the project's normal reviewed Git workflow. Until that repository commit exists, this downloaded file is the formal decision record prepared from the approval, but it is not yet part of the repository's permanent Git history.
+For durable project-level permanence on the default branch, this ADR must be reviewed and merged into the canonical BERKAH POS Android repository (and referenced by relevant QRIS specifications) through the project's normal Git workflow. It is currently committed on the dedicated pull-request branch, but it is not yet part of `main`'s history because the pull request remains open and unmerged.
 
 ## 8. Change control
 
