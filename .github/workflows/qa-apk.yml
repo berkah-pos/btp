@@ -434,33 +434,3 @@ jobs:
             qa-release/INSTALL-TEST-RESULT.txt
           if-no-files-found: error
           retention-days: 7
-; then
-            timeout 20s adb logcat -d -v brief > "$DIAG_DIR/qa-install-logcat.txt" 2>&1
-          fi
-          if [ -f "$RUNNER_TEMP/berkah-pos-android-10-emulator.log" ]; then
-            tail -n 300 "$RUNNER_TEMP/berkah-pos-android-10-emulator.log" > "$DIAG_DIR/qa-emulator-startup.txt"
-          fi
-
-      - name: Upload QA installation failure diagnostics
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: berkah-pos-qa-install-failure-${{ github.run_number }}
-          path: |
-            ${{ runner.temp }}/qa-install-logcat.txt
-            ${{ runner.temp }}/qa-emulator-startup.txt
-          if-no-files-found: warn
-          retention-days: 1
-
-      - name: Upload verified persistent-signed QA APK
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: berkah-pos-qa-${{ github.run_number }}
-          path: |
-            qa-release/BERKAH-POS-QA.apk
-            qa-release/BUILD-METADATA.txt
-            qa-release/SHA256SUMS
-            qa-release/INSTALL-GUIDE.txt
-            qa-release/INSTALL-TEST-RESULT.txt
-          if-no-files-found: error
-          retention-days: 7
