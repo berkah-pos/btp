@@ -14,6 +14,7 @@ import org.junit.Test
 class QrisStatementCsvParserTest {
     private val parser = QrisStatementCsvParser()
 
+    // Synthetic CSV contract fixture; this is not a file exported by BRImerchant.
     @Test
     fun parsesUtf8BomQuotedFieldsEscapedQuotesAndCrLf() {
         val csv = (
@@ -200,8 +201,9 @@ class QrisStatementCsvParserTest {
     }
 
 
+    // Generates synthetic header combinations from the configured alias map; this does not validate a real BRI export.
     @Test
-    fun parsesEveryAliasInEverySupportedBriHeaderAliasSet() {
+    fun parsesConfiguredAliasesInSyntheticHeaderCombinations() {
         val columns = QrisStatementCsvColumn.entries
         val headersFor = BriQrisStatementAdapter.headerAliases
         val values = mapOf(

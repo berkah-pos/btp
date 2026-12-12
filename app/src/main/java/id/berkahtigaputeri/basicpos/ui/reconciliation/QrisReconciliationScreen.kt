@@ -234,7 +234,7 @@ fun QrisReconciliationScreen(
             item {
                 SectionTitle(
                     title = "Import laporan QRIS",
-                    description = "Pilih file CSV BRI Merchant. File dibaca dan diproses di perangkat."
+                    description = "Adapter BRI belum diuji dengan ekspor merchant asli. File CSV dibaca lokal; tinjau hasil impor sebelum menyimpan."
                 )
                 OutlinedButton(
                     onClick = { filePicker.launch(qrisCsvMimeTypes) },
