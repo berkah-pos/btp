@@ -19,6 +19,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
@@ -32,6 +33,7 @@ class SettingsViewModelBackupFailureTest {
         val preferencesName = "prompt10-vm-${UUID.randomUUID()}"
         val preferences = UserPreferencesRepository(context, preferencesName)
         val viewModelStore = ViewModelStore()
+        val validBackupFile = File(context.cacheDir, "prompt10-vm-${UUID.randomUUID()}.json")
 
         try {
             database.posDao().upsertStoreProfile(
@@ -51,7 +53,17 @@ class SettingsViewModelBackupFailureTest {
                 viewModelStore,
                 SettingsViewModel.Factory(repository, backupService, preferences)
             )[SettingsViewModel::class.java]
+            val validUri = Uri.fromFile(validBackupFile)
             val unavailableUri = Uri.parse("content://prompt10-no-provider/backup.json")
+
+            // Establish a real prior success so the next failed operation must clear it.
+            backupService.exportTo(validUri)
+            viewModel.exportBackup(validUri)
+            val priorExportSuccess = withTimeout(10_000L) {
+                viewModel.message.first { it?.contains("berhasil", ignoreCase = true) == true }
+            }
+            assertFalse(priorExportSuccess.isNullOrBlank())
+            withTimeout(10_000L) { viewModel.isBackupBusy.first { !it } }
 
             viewModel.exportBackup(unavailableUri)
             val exportMessage = withTimeout(10_000L) {
@@ -60,7 +72,15 @@ class SettingsViewModelBackupFailureTest {
             withTimeout(10_000L) { viewModel.isBackupBusy.first { !it } }
             assertFalse(exportMessage.orEmpty().contains("berhasil", ignoreCase = true))
 
-            viewModel.dismissMessage()
+            // Restore once successfully, then ensure an unavailable source cannot leave
+            // that previous restore-success message visible.
+            viewModel.restoreBackup(validUri)
+            val priorRestoreSuccess = withTimeout(10_000L) {
+                viewModel.message.first { it?.startsWith("Pemulihan berhasil") == true }
+            }
+            assertFalse(priorRestoreSuccess.isNullOrBlank())
+            withTimeout(10_000L) { viewModel.isBackupBusy.first { !it } }
+
             viewModel.restoreBackup(unavailableUri)
             val restoreMessage = withTimeout(10_000L) {
                 viewModel.message.first { it != null }
@@ -73,6 +93,7 @@ class SettingsViewModelBackupFailureTest {
         } finally {
             viewModelStore.clear()
             database.close()
+            validBackupFile.delete()
             context.preferencesDataStoreFile(preferencesName).delete()
         }
     }
