@@ -15,7 +15,6 @@ import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransaction
 import id.berkahtigaputeri.basicpos.domain.model.QrisVerificationMethods
 import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransactionStatus
 import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationViolation
-import id.berkahtigaputeri.basicpos.domain.model.QrisStatementSourceType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
