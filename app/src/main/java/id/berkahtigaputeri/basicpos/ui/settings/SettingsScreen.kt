@@ -478,7 +478,7 @@ fun SettingsScreen(
 
             Text("Backup dan pemulihan", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Backup manual memakai file JSON schema versi 8 (maks. 25 MiB); pemulihan versi 2–8 didukung. Backup mencakup profil toko, kategori/produk/stok, transaksi dan rincian item, pembelian, beban, penyesuaian, retur, status pembayaran, data statement/rekonsiliasi QRIS, serta ambang stok rendah. Konfigurasi dan gambar QRIS merchant tidak termasuk. File JSON tidak dienkripsi oleh BERKAH POS dan tidak memerlukan kata sandi. Siapa pun yang memperoleh file mungkin dapat membaca atau mengubah isinya; simpan dan bagikan hanya melalui lokasi tepercaya.",
+                "Backup manual memakai file JSON schema versi 8 (maks. 25 MiB); pemulihan versi 2–8 didukung. Backup mencakup profil toko, kategori/produk/stok, transaksi dan rincian item, pembelian, beban, penyesuaian, retur, status pembayaran, data statement/rekonsiliasi QRIS, serta ambang stok rendah. Konfigurasi/gambar QRIS merchant dan pilihan tema tidak termasuk. File JSON tidak dienkripsi oleh BERKAH POS dan tidak memerlukan kata sandi. Siapa pun yang memperoleh file mungkin dapat membaca atau mengubah isinya; simpan dan bagikan hanya melalui lokasi tepercaya.",
                 modifier = Modifier.testTag("settings.backup.disclosure"),
                 style = MaterialTheme.typography.bodyMedium
             )
