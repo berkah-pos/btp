@@ -12,7 +12,9 @@ import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.local.entity.StoreProfileEntity
 import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -90,6 +92,25 @@ class SettingsViewModelBackupFailureTest {
 
             assertEquals(profileBefore, database.posDao().getStoreProfileForBackup())
             assertEquals(thresholdBefore, preferences.lowStockThreshold.first())
+
+            // Hold the shared gate, queue a new export, then cancel the ViewModel scope.
+            // The earlier success must already be cleared and must not reappear.
+            val lockAcquired = CompletableDeferred<Unit>()
+            val releaseLock = CompletableDeferred<Unit>()
+            val lockJob = launch {
+                backupService.runExclusiveSettingsOperation {
+                    lockAcquired.complete(Unit)
+                    releaseLock.await()
+                }
+            }
+            lockAcquired.await()
+            viewModel.exportBackup(validUri)
+            withTimeout(10_000L) { viewModel.isBackupBusy.first { it } }
+            viewModelStore.clear()
+            withTimeout(10_000L) { viewModel.isBackupBusy.first { !it } }
+            assertEquals(null, viewModel.message.value)
+            releaseLock.complete(Unit)
+            lockJob.join()
         } finally {
             viewModelStore.clear()
             database.close()
