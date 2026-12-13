@@ -99,7 +99,9 @@ class SettingsBackupDisclosureTest {
             "File backup JSON tidak memiliki perlindungan enkripsi dari aplikasi",
             substring = true
         ).assertIsDisplayed()
-        privacyContent.performScrollToNode(hasText("Aplikasi tidak menyediakan pemulihan kata sandi."))
+        privacyContent.performScrollToNode(
+            hasText("Aplikasi tidak menyediakan pemulihan kata sandi.", substring = true)
+        )
         composeRule.onNodeWithText(
             "Aplikasi tidak menyediakan pemulihan kata sandi.",
             substring = true
