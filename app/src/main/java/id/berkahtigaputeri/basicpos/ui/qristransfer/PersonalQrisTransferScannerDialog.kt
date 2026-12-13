@@ -111,8 +111,16 @@ fun PersonalQrisTransferScannerDialog(
     val attestationText =
         "I confirm that this receiving QR was newly generated in BRImo within the last 30 seconds."
 
+    val dismissScanner = {
+        // User-initiated closure invalidates any partial or active temporary session.
+        // Successful capture invokes the original callback directly to hand off to the
+        // session presentation without invalidating the newly activated session.
+        sessionManager.invalidate()
+        onDismiss()
+    }
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = dismissScanner,
         title = { Text("Pindai QRIS Transfer") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -197,7 +205,7 @@ fun PersonalQrisTransferScannerDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = dismissScanner) {
                 Text("Tutup")
             }
         }
