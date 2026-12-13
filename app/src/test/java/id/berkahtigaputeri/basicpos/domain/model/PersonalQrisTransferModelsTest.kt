@@ -51,6 +51,9 @@ class PersonalQrisTransferModelsTest {
                 pendingSale(method, paidRupiah = 1L)
             }
             assertIllegalArgument {
+                pendingSale(method, changeRupiah = 1L)
+            }
+            assertIllegalArgument {
                 pendingSale(method, paymentConfirmedAtEpochMillis = 1L)
             }
             assertIllegalArgument {
@@ -79,6 +82,13 @@ class PersonalQrisTransferModelsTest {
             paymentConfirmedByCashier = true
         )
         assertTrue(confirmedRequest.paymentConfirmedByCashier)
+        assertIllegalArgument {
+            pendingSale(
+                method = PaymentMethod.PERSONAL_QRIS_TRANSFER,
+                paymentStatus = PaymentStatus.PAID,
+                paidRupiah = 10_000L
+            )
+        }
 
         val confirmedSale = pendingSale(
             method = PaymentMethod.PERSONAL_QRIS_TRANSFER,
