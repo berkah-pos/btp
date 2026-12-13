@@ -366,6 +366,35 @@ interface PosDao {
         transactionId: Long
     ): SalesTransactionEntity?
 
+    /**
+     * Atomically confirms a pending personal QRIS transfer only while every expected
+     * pending-state field and the selected transaction amount still match.
+     * This is a single conditional SQL update; it creates no statement or audit records.
+     */
+    @Query(
+        """
+        UPDATE sales_transactions
+        SET paymentStatus = 'PAID',
+            paidRupiah = totalRupiah,
+            changeRupiah = 0,
+            paymentConfirmedAtEpochMillis = :paymentConfirmedAtEpochMillis
+        WHERE id = :transactionId
+          AND paymentMethod = 'PERSONAL_QRIS_TRANSFER'
+          AND paymentStatus = 'PENDING_VERIFICATION'
+          AND totalRupiah = :expectedTotalRupiah
+          AND totalRupiah > 0
+          AND paidRupiah = 0
+          AND changeRupiah = 0
+          AND paymentConfirmedAtEpochMillis IS NULL
+          AND paymentReference IS NULL
+        """
+    )
+    suspend fun confirmPendingPersonalQrisTransfer(
+        transactionId: Long,
+        expectedTotalRupiah: Long,
+        paymentConfirmedAtEpochMillis: Long
+    ): Int
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertQrisStatementBatch(batch: QrisStatementBatchEntity): Long
 

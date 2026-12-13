@@ -150,6 +150,173 @@ class PosRepositoryQrisReconciliationTest {
         )
     }
 
+    @Test
+    fun personalTransferReceiptConfirmationMarksPaidWithoutStatementArtifacts() = runBlocking {
+        val product = insertProduct("Personal transfer", "PERSONAL-TRANSFER-01")
+        val pending = createPendingPersonalTransfer(product.id)
+        val confirmedAt = pending.sale.createdAtEpochMillis + 2_000L
+
+        repository.confirmPersonalQrisTransferReceived(
+            transactionId = pending.sale.id,
+            expectedTotalRupiah = pending.sale.totalRupiah,
+            confirmedAtEpochMillis = confirmedAt
+        )
+
+        val confirmed = repository.getTransactionReceipt(pending.sale.id)!!.sale
+        assertEquals(PaymentMethod.PERSONAL_QRIS_TRANSFER, confirmed.paymentMethod)
+        assertEquals(PaymentStatus.PAID, confirmed.paymentStatus)
+        assertEquals(confirmed.totalRupiah, confirmed.paidRupiah)
+        assertEquals(0L, confirmed.changeRupiah)
+        assertEquals(confirmedAt, confirmed.paymentConfirmedAtEpochMillis)
+        assertNull(confirmed.paymentReference)
+        assertEquals(1L, database.posDao().observeTransactionCount().first())
+        assertTrue(repository.observeQrisStatementBatches().first().isEmpty())
+        assertTrue(repository.observeQrisReconciliationHistory().first().isEmpty())
+        assertEquals(
+            3L,
+            repository.observeProducts().first().single { it.id == product.id }.stockQuantity
+        )
+    }
+
+    @Test
+    fun repeatedPersonalTransferConfirmationIsRejectedWithoutChangingAccountingValues() = runBlocking {
+        val product = insertProduct("Repeat transfer", "PERSONAL-TRANSFER-02")
+        val pending = createPendingPersonalTransfer(product.id)
+        val firstConfirmedAt = pending.sale.createdAtEpochMillis + 2_000L
+
+        repository.confirmPersonalQrisTransferReceived(
+            transactionId = pending.sale.id,
+            expectedTotalRupiah = pending.sale.totalRupiah,
+            confirmedAtEpochMillis = firstConfirmedAt
+        )
+
+        val repeatedAttempt = runCatching {
+            repository.confirmPersonalQrisTransferReceived(
+                transactionId = pending.sale.id,
+                expectedTotalRupiah = pending.sale.totalRupiah,
+                confirmedAtEpochMillis = firstConfirmedAt + 5_000L
+            )
+        }
+        assertTrue("Already-paid personal transfers must reject repeated confirmation.", repeatedAttempt.isFailure)
+
+        val duplicateDaoUpdate = database.posDao().confirmPendingPersonalQrisTransfer(
+            transactionId = pending.sale.id,
+            expectedTotalRupiah = pending.sale.totalRupiah,
+            paymentConfirmedAtEpochMillis = firstConfirmedAt + 10_000L
+        )
+        assertEquals(0, duplicateDaoUpdate)
+
+        val unchanged = repository.getTransactionReceipt(pending.sale.id)!!.sale
+        assertEquals(PaymentStatus.PAID, unchanged.paymentStatus)
+        assertEquals(unchanged.totalRupiah, unchanged.paidRupiah)
+        assertEquals(0L, unchanged.changeRupiah)
+        assertEquals(firstConfirmedAt, unchanged.paymentConfirmedAtEpochMillis)
+        assertEquals(1L, database.posDao().observeTransactionCount().first())
+        assertTrue(repository.observeQrisReconciliationHistory().first().isEmpty())
+        assertEquals(
+            3L,
+            repository.observeProducts().first().single { it.id == product.id }.stockQuantity
+        )
+    }
+
+    @Test
+    fun personalTransferConfirmationRejectsMissingTransactionInvalidAndStaleAmounts() = runBlocking {
+        val product = insertProduct("Validation transfer", "PERSONAL-TRANSFER-03")
+        val pending = createPendingPersonalTransfer(product.id)
+        val confirmedAt = pending.sale.createdAtEpochMillis + 2_000L
+
+        val missing = runCatching {
+            repository.confirmPersonalQrisTransferReceived(
+                transactionId = Long.MAX_VALUE,
+                expectedTotalRupiah = pending.sale.totalRupiah,
+                confirmedAtEpochMillis = confirmedAt
+            )
+        }
+        assertTrue(missing.isFailure)
+
+        val invalidAmount = runCatching {
+            repository.confirmPersonalQrisTransferReceived(
+                transactionId = pending.sale.id,
+                expectedTotalRupiah = 0L,
+                confirmedAtEpochMillis = confirmedAt
+            )
+        }
+        assertTrue(invalidAmount.isFailure)
+
+        val staleAmount = runCatching {
+            repository.confirmPersonalQrisTransferReceived(
+                transactionId = pending.sale.id,
+                expectedTotalRupiah = pending.sale.totalRupiah + 1L,
+                confirmedAtEpochMillis = confirmedAt
+            )
+        }
+        assertTrue(staleAmount.isFailure)
+
+        val unchanged = repository.getTransactionReceipt(pending.sale.id)!!.sale
+        assertEquals(PaymentStatus.PENDING_VERIFICATION, unchanged.paymentStatus)
+        assertEquals(0L, unchanged.paidRupiah)
+        assertEquals(0L, unchanged.changeRupiah)
+        assertNull(unchanged.paymentConfirmedAtEpochMillis)
+        assertEquals(0L, database.posDao().observeTransactionCount().first())
+    }
+
+    @Test
+    fun personalTransferConfirmationRejectsCashAndStaticQrisTransactions() = runBlocking {
+        val product = insertProduct("Wrong method", "PERSONAL-TRANSFER-04")
+        val cashSale = repository.checkout(
+            CheckoutRequest(
+                lines = listOf(CheckoutLine(product.id, 1L)),
+                paidRupiah = 5_000L,
+                paymentMethod = PaymentMethod.CASH
+            )
+        )
+        val pendingStaticQris = repository.createPendingQrisTransaction(
+            pendingRequest(product.id)
+        )
+        val confirmedAt = System.currentTimeMillis()
+
+        val cashAttempt = runCatching {
+            repository.confirmPersonalQrisTransferReceived(
+                transactionId = cashSale.sale.id,
+                expectedTotalRupiah = cashSale.sale.totalRupiah,
+                confirmedAtEpochMillis = confirmedAt
+            )
+        }
+        assertTrue(cashAttempt.isFailure)
+
+        val staticQrisAttempt = runCatching {
+            repository.confirmPersonalQrisTransferReceived(
+                transactionId = pendingStaticQris.sale.id,
+                expectedTotalRupiah = pendingStaticQris.sale.totalRupiah,
+                confirmedAtEpochMillis = confirmedAt
+            )
+        }
+        assertTrue(staticQrisAttempt.isFailure)
+
+        assertEquals(
+            PaymentStatus.PAID,
+            repository.getTransactionReceipt(cashSale.sale.id)!!.sale.paymentStatus
+        )
+        val unchangedStatic = repository.getTransactionReceipt(pendingStaticQris.sale.id)!!.sale
+        assertEquals(PaymentStatus.PENDING_VERIFICATION, unchangedStatic.paymentStatus)
+        assertEquals(0L, unchangedStatic.paidRupiah)
+        assertNull(unchangedStatic.paymentConfirmedAtEpochMillis)
+        assertTrue(repository.observeQrisReconciliationHistory().first().isEmpty())
+    }
+
+    private suspend fun createPendingPersonalTransfer(productId: Long) =
+        repository.createPendingPersonalQrisTransferTransaction(
+            CheckoutRequest(
+                lines = listOf(CheckoutLine(productId = productId, quantity = 1L)),
+                paidRupiah = 0L,
+                paymentMethod = PaymentMethod.PERSONAL_QRIS_TRANSFER,
+                paymentReference = null,
+                paymentConfirmedByCashier = false,
+                paymentStatus = PaymentStatus.PENDING_VERIFICATION,
+                expectedTotalRupiah = 5_000L
+            )
+        )
+
     private suspend fun insertProduct(name: String, sku: String): Product {
         repository.saveProduct(
             Product(

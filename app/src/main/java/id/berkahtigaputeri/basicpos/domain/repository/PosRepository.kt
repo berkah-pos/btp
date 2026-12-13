@@ -75,6 +75,21 @@ interface PosRepository {
         )
     }
 
+    /**
+     * Record the cashier's explicit receipt confirmation for one selected personal transfer.
+     * Implementations must revalidate the expected amount and current pending state and perform
+     * only the PERSONAL_QRIS_TRANSFER PENDING_VERIFICATION -> PAID transition.
+     */
+    suspend fun confirmPersonalQrisTransferReceived(
+        transactionId: Long,
+        expectedTotalRupiah: Long,
+        confirmedAtEpochMillis: Long
+    ) {
+        throw UnsupportedOperationException(
+            "Personal QRIS Transfer receipt confirmation is not implemented by this repository yet."
+        )
+    }
+
     /** Observe only QRIS_STATIC sales whose payment status is PENDING_VERIFICATION. */
     fun observePendingQrisTransactions(): Flow<List<SaleSummary>> {
         throw UnsupportedOperationException(

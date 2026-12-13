@@ -787,6 +787,54 @@ class PosRepositoryImpl(
         }
     }
 
+    override suspend fun confirmPersonalQrisTransferReceived(
+        transactionId: Long,
+        expectedTotalRupiah: Long,
+        confirmedAtEpochMillis: Long
+    ) {
+        require(transactionId > 0L) {
+            "Personal QRIS Transfer transaction ID is invalid."
+        }
+        require(expectedTotalRupiah > 0L) {
+            "Personal QRIS Transfer confirmation amount must be positive."
+        }
+        require(confirmedAtEpochMillis > 0L) {
+            "Personal QRIS Transfer confirmation timestamp is invalid."
+        }
+
+        val transaction = dao.getTransactionById(transactionId)
+            ?: throw IllegalArgumentException("Personal QRIS Transfer transaction does not exist.")
+        require(transaction.paymentMethod == PaymentMethod.PERSONAL_QRIS_TRANSFER.storageValue) {
+            "Only PERSONAL_QRIS_TRANSFER transactions can use this confirmation."
+        }
+        require(transaction.paymentStatus == PaymentStatus.PENDING_VERIFICATION.name) {
+            "Personal QRIS Transfer transaction is no longer pending or has already been paid."
+        }
+        require(transaction.totalRupiah > 0L) {
+            "Personal QRIS Transfer transaction amount must be positive."
+        }
+        require(transaction.totalRupiah == expectedTotalRupiah) {
+            "Personal QRIS Transfer amount changed; reopen the transaction before confirming."
+        }
+        require(
+            transaction.paidRupiah == 0L &&
+                transaction.changeRupiah == 0L &&
+                transaction.paymentConfirmedAtEpochMillis == null &&
+                transaction.paymentReference == null
+        ) {
+            "Pending Personal QRIS Transfer contains unexpected payment or reference data."
+        }
+
+        val updatedRows = dao.confirmPendingPersonalQrisTransfer(
+            transactionId = transactionId,
+            expectedTotalRupiah = expectedTotalRupiah,
+            paymentConfirmedAtEpochMillis = confirmedAtEpochMillis
+        )
+        check(updatedRows == 1) {
+            "Personal QRIS Transfer state changed before confirmation; reload the transaction."
+        }
+    }
+
     override fun observePendingQrisTransactions(): Flow<List<SaleSummary>> =
         dao.observePendingQrisSales().map { rows -> rows.map(::toDomain) }
 

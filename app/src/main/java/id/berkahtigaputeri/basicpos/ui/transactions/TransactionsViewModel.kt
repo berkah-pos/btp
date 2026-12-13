@@ -3,6 +3,8 @@ package id.berkahtigaputeri.basicpos.ui.transactions
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
+import id.berkahtigaputeri.basicpos.domain.model.PaymentStatus
 import id.berkahtigaputeri.basicpos.domain.model.SaleReceipt
 import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
 import id.berkahtigaputeri.basicpos.domain.model.SalesReturnRequest
@@ -55,6 +57,10 @@ class TransactionsViewModel(
     private val mutableReceipt = MutableStateFlow<SaleReceipt?>(null)
     val receipt: StateFlow<SaleReceipt?> = mutableReceipt.asStateFlow()
 
+    private val mutableConfirmingPersonalQrisTransfer = MutableStateFlow(false)
+    val isConfirmingPersonalQrisTransfer: StateFlow<Boolean> =
+        mutableConfirmingPersonalQrisTransfer.asStateFlow()
+
     private val mutableMessage = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = mutableMessage.asStateFlow()
 
@@ -81,6 +87,47 @@ class TransactionsViewModel(
                 throw cancelled
             } catch (error: Exception) {
                 mutableMessage.value = error.message ?: "Rincian transaksi tidak dapat dibuka."
+            }
+        }
+    }
+
+    /**
+     * Confirms receipt only after the cashier completes the four explicit account-holder
+     * attestations in the screen. The repository and DAO independently revalidate the
+     * selected transaction, method, amount, and pending state.
+     */
+    fun confirmPersonalQrisTransferReceived(
+        transactionId: Long,
+        expectedTotalRupiah: Long,
+        onConfirmed: () -> Unit
+    ) {
+        if (mutableConfirmingPersonalQrisTransfer.value) return
+        mutableConfirmingPersonalQrisTransfer.value = true
+        viewModelScope.launch {
+            try {
+                repository.confirmPersonalQrisTransferReceived(
+                    transactionId = transactionId,
+                    expectedTotalRupiah = expectedTotalRupiah,
+                    confirmedAtEpochMillis = System.currentTimeMillis()
+                )
+                val updatedReceipt = repository.getTransactionReceipt(transactionId)
+                    ?: throw IllegalStateException("Struk transaksi tidak ditemukan setelah konfirmasi.")
+                check(
+                    updatedReceipt.sale.paymentMethod == PaymentMethod.PERSONAL_QRIS_TRANSFER &&
+                        updatedReceipt.sale.paymentStatus == PaymentStatus.PAID
+                ) {
+                    "Status pembayaran personal QRIS tidak berhasil diperbarui."
+                }
+                mutableReceipt.value = updatedReceipt
+                mutableMessage.value = "Konfirmasi dana diterima berhasil dicatat."
+                onConfirmed()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableMessage.value =
+                    error.message ?: "Konfirmasi dana diterima tidak dapat disimpan."
+            } finally {
+                mutableConfirmingPersonalQrisTransfer.value = false
             }
         }
     }
