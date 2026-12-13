@@ -236,6 +236,96 @@ class PosBackupValidatorTest {
     }
 
     @Test
+    fun acceptsPendingPersonalQrisTransferWithNoPaymentMetadata() {
+        val pendingPersonalTransfer = transaction.copy(
+            paidRupiah = 0L,
+            changeRupiah = 0L,
+            paymentMethod = "PERSONAL_QRIS_TRANSFER",
+            paymentReference = null,
+            paymentConfirmedAtEpochMillis = null,
+            paymentStatus = "PENDING_VERIFICATION"
+        )
+
+        PosBackupValidator.validate(
+            profile,
+            listOf(category),
+            listOf(product),
+            listOf(pendingPersonalTransfer),
+            listOf(item)
+        )
+    }
+
+    @Test
+    fun acceptsPaidPersonalQrisTransferWithCashierConfirmationTimestamp() {
+        val paidPersonalTransfer = transaction.copy(
+            paidRupiah = transaction.totalRupiah,
+            changeRupiah = 0L,
+            paymentMethod = "PERSONAL_QRIS_TRANSFER",
+            paymentReference = null,
+            paymentConfirmedAtEpochMillis = transaction.createdAtEpochMillis,
+            paymentStatus = "PAID"
+        )
+
+        PosBackupValidator.validate(
+            profile,
+            listOf(category),
+            listOf(product),
+            listOf(paidPersonalTransfer),
+            listOf(item)
+        )
+    }
+
+    @Test
+    fun rejectsPersonalQrisTransferWithReferenceOrInvalidConfirmationTime() {
+        val validPaidPersonalTransfer = transaction.copy(
+            paidRupiah = transaction.totalRupiah,
+            changeRupiah = 0L,
+            paymentMethod = "PERSONAL_QRIS_TRANSFER",
+            paymentReference = null,
+            paymentConfirmedAtEpochMillis = transaction.createdAtEpochMillis,
+            paymentStatus = "PAID"
+        )
+        val invalidSales = listOf(
+            validPaidPersonalTransfer.copy(paymentReference = "PERSONAL-REF"),
+            validPaidPersonalTransfer.copy(
+                paymentConfirmedAtEpochMillis = transaction.createdAtEpochMillis - 1L
+            ),
+            validPaidPersonalTransfer.copy(paymentConfirmedAtEpochMillis = null),
+            validPaidPersonalTransfer.copy(paidRupiah = transaction.totalRupiah + 1L)
+        )
+
+        invalidSales.forEach { invalidSale ->
+            assertThrows(IllegalArgumentException::class.java) {
+                PosBackupValidator.validate(
+                    profile,
+                    listOf(category),
+                    listOf(product),
+                    listOf(invalidSale),
+                    listOf(item)
+                )
+            }
+        }
+
+        val pendingWithReference = transaction.copy(
+            paidRupiah = 0L,
+            changeRupiah = 0L,
+            paymentMethod = "PERSONAL_QRIS_TRANSFER",
+            paymentReference = "PERSONAL-REF",
+            paymentConfirmedAtEpochMillis = null,
+            paymentStatus = "PENDING_VERIFICATION"
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            PosBackupValidator.validate(
+                profile,
+                listOf(category),
+                listOf(product),
+                listOf(pendingWithReference),
+                listOf(item)
+            )
+        }
+    }
+
+    @Test
     fun acceptsBackupWithCompleteQrisStatementAndReconciliationLinks() {
         val batch = QrisStatementBatchEntity(
             id = 10,
