@@ -84,7 +84,7 @@ class SettingsBackupDisclosureTest {
         composeRule.onNodeWithTag("settings.backup.disclosure")
             .assertIsDisplayed()
             .assertTextContains("File JSON tidak dienkripsi oleh BERKAH POS", substring = true)
-            .assertTextContains("25 MiB")
+            .assertTextContains("25 MiB", substring = true)
 
         composeRule.onNodeWithTag("settings.list")
             .performScrollToNode(hasTestTag("settings.privacy.open"))
