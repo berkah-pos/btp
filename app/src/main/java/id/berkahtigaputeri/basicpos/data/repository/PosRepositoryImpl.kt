@@ -552,6 +552,9 @@ class PosRepositoryImpl(
                     "QRIS tanpa verifikasi hanya boleh dibuat dengan status PENDING_VERIFICATION."
                 }
             }
+            PaymentMethod.PERSONAL_QRIS_TRANSFER -> throw IllegalArgumentException(
+                "Personal QRIS Transfer checkout is not available until its checkout flow is implemented."
+            )
         }
 
         return database.withTransaction {
