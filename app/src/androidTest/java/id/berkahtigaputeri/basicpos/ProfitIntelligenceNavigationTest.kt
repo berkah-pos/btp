@@ -25,6 +25,15 @@ class ProfitIntelligenceNavigationTest {
 
     @Test
     fun dashboardActionOpensProfitIntelligenceRoute() {
+        // The summary and following LazyColumn items are composed asynchronously after MainActivity starts.
+        // Wait for the loaded summary item before scrolling to the later navigation action.
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodesWithTag(
+                "dashboard.pending-qris-count",
+                useUnmergedTree = true
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+
         composeRule.onNodeWithTag("dashboard.list")
             .performScrollToNode(hasTestTag("dashboard.open-profit-intelligence"))
 
