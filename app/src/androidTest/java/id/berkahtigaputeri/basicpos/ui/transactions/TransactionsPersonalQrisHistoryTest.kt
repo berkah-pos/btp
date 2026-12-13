@@ -54,7 +54,8 @@ class TransactionsPersonalQrisHistoryTest {
     }
 
     @Test
-    fun historyShowsPersonalTransferMethodPendingPaidStatusAndConfirmationTimestamp() = runBlocking {
+    fun historyShowsPersonalTransferMethodPendingPaidStatusAndConfirmationTimestamp() {
+        runBlocking {
         val repository = PosRepositoryImpl(database)
         repository.saveProduct(
             Product(
@@ -113,5 +114,6 @@ class TransactionsPersonalQrisHistoryTest {
             Locale.forLanguageTag("id-ID")
         ).format(Date(confirmedAt))
         composeRule.onNodeWithText("Waktu konfirmasi: $expectedTimestamp").assertIsDisplayed()
+        }
     }
 }
