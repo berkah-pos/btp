@@ -1,0 +1,287 @@
+package id.berkahtigaputeri.basicpos.ui.qristransfer
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import id.berkahtigaputeri.basicpos.domain.model.PersonalQrisQrValidationResult
+import id.berkahtigaputeri.basicpos.domain.model.PersonalQrisTransferSession
+import id.berkahtigaputeri.basicpos.domain.model.PersonalQrisTransferSessionState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Owns one temporary receiving QR entirely in process memory.
+ *
+ * This class intentionally has no repository, Room, DataStore, backup, or checkout
+ * dependency. The pending transaction ID is association metadata only; this manager
+ * never creates or modifies a sale and never deducts stock.
+ */
+class PersonalQrisTransferSessionManager(
+    private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
+    private val qrBitmapFactory: (String) -> Bitmap = ::createQrBitmap,
+    private val mainHandler: Handler = Handler(Looper.getMainLooper())
+) {
+    private val lock = Any()
+    private val mutableState = MutableStateFlow(PersonalQrisTransferSessionSnapshot())
+    val state: StateFlow<PersonalQrisTransferSessionSnapshot> = mutableState.asStateFlow()
+
+    private var pendingTransactionId: Long? = null
+    private var retainedRawPayload: String? = null
+    private var retainedQrBitmap: Bitmap? = null
+    private var deadlineElapsedRealtime: Long? = null
+
+    private val countdownRunnable = Runnable { refreshCountdown() }
+
+    val currentSession: PersonalQrisTransferSession?
+        get() = mutableState.value.session
+
+    /**
+     * Opens a fresh scanner attempt for the supplied existing pending sale.
+     *
+     * Terminal sessions may be reset only when the scanner is explicitly reopened.
+     * An active session cannot be replaced or have its expiry extended.
+     */
+    fun prepareForNewCapture(transactionId: Long): Boolean {
+        if (transactionId <= 0L) return false
+
+        synchronized(lock) {
+            when (mutableState.value.state) {
+                PersonalQrisTransferSessionState.ACTIVE,
+                PersonalQrisTransferSessionState.CAPTURED -> return false
+
+                PersonalQrisTransferSessionState.EXPIRED,
+                PersonalQrisTransferSessionState.INVALIDATED -> {
+                    cancelCountdownLocked()
+                    clearRetainedValuesLocked()
+                    pendingTransactionId = null
+                    mutableState.value = PersonalQrisTransferSessionSnapshot()
+                }
+
+                PersonalQrisTransferSessionState.IDLE -> Unit
+            }
+
+            pendingTransactionId = transactionId
+            mutableState.value = mutableState.value.copy(
+                pendingTransactionId = transactionId
+            )
+            return true
+        }
+    }
+
+    /**
+     * Accepts a raw payload only when the unchanged EMV parser has already accepted it.
+     * The QR bitmap is regenerated locally and the four-minute window starts only after
+     * QR generation has succeeded.
+     */
+    fun captureValidatedPayload(
+        payload: String,
+        validationResult: PersonalQrisQrValidationResult
+    ): Boolean {
+        if (payload.isBlank() || !validationResult.isValid ||
+            validationResult.transferAmount == null
+        ) {
+            return false
+        }
+
+        val transactionId: Long
+        val session = synchronized(lock) {
+            if (mutableState.value.state != PersonalQrisTransferSessionState.IDLE) {
+                return false
+            }
+            transactionId = pendingTransactionId ?: return false
+            retainedRawPayload = payload
+            PersonalQrisTransferSession(
+                pendingTransactionId = transactionId,
+                validationResult = validationResult
+            ).also {
+                mutableState.value = PersonalQrisTransferSessionSnapshot(
+                    state = PersonalQrisTransferSessionState.CAPTURED,
+                    pendingTransactionId = transactionId,
+                    session = it
+                )
+            }
+        }
+
+        val bitmap = try {
+            qrBitmapFactory(payload)
+        } catch (_: Exception) {
+            null
+        }
+
+        if (bitmap == null) {
+            synchronized(lock) {
+                if (mutableState.value.state == PersonalQrisTransferSessionState.CAPTURED) {
+                    finishSessionLocked(PersonalQrisTransferSessionState.INVALIDATED)
+                }
+            }
+            return false
+        }
+
+        val deadline = try {
+            Math.addExact(elapsedRealtime(), SESSION_VALIDITY_DURATION_MILLIS)
+        } catch (_: ArithmeticException) {
+            synchronized(lock) {
+                if (mutableState.value.state == PersonalQrisTransferSessionState.CAPTURED) {
+                    finishSessionLocked(PersonalQrisTransferSessionState.INVALIDATED)
+                }
+            }
+            return false
+        }
+
+        synchronized(lock) {
+            if (mutableState.value.state != PersonalQrisTransferSessionState.CAPTURED ||
+                pendingTransactionId != transactionId
+            ) {
+                return false
+            }
+
+            retainedQrBitmap = bitmap
+            deadlineElapsedRealtime = deadline
+            mutableState.value = PersonalQrisTransferSessionSnapshot(
+                state = PersonalQrisTransferSessionState.ACTIVE,
+                pendingTransactionId = transactionId,
+                session = session,
+                remainingTimeMillis = SESSION_VALIDITY_DURATION_MILLIS,
+                qrBitmap = bitmap
+            )
+            scheduleNextTickLocked(SESSION_VALIDITY_DURATION_MILLIS)
+        }
+        return true
+    }
+
+    /**
+     * Returns a QR image only while its monotonic deadline has not been reached.
+     * Calling this method also synchronously applies an overdue expiry.
+     */
+    fun activeQrBitmap(): Bitmap? {
+        refreshCountdown()
+        return synchronized(lock) {
+            if (mutableState.value.state == PersonalQrisTransferSessionState.ACTIVE) {
+                retainedQrBitmap
+            } else {
+                null
+            }
+        }
+    }
+
+    /** Re-evaluates the fixed monotonic deadline; it never changes or extends it. */
+    fun refreshCountdown() {
+        synchronized(lock) {
+            if (mutableState.value.state != PersonalQrisTransferSessionState.ACTIVE) return
+
+            val deadline = deadlineElapsedRealtime ?: run {
+                finishSessionLocked(PersonalQrisTransferSessionState.INVALIDATED)
+                return
+            }
+            val now = elapsedRealtime()
+            if (now >= deadline) {
+                finishSessionLocked(PersonalQrisTransferSessionState.EXPIRED)
+                return
+            }
+
+            val remaining = deadline - now
+            if (mutableState.value.remainingTimeMillis != remaining) {
+                mutableState.value = mutableState.value.copy(
+                    remainingTimeMillis = remaining
+                )
+            }
+            scheduleNextTickLocked(remaining)
+        }
+    }
+
+    /** Explicit closure invalidates an active or partially captured session. */
+    fun invalidate() {
+        synchronized(lock) {
+            when (mutableState.value.state) {
+                PersonalQrisTransferSessionState.ACTIVE,
+                PersonalQrisTransferSessionState.CAPTURED ->
+                    finishSessionLocked(PersonalQrisTransferSessionState.INVALIDATED)
+
+                PersonalQrisTransferSessionState.IDLE,
+                PersonalQrisTransferSessionState.EXPIRED,
+                PersonalQrisTransferSessionState.INVALIDATED -> cancelCountdownLocked()
+            }
+        }
+    }
+
+    /** Called from the Activity lifecycle observer for Lifecycle.Event.ON_STOP. */
+    fun onApplicationStopped() {
+        invalidate()
+    }
+
+    internal val retainsPayloadForTesting: Boolean
+        get() = synchronized(lock) { retainedRawPayload != null }
+
+    internal val retainsQrBitmapForTesting: Boolean
+        get() = synchronized(lock) { retainedQrBitmap != null }
+
+    private fun scheduleNextTickLocked(remainingMillis: Long) {
+        mainHandler.removeCallbacks(countdownRunnable)
+        mainHandler.postDelayed(
+            countdownRunnable,
+            minOf(COUNTDOWN_UPDATE_INTERVAL_MILLIS, remainingMillis)
+        )
+    }
+
+    private fun cancelCountdownLocked() {
+        mainHandler.removeCallbacks(countdownRunnable)
+    }
+
+    private fun finishSessionLocked(finalState: PersonalQrisTransferSessionState) {
+        cancelCountdownLocked()
+        clearRetainedValuesLocked()
+        mutableState.value = mutableState.value.copy(
+            state = finalState,
+            remainingTimeMillis = 0L,
+            qrBitmap = null
+        )
+    }
+
+    private fun clearRetainedValuesLocked() {
+        retainedRawPayload = null
+        retainedQrBitmap = null
+        deadlineElapsedRealtime = null
+    }
+
+    private companion object {
+        private const val SESSION_VALIDITY_DURATION_MILLIS = 4 * 60 * 1000L
+        private const val COUNTDOWN_UPDATE_INTERVAL_MILLIS = 250L
+        private const val QR_BITMAP_SIZE = 640
+
+        fun createQrBitmap(payload: String): Bitmap {
+            val matrix = QRCodeWriter().encode(
+                payload,
+                BarcodeFormat.QR_CODE,
+                QR_BITMAP_SIZE,
+                QR_BITMAP_SIZE
+            )
+            val pixels = IntArray(QR_BITMAP_SIZE * QR_BITMAP_SIZE)
+            for (y in 0 until QR_BITMAP_SIZE) {
+                for (x in 0 until QR_BITMAP_SIZE) {
+                    pixels[y * QR_BITMAP_SIZE + x] =
+                        if (matrix.get(x, y)) Color.BLACK else Color.WHITE
+                }
+            }
+            return Bitmap.createBitmap(
+                pixels,
+                QR_BITMAP_SIZE,
+                QR_BITMAP_SIZE,
+                Bitmap.Config.ARGB_8888
+            )
+        }
+    }
+}
+
+/** Observable presentation state; the raw decoded payload is never included. */
+data class PersonalQrisTransferSessionSnapshot(
+    val state: PersonalQrisTransferSessionState = PersonalQrisTransferSessionState.IDLE,
+    val pendingTransactionId: Long? = null,
+    val session: PersonalQrisTransferSession? = null,
+    val remainingTimeMillis: Long = 0L,
+    val qrBitmap: Bitmap? = null
+)
