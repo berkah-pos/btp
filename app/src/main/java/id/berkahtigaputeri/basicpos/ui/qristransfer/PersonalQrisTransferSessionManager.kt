@@ -74,9 +74,9 @@ class PersonalQrisTransferSessionManager(
     }
 
     /**
-     * Accepts a raw payload only when the unchanged EMV parser has already accepted it.
+     * Accepts a raw payload only after the unchanged EMV parser accepts the exact payload.
      * The QR bitmap is regenerated locally and the four-minute window starts only after
-     * QR generation has succeeded.
+     * validation and QR generation have both succeeded.
      */
     fun captureValidatedPayload(
         payload: String,
@@ -159,7 +159,7 @@ class PersonalQrisTransferSessionManager(
 
     /**
      * Returns a QR image only while its monotonic deadline has not been reached.
-     * Calling this method also synchronously applies an overdue expiry.
+     * This method synchronously applies an overdue expiry before returning the image.
      */
     fun activeQrBitmap(): Bitmap? = synchronized(lock) {
         if (mutableState.value.state != PersonalQrisTransferSessionState.ACTIVE) {
