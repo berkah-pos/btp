@@ -68,6 +68,36 @@ class PersonalQrisTransferSessionPresentationTest {
     }
 
     @Test
+    fun scannerOnStopInvalidatesCapturedSessionBeforeSessionDialogIsShown() {
+        assertTrue(manager.prepareForNewCapture(PENDING_TRANSACTION_ID))
+        assertTrue(manager.captureValidatedPayload(VALID_PAYLOAD, EXPECTED_AMOUNT_RUPIAH))
+        val lifecycleOwner = TestLifecycleOwner()
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner) {
+                MaterialTheme {
+                    PersonalQrisTransferScannerDialog(
+                        expectedAmountRupiah = EXPECTED_AMOUNT_RUPIAH,
+                        pendingTransactionId = PENDING_TRANSACTION_ID,
+                        sessionManager = manager,
+                        onSessionActivated = {},
+                        onDismiss = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.runOnIdle {
+            lifecycleOwner.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            manager.state.value.state == PersonalQrisTransferSessionState.INVALIDATED
+        }
+
+        assertEquals(null, manager.activeQrBitmap())
+    }
+
+    @Test
     fun activeSessionShowsQrAndCountdownThenRemovesQrAtExpiry() {
         assertTrue(manager.prepareForNewCapture(PENDING_TRANSACTION_ID))
         assertTrue(manager.captureValidatedPayload(VALID_PAYLOAD, EXPECTED_AMOUNT_RUPIAH))
