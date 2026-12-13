@@ -350,6 +350,22 @@ interface PosDao {
     @Query("SELECT * FROM sales_transactions WHERE id = :transactionId LIMIT 1")
     suspend fun getTransactionById(transactionId: Long): SalesTransactionEntity?
 
+    @Query(
+        """
+        SELECT * FROM sales_transactions
+        WHERE id = :transactionId
+          AND paymentMethod = 'PERSONAL_QRIS_TRANSFER'
+          AND paymentStatus = 'PENDING_VERIFICATION'
+          AND paidRupiah = 0
+          AND changeRupiah = 0
+          AND paymentConfirmedAtEpochMillis IS NULL
+        LIMIT 1
+        """
+    )
+    suspend fun getPendingPersonalQrisTransferById(
+        transactionId: Long
+    ): SalesTransactionEntity?
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertQrisStatementBatch(batch: QrisStatementBatchEntity): Long
 

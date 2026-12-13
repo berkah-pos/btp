@@ -62,7 +62,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 @Composable
 fun PersonalQrisTransferScannerDialog(
     expectedAmountRupiah: Long,
-    pendingTransactionId: Long,
+    pendingTransactionId: Long?,
     sessionManager: PersonalQrisTransferSessionManager,
     onSessionActivated: (PersonalQrisTransferSession) -> Unit,
     onDismiss: () -> Unit
@@ -118,7 +118,8 @@ fun PersonalQrisTransferScannerDialog(
         }
     }
 
-    val validConfiguration = expectedAmountRupiah > 0L && pendingTransactionId > 0L
+    val validConfiguration = expectedAmountRupiah > 0L &&
+        (pendingTransactionId == null || pendingTransactionId > 0L)
     val attestationText =
         "I confirm that this receiving QR was newly generated in BRImo within the last 30 seconds."
 

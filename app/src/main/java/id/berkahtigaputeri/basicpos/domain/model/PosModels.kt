@@ -130,9 +130,27 @@ data class CheckoutRequest(
     /** True only after the cashier manually verifies funds in the official merchant channel. */
     val paymentConfirmedByCashier: Boolean = false,
     /** Pending verification is opt-in; ordinary checkout requests remain PAID by default. */
-    val paymentStatus: PaymentStatus = PaymentStatus.PAID
+    val paymentStatus: PaymentStatus = PaymentStatus.PAID,
+    /** Exact total validated by the in-memory personal-transfer QR before checkout. */
+    val expectedTotalRupiah: Long? = null
 ) {
     init {
+        require(expectedTotalRupiah == null || expectedTotalRupiah > 0L) {
+            "Total QR yang divalidasi harus lebih dari nol."
+        }
+        require(
+            paymentMethod == PaymentMethod.PERSONAL_QRIS_TRANSFER ||
+                expectedTotalRupiah == null
+        ) {
+            "Total QR tervalidasi hanya berlaku untuk QRIS Transfer Pribadi."
+        }
+        require(
+            paymentMethod != PaymentMethod.PERSONAL_QRIS_TRANSFER ||
+                (paymentStatus == PaymentStatus.PENDING_VERIFICATION &&
+                    expectedTotalRupiah != null)
+        ) {
+            "QRIS Transfer Pribadi harus disimpan sebagai pending dengan total QR tervalidasi."
+        }
         require(
             paymentStatus != PaymentStatus.PENDING_VERIFICATION ||
                 (

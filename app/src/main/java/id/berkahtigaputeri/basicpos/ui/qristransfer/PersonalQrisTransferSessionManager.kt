@@ -31,6 +31,7 @@ class PersonalQrisTransferSessionManager(
     val state: StateFlow<PersonalQrisTransferSessionSnapshot> = mutableState.asStateFlow()
 
     private var pendingTransactionId: Long? = null
+    private var capturePrepared = false
     private var retainedRawPayload: String? = null
     private var retainedQrBitmap: Bitmap? = null
     private var deadlineElapsedRealtime: Long? = null
@@ -46,8 +47,8 @@ class PersonalQrisTransferSessionManager(
      * Terminal sessions may be reset only when the scanner is explicitly reopened.
      * An active session cannot be replaced or have its expiry extended.
      */
-    fun prepareForNewCapture(transactionId: Long): Boolean {
-        if (transactionId <= 0L) return false
+    fun prepareForNewCapture(transactionId: Long? = null): Boolean {
+        if (transactionId != null && transactionId <= 0L) return false
 
         synchronized(lock) {
             when (mutableState.value.state) {
@@ -66,6 +67,7 @@ class PersonalQrisTransferSessionManager(
             }
 
             pendingTransactionId = transactionId
+            capturePrepared = true
             mutableState.value = mutableState.value.copy(
                 pendingTransactionId = transactionId
             )
@@ -96,7 +98,8 @@ class PersonalQrisTransferSessionManager(
             if (mutableState.value.state != PersonalQrisTransferSessionState.IDLE) {
                 return false
             }
-            val existingTransactionId = pendingTransactionId ?: return false
+            if (!capturePrepared) return false
+            val existingTransactionId = pendingTransactionId
             retainedRawPayload = payload
             val capturedSession = PersonalQrisTransferSession(
                 pendingTransactionId = existingTransactionId,
@@ -138,6 +141,7 @@ class PersonalQrisTransferSessionManager(
 
         synchronized(lock) {
             if (mutableState.value.state != PersonalQrisTransferSessionState.CAPTURED ||
+                !capturePrepared ||
                 pendingTransactionId != transactionId
             ) {
                 return false
@@ -145,6 +149,7 @@ class PersonalQrisTransferSessionManager(
 
             retainedQrBitmap = bitmap
             deadlineElapsedRealtime = deadline
+            capturePrepared = false
             mutableState.value = PersonalQrisTransferSessionSnapshot(
                 state = PersonalQrisTransferSessionState.ACTIVE,
                 pendingTransactionId = transactionId,
@@ -154,6 +159,33 @@ class PersonalQrisTransferSessionManager(
             scheduleNextTickLocked(SESSION_VALIDITY_DURATION_MILLIS)
         }
         return true
+    }
+
+    /**
+     * Binds a validated draft QR to the sale returned by atomic checkout. This changes
+     * association metadata only and never changes the original monotonic expiry.
+     * It also works after expiry/invalidation so the pending sale can be refreshed.
+     */
+    fun bindPendingTransaction(transactionId: Long, expectedAmountRupiah: Long): Boolean {
+        if (transactionId <= 0L || expectedAmountRupiah <= 0L) return false
+        synchronized(lock) {
+            val currentSession = mutableState.value.session ?: return false
+            val validatedAmount = currentSession.validationResult.transferAmount?.rupiah
+                ?: return false
+            if (validatedAmount != expectedAmountRupiah) return false
+            if (pendingTransactionId != null && pendingTransactionId != transactionId) return false
+            if (
+                currentSession.pendingTransactionId != null &&
+                currentSession.pendingTransactionId != transactionId
+            ) return false
+
+            pendingTransactionId = transactionId
+            mutableState.value = mutableState.value.copy(
+                pendingTransactionId = transactionId,
+                session = currentSession.copy(pendingTransactionId = transactionId)
+            )
+            return true
+        }
     }
 
     /**
@@ -210,10 +242,8 @@ class PersonalQrisTransferSessionManager(
                     finishSessionLocked(PersonalQrisTransferSessionState.INVALIDATED)
 
                 PersonalQrisTransferSessionState.IDLE -> {
-                    if (pendingTransactionId != null) {
-                        // An IDLE state with a pending ID means a scanner attempt has
-                        // already opened. Mark it terminal so a concurrent parser call
-                        // cannot activate after closure or ON_STOP.
+                    if (capturePrepared) {
+                        // Invalidate prepared draft captures even before a sale ID exists.
                         finishSessionLocked(PersonalQrisTransferSessionState.INVALIDATED)
                     } else {
                         cancelCountdownLocked()
@@ -251,6 +281,7 @@ class PersonalQrisTransferSessionManager(
 
     private fun finishSessionLocked(finalState: PersonalQrisTransferSessionState) {
         cancelCountdownLocked()
+        capturePrepared = false
         clearRetainedValuesLocked()
         mutableState.value = mutableState.value.copy(
             state = finalState,
