@@ -128,7 +128,7 @@ object EmvQrisTransferParser {
      */
     private fun hasValidMerchantAccountTemplates(fields: List<TlvField>): Boolean {
         val merchantAccountFields = fields.filter { field ->
-            field.tag.toIntOrNull() in MERCHANT_ACCOUNT_TAG_RANGE
+            field.tag.toIntOrNull()?.let { it in MERCHANT_ACCOUNT_TAG_RANGE } == true
         }
         if (merchantAccountFields.isEmpty()) return false
 
@@ -242,5 +242,5 @@ object EmvQrisTransferParser {
     private val THREE_DIGIT_PATTERN = Regex("[0-9]{3}")
     private val FOUR_DIGIT_PATTERN = Regex("[0-9]{4}")
     private val CRC_VALUE_PATTERN = Regex("[0-9A-Fa-f]{4}")
-    private val IDR_AMOUNT_PATTERN = Regex("[0-9]+\\\\.?")
+    private val IDR_AMOUNT_PATTERN = Regex("[0-9]+\\.?")
 }
