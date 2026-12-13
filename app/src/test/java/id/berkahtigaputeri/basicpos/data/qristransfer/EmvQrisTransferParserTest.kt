@@ -27,6 +27,13 @@ class EmvQrisTransferParserTest {
     }
 
     @Test
+    fun rejectsMissingCrc() {
+        val result = parse(rawPayload())
+
+        assertRejected(result, PersonalQrisValidationError.INVALID_QR_FORMAT)
+    }
+
+    @Test
     fun rejectsInvalidCrc() {
         val payload = withValidCrc(rawPayload())
         val alteredLastCharacter = if (payload.last() == '0') '1' else '0'
@@ -45,6 +52,15 @@ class EmvQrisTransferParserTest {
         )
 
         val result = parse(withValidCrc(malformedRawPayload))
+
+        assertRejected(result, PersonalQrisValidationError.INVALID_QR_FORMAT)
+    }
+
+    @Test
+    fun rejectsUnsupportedPayloadFormatIndicator() {
+        val result = parse(
+            withValidCrc(rawPayload(payloadFormatIndicator = "02"))
+        )
 
         assertRejected(result, PersonalQrisValidationError.INVALID_QR_FORMAT)
     }
@@ -140,6 +156,7 @@ class EmvQrisTransferParserTest {
     }
 
     private fun rawPayload(
+        payloadFormatIndicator: String = "01",
         pointOfInitiation: String = "12",
         currency: String = "360",
         country: String = "ID",
@@ -153,7 +170,7 @@ class EmvQrisTransferParserTest {
         }
 
         return buildString {
-            append(tlv("00", "01"))
+            append(tlv("00", payloadFormatIndicator))
             append(tlv("01", pointOfInitiation))
             append(tlv("51", merchantAccountTemplate))
             append(tlv("52", "5411"))
