@@ -822,7 +822,7 @@ interface PosDao {
             COUNT(*) AS transactionCount,
             COALESCE(SUM(totalRupiah), 0) AS totalRupiah
         FROM sales_transactions
-        WHERE paymentMethod = 'QRIS_STATIC'
+        WHERE paymentMethod IN ('QRIS_STATIC', 'PERSONAL_QRIS_TRANSFER')
           AND paymentStatus = 'PENDING_VERIFICATION'
         """
     )
