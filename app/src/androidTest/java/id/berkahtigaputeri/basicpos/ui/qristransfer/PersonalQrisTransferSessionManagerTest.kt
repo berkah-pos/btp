@@ -70,6 +70,28 @@ class PersonalQrisTransferSessionManagerTest {
     }
 
     @Test
+    fun defaultZxingEncoderRegeneratesReceivingQrBitmapInMemory() {
+        val defaultManager = PersonalQrisTransferSessionManager(
+            elapsedRealtime = { nowElapsedRealtime }
+        )
+        try {
+            assertTrue(defaultManager.prepareForNewCapture(PENDING_TRANSACTION_ID))
+            assertTrue(
+                defaultManager.captureValidatedPayload(
+                    VALID_PAYLOAD,
+                    EXPECTED_AMOUNT_RUPIAH
+                )
+            )
+            val bitmap = defaultManager.activeQrBitmap()
+            assertNotNull(bitmap)
+            assertEquals(640, bitmap?.width)
+            assertEquals(640, bitmap?.height)
+        } finally {
+            defaultManager.invalidate()
+        }
+    }
+
+    @Test
     fun countdownStartsOnlyAfterSuccessfulValidationAndImageGeneration() {
         assertTrue(manager.prepareForNewCapture(PENDING_TRANSACTION_ID))
         assertEquals(0L, manager.state.value.remainingTimeMillis)
