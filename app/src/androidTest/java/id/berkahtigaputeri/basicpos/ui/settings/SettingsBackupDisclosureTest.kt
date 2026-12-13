@@ -1,0 +1,111 @@
+package id.berkahtigaputeri.basicpos.ui.settings
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.datastore.preferences.preferencesDataStoreFile
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import id.berkahtigaputeri.basicpos.data.backup.PosBackupService
+import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
+import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
+import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class SettingsBackupDisclosureTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private lateinit var database: BerkahPosDatabase
+    private lateinit var viewModelStore: ViewModelStore
+    private lateinit var viewModel: SettingsViewModel
+    private lateinit var preferences: UserPreferencesRepository
+    private val dataStoreName = "prompt10-settings-${UUID.randomUUID()}"
+
+    @Before
+    fun setUp() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        database = Room.inMemoryDatabaseBuilder(context, BerkahPosDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        viewModelStore = ViewModelStore()
+        preferences = UserPreferencesRepository(context, dataStoreName)
+        val repository = PosRepositoryImpl(database)
+        val backupService = PosBackupService(database, context.contentResolver, preferences)
+        viewModel = ViewModelProvider(
+            viewModelStore,
+            SettingsViewModel.Factory(repository, backupService, preferences)
+        )[SettingsViewModel::class.java]
+    }
+
+    @After
+    fun tearDown() {
+        viewModelStore.clear()
+        database.close()
+        InstrumentationRegistry.getInstrumentation().targetContext
+            .preferencesDataStoreFile(dataStoreName)
+            .delete()
+    }
+
+    @Test
+    fun settingsAndInAppPrivacyClearlyDescribePlaintextJsonBackup() {
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    viewModel = viewModel,
+                    isDemoMode = false,
+                    isDarkTheme = false,
+                    onDarkThemeChange = {},
+                    onEnterDemoMode = {},
+                    onResetDemoMode = {},
+                    onExitDemoMode = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings.list")
+            .performScrollToNode(hasTestTag("settings.backup.disclosure"))
+        composeRule.onNodeWithTag("settings.backup.disclosure")
+            .assertIsDisplayed()
+            .assertTextContains("File JSON tidak dienkripsi oleh BERKAH POS", substring = true)
+            .assertTextContains("25 MiB", substring = true)
+
+        composeRule.onNodeWithTag("settings.list")
+            .performScrollToNode(hasTestTag("settings.privacy.open"))
+        composeRule.onNodeWithTag("settings.privacy.open").performClick()
+
+        val privacyContent = composeRule.onNodeWithTag("settings.privacy.content")
+        privacyContent.assertIsDisplayed()
+        privacyContent.performScrollToNode(
+            hasText("File backup JSON tidak memiliki perlindungan enkripsi dari aplikasi", substring = true)
+        )
+        composeRule.onNodeWithText(
+            "File backup JSON tidak memiliki perlindungan enkripsi dari aplikasi",
+            substring = true
+        ).assertIsDisplayed()
+        privacyContent.performScrollToNode(
+            hasText("Aplikasi tidak menyediakan pemulihan kata sandi.", substring = true)
+        )
+        composeRule.onNodeWithText(
+            "Aplikasi tidak menyediakan pemulihan kata sandi.",
+            substring = true
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText("Tutup").performClick()
+    }
+}

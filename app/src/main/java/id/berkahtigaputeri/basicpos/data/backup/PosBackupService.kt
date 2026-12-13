@@ -27,6 +27,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
+internal const val POS_BACKUP_MAX_BYTES = 25 * 1024 * 1024
+
+/**
+ * Enforces the same 25 MiB limit for both export payloads and streamed restore input.
+ */
+internal fun validatePosBackupPayloadSize(sizeInBytes: Long) {
+    require(sizeInBytes in 0L..POS_BACKUP_MAX_BYTES.toLong()) {
+        "Ukuran backup melebihi batas 25 MiB."
+    }
+}
+
 class PosBackupService(
     private val database: BerkahPosDatabase,
     private val contentResolver: ContentResolver,
@@ -98,9 +109,7 @@ class PosBackupService(
         }
 
         val payload = json.toByteArray(Charsets.UTF_8)
-        require(payload.size <= MAX_BACKUP_BYTES) {
-            "Ukuran backup melebihi batas 25 MB. Kurangi jumlah data sebelum mengekspor."
-        }
+        validatePosBackupPayloadSize(payload.size.toLong())
         val output = contentResolver.openOutputStream(uri, "wt")
             ?: throw IllegalStateException("File tujuan tidak dapat dibuka.")
         output.use { it.write(payload) }
@@ -119,9 +128,7 @@ class PosBackupService(
                 val count = stream.read(buffer)
                 if (count < 0) break
                 total += count
-                require(total <= MAX_BACKUP_BYTES) {
-                    "Ukuran file cadangan melebihi batas 25 MB."
-                }
+                validatePosBackupPayloadSize(total.toLong())
                 output.write(buffer, 0, count)
             }
             output.toByteArray()
@@ -619,7 +626,7 @@ class PosBackupService(
         // Versions 2-4 predate finance ledgers; v5 predates payment metadata, v6 predates
         // Profit Intelligence costing-basis/audit fields, and v8 adds payment status and QRIS history.
         private val SUPPORTED_SCHEMA_VERSIONS = (2L..SCHEMA_VERSION.toLong()).toSet()
-        private const val MAX_BACKUP_BYTES = 25 * 1024 * 1024
+
         private const val MAX_CATEGORIES = 5_000
         private const val MAX_PRODUCTS = 50_000
         private const val MAX_TRANSACTIONS = 100_000
