@@ -299,7 +299,7 @@ private fun PersonalQrisTransferCameraPreview(
                                             if (sessionDelivered.compareAndSet(false, true)) {
                                                 val activated = sessionManager.captureValidatedPayload(
                                                     payload = decodedPayload,
-                                                    validationResult = validation
+                                                    expectedAmountRupiah = expectedAmountRupiah
                                                 )
                                                 val session = sessionManager.currentSession
                                                 mainExecutor.execute {
