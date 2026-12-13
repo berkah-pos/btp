@@ -7,7 +7,7 @@ import android.os.Looper
 import android.os.SystemClock
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
-import id.berkahtigaputeri.basicpos.domain.model.PersonalQrisQrValidationResult
+import id.berkahtigaputeri.basicpos.data.qristransfer.EmvQrisTransferParser
 import id.berkahtigaputeri.basicpos.domain.model.PersonalQrisTransferSession
 import id.berkahtigaputeri.basicpos.domain.model.PersonalQrisTransferSessionState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 class PersonalQrisTransferSessionManager(
     private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
-    private val qrBitmapFactory: (String) -> Bitmap = ::createQrBitmap,
+    private val qrBitmapFactory: (String) -> Bitmap = ::createPersonalQrisTransferQrBitmap,
     private val mainHandler: Handler = Handler(Looper.getMainLooper())
 ) {
     private val lock = Any()
@@ -80,13 +80,17 @@ class PersonalQrisTransferSessionManager(
      */
     fun captureValidatedPayload(
         payload: String,
-        validationResult: PersonalQrisQrValidationResult
+        expectedAmountRupiah: Long
     ): Boolean {
-        if (payload.isBlank() || !validationResult.isValid ||
-            validationResult.transferAmount == null
-        ) {
-            return false
-        }
+        if (payload.isBlank() || expectedAmountRupiah <= 0L) return false
+
+        // Re-validate the exact payload here so a caller cannot pair an unrelated valid
+        // result with a different raw payload.
+        val validationResult = EmvQrisTransferParser.parse(
+            payload = payload,
+            expectedAmountRupiah = expectedAmountRupiah
+        )
+        if (!validationResult.isValid || validationResult.transferAmount == null) return false
 
         val transactionId: Long
         val session = synchronized(lock) {
@@ -251,30 +255,31 @@ class PersonalQrisTransferSessionManager(
     private companion object {
         private const val SESSION_VALIDITY_DURATION_MILLIS = 4 * 60 * 1000L
         private const val COUNTDOWN_UPDATE_INTERVAL_MILLIS = 250L
-        private const val QR_BITMAP_SIZE = 640
+    }
+}
 
-        fun createQrBitmap(payload: String): Bitmap {
-            val matrix = QRCodeWriter().encode(
-                payload,
-                BarcodeFormat.QR_CODE,
-                QR_BITMAP_SIZE,
-                QR_BITMAP_SIZE
-            )
-            val pixels = IntArray(QR_BITMAP_SIZE * QR_BITMAP_SIZE)
-            for (y in 0 until QR_BITMAP_SIZE) {
-                for (x in 0 until QR_BITMAP_SIZE) {
-                    pixels[y * QR_BITMAP_SIZE + x] =
-                        if (matrix.get(x, y)) Color.BLACK else Color.WHITE
-                }
-            }
-            return Bitmap.createBitmap(
-                pixels,
-                QR_BITMAP_SIZE,
-                QR_BITMAP_SIZE,
-                Bitmap.Config.ARGB_8888
-            )
+private const val QR_BITMAP_SIZE = 640
+
+private fun createPersonalQrisTransferQrBitmap(payload: String): Bitmap {
+    val matrix = QRCodeWriter().encode(
+        payload,
+        BarcodeFormat.QR_CODE,
+        QR_BITMAP_SIZE,
+        QR_BITMAP_SIZE
+    )
+    val pixels = IntArray(QR_BITMAP_SIZE * QR_BITMAP_SIZE)
+    for (y in 0 until QR_BITMAP_SIZE) {
+        for (x in 0 until QR_BITMAP_SIZE) {
+            pixels[y * QR_BITMAP_SIZE + x] =
+                if (matrix.get(x, y)) Color.BLACK else Color.WHITE
         }
     }
+    return Bitmap.createBitmap(
+        pixels,
+        QR_BITMAP_SIZE,
+        QR_BITMAP_SIZE,
+        Bitmap.Config.ARGB_8888
+    )
 }
 
 /** Observable presentation state; the raw decoded payload is never included. */
