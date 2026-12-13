@@ -149,8 +149,7 @@ class PersonalQrisTransferSessionManager(
                 state = PersonalQrisTransferSessionState.ACTIVE,
                 pendingTransactionId = transactionId,
                 session = session,
-                remainingTimeMillis = SESSION_VALIDITY_DURATION_MILLIS,
-                qrBitmap = bitmap
+                remainingTimeMillis = SESSION_VALIDITY_DURATION_MILLIS
             )
             scheduleNextTickLocked(SESSION_VALIDITY_DURATION_MILLIS)
         }
@@ -255,8 +254,7 @@ class PersonalQrisTransferSessionManager(
         clearRetainedValuesLocked()
         mutableState.value = mutableState.value.copy(
             state = finalState,
-            remainingTimeMillis = 0L,
-            qrBitmap = null
+            remainingTimeMillis = 0L
         )
     }
 
@@ -301,6 +299,5 @@ data class PersonalQrisTransferSessionSnapshot(
     val state: PersonalQrisTransferSessionState = PersonalQrisTransferSessionState.IDLE,
     val pendingTransactionId: Long? = null,
     val session: PersonalQrisTransferSession? = null,
-    val remainingTimeMillis: Long = 0L,
-    val qrBitmap: Bitmap? = null
+    val remainingTimeMillis: Long = 0L
 )
