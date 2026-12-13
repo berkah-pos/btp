@@ -51,15 +51,18 @@ enum class PersonalQrisTransferSessionState {
 }
 
 /**
- * Non-persistent metadata associating one validated temporary QR with an existing
- * pending sale. It deliberately contains no QR payload, image, or expiry timestamp.
+ * Non-persistent metadata for one validated temporary QR. A null transaction ID means
+ * the QR has been validated for a checkout draft but the sale has not yet been saved.
+ * The QR payload, image, and expiry timestamp are never part of this model.
  */
 data class PersonalQrisTransferSession(
-    val pendingTransactionId: Long,
+    val pendingTransactionId: Long?,
     val validationResult: PersonalQrisQrValidationResult
 ) {
     init {
-        require(pendingTransactionId > 0L) { "ID transaksi tertunda tidak valid." }
+        require(pendingTransactionId == null || pendingTransactionId > 0L) {
+            "ID transaksi tertunda tidak valid."
+        }
         require(validationResult.isValid && validationResult.transferAmount != null) {
             "Sesi hanya dapat dibuat dari QR yang berhasil divalidasi."
         }

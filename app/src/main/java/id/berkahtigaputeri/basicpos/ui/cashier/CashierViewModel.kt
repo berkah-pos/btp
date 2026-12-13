@@ -3,6 +3,7 @@ package id.berkahtigaputeri.basicpos.ui.cashier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import id.berkahtigaputeri.basicpos.BuildConfig
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CancellationException
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutLine
@@ -14,6 +15,8 @@ import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.domain.model.StaticQrisConfiguration
 import id.berkahtigaputeri.basicpos.domain.model.SaleReceipt
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
+import id.berkahtigaputeri.basicpos.ui.qristransfer.PersonalQrisTransferSessionManager
+import id.berkahtigaputeri.basicpos.ui.qristransfer.PersonalQrisTransferSessionSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +63,11 @@ class CashierViewModel(
 
     private val mutableSubmitting = MutableStateFlow(false)
     val isSubmitting: StateFlow<Boolean> = mutableSubmitting.asStateFlow()
+
+    /** Process-local QR lifecycle with no Room, DataStore, or backup dependency. */
+    val personalQrisTransferSessionManager = PersonalQrisTransferSessionManager()
+    val personalQrisTransferSession: StateFlow<PersonalQrisTransferSessionSnapshot> =
+        personalQrisTransferSessionManager.state
 
     init {
         viewModelScope.launch {
@@ -154,6 +162,118 @@ class CashierViewModel(
         mutableReceipt.value = null
     }
 
+    fun activePersonalQrisTransferQrBitmap() =
+        personalQrisTransferSessionManager.activeQrBitmap()
+
+    fun invalidatePersonalQrisTransferSession() {
+        personalQrisTransferSessionManager.invalidate()
+    }
+
+    fun onPersonalQrisTransferApplicationStopped() {
+        personalQrisTransferSessionManager.onApplicationStopped()
+    }
+
+    fun validatePendingPersonalQrisTransferForRefresh(
+        transactionId: Long,
+        expectedAmountRupiah: Long,
+        onValidated: () -> Unit
+    ) {
+        if (transactionId <= 0L || expectedAmountRupiah <= 0L) return
+        viewModelScope.launch {
+            try {
+                val existing = repository.getPendingPersonalQrisTransferReceipt(transactionId)
+                if (existing?.sale?.totalRupiah == expectedAmountRupiah) {
+                    onValidated()
+                } else {
+                    mutableMessage.value =
+                        "Transaksi QRIS Transfer tidak lagi berstatus pending atau nominalnya berubah."
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableMessage.value =
+                    error.message ?: "Transaksi pending tidak dapat diperiksa."
+            }
+        }
+    }
+
+    /** Save a validated draft QR using the same atomic stock/sale/item checkout. */
+    fun checkoutPersonalQrisTransfer(
+        discountRupiah: Long,
+        taxRupiah: Long,
+        expectedTotalRupiah: Long
+    ) {
+        if (mutableSubmitting.value) return
+        if (!BuildConfig.PERSONAL_QRIS_TRANSFER_TEST_ENABLED) {
+            mutableMessage.value = "QRIS Transfer Pribadi hanya tersedia pada build pengujian."
+            return
+        }
+        if (expectedTotalRupiah <= 0L || discountRupiah < 0L || taxRupiah < 0L) {
+            mutableMessage.value = "Nominal transaksi tidak valid."
+            return
+        }
+
+        val snapshot = personalQrisTransferSessionManager.state.value
+        val session = snapshot.session
+        val sessionAmount = session?.validationResult?.transferAmount?.rupiah
+        if (
+            snapshot.state != id.berkahtigaputeri.basicpos.domain.model.PersonalQrisTransferSessionState.ACTIVE ||
+            snapshot.pendingTransactionId != null ||
+            session?.pendingTransactionId != null ||
+            sessionAmount != expectedTotalRupiah ||
+            personalQrisTransferSessionManager.activeQrBitmap() == null
+        ) {
+            mutableMessage.value =
+                "Pindai QR penerimaan baru yang valid dan sesuai total sebelum menyimpan transaksi."
+            return
+        }
+
+        val currentCart = mutableCart.value
+        if (currentCart.isEmpty()) {
+            mutableMessage.value = "Keranjang masih kosong."
+            return
+        }
+        val request = CheckoutRequest(
+            lines = currentCart.map {
+                CheckoutLine(productId = it.product.id, quantity = it.quantity)
+            },
+            discountRupiah = discountRupiah,
+            taxRupiah = taxRupiah,
+            paidRupiah = 0L,
+            paymentMethod = PaymentMethod.PERSONAL_QRIS_TRANSFER,
+            paymentReference = null,
+            paymentConfirmedByCashier = false,
+            paymentStatus = PaymentStatus.PENDING_VERIFICATION,
+            expectedTotalRupiah = expectedTotalRupiah
+        )
+
+        mutableSubmitting.value = true
+        viewModelScope.launch {
+            try {
+                val savedReceipt =
+                    repository.createPendingPersonalQrisTransferTransaction(request)
+                val sessionBound = personalQrisTransferSessionManager.bindPendingTransaction(
+                    transactionId = savedReceipt.sale.id,
+                    expectedAmountRupiah = savedReceipt.sale.totalRupiah
+                )
+                mutableCart.value = emptyList()
+                mutableReceipt.value = savedReceipt
+                mutableMessage.value = if (sessionBound) {
+                    "Transaksi QRIS Transfer tersimpan. Pembayaran belum dikonfirmasi; tampilkan QR aktif kepada pengirim."
+                } else {
+                    "Transaksi tersimpan sebagai pending. Pindai QR penerimaan baru untuk menampilkannya."
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableMessage.value =
+                    error.message ?: "Transaksi QRIS Transfer tidak dapat disimpan."
+            } finally {
+                mutableSubmitting.value = false
+            }
+        }
+    }
+
     fun checkout(
         discountRupiah: Long,
         taxRupiah: Long,
@@ -241,6 +361,11 @@ class CashierViewModel(
                 mutableSubmitting.value = false
             }
         }
+    }
+
+    override fun onCleared() {
+        personalQrisTransferSessionManager.invalidate()
+        super.onCleared()
     }
 
     class Factory(

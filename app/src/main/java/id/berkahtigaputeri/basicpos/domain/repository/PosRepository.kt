@@ -59,6 +59,22 @@ interface PosRepository {
         )
     }
 
+    /** Save a validated personal-transfer QR sale as pending in the normal atomic checkout. */
+    suspend fun createPendingPersonalQrisTransferTransaction(
+        request: CheckoutRequest
+    ): SaleReceipt {
+        throw UnsupportedOperationException(
+            "Personal QRIS Transfer checkout is not implemented by this repository yet."
+        )
+    }
+
+    /** Retrieve only an existing pending personal-transfer sale for QR-session refresh. */
+    suspend fun getPendingPersonalQrisTransferReceipt(transactionId: Long): SaleReceipt? {
+        throw UnsupportedOperationException(
+            "Pending Personal QRIS Transfer lookup is not implemented by this repository yet."
+        )
+    }
+
     /** Observe only QRIS_STATIC sales whose payment status is PENDING_VERIFICATION. */
     fun observePendingQrisTransactions(): Flow<List<SaleSummary>> {
         throw UnsupportedOperationException(

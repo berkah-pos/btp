@@ -50,6 +50,13 @@ class PosCashierHappyPathTest {
             .targetContext.applicationContext as BerkahPosTestApplication
 
     @Test
+    fun experimentalPersonalTransferPaymentOptionFollowsTheBuildFlag() {
+        composeRule.onNodeWithTag("nav.cashier").performClick()
+        composeRule.onAllNodesWithTag("cashier.payment.personal-qris")
+            .assertCountEquals(if (BuildConfig.PERSONAL_QRIS_TRANSFER_TEST_ENABLED) 1 else 0)
+    }
+
+    @Test
     fun createProductCheckoutShowsReceiptAndTransactionHistory() {
         val suffix = UUID.randomUUID().toString().take(8).uppercase()
         val productName = "E2E POS $suffix"

@@ -1,5 +1,6 @@
 package id.berkahtigaputeri.basicpos.ui.cashier
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.WindowInsets
 
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
@@ -27,26 +29,35 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import id.berkahtigaputeri.basicpos.BuildConfig
 import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.Product
 import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
 import id.berkahtigaputeri.basicpos.domain.model.PaymentStatus
+import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
+import id.berkahtigaputeri.basicpos.domain.model.PersonalQrisTransferSessionState
+import id.berkahtigaputeri.basicpos.ui.qristransfer.PersonalQrisTransferScannerDialog
 import id.berkahtigaputeri.basicpos.ui.payment.LocalQrisImage
 import id.berkahtigaputeri.basicpos.ui.barcode.BarcodeScannerDialog
 
@@ -62,9 +73,31 @@ fun CashierScreen(
     val receipt by viewModel.receipt.collectAsState()
     val isSubmitting by viewModel.isSubmitting.collectAsState()
     val staticQris by viewModel.staticQrisConfiguration.collectAsState()
+    val personalQrisSession by viewModel.personalQrisTransferSession.collectAsState()
     val cartHasCurrentStock = cart.all { it.product.stockQuantity >= it.quantity }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var showBarcodeScanner by remember { mutableStateOf(false) }
+    var showPersonalQrisScanner by remember { mutableStateOf(false) }
+    var refreshPersonalQrisSale by remember { mutableStateOf<SaleSummary?>(null) }
+
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.onPersonalQrisTransferApplicationStopped()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val activePersonalQrisBitmap = if (
+        personalQrisSession.state == PersonalQrisTransferSessionState.ACTIVE
+    ) {
+        viewModel.activePersonalQrisTransferQrBitmap()
+    } else {
+        null
+    }
 
     var discountText by remember { mutableStateOf("0") }
     var taxText by remember { mutableStateOf("0") }
@@ -74,7 +107,10 @@ fun CashierScreen(
     var qrisPaymentVerified by remember { mutableStateOf(false) }
 
     androidx.compose.runtime.LaunchedEffect(staticQris.enabled, staticQris.isConfigured) {
-        if (!staticQris.enabled || !staticQris.isConfigured) {
+        if (
+            paymentMethod == PaymentMethod.QRIS_STATIC &&
+            (!staticQris.enabled || !staticQris.isConfigured)
+        ) {
             paymentMethod = PaymentMethod.CASH
             paymentReferenceText = ""
             qrisPaymentVerified = false
@@ -106,14 +142,54 @@ fun CashierScreen(
             }.getOrNull()
         }
     }
-    androidx.compose.runtime.LaunchedEffect(total, cart) {
+    androidx.compose.runtime.LaunchedEffect(
+        total,
+        cart,
+        personalQrisSession.session,
+        personalQrisSession.pendingTransactionId
+    ) {
         qrisPaymentVerified = false
+        val capturedAmount = personalQrisSession.session
+            ?.validationResult?.transferAmount?.rupiah
+        if (
+            personalQrisSession.pendingTransactionId == null &&
+            capturedAmount != null &&
+            capturedAmount != total
+        ) {
+            viewModel.invalidatePersonalQrisTransferSession()
+        }
     }
-    val paid = if (paymentMethod == PaymentMethod.QRIS_STATIC) total else paidText.toLongOrNull()
-    val change = if (total != null && paid != null && paid >= total) paid - total else null
+    val paid = when (paymentMethod) {
+        PaymentMethod.QRIS_STATIC -> total
+        PaymentMethod.PERSONAL_QRIS_TRANSFER -> 0L
+        PaymentMethod.CASH -> paidText.toLongOrNull()
+    }
+    val change = when {
+        paymentMethod == PaymentMethod.PERSONAL_QRIS_TRANSFER -> 0L
+        total != null && paid != null && paid >= total -> paid - total
+        else -> null
+    }
     val qrisCheckoutAvailable = staticQris.enabled && staticQris.isConfigured
     val qrisTotalValid = total != null && total > 0L
     val canSaveQris = qrisCheckoutAvailable &&
+        cart.isNotEmpty() &&
+        !isSubmitting &&
+        cartHasCurrentStock &&
+        subtotal != null &&
+        discount != null &&
+        tax != null &&
+        qrisTotalValid
+    val personalSessionAmount = personalQrisSession.session
+        ?.validationResult?.transferAmount?.rupiah
+    val personalSessionReadyForCheckout =
+        BuildConfig.PERSONAL_QRIS_TRANSFER_TEST_ENABLED &&
+            personalQrisSession.state == PersonalQrisTransferSessionState.ACTIVE &&
+            personalQrisSession.pendingTransactionId == null &&
+            personalQrisSession.session?.pendingTransactionId == null &&
+            activePersonalQrisBitmap != null &&
+            personalSessionAmount != null &&
+            personalSessionAmount == total
+    val canSavePersonalQris = personalSessionReadyForCheckout &&
         cart.isNotEmpty() &&
         !isSubmitting &&
         cartHasCurrentStock &&
@@ -258,6 +334,7 @@ fun CashierScreen(
                             onClick = {
                                 paymentMethod = PaymentMethod.CASH
                                 qrisPaymentVerified = false
+                                viewModel.invalidatePersonalQrisTransferSession()
                             },
                             modifier = Modifier.weight(1f),
                             enabled = !isSubmitting
@@ -267,6 +344,7 @@ fun CashierScreen(
                             onClick = {
                                 paymentMethod = PaymentMethod.CASH
                                 qrisPaymentVerified = false
+                                viewModel.invalidatePersonalQrisTransferSession()
                             },
                             modifier = Modifier.weight(1f),
                             enabled = !isSubmitting
@@ -278,6 +356,7 @@ fun CashierScreen(
                                 onClick = {
                                     paymentMethod = PaymentMethod.QRIS_STATIC
                                     qrisPaymentVerified = false
+                                    viewModel.invalidatePersonalQrisTransferSession()
                                 },
                                 modifier = Modifier.weight(1f),
                                 enabled = !isSubmitting
@@ -288,11 +367,35 @@ fun CashierScreen(
                                     paymentMethod = PaymentMethod.QRIS_STATIC
                                     paidText = ""
                                     qrisPaymentVerified = false
+                                    viewModel.invalidatePersonalQrisTransferSession()
                                 },
                                 modifier = Modifier.weight(1f),
                                 enabled = !isSubmitting
                             ) { Text("QRIS Statis") }
                         }
+                    }
+                }
+
+                if (BuildConfig.PERSONAL_QRIS_TRANSFER_TEST_ENABLED) {
+                    if (paymentMethod == PaymentMethod.PERSONAL_QRIS_TRANSFER) {
+                        Button(
+                            onClick = {
+                                paymentMethod = PaymentMethod.PERSONAL_QRIS_TRANSFER
+                                qrisPaymentVerified = false
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("cashier.payment.personal-qris"),
+                            enabled = !isSubmitting
+                        ) { Text("QRIS Transfer Pribadi (Eksperimental)") }
+                    } else {
+                        OutlinedButton(
+                            onClick = {
+                                paymentMethod = PaymentMethod.PERSONAL_QRIS_TRANSFER
+                                qrisPaymentVerified = false
+                                paymentReferenceText = ""
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("cashier.payment.personal-qris"),
+                            enabled = !isSubmitting
+                        ) { Text("QRIS Transfer Pribadi (Eksperimental)") }
                     }
                 }
 
@@ -312,7 +415,7 @@ fun CashierScreen(
                         enabled = !isSubmitting,
                         label = { Text("Uang diterima") }
                     )
-                } else {
+                } else if (paymentMethod == PaymentMethod.QRIS_STATIC) {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(12.dp),
@@ -360,6 +463,61 @@ fun CashierScreen(
                             }
                         }
                     }
+                } else {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "QRIS Transfer Pribadi (Eksperimental)",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                "Buat QR penerimaan baru di BRImo, atur nominal sama dengan total tagihan, lalu pindai menggunakan kamera POS.",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            if (
+                                personalQrisSession.state == PersonalQrisTransferSessionState.ACTIVE &&
+                                activePersonalQrisBitmap != null
+                            ) {
+                                Image(
+                                    bitmap = activePersonalQrisBitmap.asImageBitmap(),
+                                    contentDescription = "QR penerimaan Personal QRIS Transfer yang tervalidasi",
+                                    modifier = Modifier.fillMaxWidth().size(240.dp)
+                                        .testTag("cashier.personal-qris.active-image")
+                                )
+                                Text(
+                                    "QR tervalidasi • berlaku ${formatPersonalQrisRemainingTime(personalQrisSession.remainingTimeMillis)}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.testTag("cashier.personal-qris.countdown")
+                                )
+                            } else {
+                                val sessionMessage = when (personalQrisSession.state) {
+                                    PersonalQrisTransferSessionState.EXPIRED ->
+                                        "QR sebelumnya kedaluwarsa. Pindai QR penerimaan baru."
+                                    PersonalQrisTransferSessionState.INVALIDATED ->
+                                        "Sesi QR dibatalkan. Pindai QR penerimaan baru."
+                                    else -> "Belum ada QR penerimaan yang divalidasi."
+                                }
+                                Text(sessionMessage, style = MaterialTheme.typography.bodyMedium)
+                                OutlinedButton(
+                                    onClick = {
+                                        refreshPersonalQrisSale = null
+                                        showPersonalQrisScanner = true
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                        .testTag("cashier.personal-qris.scan"),
+                                    enabled = !isSubmitting && qrisTotalValid
+                                ) { Text("Pindai QR penerimaan BRImo") }
+                            }
+                            Text(
+                                "Validasi hanya memeriksa struktur QR dan nominal. Ini bukan konfirmasi dana diterima. Setelah transaksi tersimpan, status tetap menunggu verifikasi.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 PaymentSummaryRow("Subtotal", subtotal?.let { Rupiah.from(it).formatIdr() } ?: "Nilai terlalu besar")
@@ -403,7 +561,7 @@ fun CashierScreen(
                             Text("Simpan transaksi")
                         }
                     }
-                } else {
+                } else if (paymentMethod == PaymentMethod.QRIS_STATIC) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             "Pilih cara mencatat pembayaran QRIS",
@@ -468,6 +626,40 @@ fun CashierScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                } else {
+                    Button(
+                        onClick = {
+                            if (
+                                canSavePersonalQris &&
+                                total != null &&
+                                discount != null &&
+                                tax != null
+                            ) {
+                                viewModel.checkoutPersonalQrisTransfer(
+                                    discountRupiah = discount,
+                                    taxRupiah = tax,
+                                    expectedTotalRupiah = total
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("cashier.personal-qris.checkout"),
+                        enabled = canSavePersonalQris
+                    ) {
+                        if (isSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Menyimpan transaksi QRIS Transfer"
+                                }
+                            )
+                        } else {
+                            Text("Simpan transaksi sebagai pending")
+                        }
+                    }
+                    Text(
+                        "Pembayaran belum dikonfirmasi. Stok dipotong satu kali saat transaksi berhasil disimpan; memperbarui QR tidak membuat transaksi baru.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
@@ -501,7 +693,19 @@ fun CashierScreen(
         )
     }
 
-    receipt?.let { saved ->
+    if (showPersonalQrisScanner) {
+        val savedSale = refreshPersonalQrisSale
+        val expectedAmount = savedSale?.totalRupiah ?: total ?: 0L
+        PersonalQrisTransferScannerDialog(
+            expectedAmountRupiah = expectedAmount,
+            pendingTransactionId = savedSale?.id,
+            sessionManager = viewModel.personalQrisTransferSessionManager,
+            onSessionActivated = { showPersonalQrisScanner = false },
+            onDismiss = { showPersonalQrisScanner = false }
+        )
+    }
+
+    receipt?.takeUnless { showPersonalQrisScanner }?.let { saved ->
         AlertDialog(
             onDismissRequest = viewModel::clearReceipt,
             title = { Text("Transaksi tersimpan", modifier = Modifier.testTag("cashier.receipt.title")) },
@@ -526,6 +730,47 @@ fun CashierScreen(
                     Text("Metode pembayaran: ${saved.sale.paymentMethod.label}")
                     if (saved.sale.paymentStatus == PaymentStatus.PENDING_VERIFICATION) {
                         Text("Status pembayaran: Menunggu verifikasi (belum dikonfirmasi)")
+                    }
+                    if (
+                        saved.sale.paymentMethod == PaymentMethod.PERSONAL_QRIS_TRANSFER &&
+                        saved.sale.paymentStatus == PaymentStatus.PENDING_VERIFICATION
+                    ) {
+                        val receiptHasActiveQr =
+                            personalQrisSession.pendingTransactionId == saved.sale.id &&
+                                personalQrisSession.state == PersonalQrisTransferSessionState.ACTIVE &&
+                                activePersonalQrisBitmap != null
+                        if (receiptHasActiveQr) {
+                            Image(
+                                bitmap = activePersonalQrisBitmap!!.asImageBitmap(),
+                                contentDescription = "QR penerimaan untuk transaksi ${saved.sale.transactionNumber}",
+                                modifier = Modifier.fillMaxWidth().size(220.dp)
+                                    .testTag("cashier.receipt.personal-qris.image")
+                            )
+                            Text(
+                                "QR penerimaan aktif • ${formatPersonalQrisRemainingTime(personalQrisSession.remainingTimeMillis)}",
+                                modifier = Modifier.testTag("cashier.receipt.personal-qris.countdown")
+                            )
+                        } else {
+                            Text("QR penerimaan tidak aktif atau telah kedaluwarsa.")
+                        }
+                        Text(
+                            "Tunjukkan QR ini kepada pengirim. Pemindaian atau tampilan QR bukan bukti dana diterima.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.validatePendingPersonalQrisTransferForRefresh(
+                                    transactionId = saved.sale.id,
+                                    expectedAmountRupiah = saved.sale.totalRupiah
+                                ) {
+                                    refreshPersonalQrisSale = saved.sale
+                                    showPersonalQrisScanner = true
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                                .testTag("cashier.receipt.personal-qris.refresh"),
+                            enabled = !receiptHasActiveQr
+                        ) { Text("Perbarui QR penerimaan") }
                     }
                     saved.sale.paymentReference?.takeIf(String::isNotBlank)?.let {
                         Text("Referensi pembayaran: $it")
@@ -582,6 +827,14 @@ private fun CashierProductCard(
             ) { Text("Tambah") }
         }
     }
+}
+
+@Composable
+private fun formatPersonalQrisRemainingTime(remainingMillis: Long): String {
+    val totalSeconds = (remainingMillis + 999L) / 1_000L
+    val minutes = totalSeconds / 60L
+    val seconds = totalSeconds % 60L
+    return "%02d:%02d".format(java.util.Locale.ROOT, minutes, seconds)
 }
 
 @Composable

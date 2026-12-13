@@ -2,6 +2,7 @@ package id.berkahtigaputeri.basicpos.data.repository
 
 import android.database.sqlite.SQLiteConstraintException
 import androidx.room.withTransaction
+import id.berkahtigaputeri.basicpos.BuildConfig
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.local.dao.QrisReconciliationHistoryProjection
 import id.berkahtigaputeri.basicpos.data.local.entity.CategoryEntity
@@ -535,6 +536,10 @@ class PosRepositoryImpl(
 
         val pendingQris = request.paymentMethod == PaymentMethod.QRIS_STATIC &&
             request.paymentStatus == PaymentStatus.PENDING_VERIFICATION
+        val pendingPersonalQrisTransfer =
+            request.paymentMethod == PaymentMethod.PERSONAL_QRIS_TRANSFER &&
+                request.paymentStatus == PaymentStatus.PENDING_VERIFICATION
+        val pendingQrisPayment = pendingQris || pendingPersonalQrisTransfer
         when (request.paymentMethod) {
             PaymentMethod.CASH -> require(request.paymentStatus == PaymentStatus.PAID) {
                 "Pembayaran tunai harus berstatus PAID."
@@ -552,9 +557,16 @@ class PosRepositoryImpl(
                     "QRIS tanpa verifikasi hanya boleh dibuat dengan status PENDING_VERIFICATION."
                 }
             }
-            PaymentMethod.PERSONAL_QRIS_TRANSFER -> throw IllegalArgumentException(
-                "Personal QRIS Transfer checkout is not available until its checkout flow is implemented."
-            )
+            PaymentMethod.PERSONAL_QRIS_TRANSFER -> require(
+                BuildConfig.PERSONAL_QRIS_TRANSFER_TEST_ENABLED &&
+                    pendingPersonalQrisTransfer &&
+                    !request.paymentConfirmedByCashier &&
+                    request.paidRupiah == 0L &&
+                    request.paymentReference == null &&
+                    request.expectedTotalRupiah != null
+            ) {
+                "Personal QRIS Transfer hanya tersedia pada build pengujian dan harus disimpan sebagai pending."
+            }
         }
 
         return database.withTransaction {
@@ -575,7 +587,7 @@ class PosRepositoryImpl(
             val checkoutLines = products.map { (product, quantity) ->
                 CheckoutLineAmount(product.priceRupiah, quantity)
             }
-            val totals = if (pendingQris) {
+            val totals = if (pendingQrisPayment) {
                 CheckoutCalculator.calculatePending(
                     lines = checkoutLines,
                     discountRupiah = request.discountRupiah,
@@ -589,17 +601,26 @@ class PosRepositoryImpl(
                     paidRupiah = request.paidRupiah
                 )
             }
-            if (request.paymentMethod == PaymentMethod.QRIS_STATIC) {
+            if (request.paymentMethod != PaymentMethod.CASH) {
                 require(totals.totalRupiah > 0L) {
                     "Total pembayaran QRIS harus lebih dari nol."
                 }
-                if (pendingQris) {
-                    require(request.paidRupiah == 0L && totals.paidRupiah == 0L && totals.changeRupiah == 0L) {
+                if (pendingQrisPayment) {
+                    require(
+                        request.paidRupiah == 0L &&
+                            totals.paidRupiah == 0L &&
+                            totals.changeRupiah == 0L
+                    ) {
                         "QRIS pending harus menyimpan pembayaran dan kembalian nol."
                     }
                 } else {
                     require(request.paidRupiah == totals.totalRupiah) {
                         "Pembayaran QRIS harus sesuai dengan total tagihan."
+                    }
+                }
+                if (pendingPersonalQrisTransfer) {
+                    require(request.expectedTotalRupiah == totals.totalRupiah) {
+                        "Total transaksi berubah setelah QR divalidasi. Pindai QR baru dengan total terbaru."
                     }
                 }
             }
@@ -729,6 +750,41 @@ class PosRepositoryImpl(
             "Pending QRIS checkout must be explicitly selected and must record zero payment."
         }
         return checkout(request)
+    }
+
+    override suspend fun createPendingPersonalQrisTransferTransaction(
+        request: CheckoutRequest
+    ): SaleReceipt {
+        require(BuildConfig.PERSONAL_QRIS_TRANSFER_TEST_ENABLED) {
+            "Personal QRIS Transfer is disabled in this build."
+        }
+        require(
+            request.paymentMethod == PaymentMethod.PERSONAL_QRIS_TRANSFER &&
+                request.paymentStatus == PaymentStatus.PENDING_VERIFICATION &&
+                !request.paymentConfirmedByCashier &&
+                request.paidRupiah == 0L &&
+                request.expectedTotalRupiah != null &&
+                request.paymentReference == null
+        ) {
+            "Personal QRIS Transfer must be explicitly pending with zero recorded payment."
+        }
+        return checkout(request)
+    }
+
+    override suspend fun getPendingPersonalQrisTransferReceipt(
+        transactionId: Long
+    ): SaleReceipt? {
+        if (transactionId <= 0L) return null
+        val pending = dao.getPendingPersonalQrisTransferById(transactionId) ?: return null
+        val receipt = getTransactionReceipt(transactionId) ?: return null
+        return receipt.takeIf {
+            it.sale.id == pending.id &&
+                it.sale.paymentMethod == PaymentMethod.PERSONAL_QRIS_TRANSFER &&
+                it.sale.paymentStatus == PaymentStatus.PENDING_VERIFICATION &&
+                it.sale.paidRupiah == 0L &&
+                it.sale.changeRupiah == 0L &&
+                it.sale.paymentConfirmedAtEpochMillis == null
+        }
     }
 
     override fun observePendingQrisTransactions(): Flow<List<SaleSummary>> =

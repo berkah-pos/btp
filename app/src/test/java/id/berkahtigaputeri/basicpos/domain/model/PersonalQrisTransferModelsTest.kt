@@ -217,7 +217,8 @@ class PersonalQrisTransferModelsTest {
         paidRupiah = paidRupiah,
         paymentMethod = method,
         paymentConfirmedByCashier = paymentConfirmedByCashier,
-        paymentStatus = PaymentStatus.PENDING_VERIFICATION
+        paymentStatus = PaymentStatus.PENDING_VERIFICATION,
+        expectedTotalRupiah = if (method == PaymentMethod.PERSONAL_QRIS_TRANSFER) 10_000L else null
     )
 
     private inline fun assertIllegalArgument(block: () -> Unit) {
