@@ -168,6 +168,19 @@ class PersonalQrisTransferSessionManagerTest {
     }
 
     @Test
+    fun onStopDuringIdlePreparedCapturePreventsLaterParserActivation() {
+        assertTrue(manager.prepareForNewCapture(PENDING_TRANSACTION_ID))
+        assertEquals(PersonalQrisTransferSessionState.IDLE, manager.state.value.state)
+
+        manager.onApplicationStopped()
+
+        assertEquals(PersonalQrisTransferSessionState.INVALIDATED, manager.state.value.state)
+        assertFalse(manager.captureValidatedPayload(VALID_PAYLOAD, EXPECTED_AMOUNT_RUPIAH))
+        assertNull(manager.activeQrBitmap())
+        assertFalse(manager.retainsPayloadForTesting)
+    }
+
+    @Test
     fun applicationOnStopInvalidatesAndResumeCannotRestoreSession() {
         activate()
 
