@@ -83,10 +83,13 @@ fun PersonalQrisTransferScannerDialog(
         canStartCapture = sessionManager.prepareForNewCapture(pendingTransactionId)
     }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, sessionManager) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 hasFreshQrAttestation = false
+                // Covers the capture/bitmap-generation window before the session dialog
+                // is displayed, including a background event during CAPTURED.
+                sessionManager.onApplicationStopped()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
