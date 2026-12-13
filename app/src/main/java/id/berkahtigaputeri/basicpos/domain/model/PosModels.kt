@@ -37,7 +37,11 @@ data class StoreProfile(
 
 enum class PaymentMethod(val storageValue: String, val label: String) {
     CASH("CASH", "Tunai"),
-    QRIS_STATIC("QRIS_STATIC", "QRIS Statis");
+    QRIS_STATIC("QRIS_STATIC", "QRIS Statis"),
+    PERSONAL_QRIS_TRANSFER(
+        "PERSONAL_QRIS_TRANSFER",
+        "QRIS Transfer Pribadi (Eksperimental)"
+    );
 
     companion object {
         fun fromStorage(value: String): PaymentMethod =
@@ -79,13 +83,21 @@ data class SaleSummary(
         require(
             paymentStatus != PaymentStatus.PENDING_VERIFICATION ||
                 (
-                    paymentMethod == PaymentMethod.QRIS_STATIC &&
+                    (paymentMethod == PaymentMethod.QRIS_STATIC ||
+                        paymentMethod == PaymentMethod.PERSONAL_QRIS_TRANSFER) &&
                         paidRupiah == 0L &&
                         changeRupiah == 0L &&
                         paymentConfirmedAtEpochMillis == null
                     )
         ) {
             "QRIS pending harus tanpa pembayaran tercatat atau konfirmasi kasir."
+        }
+        require(
+            paymentMethod != PaymentMethod.PERSONAL_QRIS_TRANSFER ||
+                paymentStatus != PaymentStatus.PAID ||
+                paymentConfirmedAtEpochMillis != null
+        ) {
+            "QRIS Transfer Pribadi hanya dapat berstatus lunas setelah konfirmasi kasir tercatat."
         }
     }
 }
@@ -124,7 +136,8 @@ data class CheckoutRequest(
         require(
             paymentStatus != PaymentStatus.PENDING_VERIFICATION ||
                 (
-                    paymentMethod == PaymentMethod.QRIS_STATIC &&
+                    (paymentMethod == PaymentMethod.QRIS_STATIC ||
+                        paymentMethod == PaymentMethod.PERSONAL_QRIS_TRANSFER) &&
                         !paymentConfirmedByCashier &&
                         paidRupiah == 0L
                     )
@@ -133,7 +146,8 @@ data class CheckoutRequest(
         }
         require(
             paymentStatus != PaymentStatus.PAID ||
-                paymentMethod != PaymentMethod.QRIS_STATIC ||
+                (paymentMethod != PaymentMethod.QRIS_STATIC &&
+                    paymentMethod != PaymentMethod.PERSONAL_QRIS_TRANSFER) ||
                 paymentConfirmedByCashier
         ) {
             "QRIS lunas harus dikonfirmasi oleh kasir."
