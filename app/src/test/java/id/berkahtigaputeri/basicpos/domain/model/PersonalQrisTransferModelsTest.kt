@@ -1,7 +1,6 @@
 package id.berkahtigaputeri.basicpos.domain.model
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -129,39 +128,28 @@ class PersonalQrisTransferModelsTest {
     }
 
     @Test
-    fun validatedQrSessionTracksValidationAndExpiryWithoutPayload() {
+    fun personalTransferSessionContainsOnlyValidatedMetadataForExistingPendingSale() {
         val validResult = PersonalQrisQrValidationResult(
             isValid = true,
             transferAmount = ValidatedPersonalQrisTransferAmount(25_000L)
         )
         val session = PersonalQrisTransferSession(
-            validationResult = validResult,
-            capturedAtEpochMillis = 1_000L,
-            expiresAtEpochMillis = 2_000L
+            pendingTransactionId = 42L,
+            validationResult = validResult
         )
 
+        assertEquals(42L, session.pendingTransactionId)
+        assertEquals(25_000L, session.validationResult.transferAmount?.rupiah)
         assertEquals(
-            PersonalQrisTransferSessionState.VALIDATED,
-            session.stateAt(1_999L)
-        )
-        assertEquals(
-            PersonalQrisTransferSessionState.EXPIRED,
-            session.stateAt(2_000L)
-        )
-
-        val invalidSession = PersonalQrisTransferSession(
-            validationResult = PersonalQrisQrValidationResult(
-                isValid = false,
-                errors = listOf(PersonalQrisValidationError.INVALID_QR_FORMAT)
+            listOf(
+                PersonalQrisTransferSessionState.IDLE,
+                PersonalQrisTransferSessionState.CAPTURED,
+                PersonalQrisTransferSessionState.ACTIVE,
+                PersonalQrisTransferSessionState.EXPIRED,
+                PersonalQrisTransferSessionState.INVALIDATED
             ),
-            capturedAtEpochMillis = 1_000L,
-            expiresAtEpochMillis = 2_000L
+            PersonalQrisTransferSessionState.values().toList()
         )
-        assertEquals(
-            PersonalQrisTransferSessionState.INVALID,
-            invalidSession.stateAt(1_500L)
-        )
-        assertFalse(invalidSession.validationResult.isValid)
     }
 
     @Test
@@ -181,12 +169,20 @@ class PersonalQrisTransferModelsTest {
         }
         assertIllegalArgument {
             PersonalQrisTransferSession(
+                pendingTransactionId = 42L,
                 validationResult = PersonalQrisQrValidationResult(
                     isValid = false,
                     errors = listOf(PersonalQrisValidationError.EMPTY_QR_PAYLOAD)
-                ),
-                capturedAtEpochMillis = 2_000L,
-                expiresAtEpochMillis = 2_000L
+                )
+            )
+        }
+        assertIllegalArgument {
+            PersonalQrisTransferSession(
+                pendingTransactionId = 0L,
+                validationResult = PersonalQrisQrValidationResult(
+                    isValid = true,
+                    transferAmount = ValidatedPersonalQrisTransferAmount(1_000L)
+                )
             )
         }
     }
