@@ -22,9 +22,7 @@ enum class PersonalQrisValidationError {
     UNSUPPORTED_CURRENCY
 }
 
-/**
- * Validation output only. The source QR payload is deliberately not retained here.
- */
+/** Validation output only. The source QR payload is deliberately not retained here. */
 data class PersonalQrisQrValidationResult(
     val isValid: Boolean,
     val transferAmount: ValidatedPersonalQrisTransferAmount? = null,
@@ -43,34 +41,27 @@ data class PersonalQrisQrValidationResult(
     }
 }
 
-/** A QR session is transient and has no Room or backup representation. */
+/** The complete lifecycle state set for a temporary Personal QRIS Transfer QR. */
 enum class PersonalQrisTransferSessionState {
-    INVALID,
-    VALIDATED,
-    EXPIRED
+    IDLE,
+    CAPTURED,
+    ACTIVE,
+    EXPIRED,
+    INVALIDATED
 }
 
 /**
- * In-memory session metadata for one validated QR capture.
- *
- * No raw QR text, QR image, or decoded payload is retained in this model.
+ * Non-persistent metadata associating one validated temporary QR with an existing
+ * pending sale. It deliberately contains no QR payload, image, or expiry timestamp.
  */
 data class PersonalQrisTransferSession(
-    val validationResult: PersonalQrisQrValidationResult,
-    val capturedAtEpochMillis: Long,
-    val expiresAtEpochMillis: Long
+    val pendingTransactionId: Long,
+    val validationResult: PersonalQrisQrValidationResult
 ) {
     init {
-        require(capturedAtEpochMillis >= 0L) { "Waktu capture tidak valid." }
-        require(expiresAtEpochMillis > capturedAtEpochMillis) {
-            "Waktu kedaluwarsa harus setelah waktu capture."
+        require(pendingTransactionId > 0L) { "ID transaksi tertunda tidak valid." }
+        require(validationResult.isValid && validationResult.transferAmount != null) {
+            "Sesi hanya dapat dibuat dari QR yang berhasil divalidasi."
         }
     }
-
-    fun stateAt(epochMillis: Long): PersonalQrisTransferSessionState =
-        when {
-            epochMillis >= expiresAtEpochMillis -> PersonalQrisTransferSessionState.EXPIRED
-            !validationResult.isValid -> PersonalQrisTransferSessionState.INVALID
-            else -> PersonalQrisTransferSessionState.VALIDATED
-        }
 }
