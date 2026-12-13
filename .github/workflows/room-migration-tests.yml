@@ -171,7 +171,27 @@ jobs:
           adb shell wm density
 
       - name: Run POS checkout and Room migration instrumentation tests
-        run: ./gradlew --no-daemon connectedDebugAndroidTest --stacktrace --console=plain
+        run: |
+          set -euo pipefail
+          retry_delays=(15 30 60 90)
+          max_attempts=5
+          for attempt in $(seq 1 "$max_attempts"); do
+            LOG_FILE="$RUNNER_TEMP/connected-debug-android-test-${attempt}.log"
+            if ./gradlew --no-daemon --refresh-dependencies connectedDebugAndroidTest --stacktrace --console=plain 2>&1 | tee "$LOG_FILE"; then
+              exit 0
+            fi
+            if ! grep -Eiq "Could not resolve plugin artifact|Plugin \\[id: '(org\\.jetbrains\\.kotlin\\.plugin\\.compose|com\\.android\\.application)'" "$LOG_FILE"; then
+              echo "Instrumentation tests failed for a reason other than transient Gradle plugin-marker resolution; not retrying."
+              exit 1
+            fi
+            if [ "$attempt" -lt "$max_attempts" ]; then
+              delay="${retry_delays[$((attempt - 1))]}"
+              echo "Gradle plugin-marker resolution failed; retrying with refreshed dependency metadata after ${delay}s (attempt $((attempt + 1))/$max_attempts)."
+              sleep "$delay"
+            fi
+          done
+          echo "Gradle plugin-marker resolution failed after $max_attempts attempts."
+          exit 1
 
       - name: Collect and validate authentic Play Store screenshots
         run: |

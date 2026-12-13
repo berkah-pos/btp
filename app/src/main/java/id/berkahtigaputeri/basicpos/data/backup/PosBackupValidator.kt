@@ -85,12 +85,13 @@ internal object PosBackupValidator {
                     Math.subtractExact(sale.subtotalRupiah, sale.discountRupiah),
                     sale.taxRupiah
                 ) &&
-                sale.paymentMethod in setOf("CASH", "QRIS_STATIC") &&
+                sale.paymentMethod in setOf("CASH", "QRIS_STATIC", "PERSONAL_QRIS_TRANSFER") &&
                 sale.paymentStatus in setOf("PAID", "PENDING_VERIFICATION") &&
                 when (sale.paymentStatus) {
                     "PAID" -> sale.paidRupiah >= sale.totalRupiah &&
                         sale.changeRupiah == sale.paidRupiah - sale.totalRupiah
-                    "PENDING_VERIFICATION" -> sale.paymentMethod == "QRIS_STATIC" &&
+                    "PENDING_VERIFICATION" -> sale.paymentMethod in
+                        setOf("QRIS_STATIC", "PERSONAL_QRIS_TRANSFER") &&
                         sale.paidRupiah == 0L && sale.changeRupiah == 0L &&
                         sale.paymentConfirmedAtEpochMillis == null
                     else -> false
@@ -108,6 +109,18 @@ internal object PosBackupValidator {
                             sale.paymentConfirmedAtEpochMillis >= sale.createdAtEpochMillis
                         "PENDING_VERIFICATION" -> sale.paidRupiah == 0L &&
                             sale.changeRupiah == 0L &&
+                            sale.paymentConfirmedAtEpochMillis == null
+                        else -> false
+                    }
+                    "PERSONAL_QRIS_TRANSFER" -> when (sale.paymentStatus) {
+                        "PAID" -> sale.paidRupiah == sale.totalRupiah &&
+                            sale.changeRupiah == 0L &&
+                            sale.paymentReference == null &&
+                            sale.paymentConfirmedAtEpochMillis != null &&
+                            sale.paymentConfirmedAtEpochMillis >= sale.createdAtEpochMillis
+                        "PENDING_VERIFICATION" -> sale.paidRupiah == 0L &&
+                            sale.changeRupiah == 0L &&
+                            sale.paymentReference == null &&
                             sale.paymentConfirmedAtEpochMillis == null
                         else -> false
                     }

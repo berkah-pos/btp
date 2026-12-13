@@ -185,8 +185,15 @@ class DashboardPdfReportGeneratorTest {
         assertTrue(text.contains("Total tagihan QRIS"))
         assertTrue(text.contains("menunggu verifikasi: Rp 14.000"))
         assertTrue(text.contains("tidak masuk omzet atau laba sampai pembayaran dikonfirmasi"))
-        assertTrue(text.contains("Status pembayaran: Lunas"))
-        assertTrue(text.contains("Status pembayaran: Menunggu verifikasi QRIS"))
+        assertTrue(text.contains("Status pembayaran: PAID"))
+        assertTrue(text.contains("Status pembayaran: Menunggu verifikasi"))
+        // PDF canvas extraction may expose the wrapped method label as separate text runs.
+        assertTrue(text.contains("Metode pembayaran"))
+        assertTrue(text.contains("QRIS"))
+        assertTrue(text.contains("Transfer"))
+        assertTrue(text.contains("Pribadi"))
+        assertTrue(text.contains("Eksperimental"))
+        assertTrue(text.contains("Waktu konfirmasi"))
         assertTrue(text.contains("Nilai tagihan: Rp 7.000"))
         assertTrue(text.contains("Nilai tagihan: Rp 14.000"))
     }
@@ -245,8 +252,8 @@ class DashboardPdfReportGeneratorTest {
         assertTrue(pendingOnlyText.contains("menunggu verifikasi: Rp 28.000"))
         assertTrue(pendingOnlyText.contains("TRX-PENDING-ONLY-1"))
         assertTrue(pendingOnlyText.contains("TRX-PENDING-ONLY-2"))
-        assertTrue(pendingOnlyText.contains("Status pembayaran: Menunggu verifikasi QRIS"))
-        assertFalse(pendingOnlyText.contains("Status pembayaran: Lunas"))
+        assertTrue(pendingOnlyText.contains("Status pembayaran: Menunggu verifikasi"))
+        assertFalse(pendingOnlyText.contains("Status pembayaran: PAID"))
 
         val paid = transaction(
             id = 23L,
@@ -273,8 +280,8 @@ class DashboardPdfReportGeneratorTest {
         assertTrue(paidOnlyText.contains("Total tagihan QRIS"))
         assertTrue(paidOnlyText.contains("menunggu verifikasi: Rp 0"))
         assertTrue(paidOnlyText.contains("TRX-PAID-ONLY"))
-        assertTrue(paidOnlyText.contains("Status pembayaran: Lunas"))
-        assertFalse(paidOnlyText.contains("Status pembayaran: Menunggu verifikasi QRIS"))
+        assertTrue(paidOnlyText.contains("Status pembayaran: PAID"))
+        assertFalse(paidOnlyText.contains("Status pembayaran: Menunggu verifikasi"))
     }
 
     private fun transaction(
@@ -292,10 +299,12 @@ class DashboardPdfReportGeneratorTest {
         totalRupiah = amountRupiah,
         paidRupiah = if (status == PaymentStatus.PAID) amountRupiah else 0L,
         changeRupiah = 0L,
-        paymentMethod = if (status == PaymentStatus.PAID) {
-            PaymentMethod.CASH
+        paymentMethod = PaymentMethod.PERSONAL_QRIS_TRANSFER,
+        paymentReference = null,
+        paymentConfirmedAtEpochMillis = if (status == PaymentStatus.PAID) {
+            1_800_000_000_500L
         } else {
-            PaymentMethod.QRIS_STATIC
+            null
         },
         paymentStatus = status
     )

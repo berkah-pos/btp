@@ -42,23 +42,31 @@ internal fun dashboardSummaryReportRows(summary: DashboardSummary): List<Pair<St
     "Total tagihan QRIS menunggu verifikasi" to
         Rupiah.from(summary.pendingQrisTotalRupiah).formatIdr(),
     "Catatan pembayaran pending" to
-        "Mencakup seluruh transaksi QRIS yang masih pending, termasuk hari sebelumnya; tidak masuk omzet atau laba sampai pembayaran dikonfirmasi.",
+        "Mencakup QRIS Statis dan QRIS Transfer Pribadi yang masih pending, termasuk hari sebelumnya; tidak masuk omzet atau laba sampai pembayaran dikonfirmasi.",
     "Total produk" to summary.productCount.toString(),
     "Stok rendah" to summary.lowStockCount.toString(),
     "Ambang stok rendah" to "${summary.lowStockThreshold} unit"
 )
 
 internal fun dashboardPaymentStatusLabel(status: PaymentStatus): String = when (status) {
-    PaymentStatus.PAID -> "Lunas"
-    PaymentStatus.PENDING_VERIFICATION -> "Menunggu verifikasi QRIS"
+    PaymentStatus.PAID -> "PAID"
+    PaymentStatus.PENDING_VERIFICATION -> "Menunggu verifikasi"
 }
+
+private fun dashboardPaymentConfirmationTimestamp(epochMillis: Long): String =
+    SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.forLanguageTag("id-ID"))
+        .format(Date(epochMillis))
 
 internal fun dashboardRecentTransactionReportRows(
     transaction: SaleSummary
-): List<Pair<String, String>> = listOf(
-    "Nilai tagihan" to Rupiah.from(transaction.totalRupiah).formatIdr(),
-    "Status pembayaran" to dashboardPaymentStatusLabel(transaction.paymentStatus)
-)
+): List<Pair<String, String>> = buildList {
+    add("Metode pembayaran" to transaction.paymentMethod.label)
+    add("Nilai tagihan" to Rupiah.from(transaction.totalRupiah).formatIdr())
+    add("Status pembayaran" to dashboardPaymentStatusLabel(transaction.paymentStatus))
+    transaction.paymentConfirmedAtEpochMillis?.let { confirmedAt ->
+        add("Waktu konfirmasi" to dashboardPaymentConfirmationTimestamp(confirmedAt))
+    }
+}
 
 /** Creates a PDF using only the data already held by the Ringkasan dashboard. */
 internal class DashboardPdfReportGenerator(context: Context) {

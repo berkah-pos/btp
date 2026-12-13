@@ -69,14 +69,22 @@ class PosBackupServiceRoundTripTest {
         assertTrue(exported.has("qrisStatementBatches"))
         assertTrue(exported.has("qrisStatementEntries"))
         assertTrue(exported.has("qrisReconciliations"))
+        val exportedPersonalSales = exported.getJSONArray("transactions")
+            .let { rows -> (0 until rows.length()).map { rows.getJSONObject(it) } }
+            .filter { it.optString("paymentMethod") == "PERSONAL_QRIS_TRANSFER" }
+            .associateBy { it.getLong("id") }
+        assertEquals("PERSONAL_QRIS_TRANSFER", exportedPersonalSales.getValue(103L).getString("paymentMethod"))
+        assertEquals("PAID", exportedPersonalSales.getValue(103L).getString("paymentStatus"))
+        assertEquals("PERSONAL_QRIS_TRANSFER", exportedPersonalSales.getValue(104L).getString("paymentMethod"))
+        assertEquals("PENDING_VERIFICATION", exportedPersonalSales.getValue(104L).getString("paymentStatus"))
 
         val summary = PosBackupService(targetDatabase, context.contentResolver, targetPreferences)
             .restoreFrom(backupUri)
 
         assertEquals(1, summary.categoryCount)
         assertEquals(1, summary.productCount)
-        assertEquals(2, summary.transactionCount)
-        assertEquals(2, summary.transactionItemCount)
+        assertEquals(4, summary.transactionCount)
+        assertEquals(4, summary.transactionItemCount)
 
         val sourceDao = sourceDatabase.posDao()
         val restoredDao = targetDatabase.posDao()
@@ -91,6 +99,18 @@ class PosBackupServiceRoundTripTest {
         assertEquals(0L, restoredSales.getValue(102L).paidRupiah)
         assertEquals(0L, restoredSales.getValue(102L).changeRupiah)
         assertEquals(null, restoredSales.getValue(102L).paymentConfirmedAtEpochMillis)
+        assertEquals("PERSONAL_QRIS_TRANSFER", restoredSales.getValue(103L).paymentMethod)
+        assertEquals("PAID", restoredSales.getValue(103L).paymentStatus)
+        assertEquals(3_000L, restoredSales.getValue(103L).paidRupiah)
+        assertEquals(0L, restoredSales.getValue(103L).changeRupiah)
+        assertEquals(null, restoredSales.getValue(103L).paymentReference)
+        assertEquals(3_500L, restoredSales.getValue(103L).paymentConfirmedAtEpochMillis)
+        assertEquals("PERSONAL_QRIS_TRANSFER", restoredSales.getValue(104L).paymentMethod)
+        assertEquals("PENDING_VERIFICATION", restoredSales.getValue(104L).paymentStatus)
+        assertEquals(0L, restoredSales.getValue(104L).paidRupiah)
+        assertEquals(0L, restoredSales.getValue(104L).changeRupiah)
+        assertEquals(null, restoredSales.getValue(104L).paymentReference)
+        assertEquals(null, restoredSales.getValue(104L).paymentConfirmedAtEpochMillis)
 
         assertEquals(
             sourceDao.getAllTransactionItemsForBackup(),
@@ -361,7 +381,43 @@ class PosBackupServiceRoundTripTest {
             paymentMethod = "QRIS_STATIC",
             paymentStatus = "PENDING_VERIFICATION"
         )
-        dao.insertTransactionsForBackup(listOf(paidSale, pendingSale))
+        val paidPersonalTransfer = SalesTransactionEntity(
+            id = 103L,
+            transactionNumber = "$prefix-PERSONAL-PAID-001",
+            createdAtEpochMillis = 1_200L,
+            subtotalRupiah = 3_000L,
+            discountRupiah = 0L,
+            taxRupiah = 0L,
+            totalRupiah = 3_000L,
+            paidRupiah = 3_000L,
+            changeRupiah = 0L,
+            storeNameSnapshot = storeName,
+            storeOwnerSnapshot = ownerName,
+            paymentMethod = "PERSONAL_QRIS_TRANSFER",
+            paymentReference = null,
+            paymentConfirmedAtEpochMillis = 3_500L,
+            paymentStatus = "PAID"
+        )
+        val pendingPersonalTransfer = SalesTransactionEntity(
+            id = 104L,
+            transactionNumber = "$prefix-PERSONAL-PENDING-001",
+            createdAtEpochMillis = 1_300L,
+            subtotalRupiah = 4_000L,
+            discountRupiah = 0L,
+            taxRupiah = 0L,
+            totalRupiah = 4_000L,
+            paidRupiah = 0L,
+            changeRupiah = 0L,
+            storeNameSnapshot = storeName,
+            storeOwnerSnapshot = ownerName,
+            paymentMethod = "PERSONAL_QRIS_TRANSFER",
+            paymentReference = null,
+            paymentConfirmedAtEpochMillis = null,
+            paymentStatus = "PENDING_VERIFICATION"
+        )
+        dao.insertTransactionsForBackup(
+            listOf(paidSale, pendingSale, paidPersonalTransfer, pendingPersonalTransfer)
+        )
         dao.insertTransactionItemsForBackup(
             listOf(
                 TransactionItemEntity(
@@ -383,6 +439,26 @@ class PosBackupServiceRoundTripTest {
                     unitPriceRupiah = 2_000L,
                     quantity = 1L,
                     lineTotalRupiah = 2_000L
+                ),
+                TransactionItemEntity(
+                    id = 303L,
+                    transactionId = paidPersonalTransfer.id,
+                    productId = 20L,
+                    productNameSnapshot = productName,
+                    skuSnapshot = "$prefix-SKU",
+                    unitPriceRupiah = 3_000L,
+                    quantity = 1L,
+                    lineTotalRupiah = 3_000L
+                ),
+                TransactionItemEntity(
+                    id = 304L,
+                    transactionId = pendingPersonalTransfer.id,
+                    productId = 20L,
+                    productNameSnapshot = productName,
+                    skuSnapshot = "$prefix-SKU",
+                    unitPriceRupiah = 4_000L,
+                    quantity = 1L,
+                    lineTotalRupiah = 4_000L
                 )
             )
         )

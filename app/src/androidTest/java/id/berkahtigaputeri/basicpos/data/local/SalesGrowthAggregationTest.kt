@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.entity.SalesTransactionEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.TransactionItemEntity
 import id.berkahtigaputeri.basicpos.data.local.dao.DailySalesGrowthProjection
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutLine
@@ -91,10 +92,20 @@ class SalesGrowthAggregationTest {
             transaction("PENDING-QRIS-2", 1_500L, 7_000L, 0L, 0L, 7_000L)
                 .copy(paymentMethod = "QRIS_STATIC", paymentStatus = "PENDING_VERIFICATION", paidRupiah = 0L)
         )
+        dao.insertTransaction(
+            transaction("PENDING-PERSONAL-QRIS", 1_750L, 4_000L, 0L, 0L, 4_000L)
+                .copy(
+                    paymentMethod = "PERSONAL_QRIS_TRANSFER",
+                    paymentStatus = "PENDING_VERIFICATION",
+                    paidRupiah = 0L,
+                    paymentReference = null,
+                    paymentConfirmedAtEpochMillis = null
+                )
+        )
 
         val pending = dao.observePendingQrisSummary().first()
-        assertEquals(3L, pending.transactionCount)
-        assertEquals(36_000L, pending.totalRupiah)
+        assertEquals(4L, pending.transactionCount)
+        assertEquals(40_000L, pending.totalRupiah)
 
         // Pending amounts from every date stay outside paid revenue and transaction counts.
         assertEquals(15_000L, dao.observeSalesBetween(1_000L, 2_000L).first())
@@ -102,7 +113,7 @@ class SalesGrowthAggregationTest {
     }
 
     @Test
-    fun dashboardSummarySeparatesPendingQrisFromConfirmedSales() = runBlocking {
+    fun dashboardSummarySeparatesPendingSalesUntilPersonalTransferBecomesPaid() = runBlocking {
         val now = System.currentTimeMillis()
         val dao = database.posDao()
         dao.insertTransaction(transaction("PAID-CASH-TODAY", now, 10_000L, 0L, 0L, 10_000L))
@@ -114,18 +125,86 @@ class SalesGrowthAggregationTest {
                     paidRupiah = 0L
                 )
         )
+        val personalTransferId = dao.insertTransaction(
+            transaction("PENDING-PERSONAL-TODAY", now + 2L, 15_000L, 0L, 0L, 15_000L)
+                .copy(
+                    paymentMethod = "PERSONAL_QRIS_TRANSFER",
+                    paymentStatus = "PENDING_VERIFICATION",
+                    paidRupiah = 0L,
+                    paymentReference = null,
+                    paymentConfirmedAtEpochMillis = null
+                )
+        )
+        dao.insertTransactionItems(
+            listOf(
+                TransactionItemEntity(
+                    transactionId = personalTransferId,
+                    productNameSnapshot = "Personal QRIS item",
+                    unitPriceRupiah = 15_000L,
+                    quantity = 1L,
+                    lineTotalRupiah = 15_000L,
+                    lineCostRupiah = 9_000L,
+                    unitCostRupiah = 9_000L
+                )
+            )
+        )
 
         val repository = PosRepositoryImpl(
             database = database,
             nowProvider = { now },
             timeZoneProvider = { TimeZone.getDefault() }
         )
-        val summary = repository.observeDashboardSummary().first()
+        val pendingSummary = repository.observeDashboardSummary().first()
 
-        assertEquals(10_000L, summary.totalSalesTodayRupiah)
-        assertEquals(1L, summary.transactionCountToday)
-        assertEquals(1L, summary.pendingQrisTransactionCount)
-        assertEquals(20_000L, summary.pendingQrisTotalRupiah)
+        assertEquals(10_000L, pendingSummary.totalSalesTodayRupiah)
+        assertEquals(1L, pendingSummary.transactionCountToday)
+        assertEquals(2L, pendingSummary.pendingQrisTransactionCount)
+        assertEquals(35_000L, pendingSummary.pendingQrisTotalRupiah)
+
+        val beforeConfirmation = dao.observeProfitLossBetween(
+            now - 1_000L,
+            now + 60_000L
+        ).first()
+        assertEquals(1L, beforeConfirmation.transactionCount)
+        assertEquals(10_000L, beforeConfirmation.grossSalesRupiah)
+        assertEquals(0L, beforeConfirmation.grossHppRupiah)
+
+        // The merchant-statement reconciliation feed stays restricted to QRIS_STATIC.
+        assertEquals(1, dao.observePendingQrisSales().first().size)
+        assertTrue(
+            dao.getPendingQrisTransactionCandidates(
+                15_000L,
+                now,
+                now + 60_000L
+            ).none { it.id == personalTransferId }
+        )
+
+        assertEquals(
+            1,
+            dao.confirmPendingPersonalQrisTransfer(
+                transactionId = personalTransferId,
+                expectedTotalRupiah = 15_000L,
+                paymentConfirmedAtEpochMillis = now + 3L
+            )
+        )
+
+        val confirmedSummary = repository.observeDashboardSummary().first()
+        assertEquals(25_000L, confirmedSummary.totalSalesTodayRupiah)
+        assertEquals(2L, confirmedSummary.transactionCountToday)
+        assertEquals(1L, confirmedSummary.pendingQrisTransactionCount)
+        assertEquals(20_000L, confirmedSummary.pendingQrisTotalRupiah)
+
+        val afterConfirmation = dao.observeProfitLossBetween(
+            now - 1_000L,
+            now + 60_000L
+        ).first()
+        assertEquals(2L, afterConfirmation.transactionCount)
+        assertEquals(25_000L, afterConfirmation.grossSalesRupiah)
+        assertEquals(9_000L, afterConfirmation.grossHppRupiah)
+        assertEquals(
+            16_000L,
+            afterConfirmation.grossSalesRupiah - afterConfirmation.grossHppRupiah
+        )
     }
 
     @Test
