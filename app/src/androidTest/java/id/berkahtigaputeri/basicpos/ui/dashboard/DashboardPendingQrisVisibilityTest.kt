@@ -118,16 +118,16 @@ class DashboardPendingQrisVisibilityTest {
         composeRule.onNodeWithTag("dashboard.pending-qris-total").assertIsDisplayed()
 
         composeRule.onNodeWithTag("dashboard.list")
-            .performScrollToNode(hasText("Status pembayaran: Lunas"))
+            .performScrollToNode(hasText("Status pembayaran: PAID"))
         composeRule.onNodeWithTag("dashboard.transaction-payment-status.${paid.sale.id}")
-            .assert(hasText("Status pembayaran: Lunas"))
+            .assert(hasText("Status pembayaran: PAID"))
             .assertIsDisplayed()
         composeRule.onNodeWithText("Nilai tagihan: Rp 7.000").assertIsDisplayed()
 
         composeRule.onNodeWithTag("dashboard.list")
-            .performScrollToNode(hasText("Status pembayaran: Menunggu verifikasi QRIS"))
+            .performScrollToNode(hasText("Status pembayaran: Menunggu verifikasi"))
         composeRule.onNodeWithTag("dashboard.transaction-payment-status.${pending.sale.id}")
-            .assert(hasText("Status pembayaran: Menunggu verifikasi QRIS"))
+            .assert(hasText("Status pembayaran: Menunggu verifikasi"))
             .assertIsDisplayed()
         composeRule.onNodeWithText("Nilai tagihan: Rp 14.000").assertIsDisplayed()
         Unit
