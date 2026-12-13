@@ -56,35 +56,35 @@ class TransactionsPersonalQrisHistoryTest {
     @Test
     fun historyShowsPersonalTransferMethodPendingPaidStatusAndConfirmationTimestamp() {
         runBlocking {
-        val repository = PosRepositoryImpl(database)
-        repository.saveProduct(
-            Product(
-                name = "Produk riwayat personal QRIS",
-                sku = "PERSONAL-QRIS-HISTORY-01",
-                priceRupiah = 12_000L,
-                stockQuantity = 5L,
-                inputAverageCostRupiah = 7_000L
+            val repository = PosRepositoryImpl(database)
+            repository.saveProduct(
+                Product(
+                    name = "Produk riwayat personal QRIS",
+                    sku = "PERSONAL-QRIS-HISTORY-01",
+                    priceRupiah = 12_000L,
+                    stockQuantity = 5L,
+                    inputAverageCostRupiah = 7_000L
+                )
             )
-        )
-        val product = repository.observeProducts().first()
-            .single { it.sku == "PERSONAL-QRIS-HISTORY-01" }
-        val request = CheckoutRequest(
-            lines = listOf(CheckoutLine(product.id, 1L)),
-            paidRupiah = 0L,
-            paymentMethod = PaymentMethod.PERSONAL_QRIS_TRANSFER,
-            paymentStatus = PaymentStatus.PENDING_VERIFICATION,
-            expectedTotalRupiah = 12_000L
-        )
-        val pending = repository.createPendingPersonalQrisTransferTransaction(request)
-
-        val viewModel = ViewModelProvider(
-            viewModelStore,
-            TransactionsViewModel.Factory(repository)
-        )[TransactionsViewModel::class.java]
-        composeRule.setContent {
-            MaterialTheme {
-                TransactionsScreen(viewModel)
-            }
+            val product = repository.observeProducts().first()
+                .single { it.sku == "PERSONAL-QRIS-HISTORY-01" }
+            val request = CheckoutRequest(
+                lines = listOf(CheckoutLine(product.id, 1L)),
+                paidRupiah = 0L,
+                paymentMethod = PaymentMethod.PERSONAL_QRIS_TRANSFER,
+                paymentStatus = PaymentStatus.PENDING_VERIFICATION,
+                expectedTotalRupiah = 12_000L
+            )
+            val pending = repository.createPendingPersonalQrisTransferTransaction(request)
+    
+            val viewModel = ViewModelProvider(
+                viewModelStore,
+                TransactionsViewModel.Factory(repository)
+            )[TransactionsViewModel::class.java]
+            composeRule.setContent {
+                MaterialTheme {
+                    TransactionsScreen(viewModel)
+                }
         }
         composeRule.waitUntil(timeoutMillis = 10_000L) {
             viewModel.transactions.value.any { it.id == pending.sale.id }
