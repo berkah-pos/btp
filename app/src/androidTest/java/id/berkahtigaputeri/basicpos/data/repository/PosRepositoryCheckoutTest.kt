@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteException
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import id.berkahtigaputeri.basicpos.BuildConfig
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.StoreProfileEntity
@@ -515,6 +516,62 @@ class PosRepositoryCheckoutTest {
         }
         assertEquals(0, saleCount)
         assertEquals(0, itemCount)
+    }
+
+    @Test
+    fun personalQrisTransferCheckoutPersistsPendingSaleAndDeductsStockExactlyOnce() = runBlocking {
+        assertTrue(
+            "Personal transfer test flag must be enabled in the debug test build.",
+            BuildConfig.PERSONAL_QRIS_TRANSFER_TEST_ENABLED
+        )
+        val product = insertProduct("Produk Personal QRIS", "PERSONAL-QRIS-01", 12_500L, 5L)
+
+        val receipt = repository.createPendingPersonalQrisTransferTransaction(
+            CheckoutRequest(
+                lines = listOf(CheckoutLine(productId = product.id, quantity = 2L)),
+                paidRupiah = 0L,
+                paymentMethod = PaymentMethod.PERSONAL_QRIS_TRANSFER,
+                paymentConfirmedByCashier = false,
+                paymentStatus = PaymentStatus.PENDING_VERIFICATION,
+                expectedTotalRupiah = 25_000L
+            )
+        )
+
+        assertEquals(PaymentMethod.PERSONAL_QRIS_TRANSFER, receipt.sale.paymentMethod)
+        assertEquals(PaymentStatus.PENDING_VERIFICATION, receipt.sale.paymentStatus)
+        assertEquals(25_000L, receipt.sale.totalRupiah)
+        assertEquals(0L, receipt.sale.paidRupiah)
+        assertEquals(0L, receipt.sale.changeRupiah)
+        assertEquals(null, receipt.sale.paymentReference)
+        assertEquals(null, receipt.sale.paymentConfirmedAtEpochMillis)
+        assertEquals(3L, database.posDao().getProductById(product.id)?.stockQuantity)
+
+        val persisted = repository.getPendingPersonalQrisTransferReceipt(receipt.sale.id)
+        assertNotNull(persisted)
+        assertEquals(receipt.sale.id, persisted?.sale?.id)
+        assertEquals(3L, database.posDao().getProductById(product.id)?.stockQuantity)
+    }
+
+    @Test
+    fun personalQrisCheckoutRejectsAmountChangedAfterQrValidationWithoutStockMutation() = runBlocking {
+        val product = insertProduct("Produk Personal QRIS berubah", "PERSONAL-QRIS-02", 12_500L, 5L)
+
+        val result = runCatching {
+            repository.createPendingPersonalQrisTransferTransaction(
+                CheckoutRequest(
+                    lines = listOf(CheckoutLine(productId = product.id, quantity = 2L)),
+                    paidRupiah = 0L,
+                    paymentMethod = PaymentMethod.PERSONAL_QRIS_TRANSFER,
+                    paymentConfirmedByCashier = false,
+                    paymentStatus = PaymentStatus.PENDING_VERIFICATION,
+                    expectedTotalRupiah = 24_999L
+                )
+            )
+        }
+
+        assertTrue(result.isFailure)
+        assertEquals(5L, database.posDao().getProductById(product.id)?.stockQuantity)
+        assertEquals(0, database.posDao().observeTransactions("").first().size)
     }
 
     private suspend fun insertProduct(

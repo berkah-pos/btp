@@ -262,6 +262,45 @@ class PersonalQrisTransferSessionManagerTest {
         // or run another stock deduction as part of QR regeneration.
     }
 
+    @Test
+    fun draftQrCanBeCapturedBeforeSaleAndBoundWithoutRestartingItsExpiry() {
+        assertTrue(manager.prepareForNewCapture())
+        assertTrue(manager.captureValidatedPayload(VALID_PAYLOAD, EXPECTED_AMOUNT_RUPIAH))
+        val originalRemaining = manager.state.value.remainingTimeMillis
+
+        assertEquals(null, manager.currentSession?.pendingTransactionId)
+        nowElapsedRealtime += 1_000L
+        manager.refreshCountdown()
+        val remainingBeforeBinding = manager.state.value.remainingTimeMillis
+
+        assertTrue(manager.bindPendingTransaction(PENDING_TRANSACTION_ID, EXPECTED_AMOUNT_RUPIAH))
+
+        assertEquals(PENDING_TRANSACTION_ID, manager.currentSession?.pendingTransactionId)
+        assertEquals(PENDING_TRANSACTION_ID, manager.state.value.pendingTransactionId)
+        assertTrue(manager.state.value.remainingTimeMillis < originalRemaining)
+        assertEquals(remainingBeforeBinding, manager.state.value.remainingTimeMillis)
+    }
+
+    @Test
+    fun draftQrBindingRejectsDifferentSaleAmount() {
+        assertTrue(manager.prepareForNewCapture())
+        assertTrue(manager.captureValidatedPayload(VALID_PAYLOAD, EXPECTED_AMOUNT_RUPIAH))
+
+        assertFalse(manager.bindPendingTransaction(PENDING_TRANSACTION_ID, EXPECTED_AMOUNT_RUPIAH + 1L))
+        assertEquals(null, manager.state.value.pendingTransactionId)
+        assertEquals(PersonalQrisTransferSessionState.ACTIVE, manager.state.value.state)
+    }
+
+    @Test
+    fun preparedUnboundCaptureIsInvalidatedWhenApplicationStops() {
+        assertTrue(manager.prepareForNewCapture())
+
+        manager.onApplicationStopped()
+
+        assertEquals(PersonalQrisTransferSessionState.INVALIDATED, manager.state.value.state)
+        assertFalse(manager.captureValidatedPayload(VALID_PAYLOAD, EXPECTED_AMOUNT_RUPIAH))
+    }
+
     private fun activate() {
         assertTrue(manager.prepareForNewCapture(PENDING_TRANSACTION_ID))
         assertTrue(manager.captureValidatedPayload(VALID_PAYLOAD, EXPECTED_AMOUNT_RUPIAH))
