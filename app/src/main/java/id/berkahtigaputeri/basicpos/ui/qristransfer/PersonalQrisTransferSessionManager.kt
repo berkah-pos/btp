@@ -162,15 +162,20 @@ class PersonalQrisTransferSessionManager(
      * Returns a QR image only while its monotonic deadline has not been reached.
      * Calling this method also synchronously applies an overdue expiry.
      */
-    fun activeQrBitmap(): Bitmap? {
-        refreshCountdown()
-        return synchronized(lock) {
-            if (mutableState.value.state == PersonalQrisTransferSessionState.ACTIVE) {
-                retainedQrBitmap
-            } else {
-                null
-            }
+    fun activeQrBitmap(): Bitmap? = synchronized(lock) {
+        if (mutableState.value.state != PersonalQrisTransferSessionState.ACTIVE) {
+            return@synchronized null
         }
+
+        val deadline = deadlineElapsedRealtime ?: run {
+            finishSessionLocked(PersonalQrisTransferSessionState.INVALIDATED)
+            return@synchronized null
+        }
+        if (elapsedRealtime() >= deadline) {
+            finishSessionLocked(PersonalQrisTransferSessionState.EXPIRED)
+            return@synchronized null
+        }
+        retainedQrBitmap
     }
 
     /** Re-evaluates the fixed monotonic deadline; it never changes or extends it. */
