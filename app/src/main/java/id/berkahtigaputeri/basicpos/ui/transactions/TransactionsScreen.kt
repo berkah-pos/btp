@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
+import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
 import id.berkahtigaputeri.basicpos.domain.model.PaymentStatus
 import id.berkahtigaputeri.basicpos.domain.model.SaleReceipt
 import id.berkahtigaputeri.basicpos.domain.model.SalesReturnLineInput
@@ -62,6 +63,14 @@ fun TransactionsScreen(
     val query by viewModel.searchQuery.collectAsState()
     val receipt by viewModel.receipt.collectAsState()
     val message by viewModel.message.collectAsState()
+    val isConfirmingPersonalQrisTransfer by
+        viewModel.isConfirmingPersonalQrisTransfer.collectAsState()
+    var confirmingPersonalQrisReceipt by
+        androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<SaleReceipt?>(null) }
+    var personalQrisAttestations by
+        androidx.compose.runtime.remember(confirmingPersonalQrisReceipt?.sale?.id) {
+            androidx.compose.runtime.mutableStateOf<Set<Int>>(emptySet())
+        }
     var returningReceipt by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<SaleReceipt?>(null) }
     var returnQuantities by androidx.compose.runtime.remember(returningReceipt?.sale?.id) {
         androidx.compose.runtime.mutableStateOf<Map<Long, String>>(emptyMap())
@@ -203,20 +212,38 @@ fun TransactionsScreen(
             title = { Text("Struk transaksi", modifier = Modifier.testTag("transactions.receipt.title")) },
             text = { ReceiptDetails(saved) },
             confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (saved.sale.paymentStatus == PaymentStatus.PAID) {
-                        TextButton(onClick = { returningReceipt = saved }) {
-                            Text("Retur barang")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (
+                        saved.sale.paymentMethod == PaymentMethod.PERSONAL_QRIS_TRANSFER &&
+                        saved.sale.paymentStatus == PaymentStatus.PENDING_VERIFICATION
+                    ) {
+                        Button(
+                            onClick = {
+                                confirmingPersonalQrisReceipt = saved
+                                personalQrisAttestations = emptySet()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("transactions.personal-qris.confirm-open")
+                        ) {
+                            Text("Konfirmasi dana diterima")
                         }
                     }
-                    Button(onClick = {
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, buildReceiptText(saved))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (saved.sale.paymentStatus == PaymentStatus.PAID) {
+                            TextButton(onClick = { returningReceipt = saved }) {
+                                Text("Retur barang")
+                            }
                         }
-                        context.startActivity(Intent.createChooser(intent, "Bagikan struk"))
-                    }) {
-                        Text("Bagikan")
+                        Button(onClick = {
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, buildReceiptText(saved))
+                            }
+                            context.startActivity(Intent.createChooser(intent, "Bagikan struk"))
+                        }) {
+                            Text("Bagikan")
+                        }
                     }
                 }
             },
@@ -225,6 +252,133 @@ fun TransactionsScreen(
             }
         )
     }
+    confirmingPersonalQrisReceipt?.takeIf {
+        it.sale.paymentMethod == PaymentMethod.PERSONAL_QRIS_TRANSFER &&
+            it.sale.paymentStatus == PaymentStatus.PENDING_VERIFICATION
+    }?.let { selectedReceipt ->
+        AlertDialog(
+            onDismissRequest = {
+                if (!isConfirmingPersonalQrisTransfer) {
+                    confirmingPersonalQrisReceipt = null
+                }
+            },
+            title = { Text("Konfirmasi dana diterima") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 480.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Lanjutkan hanya setelah pemilik rekening penerima memeriksa rekening BRImo yang sebenarnya."
+                    )
+                    Text(
+                        "Transaksi " + selectedReceipt.sale.transactionNumber +
+                            " • " + Rupiah.from(selectedReceipt.sale.totalRupiah).formatIdr(),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = 1 in personalQrisAttestations,
+                            onCheckedChange = { checked ->
+                                personalQrisAttestations =
+                                    if (checked) personalQrisAttestations + 1
+                                    else personalQrisAttestations - 1
+                            },
+                            enabled = !isConfirmingPersonalQrisTransfer,
+                            modifier = Modifier.testTag("transactions.personal-qris.attestation.1")
+                        )
+                        Text(
+                            "Pemilik rekening penerima telah memeriksa rekening BRImo penerima yang sebenarnya.",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = 2 in personalQrisAttestations,
+                            onCheckedChange = { checked ->
+                                personalQrisAttestations =
+                                    if (checked) personalQrisAttestations + 2
+                                    else personalQrisAttestations - 2
+                            },
+                            enabled = !isConfirmingPersonalQrisTransfer,
+                            modifier = Modifier.testTag("transactions.personal-qris.attestation.2")
+                        )
+                        Text(
+                            "Transfer masuk terlihat pada riwayat transaksi rekening penerima atau notifikasi resmi.",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = 3 in personalQrisAttestations,
+                            onCheckedChange = { checked ->
+                                personalQrisAttestations =
+                                    if (checked) personalQrisAttestations + 3
+                                    else personalQrisAttestations - 3
+                            },
+                            enabled = !isConfirmingPersonalQrisTransfer,
+                            modifier = Modifier.testTag("transactions.personal-qris.attestation.3")
+                        )
+                        Text(
+                            "Jumlah yang diterima sama persis dengan total transaksi POS.",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = 4 in personalQrisAttestations,
+                            onCheckedChange = { checked ->
+                                personalQrisAttestations =
+                                    if (checked) personalQrisAttestations + 4
+                                    else personalQrisAttestations - 4
+                            },
+                            enabled = !isConfirmingPersonalQrisTransfer,
+                            modifier = Modifier.testTag("transactions.personal-qris.attestation.4")
+                        )
+                        Text(
+                            "Dana diterima oleh rekening tujuan yang dimaksud.",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Text(
+                        "Pemindaian QR oleh pembayar, tangkapan layar, layar sukses di ponsel pembayar, atau kedaluwarsa QR bukan bukti dana diterima.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.confirmPersonalQrisTransferReceived(
+                            transactionId = selectedReceipt.sale.id,
+                            expectedTotalRupiah = selectedReceipt.sale.totalRupiah,
+                            onConfirmed = { confirmingPersonalQrisReceipt = null }
+                        )
+                    },
+                    enabled = personalQrisAttestations.size == 4 &&
+                        !isConfirmingPersonalQrisTransfer,
+                    modifier = Modifier.testTag("transactions.personal-qris.confirm")
+                ) {
+                    Text(
+                        if (isConfirmingPersonalQrisTransfer) "Menyimpan..."
+                        else "Konfirmasi dana diterima"
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmingPersonalQrisReceipt = null },
+                    enabled = !isConfirmingPersonalQrisTransfer
+                ) {
+                    Text("Batal")
+                }
+            }
+        )
+    }
+
     returningReceipt?.takeIf { it.sale.paymentStatus == PaymentStatus.PAID }?.let { returnReceipt ->
         AlertDialog(
             onDismissRequest = { returningReceipt = null },
