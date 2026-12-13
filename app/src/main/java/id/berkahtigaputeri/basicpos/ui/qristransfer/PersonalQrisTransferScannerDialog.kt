@@ -200,6 +200,7 @@ private fun PersonalQrisTransferCameraPreview(
         }
         val providerFuture = ProcessCameraProvider.getInstance(context)
         var cameraProvider: ProcessCameraProvider? = null
+        var previewUseCase: Preview? = null
         var analysisUseCase: ImageAnalysis? = null
 
         providerFuture.addListener({
@@ -212,6 +213,7 @@ private fun PersonalQrisTransferCameraPreview(
                     val preview = Preview.Builder().build().also {
                         it.surfaceProvider = previewView.surfaceProvider
                     }
+                    previewUseCase = preview
                     val analysis = ImageAnalysis.Builder()
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
@@ -330,9 +332,9 @@ private fun PersonalQrisTransferCameraPreview(
             disposed.set(true)
             analysisUseCase?.clearAnalyzer()
             cameraProvider?.let { provider ->
-                analysisUseCase?.let { analysis -> provider.unbind(analysis) }
                 // Release only the use cases owned by this dialog.
-                provider.unbindAll()
+                previewUseCase?.let { provider.unbind(it) }
+                analysisUseCase?.let { provider.unbind(it) }
             }
             synchronized(readerLock) {
                 reader.reset()
