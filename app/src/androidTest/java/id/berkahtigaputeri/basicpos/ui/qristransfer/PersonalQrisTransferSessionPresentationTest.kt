@@ -68,6 +68,33 @@ class PersonalQrisTransferSessionPresentationTest {
     }
 
     @Test
+    fun parentDrivenScannerDisposalInvalidatesPreparedSessionWithoutSuccessfulHandoff() {
+        composeRule.setContent {
+            MaterialTheme {
+                PersonalQrisTransferScannerDialog(
+                    expectedAmountRupiah = EXPECTED_AMOUNT_RUPIAH,
+                    pendingTransactionId = PENDING_TRANSACTION_ID,
+                    sessionManager = manager,
+                    onSessionActivated = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            manager.state.value.pendingTransactionId == PENDING_TRANSACTION_ID
+        }
+
+        composeRule.setContent { }
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            manager.state.value.state == PersonalQrisTransferSessionState.INVALIDATED
+        }
+        assertEquals(null, manager.activeQrBitmap())
+        assertEquals(false, manager.retainsPayloadForTesting)
+    }
+
+    @Test
     fun scannerOnStopInvalidatesCapturedSessionBeforeSessionDialogIsShown() {
         assertTrue(manager.prepareForNewCapture(PENDING_TRANSACTION_ID))
         assertTrue(manager.captureValidatedPayload(VALID_PAYLOAD, EXPECTED_AMOUNT_RUPIAH))
