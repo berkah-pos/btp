@@ -574,6 +574,43 @@ class PosRepositoryCheckoutTest {
         assertEquals(0, database.posDao().observeTransactions("").first().size)
     }
 
+    @Test
+    fun personalQrisCheckoutItemInsertFailureRollsBackStockAndPendingSale() = runBlocking {
+        val dao = database.posDao()
+        val product = insertProduct(
+            "Produk Personal QRIS rollback",
+            "PERSONAL-QRIS-ROLLBACK",
+            8_000L,
+            4L
+        )
+        database.openHelper.writableDatabase.execSQL(
+            """
+            CREATE TRIGGER fail_personal_qris_item_insert
+            BEFORE INSERT ON transaction_items
+            BEGIN
+                SELECT RAISE(ABORT, 'simulated personal QRIS item insertion failure');
+            END
+            """.trimIndent()
+        )
+
+        val outcome = runCatching {
+            repository.createPendingPersonalQrisTransferTransaction(
+                CheckoutRequest(
+                    lines = listOf(CheckoutLine(productId = product.id, quantity = 2L)),
+                    paidRupiah = 0L,
+                    paymentMethod = PaymentMethod.PERSONAL_QRIS_TRANSFER,
+                    paymentConfirmedByCashier = false,
+                    paymentStatus = PaymentStatus.PENDING_VERIFICATION,
+                    expectedTotalRupiah = 16_000L
+                )
+            )
+        }
+
+        assertTrue(outcome.isFailure)
+        assertEquals(4L, dao.getProductById(product.id)?.stockQuantity)
+        assertEquals(0, dao.observeTransactions("").first().size)
+    }
+
     private suspend fun insertProduct(
         name: String,
         sku: String,

@@ -705,7 +705,7 @@ fun CashierScreen(
         )
     }
 
-    receipt?.let { saved ->
+    receipt?.takeUnless { showPersonalQrisScanner }?.let { saved ->
         AlertDialog(
             onDismissRequest = viewModel::clearReceipt,
             title = { Text("Transaksi tersimpan", modifier = Modifier.testTag("cashier.receipt.title")) },
@@ -768,7 +768,8 @@ fun CashierScreen(
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
-                                .testTag("cashier.receipt.personal-qris.refresh")
+                                .testTag("cashier.receipt.personal-qris.refresh"),
+                            enabled = !receiptHasActiveQr
                         ) { Text("Perbarui QR penerimaan") }
                     }
                     saved.sale.paymentReference?.takeIf(String::isNotBlank)?.let {
