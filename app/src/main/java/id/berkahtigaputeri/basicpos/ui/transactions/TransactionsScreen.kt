@@ -63,14 +63,13 @@ fun TransactionsScreen(
     val query by viewModel.searchQuery.collectAsState()
     val receipt by viewModel.receipt.collectAsState()
     val message by viewModel.message.collectAsState()
-    val isConfirmingPersonalQrisTransfer by
-        viewModel.isConfirmingPersonalQrisTransfer.collectAsState()
-    var confirmingPersonalQrisReceipt by
-        androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<SaleReceipt?>(null) }
-    var personalQrisAttestations by
-        androidx.compose.runtime.remember(confirmingPersonalQrisReceipt?.sale?.id) {
-            androidx.compose.runtime.mutableStateOf<Set<Int>>(emptySet())
-        }
+    val isConfirmingPersonalQrisTransfer by viewModel.isConfirmingPersonalQrisTransfer.collectAsState()
+    var confirmingPersonalQrisReceipt by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf<SaleReceipt?>(null)
+    }
+    var personalQrisAttestations by androidx.compose.runtime.remember(confirmingPersonalQrisReceipt?.sale?.id) {
+        androidx.compose.runtime.mutableStateOf<Set<Int>>(emptySet())
+    }
     var returningReceipt by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<SaleReceipt?>(null) }
     var returnQuantities by androidx.compose.runtime.remember(returningReceipt?.sale?.id) {
         androidx.compose.runtime.mutableStateOf<Map<Long, String>>(emptyMap())
