@@ -1,0 +1,110 @@
+package id.berkahtigaputeri.basicpos.ui.transactions
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
+import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
+import id.berkahtigaputeri.basicpos.domain.model.CheckoutLine
+import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
+import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
+import id.berkahtigaputeri.basicpos.domain.model.PaymentStatus
+import id.berkahtigaputeri.basicpos.domain.model.Product
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class TransactionsPersonalQrisHistoryTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private lateinit var database: BerkahPosDatabase
+    private lateinit var viewModelStore: ViewModelStore
+
+    @Before
+    fun setUp() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        database = Room.inMemoryDatabaseBuilder(context, BerkahPosDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        viewModelStore = ViewModelStore()
+    }
+
+    @After
+    fun tearDown() {
+        viewModelStore.clear()
+        database.close()
+    }
+
+    @Test
+    fun historyShowsPersonalTransferMethodPendingPaidStatusAndConfirmationTimestamp() = runBlocking {
+        val repository = PosRepositoryImpl(database)
+        repository.saveProduct(
+            Product(
+                name = "Produk riwayat personal QRIS",
+                sku = "PERSONAL-QRIS-HISTORY-01",
+                priceRupiah = 12_000L,
+                stockQuantity = 5L,
+                inputAverageCostRupiah = 7_000L
+            )
+        )
+        val product = repository.observeProducts().first()
+            .single { it.sku == "PERSONAL-QRIS-HISTORY-01" }
+        val request = CheckoutRequest(
+            lines = listOf(CheckoutLine(product.id, 1L)),
+            paidRupiah = 0L,
+            paymentMethod = PaymentMethod.PERSONAL_QRIS_TRANSFER,
+            paymentStatus = PaymentStatus.PENDING_VERIFICATION,
+            expectedTotalRupiah = 12_000L
+        )
+        val pending = repository.createPendingPersonalQrisTransferTransaction(request)
+        val confirmedAt = System.currentTimeMillis() + 1_000L
+        repository.confirmPersonalQrisTransferReceived(
+            transactionId = pending.sale.id,
+            expectedTotalRupiah = pending.sale.totalRupiah,
+            confirmedAtEpochMillis = confirmedAt
+        )
+
+        val viewModel = ViewModelProvider(
+            viewModelStore,
+            TransactionsViewModel.Factory(repository)
+        )[TransactionsViewModel::class.java]
+        composeRule.setContent {
+            MaterialTheme {
+                TransactionsScreen(viewModel)
+            }
+        }
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            viewModel.transactions.value.any { it.id == pending.sale.id }
+        }
+
+        val methodLabel = "Metode pembayaran: QRIS Transfer Pribadi (Eksperimental)"
+        composeRule.onAllNodesWithText(methodLabel).assertCountEquals(1)
+        composeRule.onNodeWithText("Status pembayaran: PAID").assertIsDisplayed()
+
+        val expectedTimestamp = SimpleDateFormat(
+            "dd MMM yyyy, HH:mm",
+            Locale.forLanguageTag("id-ID")
+        ).format(Date(confirmedAt))
+        composeRule.onNodeWithText("Waktu konfirmasi: $expectedTimestamp").assertIsDisplayed()
+
+        assertEquals(PaymentStatus.PAID, viewModel.transactions.value.single().paymentStatus)
+    }
+}
