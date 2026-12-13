@@ -146,10 +146,10 @@ data class CheckoutRequest(
         }
         require(
             paymentMethod != PaymentMethod.PERSONAL_QRIS_TRANSFER ||
-                (paymentStatus == PaymentStatus.PENDING_VERIFICATION &&
-                    expectedTotalRupiah != null)
+                paymentStatus != PaymentStatus.PENDING_VERIFICATION ||
+                expectedTotalRupiah != null
         ) {
-            "QRIS Transfer Pribadi harus disimpan sebagai pending dengan total QR tervalidasi."
+            "QRIS Transfer Pribadi yang pending harus menyertakan total QR tervalidasi."
         }
         require(
             paymentStatus != PaymentStatus.PENDING_VERIFICATION ||
