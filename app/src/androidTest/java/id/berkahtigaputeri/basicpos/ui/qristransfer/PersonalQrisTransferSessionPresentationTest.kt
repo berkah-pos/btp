@@ -181,7 +181,8 @@ class PersonalQrisTransferSessionPresentationTest {
         }
 
         composeRule.runOnIdle {
-            lifecycleOwner.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            // ON_STOP is delivered only after the owner has entered RESUMED.
+            lifecycleOwner.moveToResumedThenStop()
         }
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             manager.state.value.state == PersonalQrisTransferSessionState.INVALIDATED
