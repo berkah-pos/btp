@@ -87,8 +87,9 @@ fun PersonalQrisTransferScannerDialog(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 hasFreshQrAttestation = false
-                // Covers the capture/bitmap-generation window before the session dialog
-                // is displayed, including a background event during CAPTURED.
+                canStartCapture = false
+                // Covers parser validation and bitmap generation before the session
+                // dialog is displayed. Reopening the scanner is required after ON_STOP.
                 sessionManager.onApplicationStopped()
             }
         }
