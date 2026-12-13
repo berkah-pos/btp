@@ -77,7 +77,7 @@ fun PersonalQrisTransferSessionDialog(
                                 )
                             )
                             Text(
-                                "QR ini hanya berlaku sementara. Pemindaian QR tidak mengonfirmasi bahwa transfer telah diterima.",
+                                "Batas empat menit ini merupakan pengaman lokal BERKAH POS, bukan bukti masa berlaku dari penyedia. Pemindaian QR juga tidak mengonfirmasi bahwa transfer telah diterima.",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         } else {
