@@ -75,12 +75,6 @@ class TransactionsPersonalQrisHistoryTest {
             expectedTotalRupiah = 12_000L
         )
         val pending = repository.createPendingPersonalQrisTransferTransaction(request)
-        val confirmedAt = System.currentTimeMillis() + 1_000L
-        repository.confirmPersonalQrisTransferReceived(
-            transactionId = pending.sale.id,
-            expectedTotalRupiah = pending.sale.totalRupiah,
-            confirmedAtEpochMillis = confirmedAt
-        )
 
         val viewModel = ViewModelProvider(
             viewModelStore,
@@ -97,14 +91,27 @@ class TransactionsPersonalQrisHistoryTest {
 
         val methodLabel = "Metode pembayaran: QRIS Transfer Pribadi (Eksperimental)"
         composeRule.onAllNodesWithText(methodLabel).assertCountEquals(1)
-        composeRule.onNodeWithText("Status pembayaran: PAID").assertIsDisplayed()
+        composeRule.onNodeWithText("Status pembayaran: Menunggu verifikasi").assertIsDisplayed()
+        assertEquals(
+            PaymentStatus.PENDING_VERIFICATION,
+            viewModel.transactions.value.single().paymentStatus
+        )
 
+        val confirmedAt = System.currentTimeMillis() + 1_000L
+        repository.confirmPersonalQrisTransferReceived(
+            transactionId = pending.sale.id,
+            expectedTotalRupiah = pending.sale.totalRupiah,
+            confirmedAtEpochMillis = confirmedAt
+        )
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            viewModel.transactions.value.singleOrNull()?.paymentStatus == PaymentStatus.PAID
+        }
+
+        composeRule.onNodeWithText("Status pembayaran: PAID").assertIsDisplayed()
         val expectedTimestamp = SimpleDateFormat(
             "dd MMM yyyy, HH:mm",
             Locale.forLanguageTag("id-ID")
         ).format(Date(confirmedAt))
         composeRule.onNodeWithText("Waktu konfirmasi: $expectedTimestamp").assertIsDisplayed()
-
-        assertEquals(PaymentStatus.PAID, viewModel.transactions.value.single().paymentStatus)
     }
 }
