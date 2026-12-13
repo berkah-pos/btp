@@ -187,10 +187,13 @@ class DashboardPdfReportGeneratorTest {
         assertTrue(text.contains("tidak masuk omzet atau laba sampai pembayaran dikonfirmasi"))
         assertTrue(text.contains("Status pembayaran: PAID"))
         assertTrue(text.contains("Status pembayaran: Menunggu verifikasi"))
-        // PDF canvas text extraction can segment wrapped labels and values into separate runs.
+        // PDF canvas extraction may expose the wrapped method label as separate text runs.
         assertTrue(text.contains("Metode pembayaran"))
-        assertTrue(text.contains("QRIS Transfer Pribadi (Eksperimental)"))
-        assertTrue(text.contains("Waktu konfirmasi: "))
+        assertTrue(text.contains("QRIS"))
+        assertTrue(text.contains("Transfer"))
+        assertTrue(text.contains("Pribadi"))
+        assertTrue(text.contains("Eksperimental"))
+        assertTrue(text.contains("Waktu konfirmasi"))
         assertTrue(text.contains("Nilai tagihan: Rp 7.000"))
         assertTrue(text.contains("Nilai tagihan: Rp 14.000"))
     }
