@@ -3,6 +3,7 @@ package id.berkahtigaputeri.basicpos.ui.qristransfer
 import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
@@ -70,15 +71,19 @@ class PersonalQrisTransferSessionPresentationTest {
 
     @Test
     fun parentDrivenScannerDisposalInvalidatesPreparedSessionWithoutSuccessfulHandoff() {
+        val showScanner = mutableStateOf(true)
+
         composeRule.setContent {
-            MaterialTheme {
-                PersonalQrisTransferScannerDialog(
-                    expectedAmountRupiah = EXPECTED_AMOUNT_RUPIAH,
-                    pendingTransactionId = PENDING_TRANSACTION_ID,
-                    sessionManager = manager,
-                    onSessionActivated = {},
-                    onDismiss = {}
-                )
+            if (showScanner.value) {
+                MaterialTheme {
+                    PersonalQrisTransferScannerDialog(
+                        expectedAmountRupiah = EXPECTED_AMOUNT_RUPIAH,
+                        pendingTransactionId = PENDING_TRANSACTION_ID,
+                        sessionManager = manager,
+                        onSessionActivated = {},
+                        onDismiss = {}
+                    )
+                }
             }
         }
 
@@ -86,7 +91,9 @@ class PersonalQrisTransferSessionPresentationTest {
             manager.state.value.pendingTransactionId == PENDING_TRANSACTION_ID
         }
 
-        composeRule.setContent { }
+        composeRule.runOnIdle {
+            showScanner.value = false
+        }
 
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             manager.state.value.state == PersonalQrisTransferSessionState.INVALIDATED
@@ -116,7 +123,7 @@ class PersonalQrisTransferSessionPresentationTest {
         }
 
         composeRule.runOnIdle {
-            lifecycleOwner.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            lifecycleOwner.moveToResumedThenStop()
         }
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             manager.state.value.state == PersonalQrisTransferSessionState.INVALIDATED
@@ -184,11 +191,18 @@ class PersonalQrisTransferSessionPresentationTest {
     }
 
     private class TestLifecycleOwner : LifecycleOwner {
-        val registry = LifecycleRegistry(this).apply {
-            currentState = Lifecycle.State.RESUMED
-        }
+        // LifecycleRegistry transitions are driven on the main thread by each test.
+        val registry = LifecycleRegistry(this)
         override val lifecycle: Lifecycle
             get() = registry
+
+        fun moveToResumedThenStop() {
+            registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+            registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+            registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        }
     }
 
     private companion object {
