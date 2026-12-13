@@ -78,6 +78,9 @@ fun PersonalQrisTransferScannerDialog(
     var scannerMessage by remember { mutableStateOf<String?>(null) }
     var hasFreshQrAttestation by remember { mutableStateOf(false) }
     var canStartCapture by remember { mutableStateOf(false) }
+    val sessionHandedOff = remember(sessionManager, pendingTransactionId) {
+        AtomicBoolean(false)
+    }
 
     LaunchedEffect(sessionManager, pendingTransactionId) {
         canStartCapture = sessionManager.prepareForNewCapture(pendingTransactionId)
@@ -94,7 +97,14 @@ fun PersonalQrisTransferScannerDialog(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            // Parent-driven removal is also an explicit scanner closure. Preserve the
+            // session only when it was deliberately handed to the active-session UI.
+            if (!sessionHandedOff.get()) {
+                sessionManager.invalidate()
+            }
+        }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -168,7 +178,10 @@ fun PersonalQrisTransferScannerDialog(
                             lifecycleOwner = lifecycleOwner,
                             expectedAmountRupiah = expectedAmountRupiah,
                             sessionManager = sessionManager,
-                            onSessionActivated = onSessionActivated,
+                            onSessionActivated = { session ->
+                                sessionHandedOff.set(true)
+                                onSessionActivated(session)
+                            },
                             onInvalidQr = {
                                 scannerMessage =
                                     "QR tidak valid atau nominalnya tidak sama dengan tagihan POS. Silakan pindai QR yang benar."
