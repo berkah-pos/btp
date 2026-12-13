@@ -211,7 +211,17 @@ class PersonalQrisTransferSessionManager(
                 PersonalQrisTransferSessionState.CAPTURED ->
                     finishSessionLocked(PersonalQrisTransferSessionState.INVALIDATED)
 
-                PersonalQrisTransferSessionState.IDLE,
+                PersonalQrisTransferSessionState.IDLE -> {
+                    if (pendingTransactionId != null) {
+                        // An IDLE state with a pending ID means a scanner attempt has
+                        // already opened. Mark it terminal so a concurrent parser call
+                        // cannot activate after closure or ON_STOP.
+                        finishSessionLocked(PersonalQrisTransferSessionState.INVALIDATED)
+                    } else {
+                        cancelCountdownLocked()
+                    }
+                }
+
                 PersonalQrisTransferSessionState.EXPIRED,
                 PersonalQrisTransferSessionState.INVALIDATED -> cancelCountdownLocked()
             }
