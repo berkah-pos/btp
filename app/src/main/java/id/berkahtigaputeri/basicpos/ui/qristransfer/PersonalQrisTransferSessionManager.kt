@@ -92,23 +92,22 @@ class PersonalQrisTransferSessionManager(
         )
         if (!validationResult.isValid || validationResult.transferAmount == null) return false
 
-        val transactionId: Long
-        val session = synchronized(lock) {
+        val (transactionId, session) = synchronized(lock) {
             if (mutableState.value.state != PersonalQrisTransferSessionState.IDLE) {
                 return false
             }
-            transactionId = pendingTransactionId ?: return false
+            val existingTransactionId = pendingTransactionId ?: return false
             retainedRawPayload = payload
-            PersonalQrisTransferSession(
-                pendingTransactionId = transactionId,
+            val capturedSession = PersonalQrisTransferSession(
+                pendingTransactionId = existingTransactionId,
                 validationResult = validationResult
-            ).also {
-                mutableState.value = PersonalQrisTransferSessionSnapshot(
-                    state = PersonalQrisTransferSessionState.CAPTURED,
-                    pendingTransactionId = transactionId,
-                    session = it
-                )
-            }
+            )
+            mutableState.value = PersonalQrisTransferSessionSnapshot(
+                state = PersonalQrisTransferSessionState.CAPTURED,
+                pendingTransactionId = existingTransactionId,
+                session = capturedSession
+            )
+            existingTransactionId to capturedSession
         }
 
         val bitmap = try {
