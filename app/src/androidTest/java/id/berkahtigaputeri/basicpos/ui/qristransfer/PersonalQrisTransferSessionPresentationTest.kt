@@ -3,10 +3,11 @@ package id.berkahtigaputeri.basicpos.ui.qristransfer
 import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.Lifecycle
@@ -64,7 +65,7 @@ class PersonalQrisTransferSessionPresentationTest {
             .assertIsOff()
             .assertIsDisplayed()
         composeRule.onNodeWithText(ATTESTATION_TEXT).assertIsDisplayed()
-        composeRule.onNodeWithTag("personal-qris-transfer-camera-preview").assertDoesNotExist()
+        composeRule.onAllNodesWithTag("personal-qris-transfer-camera-preview").assertCountEquals(0)
     }
 
     @Test
@@ -150,7 +151,7 @@ class PersonalQrisTransferSessionPresentationTest {
             manager.state.value.state == PersonalQrisTransferSessionState.EXPIRED
         }
 
-        composeRule.onNodeWithTag("personal-qris-transfer-session-qr").assertDoesNotExist()
+        composeRule.onAllNodesWithTag("personal-qris-transfer-session-qr").assertCountEquals(0)
         composeRule.onNodeWithTag("personal-qris-transfer-session-expired").assertIsDisplayed()
     }
 
@@ -179,7 +180,7 @@ class PersonalQrisTransferSessionPresentationTest {
             manager.state.value.state == PersonalQrisTransferSessionState.INVALIDATED
         }
 
-        composeRule.onNodeWithTag("personal-qris-transfer-session-qr").assertDoesNotExist()
+        composeRule.onAllNodesWithTag("personal-qris-transfer-session-qr").assertCountEquals(0)
     }
 
     private class TestLifecycleOwner : LifecycleOwner {
