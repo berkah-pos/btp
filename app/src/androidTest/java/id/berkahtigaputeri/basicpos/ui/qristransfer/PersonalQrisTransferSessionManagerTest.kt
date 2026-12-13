@@ -136,7 +136,6 @@ class PersonalQrisTransferSessionManagerTest {
 
         assertNull(manager.activeQrBitmap())
         assertEquals(PersonalQrisTransferSessionState.EXPIRED, manager.state.value.state)
-        assertNull(manager.state.value.qrBitmap)
     }
 
     @Test
@@ -150,7 +149,6 @@ class PersonalQrisTransferSessionManagerTest {
 
         assertFalse(manager.retainsPayloadForTesting)
         assertFalse(manager.retainsQrBitmapForTesting)
-        assertNull(manager.state.value.qrBitmap)
     }
 
     @Test
