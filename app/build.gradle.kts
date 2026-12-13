@@ -98,6 +98,8 @@ android {
         buildConfigField("String", "SUPPORT_PHONE", supportPhone.asBuildConfigLiteral())
         buildConfigField("String", "WEBSITE_URL", officialWebsiteUrl.asBuildConfigLiteral())
         buildConfigField("String", "PRIVACY_POLICY_URL", privacyPolicyUrl.asBuildConfigLiteral())
+        // Experimental personal QRIS transfer remains disabled unless a build type opts in.
+        buildConfigField("boolean", "PERSONAL_QRIS_TRANSFER_TEST_ENABLED", "false")
     }
 
     buildFeatures {
@@ -135,8 +137,10 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            buildConfigField("boolean", "PERSONAL_QRIS_TRANSFER_TEST_ENABLED", "true")
         }
         release {
+            buildConfigField("boolean", "PERSONAL_QRIS_TRANSFER_TEST_ENABLED", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -158,6 +162,7 @@ android {
             versionNameSuffix = "-qa-preview"
             matchingFallbacks += listOf("debug")
             isDebuggable = true
+            buildConfigField("boolean", "PERSONAL_QRIS_TRANSFER_TEST_ENABLED", "true")
             isMinifyEnabled = false
             isShrinkResources = false
             signingConfig = if (hasCompleteQaSigningValues) {
