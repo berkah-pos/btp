@@ -14,23 +14,30 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.BarcodeFormat
@@ -48,19 +55,16 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Camera scanner for a temporary Personal QRIS Transfer receiving QR.
- *
- * The raw QR payload is decoded and parsed only in memory. Only the parser's validated
- * result is returned; the payload and camera image are never persisted or logged.
- *
- * [sessionValidityDurationMillis] is supplied by the caller so the ViewModel owns the
- * lifetime policy for the temporary session.
+ * Scanner for a newly generated receiving QR. The cashier must attest to its freshness
+ * before the CameraX preview is created. This is a manual attestation, not an independent
+ * verification of the source QR's BRImo generation timestamp.
  */
 @Composable
 fun PersonalQrisTransferScannerDialog(
     expectedAmountRupiah: Long,
-    sessionValidityDurationMillis: Long,
-    onSessionValidated: (PersonalQrisTransferSession) -> Unit,
+    pendingTransactionId: Long,
+    sessionManager: PersonalQrisTransferSessionManager,
+    onSessionActivated: (PersonalQrisTransferSession) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -72,6 +76,36 @@ fun PersonalQrisTransferScannerDialog(
         )
     }
     var scannerMessage by remember { mutableStateOf<String?>(null) }
+    var hasFreshQrAttestation by remember { mutableStateOf(false) }
+    var canStartCapture by remember { mutableStateOf(false) }
+    val sessionHandedOff = remember(sessionManager, pendingTransactionId) {
+        AtomicBoolean(false)
+    }
+
+    LaunchedEffect(sessionManager, pendingTransactionId) {
+        canStartCapture = sessionManager.prepareForNewCapture(pendingTransactionId)
+    }
+
+    DisposableEffect(lifecycleOwner, sessionManager) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                hasFreshQrAttestation = false
+                canStartCapture = false
+                // Covers parser validation and bitmap generation before the session
+                // dialog is displayed. Reopening the scanner is required after ON_STOP.
+                sessionManager.onApplicationStopped()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            // Parent-driven removal is also an explicit scanner closure. Preserve the
+            // session only when it was deliberately handed to the active-session UI.
+            if (!sessionHandedOff.get()) {
+                sessionManager.invalidate()
+            }
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -84,11 +118,20 @@ fun PersonalQrisTransferScannerDialog(
         }
     }
 
-    val validConfiguration =
-        expectedAmountRupiah > 0L && sessionValidityDurationMillis > 0L
+    val validConfiguration = expectedAmountRupiah > 0L && pendingTransactionId > 0L
+    val attestationText =
+        "I confirm that this receiving QR was newly generated in BRImo within the last 30 seconds."
+
+    val dismissScanner = {
+        // User-initiated closure invalidates any partial or active temporary session.
+        // Successful capture invokes the original callback directly to hand off to the
+        // session presentation without invalidating the newly activated session.
+        sessionManager.invalidate()
+        onDismiss()
+    }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = dismissScanner,
         title = { Text("Pindai QRIS Transfer") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -101,32 +144,59 @@ fun PersonalQrisTransferScannerDialog(
                     style = MaterialTheme.typography.bodyMedium
                 )
 
-                if (!validConfiguration) {
-                    Text(
-                        "Nominal tagihan atau masa berlaku sesi tidak valid.",
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Checkbox(
+                        checked = hasFreshQrAttestation,
+                        onCheckedChange = { hasFreshQrAttestation = it },
+                        modifier = Modifier.testTag("personal-qris-transfer-freshness-attestation")
+                    )
+                    Text(attestationText, style = MaterialTheme.typography.bodyMedium)
+                }
+                Text(
+                    "Konfirmasi ini merupakan pernyataan manual kasir. BERKAH POS tidak memverifikasi waktu pembuatan QR di BRImo.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+
+                when {
+                    !validConfiguration -> Text(
+                        "Nominal tagihan atau transaksi tertunda tidak valid.",
                         color = MaterialTheme.colorScheme.error
                     )
-                } else if (hasCameraPermission) {
-                    PersonalQrisTransferCameraPreview(
-                        lifecycleOwner = lifecycleOwner,
-                        expectedAmountRupiah = expectedAmountRupiah,
-                        sessionValidityDurationMillis = sessionValidityDurationMillis,
-                        onSessionValidated = onSessionValidated,
-                        onInvalidQr = {
-                            scannerMessage =
-                                "QR tidak valid atau nominalnya tidak sama dengan tagihan POS. Silakan pindai QR yang benar."
-                        },
-                        onCameraError = {
-                            scannerMessage = it
-                        },
-                        onDismiss = onDismiss
+                    !hasFreshQrAttestation -> Text(
+                        "Konfirmasikan kesegaran QR sebelum mengaktifkan kamera.",
+                        style = MaterialTheme.typography.bodyMedium
                     )
-                    Text(
-                        "Pemindaian diproses secara lokal. QR ini belum membuktikan bahwa transfer telah diterima.",
-                        style = MaterialTheme.typography.bodySmall
+                    !canStartCapture -> Text(
+                        "Sesi QR sebelumnya masih aktif atau belum dapat dibuka kembali. Tutup sesi aktif, lalu buka pemindai lagi.",
+                        color = MaterialTheme.colorScheme.error
                     )
-                } else {
-                    Text(
+                    hasCameraPermission -> {
+                        PersonalQrisTransferCameraPreview(
+                            lifecycleOwner = lifecycleOwner,
+                            expectedAmountRupiah = expectedAmountRupiah,
+                            sessionManager = sessionManager,
+                            onSessionActivated = { session ->
+                                sessionHandedOff.set(true)
+                                onSessionActivated(session)
+                            },
+                            onInvalidQr = {
+                                scannerMessage =
+                                    "QR tidak valid atau nominalnya tidak sama dengan tagihan POS. Silakan pindai QR yang benar."
+                            },
+                            onCameraError = {
+                                scannerMessage = it
+                            },
+                            onDismiss = onDismiss
+                        )
+                        Text(
+                            "Pemindaian diproses secara lokal. QR ini belum membuktikan bahwa transfer telah diterima.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    else -> Text(
                         "Izinkan akses kamera untuk membaca QRIS Transfer. Kamera hanya digunakan selama pemindai terbuka.",
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -138,7 +208,9 @@ fun PersonalQrisTransferScannerDialog(
             }
         },
         confirmButton = {
-            if (validConfiguration && !hasCameraPermission) {
+            if (validConfiguration && hasFreshQrAttestation &&
+                canStartCapture && !hasCameraPermission
+            ) {
                 Button(onClick = {
                     permissionLauncher.launch(Manifest.permission.CAMERA)
                 }) {
@@ -147,7 +219,7 @@ fun PersonalQrisTransferScannerDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = dismissScanner) {
                 Text("Tutup")
             }
         }
@@ -158,8 +230,8 @@ fun PersonalQrisTransferScannerDialog(
 private fun PersonalQrisTransferCameraPreview(
     lifecycleOwner: LifecycleOwner,
     expectedAmountRupiah: Long,
-    sessionValidityDurationMillis: Long,
-    onSessionValidated: (PersonalQrisTransferSession) -> Unit,
+    sessionManager: PersonalQrisTransferSessionManager,
+    onSessionActivated: (PersonalQrisTransferSession) -> Unit,
     onInvalidQr: () -> Unit,
     onCameraError: (String) -> Unit,
     onDismiss: () -> Unit
@@ -173,7 +245,7 @@ private fun PersonalQrisTransferCameraPreview(
     }
     val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
 
-    val currentOnSessionValidated by rememberUpdatedState(onSessionValidated)
+    val currentOnSessionActivated by rememberUpdatedState(onSessionActivated)
     val currentOnInvalidQr by rememberUpdatedState(onInvalidQr)
     val currentOnCameraError by rememberUpdatedState(onCameraError)
     val currentOnDismiss by rememberUpdatedState(onDismiss)
@@ -182,7 +254,7 @@ private fun PersonalQrisTransferCameraPreview(
         lifecycleOwner,
         previewView,
         expectedAmountRupiah,
-        sessionValidityDurationMillis
+        sessionManager
     ) {
         val analyzerExecutor = Executors.newSingleThreadExecutor()
         val disposed = AtomicBoolean(false)
@@ -249,39 +321,22 @@ private fun PersonalQrisTransferCameraPreview(
                                         )
 
                                         if (validation.isValid) {
-                                            val capturedAt = System.currentTimeMillis()
-                                            val expiresAt = try {
-                                                Math.addExact(
-                                                    capturedAt,
-                                                    sessionValidityDurationMillis
+                                            if (sessionDelivered.compareAndSet(false, true)) {
+                                                val activated = sessionManager.captureValidatedPayload(
+                                                    payload = decodedPayload,
+                                                    expectedAmountRupiah = expectedAmountRupiah
                                                 )
-                                            } catch (_: ArithmeticException) {
-                                                null
-                                            }
-
-                                            if (expiresAt != null &&
-                                                sessionDelivered.compareAndSet(false, true)
-                                            ) {
-                                                val session = PersonalQrisTransferSession(
-                                                    validationResult = validation,
-                                                    capturedAtEpochMillis = capturedAt,
-                                                    expiresAtEpochMillis = expiresAt
-                                                )
+                                                val session = sessionManager.currentSession
                                                 mainExecutor.execute {
                                                     if (!disposed.get()) {
-                                                        currentOnSessionValidated(session)
+                                                        if (activated && session != null) {
+                                                            currentOnSessionActivated(session)
+                                                        } else {
+                                                            currentOnCameraError(
+                                                                "Sesi QR tidak dapat diaktifkan. Tutup pemindai lalu pindai QR baru."
+                                                            )
+                                                        }
                                                         currentOnDismiss()
-                                                    }
-                                                }
-                                            } else if (
-                                                expiresAt == null &&
-                                                cameraErrorReported.compareAndSet(false, true)
-                                            ) {
-                                                mainExecutor.execute {
-                                                    if (!disposed.get()) {
-                                                        currentOnCameraError(
-                                                            "Masa berlaku sesi QRIS tidak valid."
-                                                        )
                                                     }
                                                 }
                                             }
@@ -348,6 +403,7 @@ private fun PersonalQrisTransferCameraPreview(
         modifier = Modifier
             .fillMaxWidth()
             .height(300.dp)
+            .testTag("personal-qris-transfer-camera-preview")
     )
 }
 
