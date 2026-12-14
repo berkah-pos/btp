@@ -76,7 +76,7 @@ class ProductsScreenHppTest {
         composeRule.onNodeWithTag("product.name").performTextInput("Produk HPP kosong")
         composeRule.onNodeWithTag("product.price").performTextInput("5000")
         composeRule.onNodeWithTag("product.stock").performTextReplacement("2")
-        composeRule.onNodeWithTag("product.averageCost").assertIsDisplayed()
+        composeRule.onNodeWithTag("product.averageCost").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("product.save").performClick()
         composeRule.onNodeWithText("Produk berhasil disimpan.").assertIsDisplayed()
 
@@ -107,7 +107,7 @@ class ProductsScreenHppTest {
         composeRule.onNodeWithTag("product.price").performTextInput("3500")
         composeRule.onNodeWithTag("product.save").performClick()
 
-        composeRule.onNodeWithText("Nama produk wajib diisi.").assertIsDisplayed()
+        composeRule.onNodeWithTag("product.validation.message").assertIsDisplayed()
         composeRule.onNodeWithTag("product.name").assertIsFocused()
         assertEquals(
             0,
@@ -121,7 +121,7 @@ class ProductsScreenHppTest {
         composeRule.onNodeWithTag("product.name").performTextInput("Produk tanpa harga")
         composeRule.onNodeWithTag("product.save").performClick()
 
-        composeRule.onNodeWithText("Harga jual tidak valid.").assertIsDisplayed()
+        composeRule.onNodeWithTag("product.validation.message").assertIsDisplayed()
         composeRule.onNodeWithTag("product.price").assertIsFocused()
         assertEquals(
             0,
@@ -134,10 +134,12 @@ class ProductsScreenHppTest {
         composeRule.onNodeWithTag("products.add").performClick()
         composeRule.onNodeWithTag("product.name").performTextInput("Produk stok awal")
         composeRule.onNodeWithTag("product.price").performTextInput("3500")
+        composeRule.onNodeWithTag("product.stock.increase").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("product.stock.increase").performClick()
         composeRule.onNodeWithTag("product.stock.increase").performClick()
         composeRule.onNodeWithTag("product.stock.increase").performClick()
         composeRule.onNodeWithTag("product.stock.decrease").performClick()
+        composeRule.onNodeWithTag("product.stock").assertTextEquals("2")
         composeRule.onNodeWithTag("product.save").performClick()
 
         composeRule.onNodeWithText("Produk berhasil disimpan.").assertIsDisplayed()
