@@ -1,6 +1,10 @@
 package id.berkahtigaputeri.basicpos.ui.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
@@ -23,6 +27,7 @@ import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
 import org.junit.After
 import org.junit.Assert.assertEquals
+import androidx.compose.ui.unit.dp
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -69,15 +74,17 @@ class SettingsBackupDisclosureTest {
     fun settingsAndInAppPrivacyClearlyDescribePlaintextJsonBackup() {
         composeRule.setContent {
             MaterialTheme {
-                SettingsScreen(
-                    viewModel = viewModel,
-                    isDemoMode = false,
-                    isDarkTheme = false,
-                    onDarkThemeChange = {},
-                    onEnterDemoMode = {},
-                    onResetDemoMode = {},
-                    onExitDemoMode = {}
-                )
+                Box(Modifier.width(320.dp).fillMaxHeight()) {
+                    SettingsScreen(
+                        viewModel = viewModel,
+                        isDemoMode = false,
+                        isDarkTheme = false,
+                        onDarkThemeChange = {},
+                        onEnterDemoMode = {},
+                        onResetDemoMode = {},
+                        onExitDemoMode = {}
+                    )
+                }
             }
         }
 
@@ -87,6 +94,11 @@ class SettingsBackupDisclosureTest {
             .assertIsDisplayed()
             .assertTextContains("File JSON tidak dienkripsi oleh BERKAH POS", substring = true)
             .assertTextContains("25 MiB", substring = true)
+
+        composeRule.onNodeWithTag("settings.list")
+            .performScrollToNode(hasTestTag("settings.backup.export"))
+        composeRule.onNodeWithTag("settings.backup.export").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings.backup.restore").assertIsDisplayed()
 
         composeRule.onNodeWithTag("settings.list")
             .performScrollToNode(hasTestTag("settings.privacy.open"))
@@ -114,15 +126,17 @@ class SettingsBackupDisclosureTest {
     fun storeProfileEditorUsesTheSettingsSectionAndPersistsReceiptDetails() {
         composeRule.setContent {
             MaterialTheme {
-                SettingsScreen(
-                    viewModel = viewModel,
-                    isDemoMode = false,
-                    isDarkTheme = false,
-                    onDarkThemeChange = {},
-                    onEnterDemoMode = {},
-                    onResetDemoMode = {},
-                    onExitDemoMode = {}
-                )
+                Box(Modifier.width(320.dp).fillMaxHeight()) {
+                    SettingsScreen(
+                        viewModel = viewModel,
+                        isDemoMode = false,
+                        isDarkTheme = false,
+                        onDarkThemeChange = {},
+                        onEnterDemoMode = {},
+                        onResetDemoMode = {},
+                        onExitDemoMode = {}
+                    )
+                }
             }
         }
 

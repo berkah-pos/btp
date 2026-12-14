@@ -1,7 +1,12 @@
 package id.berkahtigaputeri.basicpos.ui.finance
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -9,6 +14,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -38,7 +44,9 @@ class FinanceScreenExpenseManagementTest {
         viewModel = FinanceViewModel(PosRepositoryImpl(database))
         composeRule.setContent {
             MaterialTheme {
-                FinanceScreen(viewModel)
+                Box(Modifier.width(320.dp).fillMaxHeight()) {
+                    FinanceScreen(viewModel)
+                }
             }
         }
     }
@@ -139,6 +147,18 @@ class FinanceScreenExpenseManagementTest {
         composeRule.onNodeWithTag("finance.screen.list")
             .performScrollToNode(hasTestTag("finance.profit-loss.statement"))
         composeRule.onNodeWithTag("finance.profit-loss.statement").assertIsDisplayed()
+    }
+
+    @Test
+    fun periodPresetButtonsRemainReachableOnCompactWidth() {
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            viewModel.summary.value != null
+        }
+        composeRule.onNodeWithTag("finance.screen.list")
+            .performScrollToNode(hasTestTag("finance.period.presets"))
+        composeRule.onNodeWithTag("finance.period.monthly")
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 
 }
