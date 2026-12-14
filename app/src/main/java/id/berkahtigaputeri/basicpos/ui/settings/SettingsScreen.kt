@@ -60,7 +60,7 @@ private enum class LegalDocument { PRIVACY, TERMS }
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
-    printerViewModel: BluetoothPrinterViewModel,
+    printerViewModel: BluetoothPrinterViewModel? = null,
     isDemoMode: Boolean,
     isDarkTheme: Boolean,
     onDarkThemeChange: (Boolean) -> Unit,
@@ -342,7 +342,9 @@ fun SettingsScreen(
                 }
             }
 
-            BluetoothPrinterSettingsSection(viewModel = printerViewModel)
+            printerViewModel?.let { printer ->
+                BluetoothPrinterSettingsSection(viewModel = printer)
+            }
 
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("settings.section.profile"),
