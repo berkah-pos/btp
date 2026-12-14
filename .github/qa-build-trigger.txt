@@ -2,4 +2,4 @@ BERKAH POS QA build trigger.
 The qa-build branch is reserved for generating side-by-side QA preview APKs from the latest main source.
 The workflow requires the protected android-qa Environment and validates the persistent QA signing certificate before artifact upload.
 
-Build QA Preview for latest main commit f02f168b577ad69e82c3cfe4acc02ae4ea73a3f9 on 2026-12-14.
+Build QA Preview for latest main commit 61ab275805f01d3718ac8aee6baf704441cf4d07 on 2026-12-14.
