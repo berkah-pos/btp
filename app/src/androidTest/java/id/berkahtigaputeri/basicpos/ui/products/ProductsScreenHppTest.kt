@@ -161,7 +161,9 @@ class ProductsScreenHppTest {
 
         composeRule.onNodeWithTag("product.stock.decrease").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("product.stock").assertTextEquals("2")
+        composeRule.onNodeWithTag("product.stock").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("2"))
+        )
 
         composeRule.onNodeWithTag("product.save").performClick()
 
