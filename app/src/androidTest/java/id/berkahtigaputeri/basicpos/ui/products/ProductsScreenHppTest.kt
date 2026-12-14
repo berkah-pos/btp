@@ -136,9 +136,13 @@ class ProductsScreenHppTest {
 
         composeRule.onNodeWithTag("products.category.all").performClick()
         composeRule.onNodeWithTag("products.list").performScrollToNode(
-            hasTestTag("product.card.CATEGORY-FOOD")
+            hasTestTag("product.card.CATEGORY-DRINK")
         )
         composeRule.onNodeWithTag("product.card.CATEGORY-DRINK").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("products.list").performScrollToNode(
+            hasTestTag("product.card.CATEGORY-FOOD")
+        )
         composeRule.onNodeWithTag("product.card.CATEGORY-FOOD").assertIsDisplayed()
     }
 
