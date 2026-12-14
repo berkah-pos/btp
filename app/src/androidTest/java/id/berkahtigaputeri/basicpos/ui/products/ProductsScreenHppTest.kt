@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasTestTag
@@ -223,6 +224,44 @@ class ProductsScreenHppTest {
             hasTestTag("product.card.CATEGORY-FOOD")
         )
         composeRule.onNodeWithTag("product.card.CATEGORY-FOOD").assertIsDisplayed()
+    }
+
+    @Test
+    fun productEditorGroupsIdentityPricingAndCategorySections() {
+        composeRule.onNodeWithTag("products.add").performClick()
+        composeRule.onNodeWithTag("product.editor.section.identity").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("product.editor.section.pricing")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithTag("product.editor.section.category")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun editingProductWithoutStockKeepsStockAndHppFieldsLocked() {
+        kotlinx.coroutines.runBlocking {
+            repository.saveProduct(
+                Product(
+                    name = "Produk tanpa stok",
+                    sku = "EDITOR-NO-STOCK",
+                    priceRupiah = 3_500L,
+                    stockQuantity = 0L
+                )
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("product.card.EDITOR-NO-STOCK")
+            .performScrollTo()
+        composeRule.onNodeWithText("Edit", substring = false).performClick()
+
+        composeRule.onNodeWithTag("product.stock").assertIsNotEnabled()
+        composeRule.onNodeWithTag("product.averageCost").assertIsNotEnabled()
+        composeRule.onNodeWithTag("product.stock.increase").assertIsNotEnabled()
+        composeRule.onNodeWithTag("product.stock.decrease").assertIsNotEnabled()
     }
 
 }
