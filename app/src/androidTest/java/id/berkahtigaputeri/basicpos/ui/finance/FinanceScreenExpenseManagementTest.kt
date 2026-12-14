@@ -131,4 +131,14 @@ class FinanceScreenExpenseManagementTest {
         composeRule.onNodeWithText("Jumlah biaya harus lebih dari nol.").assertIsDisplayed()
         composeRule.onNodeWithTag("finance.expense.save").assertIsDisplayed()
     }
+    @Test
+    fun profitLossReportUsesDedicatedStatementPanel() {
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            viewModel.summary.value != null
+        }
+        composeRule.onNodeWithTag("finance.screen.list")
+            .performScrollToNode(hasTestTag("finance.profit-loss.statement"))
+        composeRule.onNodeWithTag("finance.profit-loss.statement").assertIsDisplayed()
+    }
+
 }

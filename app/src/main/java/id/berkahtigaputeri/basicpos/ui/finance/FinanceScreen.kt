@@ -1,6 +1,8 @@
 package id.berkahtigaputeri.basicpos.ui.finance
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,6 +33,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -55,6 +61,8 @@ import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.ProfitLossSummary
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosSectionHeader
+import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -94,18 +102,31 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
     var showExpenseEditor by remember { mutableStateOf(false) }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = { BerkahPosTopAppBar(pageTitle = "Laporan laba-rugi") }
     ) { innerPadding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp).testTag("finance.screen.list"),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.fillMaxSize().padding(innerPadding)
+                .padding(horizontal = BerkahDimens.screenHorizontal)
+                .testTag("finance.screen.list"),
+            contentPadding = PaddingValues(vertical = BerkahDimens.screenVertical),
+            verticalArrangement = Arrangement.spacedBy(BerkahDimens.sectionGap)
         ) {
             item {
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Periode laporan", style = MaterialTheme.typography.titleMedium)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(Modifier.padding(BerkahDimens.cardPadding),
+                        verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)) {
+                        BerkahPosSectionHeader(
+                            title = "Periode laporan",
+                            supportingText = "Pilih rentang waktu untuk melihat laba-rugi dan biaya operasional."
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             PeriodButton("Harian", !customMode && period.label == "Hari ini") {
                                 customMode = false
@@ -122,7 +143,10 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
                         }
                         OutlinedButton(
                             onClick = { customMode = !customMode },
-                            modifier = Modifier.fillMaxWidth().testTag("finance.period.custom")
+                            modifier = Modifier.fillMaxWidth()
+                                .heightIn(min = BerkahDimens.minimumTouchTarget)
+                                .testTag("finance.period.custom"),
+                            shape = MaterialTheme.shapes.medium
                         ) { Text(if (customMode) "Tutup rentang kustom" else "Pilih periode kustom") }
                         if (customMode) {
                             OutlinedTextField(
@@ -130,6 +154,7 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
                                 onValueChange = { startDate = it },
                                 modifier = Modifier.fillMaxWidth().testTag("finance.period.start"),
                                 singleLine = true,
+                                shape = MaterialTheme.shapes.medium,
                                 label = { Text("Tanggal awal (YYYY-MM-DD)") }
                             )
                             OutlinedTextField(
@@ -137,11 +162,15 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
                                 onValueChange = { endDate = it },
                                 modifier = Modifier.fillMaxWidth().testTag("finance.period.end"),
                                 singleLine = true,
+                                shape = MaterialTheme.shapes.medium,
                                 label = { Text("Tanggal akhir (YYYY-MM-DD)") }
                             )
                             Button(
                                 onClick = { viewModel.selectCustomPeriod(startDate, endDate) },
-                                modifier = Modifier.fillMaxWidth().testTag("finance.period.apply")
+                                modifier = Modifier.fillMaxWidth()
+                                    .heightIn(min = BerkahDimens.minimumTouchTarget)
+                                    .testTag("finance.period.apply"),
+                                shape = MaterialTheme.shapes.medium
                             ) { Text("Terapkan periode") }
                         }
                         Text(
@@ -160,12 +189,18 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
             }
 
             item {
-                Card(Modifier.fillMaxWidth().testTag("finance.expense.section")) {
-                    Column(
-                        Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text("Biaya Operasional", style = MaterialTheme.typography.titleLarge)
+                Card(
+                    Modifier.fillMaxWidth().testTag("finance.expense.section"),
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(Modifier.padding(BerkahDimens.cardPadding),
+                        verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)) {
+                        BerkahPosSectionHeader(
+                            title = "Biaya operasional",
+                            supportingText = "Kelola pengeluaran usaha yang dicatat pada periode terpilih."
+                        )
                         Text(
                             "Pembelian stok dicatat sebagai persediaan dan masuk HPP saat barang terjual, bukan sebagai biaya operasional. Pengambilan pribadi, pengeluaran pribadi, angsuran pokok pinjaman, dan pembelian aset berada di luar ringkasan biaya operasional ini.",
                             style = MaterialTheme.typography.bodySmall,
@@ -177,13 +212,21 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
                                 showExpenseEditor = true
                             },
                             enabled = !expenseMutationInProgress,
-                            modifier = Modifier.fillMaxWidth().testTag("finance.expense.add")
+                            modifier = Modifier.fillMaxWidth()
+                                .heightIn(min = BerkahDimens.minimumTouchTarget)
+                                .testTag("finance.expense.add"),
+                            shape = MaterialTheme.shapes.medium
                         ) { Text("Tambah Biaya") }
                     }
                 }
             }
 
-            item { Text("Biaya pada periode aktif", style = MaterialTheme.typography.titleLarge) }
+            item {
+                BerkahPosSectionHeader(
+                    title = "Biaya pada periode aktif",
+                    supportingText = "${expenses.size} catatan biaya pada rentang terpilih."
+                )
+            }
             if (expenses.isEmpty()) {
                 item {
                     Text(
@@ -193,8 +236,14 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
                 }
             } else {
                 items(expenses, key = { it.id }) { expense ->
-                    Card(Modifier.fillMaxWidth().testTag("finance.expense.row.${expense.id}")) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Card(
+                        Modifier.fillMaxWidth().testTag("finance.expense.row.${expense.id}"),
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(Modifier.padding(BerkahDimens.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(BerkahDimens.compactGap)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(expense.category, style = MaterialTheme.typography.titleSmall)
                                 Text(
@@ -500,53 +549,101 @@ private fun formatExpenseDate(epochMillis: Long): String =
 
 @Composable
 private fun PeriodButton(label: String, selected: Boolean, onClick: () -> Unit) {
-    if (selected) Button(onClick = onClick, modifier = Modifier.width(92.dp)) { Text(label) }
-    else OutlinedButton(onClick = onClick, modifier = Modifier.width(92.dp)) { Text(label) }
+    if (selected) Button(
+        onClick = onClick,
+        modifier = Modifier.width(92.dp).heightIn(min = BerkahDimens.minimumTouchTarget),
+        shape = MaterialTheme.shapes.medium
+    ) { Text(label) }
+    else OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.width(92.dp).heightIn(min = BerkahDimens.minimumTouchTarget),
+        shape = MaterialTheme.shapes.medium
+    ) { Text(label) }
 }
 
 @Composable
 private fun ProfitLossStatement(summary: ProfitLossSummary) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Laporan ${summary.period.label}", style = MaterialTheme.typography.titleLarge)
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("finance.profit-loss.statement"),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(Modifier.padding(BerkahDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)) {
+            BerkahPosSectionHeader(
+                title = "Laporan ${summary.period.label}",
+                supportingText = "Ringkasan penjualan, HPP, biaya dan hasil operasional pada periode ini."
+            )
             Text(
                 "Penjualan bersih setelah diskon dan retur, sebelum pajak. Pajak yang dipungut bukan pendapatan usaha. Pembelian stok dicatat sebagai persediaan, bukan langsung sebagai biaya. Laba ini belum mengurangi PPh badan/orang pribadi dan biaya yang belum dicatat.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Column(Modifier.padding(BerkahDimens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Penjualan bersih", style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text(
+                        formatSignedRupiah(summary.netSalesRupiah),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+            BerkahPosSectionHeader(title = "Penjualan")
             FinanceRow("Penjualan kotor", summary.grossSalesRupiah)
             FinanceRow("Diskon penjualan", -summary.discountRupiah)
             FinanceRow("Retur penjualan", -summary.salesReturnRupiah)
             FinanceRow("Penjualan bersih", summary.netSalesRupiah, emphasized = true)
-            Spacer(Modifier.height(3.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            BerkahPosSectionHeader(title = "HPP & biaya")
             FinanceRow("HPP bersih", -summary.costOfGoodsSoldRupiah)
             FinanceRow("Laba kotor", summary.grossProfitRupiah, emphasized = true)
-            Spacer(Modifier.height(3.dp))
             FinanceRow("Biaya operasional", -summary.operatingExpenseRupiah)
             FinanceRow("Kerugian persediaan", -summary.inventoryLossRupiah)
-            FinanceRow(
-                if (summary.isCostComplete) "Laba bersih operasional" else "Laba operasional sementara",
-                summary.netProfitRupiah,
-                emphasized = true,
-                highlight = true
-            )
-            Text(
-                "${summary.transactionCount} transaksi",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (!summary.isCostComplete) {
-                Text(
-                    "PERHATIAN: HPP belum diketahui untuk ${summary.unknownCostQuantity} unit transaksi/retur dan nilai kerugian belum diketahui untuk ${summary.unknownInventoryLossQuantity} unit. Angka laba belum final. Lengkapi modal baseline stok lama; HPP historis tidak akan ditebak.",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            } else {
-                Text(
-                    "HPP dan nilai kerugian persediaan tercatat untuk seluruh pergerakan dalam periode ini.",
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.bodySmall
-                )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                color = if (summary.isCostComplete) MaterialTheme.colorScheme.secondaryContainer
+                else MaterialTheme.colorScheme.errorContainer
+            ) {
+                Column(Modifier.padding(BerkahDimens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FinanceRow(
+                        if (summary.isCostComplete) "Laba bersih operasional"
+                        else "Laba operasional sementara",
+                        summary.netProfitRupiah,
+                        emphasized = true,
+                        highlight = true
+                    )
+                    Text(
+                        "${summary.transactionCount} transaksi",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (summary.isCostComplete) MaterialTheme.colorScheme.onSecondaryContainer
+                        else MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    if (!summary.isCostComplete) {
+                        Text(
+                            "PERHATIAN: HPP belum diketahui untuk ${summary.unknownCostQuantity} unit transaksi/retur dan nilai kerugian belum diketahui untuk ${summary.unknownInventoryLossQuantity} unit. Angka laba belum final. Lengkapi modal baseline stok lama; HPP historis tidak akan ditebak.",
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        Text(
+                            "HPP dan nilai kerugian persediaan tercatat untuk seluruh pergerakan dalam periode ini.",
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
             }
         }
     }

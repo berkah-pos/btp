@@ -1,5 +1,6 @@
 package id.berkahtigaputeri.basicpos.ui.profit
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.WindowInsets
 
 import androidx.compose.foundation.Canvas
@@ -60,6 +61,8 @@ import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitExpenseCategorySum
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitIntelligenceSnapshot
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitSummary
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitTrendPoint
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosSectionHeader
+import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import java.math.BigDecimal
 import java.text.NumberFormat
@@ -94,6 +97,7 @@ fun ProfitIntelligenceScreen(
     onOpenFinance: () -> Unit
 ) {
     androidx.compose.material3.Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { BerkahPosTopAppBar(pageTitle = "Profit Intelligence") }
     ) { innerPadding ->
@@ -101,16 +105,16 @@ fun ProfitIntelligenceScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = BerkahDimens.screenHorizontal)
+                .padding(vertical = BerkahDimens.screenVertical)
                 .testTag("profit.screen"),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(BerkahDimens.sectionGap)
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Ringkasan kinerja keuntungan usaha.",
-                        style = MaterialTheme.typography.titleMedium
+                    BerkahPosSectionHeader(
+                        title = "Kinerja keuntungan usaha",
+                        supportingText = "Ringkasan keuntungan berdasarkan periode yang dipilih."
                     )
                     Text(
                         text = "Berdasarkan transaksi yang tersimpan di perangkat.",
@@ -335,34 +339,42 @@ private fun FinancialOverview(
     }
 
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("profit.overview")
+        modifier = Modifier.fillMaxWidth().testTag("profit.overview"),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(BerkahDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
         ) {
-            Text("Kinerja keuangan", style = MaterialTheme.typography.titleLarge)
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    "Omzet",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    formatSignedRupiah(summary.netSalesRupiah),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.testTag("profit.metric.net-sales")
-                )
-                Text(
-                    "Setelah diskon dan sebelum pajak",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            BerkahPosSectionHeader(title = "Kinerja keuangan")
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Column(Modifier.padding(BerkahDimens.cardPadding), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        "Omzet",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        formatSignedRupiah(summary.netSalesRupiah),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.testTag("profit.metric.net-sales")
+                    )
+                    Text(
+                        "Setelah diskon dan sebelum pajak",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
             }
-            HorizontalDivider()
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             FinancialMetricRow("HPP", hppValue, tag = "profit.metric.hpp")
             FinancialMetricRow(grossProfitLabel, grossProfitValue, tag = "profit.metric.gross-profit")
             FinancialMetricRow(
@@ -1096,15 +1108,16 @@ private fun SectionCard(
     content: @Composable () -> Unit
 ) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(tag)
+        modifier = Modifier.fillMaxWidth().testTag(tag),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(BerkahDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            BerkahPosSectionHeader(title = title)
             content()
         }
     }
@@ -1116,13 +1129,13 @@ private fun StateCard(
     content: @Composable () -> Unit
 ) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(tag)
+        modifier = Modifier.fillMaxWidth().testTag(tag),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(BerkahDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(BerkahDimens.compactGap)
         ) {
             content()
         }
