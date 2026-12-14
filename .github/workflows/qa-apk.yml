@@ -261,9 +261,9 @@ jobs:
 
           AVD_DETAILS="$(avdmanager list avd)"
           AVD_PATH="$(printf '%s\n' "$AVD_DETAILS" | awk '
-            /^    Name: berkah-pos-android-10$/ { target=1; next }
-            target && /^    Path: / {
-              sub(/^    Path: /, "")
+            /^[[:space:]]*Name: berkah-pos-android-10$/ { target=1; next }
+            target && /^[[:space:]]*Path: / {
+              sub(/^[[:space:]]*Path: /, "")
               print
               exit
             }
