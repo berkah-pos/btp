@@ -3,17 +3,23 @@ package id.berkahtigaputeri.basicpos.ui.products
 import androidx.compose.material3.MaterialTheme
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
+import id.berkahtigaputeri.basicpos.domain.model.Category
+import id.berkahtigaputeri.basicpos.domain.model.Product
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
 import kotlinx.coroutines.flow.first
 import org.junit.After
@@ -93,4 +99,51 @@ class ProductsScreenHppTest {
         assertEquals(0L, zero.inventoryValueRupiah)
         assertEquals(0L, zero.currentUnitCostRupiah)
     }
+
+    @Test
+    fun categoryFilterShowsOnlySelectedCategoryAndAllRestoresTheFullCatalog() {
+        val drinkCategoryId = kotlinx.coroutines.runBlocking {
+            repository.saveCategory(Category(name = "Minuman"))
+            repository.saveCategory(Category(name = "Makanan"))
+            val categories = repository.observeCategories().first()
+            val drinks = categories.first { it.name == "Minuman" }
+            val food = categories.first { it.name == "Makanan" }
+            repository.saveProduct(
+                Product(
+                    name = "Air Mineral",
+                    sku = "CATEGORY-DRINK",
+                    priceRupiah = 3_000L,
+                    stockQuantity = 12L,
+                    categoryId = drinks.id
+                )
+            )
+            repository.saveProduct(
+                Product(
+                    name = "Roti",
+                    sku = "CATEGORY-FOOD",
+                    priceRupiah = 5_000L,
+                    stockQuantity = 8L,
+                    categoryId = food.id
+                )
+            )
+            drinks.id
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("products.category.$drinkCategoryId").performClick()
+        composeRule.onNodeWithTag("product.card.CATEGORY-DRINK").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("product.card.CATEGORY-FOOD").assertCountEquals(0)
+
+        composeRule.onNodeWithTag("products.category.all").performClick()
+        composeRule.onNodeWithTag("products.list").performScrollToNode(
+            hasTestTag("product.card.CATEGORY-DRINK")
+        )
+        composeRule.onNodeWithTag("product.card.CATEGORY-DRINK").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("products.list").performScrollToNode(
+            hasTestTag("product.card.CATEGORY-FOOD")
+        )
+        composeRule.onNodeWithTag("product.card.CATEGORY-FOOD").assertIsDisplayed()
+    }
+
 }
