@@ -58,6 +58,7 @@ import id.berkahtigaputeri.basicpos.ui.reconciliation.QrisReconciliationScreen
 import id.berkahtigaputeri.basicpos.ui.reconciliation.QrisReconciliationViewModel
 import id.berkahtigaputeri.basicpos.ui.settings.SettingsScreen
 import id.berkahtigaputeri.basicpos.ui.settings.SettingsViewModel
+import id.berkahtigaputeri.basicpos.ui.settings.BluetoothPrinterViewModel
 import id.berkahtigaputeri.basicpos.ui.transactions.TransactionsScreen
 import id.berkahtigaputeri.basicpos.ui.transactions.TransactionsNavigationEvent
 import id.berkahtigaputeri.basicpos.ui.transactions.TransactionsViewModel
@@ -263,6 +264,9 @@ private fun PosNavigationContent(
                 FinanceScreen(viewModel = financeViewModel)
             }
             composable(PosRoute.SETTINGS) {
+                val bluetoothPrinterViewModel: BluetoothPrinterViewModel = viewModel(
+                    factory = BluetoothPrinterViewModel.Factory(application)
+                )
                 val settingsViewModel: SettingsViewModel = viewModel(
                     factory = SettingsViewModel.Factory(
                         runtime.posRepository,
@@ -272,6 +276,7 @@ private fun PosNavigationContent(
                 )
                 SettingsScreen(
                     viewModel = settingsViewModel,
+                    printerViewModel = bluetoothPrinterViewModel,
                     isDemoMode = isDemoMode,
                     isDarkTheme = isDarkTheme,
                     onDarkThemeChange = { enabled ->
