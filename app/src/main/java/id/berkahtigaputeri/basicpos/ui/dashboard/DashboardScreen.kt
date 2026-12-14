@@ -1,6 +1,8 @@
 package id.berkahtigaputeri.basicpos.ui.dashboard
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.shape.CircleShape
 
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
@@ -16,11 +18,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosSectionHeader
+import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +42,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -72,6 +88,7 @@ fun DashboardScreen(
     var reportStatusMessage by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { BerkahPosTopAppBar(pageTitle = "Ringkasan usaha") }
     ) { innerPadding ->
@@ -79,21 +96,40 @@ fun DashboardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = BerkahDimens.screenHorizontal)
                 .testTag("dashboard.list"),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = BerkahDimens.screenVertical),
+            verticalArrangement = Arrangement.spacedBy(BerkahDimens.sectionGap)
         ) {
             item {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Hari ini",
-                    style = MaterialTheme.typography.headlineSmall
-                )
-                Text(
-                    text = "Data diambil langsung dari database lokal perangkat.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(BerkahDimens.cardPadding),
+                        verticalArrangement = Arrangement.spacedBy(BerkahDimens.compactGap)
+                    ) {
+                        Text(
+                            text = "Hari ini",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Ringkasan usaha",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = "Data diambil langsung dari database lokal perangkat.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
                 Button(
                     onClick = {
                         if (isSharingReport) return@Button
@@ -370,17 +406,60 @@ private fun SummaryCard(
     label: String,
     value: String
 ) {
-    Card(modifier = modifier) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+    val icon: ImageVector = when {
+        label.startsWith("Total nilai") -> Icons.Filled.AccountBalanceWallet
+        label.startsWith("Transaksi") -> Icons.Filled.ReceiptLong
+        label == "Total produk" -> Icons.Filled.Inventory2
+        label == "Stok rendah" -> Icons.Filled.WarningAmber
+        label.contains("QRIS") -> Icons.Filled.QrCode2
+        else -> Icons.Filled.PointOfSale
+    }
+    val iconContainer = if (label.contains("QRIS")) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val iconTint = if (label.contains("QRIS")) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    }
+    Card(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(BerkahDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(BerkahDimens.compactGap)
+        ) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Surface(
+                    shape = CircleShape,
+                    color = iconContainer
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.padding(7.dp).size(20.dp),
+                        tint = iconTint
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3
+                )
+            }
             Text(
                 text = value,
-                style = MaterialTheme.typography.headlineSmall
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2
             )
         }
     }
@@ -391,12 +470,17 @@ private fun SectionCard(
     title: String,
     content: @Composable () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
         Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(BerkahDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            BerkahPosSectionHeader(title = title)
             content()
         }
     }

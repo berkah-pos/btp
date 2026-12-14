@@ -68,6 +68,7 @@ fun BerkahPosTheme(
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColors else LightColors,
         typography = BerkahTypography,
+        shapes = BerkahShapes,
         content = content
     )
 }

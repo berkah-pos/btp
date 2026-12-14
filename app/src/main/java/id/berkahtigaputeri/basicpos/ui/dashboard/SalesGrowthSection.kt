@@ -1,5 +1,6 @@
 package id.berkahtigaputeri.basicpos.ui.dashboard
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -14,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,6 +36,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.SalesGrowthCandle
@@ -61,10 +64,15 @@ fun SalesGrowthSection(
     onOpenCashier: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(modifier = modifier.fillMaxWidth().testTag("sales-growth.section")) {
+    Card(
+        modifier = modifier.fillMaxWidth().testTag("sales-growth.section"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(BerkahDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Analisis Pertumbuhan Penjualan", style = MaterialTheme.typography.titleLarge)

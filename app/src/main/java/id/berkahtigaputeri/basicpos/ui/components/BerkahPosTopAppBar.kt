@@ -1,16 +1,14 @@
 package id.berkahtigaputeri.basicpos.ui.components
 
-import androidx.compose.foundation.layout.WindowInsets
-
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TopAppBar
@@ -37,7 +35,7 @@ fun BerkahPosTopAppBar(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     modifier = Modifier.size(42.dp),
-                    shape = RoundedCornerShape(13.dp),
+                    shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -49,7 +47,7 @@ fun BerkahPosTopAppBar(
                         )
                     }
                 }
-                Spacer(Modifier.size(11.dp))
+                Spacer(Modifier.size(12.dp))
                 Column {
                     androidx.compose.material3.Text(
                         text = "BERKAH POS",
