@@ -157,3 +157,15 @@ Profit Intelligence adalah subsistem manajemen usaha lokal yang menggunakan data
 Room saat ini versi 7. Migrasi berurutan 1→2 (kompatibilitas bentuk v1 historis), 2→3 (barcode), 3→4 (costing dan ledger persediaan/keuangan), 4→5 (metadata pembayaran), 5→6 (basis HPP historis serta audit timestamp biaya), dan 6→7 (payment status dan tabel rekonsiliasi QRIS). Migrasi menjaga nilai historis yang tidak diketahui tetap `null` dan mempertahankan penjualan lama sebagai `PAID`. Backup JSON saat ini versi 8 dan menerima versi 2–8; ini berbeda dari versi skema Room.
 
 Laporan adalah estimasi manajemen berbasis pencatatan lokal, bukan laporan akuntansi/statutori atau perhitungan pajak. Schema transaksi tidak memiliki status draft/void/cancel; checkout hanya menulis header dan item sebagai satu transaksi Room, dan proyeksi Profit Intelligence mengabaikan header yang tidak memiliki item. Data yang tidak dicatat pemilik tetap berada di luar hasil.
+
+
+## Printer thermal Bluetooth
+
+Printer thermal dikelola sebagai integrasi lokal Android, terpisah dari repository POS dan database Room.
+
+- `BluetoothPrinterManager` memakai Android Bluetooth Classic RFCOMM Serial Port Profile (SPP) untuk perangkat yang sudah dipasangkan melalui Pengaturan Bluetooth Android. Aplikasi tidak melakukan discovery/pairing dan tidak memerlukan `BLUETOOTH_SCAN`.
+- Android 12+ meminta permission runtime `BLUETOOTH_CONNECT`; pada Android 11 dan sebelumnya digunakan permission Bluetooth legacy dengan batas SDK manifest.
+- Pemilihan printer membuka koneksi RFCOMM dan memperbarui status pada Settings. Tombol **Tes Cetak** hanya aktif setelah koneksi berhasil.
+- Halaman uji mengirim perintah ESC/POS dasar (initialize, alignment, bold, teks ASCII, dan paper feed). Ini menguji jalur data; keberhasilan pengiriman tidak membuktikan bahwa setiap model printer mendukung seluruh command, ukuran kertas, atau code page.
+- Fitur awal menargetkan printer Bluetooth Classic SPP yang kompatibel ESC/POS. Printer BLE-only, printer dengan UUID/vendor protocol khusus, dan pencetakan struk transaksi belum termasuk cakupan implementasi ini.
+- Tidak ada SDK printer eksternal, API jaringan, internet permission, backend, tabel Room, maupun penyimpanan permanen alamat perangkat. Pairing dilakukan oleh Android; pilihan koneksi berada dalam state aplikasi selama ViewModel terkait aktif.
