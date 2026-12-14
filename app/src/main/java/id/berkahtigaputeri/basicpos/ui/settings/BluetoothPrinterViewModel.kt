@@ -19,7 +19,9 @@ data class BluetoothPrinterUiState(
     val permissionRequired: Boolean = false,
     val pairedPrinters: List<BluetoothPrinterDevice> = emptyList(),
     val selectedPrinter: BluetoothPrinterDevice? = null,
+    val isConnected: Boolean = false,
     val isLoading: Boolean = false,
+    val isConnecting: Boolean = false,
     val isPrinting: Boolean = false,
     val message: String? = null,
     val error: String? = null
@@ -29,7 +31,11 @@ class BluetoothPrinterViewModel(
     private val printerManager: BluetoothPrinterManager
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(
-        BluetoothPrinterUiState(bluetoothSupported = printerManager.isSupported())
+        BluetoothPrinterUiState(
+            bluetoothSupported = printerManager.isSupported(),
+            selectedPrinter = printerManager.connectedPrinter(),
+            isConnected = printerManager.connectedPrinter() != null
+        )
     )
     val uiState: StateFlow<BluetoothPrinterUiState> = mutableUiState.asStateFlow()
 
@@ -41,6 +47,8 @@ class BluetoothPrinterViewModel(
                 it.copy(
                     bluetoothEnabled = null,
                     pairedPrinters = emptyList(),
+                    selectedPrinter = null,
+                    isConnected = false,
                     error = "Perangkat ini tidak mendukung Bluetooth."
                 )
             }
@@ -58,14 +66,15 @@ class BluetoothPrinterViewModel(
             try {
                 val enabled = printerManager.isBluetoothEnabled()
                 val devices = if (enabled) printerManager.getPairedPrinters() else emptyList()
-                mutableUiState.update { current ->
-                    val selected = current.selectedPrinter?.let { previous ->
-                        devices.firstOrNull { it.address == previous.address }
-                    }
-                    current.copy(
+                if (!enabled) printerManager.disconnect()
+                val connected = printerManager.connectedPrinter()
+                    ?.takeIf { active -> devices.any { it.address == active.address } }
+                mutableUiState.update {
+                    it.copy(
                         bluetoothEnabled = enabled,
                         pairedPrinters = devices,
-                        selectedPrinter = selected,
+                        selectedPrinter = connected,
+                        isConnected = connected != null,
                         isLoading = false,
                         error = null
                     )
@@ -76,6 +85,7 @@ class BluetoothPrinterViewModel(
                 mutableUiState.update {
                     it.copy(
                         isLoading = false,
+                        isConnected = false,
                         error = error.message ?: "Daftar perangkat Bluetooth tidak dapat dibaca."
                     )
                 }
@@ -88,28 +98,57 @@ class BluetoothPrinterViewModel(
             it.copy(
                 permissionRequired = true,
                 isLoading = false,
+                isConnecting = false,
                 error = "Izin Bluetooth diperlukan untuk membaca perangkat yang sudah dipasangkan."
             )
         }
     }
 
-    fun selectPrinter(device: BluetoothPrinterDevice) {
+    fun connectToPrinter(device: BluetoothPrinterDevice) {
         val current = mutableUiState.value
-        if (device !in current.pairedPrinters) return
-        mutableUiState.update {
-            it.copy(
-                selectedPrinter = device,
-                message = "Printer ${device.name} dipilih.",
-                error = null
-            )
+        if (device !in current.pairedPrinters || current.isConnecting) return
+
+        viewModelScope.launch {
+            mutableUiState.update {
+                it.copy(
+                    isConnecting = true,
+                    selectedPrinter = null,
+                    isConnected = false,
+                    message = null,
+                    error = null
+                )
+            }
+            try {
+                val connected = printerManager.connect(device.address)
+                mutableUiState.update {
+                    it.copy(
+                        selectedPrinter = connected,
+                        isConnected = true,
+                        isConnecting = false,
+                        message = "Printer ${connected.name} berhasil tersambung.",
+                        error = null
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableUiState.update {
+                    it.copy(
+                        selectedPrinter = null,
+                        isConnected = false,
+                        isConnecting = false,
+                        error = error.message ?: "Printer tidak dapat disambungkan. Periksa printer dan coba lagi."
+                    )
+                }
+            }
         }
     }
 
     fun printTestReceipt() {
         val printer = mutableUiState.value.selectedPrinter
-        if (printer == null) {
+        if (printer == null || !mutableUiState.value.isConnected) {
             mutableUiState.update {
-                it.copy(error = "Pilih printer Bluetooth terlebih dahulu.")
+                it.copy(error = "Sambungkan printer Bluetooth terlebih dahulu.")
             }
             return
         }
@@ -120,18 +159,21 @@ class BluetoothPrinterViewModel(
                 it.copy(isPrinting = true, message = null, error = null)
             }
             try {
-                printerManager.printTestReceipt(printer.address)
+                printerManager.printTestReceipt()
                 mutableUiState.update {
                     it.copy(
                         isPrinting = false,
-                        message = "Tes cetak berhasil dikirim ke ${printer.name}."
+                        message = "Data tes cetak berhasil dikirim ke ${printer.name}."
                     )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                runCatching { printerManager.disconnect() }
                 mutableUiState.update {
                     it.copy(
+                        selectedPrinter = null,
+                        isConnected = false,
                         isPrinting = false,
                         error = error.message ?: "Tes cetak gagal. Periksa printer dan koneksi Bluetooth."
                     )
@@ -142,6 +184,11 @@ class BluetoothPrinterViewModel(
 
     fun dismissFeedback() {
         mutableUiState.update { it.copy(message = null, error = null) }
+    }
+
+    override fun onCleared() {
+        printerManager.close()
+        super.onCleared()
     }
 
     class Factory(context: Context) : ViewModelProvider.Factory {
