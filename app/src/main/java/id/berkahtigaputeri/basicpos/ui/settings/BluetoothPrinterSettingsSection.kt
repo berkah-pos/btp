@@ -311,8 +311,7 @@ fun BluetoothPrinterSettingsSection(
                                     uiState.isConnected,
                                 enabled = !uiState.isConnecting,
                                 onClick = {
-                                    viewModel.selectPrinter(device)
-                                    showPrinterPicker = false
+                                    viewModel.connectToPrinter(device)
                                 }
                             )
                         }
