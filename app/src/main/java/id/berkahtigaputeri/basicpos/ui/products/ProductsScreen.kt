@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.ui.text.font.FontWeight
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosSectionHeader
@@ -782,38 +783,74 @@ private fun ProductEditorDialog(
                     label = { Text("Harga jual kasir *") },
                     supportingText = { Text("Wajib diisi dalam Rupiah, tanpa pemisah ribuan.") }
                 )
-                OutlinedTextField(
-                    value = stock,
-                    onValueChange = {
-                        stock = it.filter(Char::isDigit)
-                        clearValidationFor("stock")
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(stockFocusRequester)
-                        .testTag("product.stock"),
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
-                    enabled = product == null,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onDone = { focusManager.clearFocus() }
-                    ),
-                    isError = invalidField == "stock",
-                    label = { Text("Stok awal") },
-                    supportingText = {
-                        Text(
-                            if (product == null) {
-                                "Jumlah unit awal. Stok berikutnya dikelola melalui Pembelian & persediaan."
-                            } else {
-                                "Stok hanya berubah melalui pembelian atau penyesuaian persediaan."
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = {
+                            val current = stock.toLongOrNull() ?: 0L
+                            if (current > 0L) {
+                                stock = (current - 1L).toString()
+                                clearValidationFor("stock")
                             }
-                        )
+                        },
+                        enabled = product == null && (stock.toLongOrNull() ?: 0L) > 0L,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("product.stock.decrease")
+                    ) {
+                        Icon(Icons.Filled.Remove, contentDescription = "Kurangi stok awal")
                     }
-                )
+                    OutlinedTextField(
+                        value = stock,
+                        onValueChange = {
+                            stock = it.filter(Char::isDigit)
+                            clearValidationFor("stock")
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(stockFocusRequester)
+                            .testTag("product.stock"),
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
+                        enabled = product == null,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { focusManager.clearFocus() }
+                        ),
+                        isError = invalidField == "stock",
+                        label = { Text("Stok awal") },
+                        supportingText = {
+                            Text(
+                                if (product == null) {
+                                    "Jumlah unit awal. Stok berikutnya dikelola melalui Pembelian & persediaan."
+                                } else {
+                                    "Stok hanya berubah melalui pembelian atau penyesuaian persediaan."
+                                }
+                            )
+                        }
+                    )
+                    IconButton(
+                        onClick = {
+                            val current = stock.toLongOrNull() ?: 0L
+                            if (current < Long.MAX_VALUE) {
+                                stock = (current + 1L).toString()
+                                clearValidationFor("stock")
+                            }
+                        },
+                        enabled = product == null && stock.toLongOrNull() != Long.MAX_VALUE,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("product.stock.increase")
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "Tambah stok awal")
+                    }
+                }
 
                 Text(
                     "KATEGORI",
