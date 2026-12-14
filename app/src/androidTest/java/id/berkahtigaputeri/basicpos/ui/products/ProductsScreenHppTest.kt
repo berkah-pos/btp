@@ -3,10 +3,11 @@ package id.berkahtigaputeri.basicpos.ui.products
 import androidx.compose.material3.MaterialTheme
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
-import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -131,7 +132,7 @@ class ProductsScreenHppTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("products.category.$drinkCategoryId").performClick()
         composeRule.onNodeWithTag("product.card.CATEGORY-DRINK").assertIsDisplayed()
-        composeRule.onNodeWithTag("product.card.CATEGORY-FOOD").assertDoesNotExist()
+        composeRule.onAllNodesWithTag("product.card.CATEGORY-FOOD").assertCountEquals(0)
 
         composeRule.onNodeWithTag("products.category.all").performClick()
         composeRule.onNodeWithTag("products.list").performScrollToNode(
