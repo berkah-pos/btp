@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -80,7 +81,7 @@ class PlayStoreScreenshotCaptureTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("cashier.add.CONTOH-001").performClick()
-        composeRule.onNodeWithText("Keranjang").performScrollTo()
+        composeRule.onNodeWithTag("cashier.list").performScrollToNode(hasText("Keranjang"))
         capture("03-kasir-keranjang.png")
 
         // Enter payment through the real UI. Hide the keyboard before capturing.
