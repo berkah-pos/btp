@@ -2,11 +2,14 @@ package id.berkahtigaputeri.basicpos.ui.payment
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
@@ -34,12 +37,19 @@ fun LocalQrisImage(
     val bitmap = bitmapState.value
 
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 180.dp)
-            .testTag(testTag),
+        modifier = modifier.fillMaxWidth().testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Box(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp).padding(12.dp),
+                contentAlignment = Alignment.Center
+            ) {
         when {
             imagePath.isNullOrBlank() -> Text(
                 "QRIS Statis belum diunggah.",
@@ -55,6 +65,8 @@ fun LocalQrisImage(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
                 contentScale = ContentScale.Fit
             )
+        }
+            }
         }
     }
 }

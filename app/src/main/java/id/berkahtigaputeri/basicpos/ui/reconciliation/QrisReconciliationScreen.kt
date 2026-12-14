@@ -1,5 +1,6 @@
 package id.berkahtigaputeri.basicpos.ui.reconciliation
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -43,6 +46,10 @@ import id.berkahtigaputeri.basicpos.domain.model.QrisMerchantInformation
 import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransaction
 import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransactionStatus
 import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosSectionHeader
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosStatusIndicator
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosStatusTone
+import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
@@ -83,6 +90,7 @@ fun QrisReconciliationScreen(
     val validation = state.validationResult
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { BerkahPosTopAppBar(pageTitle = "Rekonsiliasi QRIS") }
     ) { innerPadding ->
@@ -90,9 +98,13 @@ fun QrisReconciliationScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = BerkahDimens.screenHorizontal)
                 .testTag("qris_reconciliation.screen"),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                top = BerkahDimens.screenVertical,
+                bottom = 28.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(BerkahDimens.sectionGap)
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -101,15 +113,37 @@ fun QrisReconciliationScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
                         Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            modifier = Modifier.padding(BerkahDimens.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
                         ) {
-                            Text("Status rekonsiliasi", style = MaterialTheme.typography.titleSmall)
-                            Text("${state.pendingQrisTransactions.size} transaksi menunggu verifikasi")
-                            Text("${state.unmatchedStatementEntries.size} entri laporan belum cocok")
-                            Text("${state.reconciliationHistory.size} rekonsiliasi tersimpan")
+                            BerkahPosSectionHeader(
+                                title = "Ringkasan rekonsiliasi",
+                                supportingText = "Status PAID hanya berubah setelah konfirmasi rekonsiliasi berhasil."
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ReconciliationMetric(
+                                    modifier = Modifier.weight(1f),
+                                    value = state.pendingQrisTransactions.size.toString(),
+                                    label = "Menunggu"
+                                )
+                                ReconciliationMetric(
+                                    modifier = Modifier.weight(1f),
+                                    value = state.unmatchedStatementEntries.size.toString(),
+                                    label = "Belum cocok"
+                                )
+                                ReconciliationMetric(
+                                    modifier = Modifier.weight(1f),
+                                    value = state.reconciliationHistory.size.toString(),
+                                    label = "Tersimpan"
+                                )
+                            }
                         }
                     }
                 }
@@ -324,17 +358,37 @@ fun QrisReconciliationScreen(
                     items = state.statementBatches,
                     key = { batch -> "batch-${batch.id}" }
                 ) { batch ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
                         Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            modifier = Modifier.padding(BerkahDimens.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("Laporan QRIS", style = MaterialTheme.typography.titleSmall)
-                            Text("Sumber: ${batch.sourceType.name}")
-                            batch.fileName?.let { Text("File lama: $it") }
+                            BerkahPosSectionHeader(
+                                title = "Laporan QRIS",
+                                supportingText = "Sumber: ${batch.sourceType.name}"
+                            )
+                            batch.fileName?.let { Text("File lama: $it", style = MaterialTheme.typography.bodySmall) }
                             Text("Dicatat: ${formatQrisDate(batch.importedAtEpochMillis)}")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                BerkahPosStatusIndicator(
+                                    label = "Valid ${batch.validEntries}",
+                                    tone = BerkahPosStatusTone.Success
+                                )
+                                BerkahPosStatusIndicator(
+                                    label = "Tidak valid ${batch.invalidEntries}",
+                                    tone = if (batch.invalidEntries > 0) BerkahPosStatusTone.Warning
+                                    else BerkahPosStatusTone.Information
+                                )
+                            }
                             Text(
-                                "Entri: ${batch.totalEntries} • Valid: ${batch.validEntries} • Tidak valid: ${batch.invalidEntries}"
+                                "Total entri: ${batch.totalEntries}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -432,22 +486,38 @@ fun QrisReconciliationScreen(
 
             if (selectedCandidate != null && selectedEntry != null) {
                 item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
                         Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.padding(BerkahDimens.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
                         ) {
-                            Text("Pemeriksaan kandidat", style = MaterialTheme.typography.titleSmall)
+                            BerkahPosSectionHeader(
+                                title = "Pemeriksaan kandidat",
+                                supportingText = "Tinjau kembali data POS dan statement sebelum meminta konfirmasi."
+                            )
                             Text("POS: ${selectedCandidate.transactionNumber}")
                             Text("Mutasi: ${selectedEntry.providerTransactionReference}")
-                            Text("Nominal POS: ${formatQrisAmount(selectedCandidate.totalRupiah)}")
-                            Text("Nominal penyedia: ${formatQrisAmount(selectedEntry.amountRupiah)}")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Nominal POS", style = MaterialTheme.typography.labelSmall)
+                                    Text(formatQrisAmount(selectedCandidate.totalRupiah), style = MaterialTheme.typography.titleMedium)
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Nominal penyedia", style = MaterialTheme.typography.labelSmall)
+                                    Text(formatQrisAmount(selectedEntry.amountRupiah), style = MaterialTheme.typography.titleMedium)
+                                }
+                            }
                             validation?.let { result ->
-                                Text(
-                                    if (result.isValid) "Validasi lokal: memenuhi aturan." else
-                                        "Validasi lokal: tidak memenuhi aturan.",
-                                    color = if (result.isValid) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.error
+                                BerkahPosStatusIndicator(
+                                    label = if (result.isValid) "Validasi lokal memenuhi aturan"
+                                    else "Validasi lokal belum memenuhi aturan",
+                                    tone = if (result.isValid) BerkahPosStatusTone.Success
+                                    else BerkahPosStatusTone.Error
                                 )
                                 result.violations.forEach { violation ->
                                     Text(
@@ -526,22 +596,39 @@ fun QrisReconciliationScreen(
     if (showConfirmationDialog && selectedCandidate != null && selectedEntry != null) {
         AlertDialog(
             onDismissRequest = { showConfirmationDialog = false },
-            title = { Text("Konfirmasi rekonsiliasi QRIS") },
+            shape = MaterialTheme.shapes.extraLarge,
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Konfirmasi rekonsiliasi QRIS", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text("Transaksi POS: ${selectedCandidate.transactionNumber}")
                     Text("Referensi penyedia: ${selectedEntry.providerTransactionReference}")
                     Text("Nominal POS: ${formatQrisAmount(selectedCandidate.totalRupiah)}")
                     Text("Nominal laporan: ${formatQrisAmount(selectedEntry.amountRupiah)}")
-                    Text(
-                        "Konfirmasi ini meminta repository memeriksa ulang data dan menyimpan perubahan PAID bersama catatan rekonsiliasi dalam satu transaksi database.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        "Lanjutkan hanya setelah laporan penyedia yang dipilih benar-benar menunjukkan transaksi SUCCESS dengan nominal yang sama. Periksa juga identitas merchant pada laporan asli, terutama bila ada peringatan bahwa MID/nama merchant tidak dapat dibandingkan.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            "Konfirmasi ini meminta repository memeriksa ulang data dan menyimpan perubahan PAID bersama catatan rekonsiliasi dalam satu transaksi database.",
+                            modifier = Modifier.padding(12.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.errorContainer
+                    ) {
+                        Text(
+                            "Lanjutkan hanya setelah laporan penyedia yang dipilih benar-benar menunjukkan transaksi SUCCESS dengan nominal yang sama. Periksa juga identitas merchant pada laporan asli, terutama bila ada peringatan bahwa MID/nama merchant tidak dapat dibandingkan.",
+                            modifier = Modifier.padding(12.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -569,16 +656,34 @@ fun QrisReconciliationScreen(
 
 @Composable
 private fun PendingSaleCard(sale: SaleSummary) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.padding(BerkahDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(sale.transactionNumber, style = MaterialTheme.typography.titleSmall)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(sale.transactionNumber, style = MaterialTheme.typography.titleSmall)
+                BerkahPosStatusIndicator(
+                    label = "Menunggu verifikasi",
+                    tone = BerkahPosStatusTone.Warning
+                )
+            }
             Text("Tanggal POS: ${formatQrisDate(sale.createdAtEpochMillis)}")
-            Text("Nominal: ${formatQrisAmount(sale.totalRupiah)}")
-            Text("Metode: ${sale.paymentMethod.label}")
-            Text("Status: ${sale.paymentStatus.name}", color = MaterialTheme.colorScheme.secondary)
+            Text("Metode: ${sale.paymentMethod.label}", style = MaterialTheme.typography.bodySmall)
+            Text(
+                formatQrisAmount(sale.totalRupiah),
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }
@@ -589,23 +694,48 @@ private fun StatementEntryCard(
     selected: Boolean,
     onSelect: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surface
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.padding(BerkahDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text("Entri QRIS", style = MaterialTheme.typography.titleSmall)
-            Text("Referensi: ${entry.providerTransactionReference}")
-            entry.rrn?.let { Text("RRN: $it") }
-            entry.merchantId?.let { Text("Merchant ID: $it") }
-            Text("Nominal: ${formatQrisAmount(entry.amountRupiah)}")
-            Text("Tanggal penyedia: ${formatQrisDate(entry.providerTransactionDateEpochMillis)}")
-            Text("Status penyedia: ${entry.providerTransactionStatus.name}")
-            Text("Pencocokan: ${entry.reconciliationState.name}")
+            BerkahPosSectionHeader(
+                title = "Entri QRIS",
+                supportingText = "Referensi: ${entry.providerTransactionReference}"
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BerkahPosStatusIndicator(
+                    label = entry.providerTransactionStatus.name,
+                    tone = entry.providerTransactionStatus.toStatusTone()
+                )
+                BerkahPosStatusIndicator(
+                    label = entry.reconciliationState.name,
+                    tone = if (entry.reconciliationState.name == "UNMATCHED") BerkahPosStatusTone.Warning
+                    else BerkahPosStatusTone.Information
+                )
+            }
+            entry.rrn?.let { Text("RRN: $it", style = MaterialTheme.typography.bodySmall) }
+            entry.merchantId?.let { Text("Merchant ID: $it", style = MaterialTheme.typography.bodySmall) }
+            Text(formatQrisAmount(entry.amountRupiah), style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.primary)
+            Text(
+                "Tanggal penyedia: ${formatQrisDate(entry.providerTransactionDateEpochMillis)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Button(
                 onClick = onSelect,
                 enabled = !selected,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().heightIn(min = BerkahDimens.minimumTouchTarget),
+                shape = MaterialTheme.shapes.medium
             ) {
                 Text(if (selected) "Entri dipilih" else "Pilih entri")
             }
@@ -621,25 +751,43 @@ private fun CandidateCard(
     onSelect: () -> Unit
 ) {
     val amountMatches = candidate.totalRupiah == statementAmountRupiah
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surface
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.padding(BerkahDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(candidate.transactionNumber, style = MaterialTheme.typography.titleSmall)
-            Text("ID POS: ${candidate.id}")
-            Text("Nominal POS: ${formatQrisAmount(candidate.totalRupiah)}")
-            Text("Nominal laporan: ${formatQrisAmount(statementAmountRupiah)}")
-            Text(
-                if (amountMatches) "Nominal cocok" else "Nominal berbeda",
-                color = if (amountMatches) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.error
+            Text("ID POS: ${candidate.id}", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Nominal POS", style = MaterialTheme.typography.labelSmall)
+                    Text(formatQrisAmount(candidate.totalRupiah), style = MaterialTheme.typography.titleMedium)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Nominal laporan", style = MaterialTheme.typography.labelSmall)
+                    Text(formatQrisAmount(statementAmountRupiah), style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            BerkahPosStatusIndicator(
+                label = if (amountMatches) "Nominal cocok" else "Nominal berbeda",
+                tone = if (amountMatches) BerkahPosStatusTone.Success else BerkahPosStatusTone.Error
             )
-            Text("Tanggal POS: ${formatQrisDate(candidate.createdAtEpochMillis)}")
+            Text("Tanggal POS: ${formatQrisDate(candidate.createdAtEpochMillis)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(
                 onClick = onSelect,
                 enabled = !selected,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().heightIn(min = BerkahDimens.minimumTouchTarget),
+                shape = MaterialTheme.shapes.medium
             ) {
                 Text(if (selected) "Kandidat dipilih" else "Pilih kandidat ini")
             }
@@ -652,22 +800,19 @@ private fun SectionTitle(
     title: String,
     description: String
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(
-            description,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
+    BerkahPosSectionHeader(title = title, supportingText = description)
 }
 
 @Composable
 private fun EmptyState(message: String) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
         Text(
             message,
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(BerkahDimens.cardPadding),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -680,17 +825,24 @@ private fun MessageCard(
     isError: Boolean,
     onDismiss: (() -> Unit)? = null
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = if (isError) MaterialTheme.colorScheme.errorContainer
+            else MaterialTheme.colorScheme.secondaryContainer
+        )
+    ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(BerkahDimens.cardPadding),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 message,
                 modifier = Modifier.weight(1f),
-                color = if (isError) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.primary
+                color = if (isError) MaterialTheme.colorScheme.onErrorContainer
+                else MaterialTheme.colorScheme.onSecondaryContainer
             )
             onDismiss?.let { dismiss ->
                 TextButton(onClick = dismiss) { Text("Tutup") }
@@ -716,3 +868,35 @@ private fun formatQrisDate(epochMillis: Long): String =
 
 private fun formatQrisAmount(amount: Long): String =
     Rupiah.from(amount).formatIdr()
+
+@Composable
+private fun ReconciliationMetric(
+    modifier: Modifier = Modifier,
+    value: String,
+    label: String
+) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(value, style = MaterialTheme.typography.titleLarge)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+private fun QrisProviderTransactionStatus.toStatusTone(): BerkahPosStatusTone = when (this) {
+    QrisProviderTransactionStatus.SUCCESS -> BerkahPosStatusTone.Success
+    QrisProviderTransactionStatus.FAILED,
+    QrisProviderTransactionStatus.REVERSED -> BerkahPosStatusTone.Error
+    QrisProviderTransactionStatus.UNKNOWN -> BerkahPosStatusTone.Warning
+}
