@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.lifecycle.ViewModelProvider
@@ -21,6 +22,7 @@ import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -108,4 +110,59 @@ class SettingsBackupDisclosureTest {
         ).assertIsDisplayed()
         composeRule.onNodeWithText("Tutup").performClick()
     }
+    @Test
+    fun storeProfileEditorUsesTheSettingsSectionAndPersistsReceiptDetails() {
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    viewModel = viewModel,
+                    isDemoMode = false,
+                    isDarkTheme = false,
+                    onDarkThemeChange = {},
+                    onEnterDemoMode = {},
+                    onResetDemoMode = {},
+                    onExitDemoMode = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings.list")
+            .performScrollToNode(hasTestTag("settings.section.profile"))
+        composeRule.onNodeWithTag("settings.section.profile").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings.list")
+            .performScrollToNode(hasTestTag("settings.profile.storeName"))
+        composeRule.onNodeWithTag("settings.profile.storeName")
+            .performTextInput("Toko Uji Pengaturan")
+        composeRule.onNodeWithTag("settings.list")
+            .performScrollToNode(hasTestTag("settings.profile.ownerName"))
+        composeRule.onNodeWithTag("settings.profile.ownerName")
+            .performTextInput("Pemilik Uji")
+        composeRule.onNodeWithTag("settings.list")
+            .performScrollToNode(hasTestTag("settings.profile.address"))
+        composeRule.onNodeWithTag("settings.profile.address")
+            .performTextInput("Jalan Uji No. 1")
+        composeRule.onNodeWithTag("settings.list")
+            .performScrollToNode(hasTestTag("settings.profile.phone"))
+        composeRule.onNodeWithTag("settings.profile.phone")
+            .performTextInput("081234567890")
+        composeRule.onNodeWithTag("settings.list")
+            .performScrollToNode(hasTestTag("settings.profile.receiptFooter"))
+        composeRule.onNodeWithTag("settings.profile.receiptFooter")
+            .performTextInput("Terima kasih")
+        composeRule.onNodeWithTag("settings.list")
+            .performScrollToNode(hasTestTag("settings.profile.save"))
+        composeRule.onNodeWithTag("settings.profile.save")
+            .assertIsDisplayed()
+            .performClick()
+
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            viewModel.profile.value?.storeName == "Toko Uji Pengaturan"
+        }
+        val saved = viewModel.profile.value
+        assertEquals("Pemilik Uji", saved?.ownerName)
+        assertEquals("Jalan Uji No. 1", saved?.address)
+        assertEquals("081234567890", saved?.phoneNumber)
+        assertEquals("Terima kasih", saved?.receiptFooter)
+    }
+
 }

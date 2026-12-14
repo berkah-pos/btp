@@ -1,5 +1,6 @@
 package id.berkahtigaputeri.basicpos.ui.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.WindowInsets
 
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -8,10 +9,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -19,6 +18,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -27,7 +28,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosSectionHeader
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
+import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
@@ -122,6 +125,7 @@ fun SettingsScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { BerkahPosTopAppBar(pageTitle = "Pengaturan") }
     ) { innerPadding ->
@@ -129,21 +133,25 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(16.dp)
+                .padding(horizontal = BerkahDimens.screenHorizontal)
                 .verticalScroll(rememberScrollState())
+                .padding(vertical = BerkahDimens.screenVertical)
                 .testTag("settings.list"),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(BerkahDimens.sectionGap)
         ) {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("settings.section.appearance"),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.padding(BerkahDimens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
                 ) {
-                    Text("Tampilan aplikasi", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Pilih tampilan yang paling nyaman. Pilihan disimpan di perangkat dan berlaku untuk seluruh menu BERKAH POS.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    BerkahPosSectionHeader(
+                        title = "Tampilan aplikasi",
+                        supportingText = "Pilih tema yang nyaman. Pilihan disimpan di perangkat dan berlaku untuk seluruh menu BERKAH POS."
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (isDarkTheme) {
@@ -174,12 +182,20 @@ fun SettingsScreen(
                 }
             }
 
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("settings.section.demo"),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.padding(BerkahDimens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
                 ) {
-                    Text("Mode demonstrasi AI Insight", style = MaterialTheme.typography.titleMedium)
+                    BerkahPosSectionHeader(
+                        title = "Mode demonstrasi AI Insight",
+                        supportingText = "Database demonstrasi dipisahkan dari data usaha utama."
+                    )
                     Text(
                         if (isDemoMode) {
                             "Anda sedang menggunakan database demo terpisah. Produk, transaksi, stok, profil, dan preferensi demo tidak bercampur dengan data usaha utama."
@@ -214,12 +230,17 @@ fun SettingsScreen(
                 }
             }
 
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("settings.section.qris"),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(BerkahDimens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
                 ) {
-                    Text("Pembayaran QRIS Statis", style = MaterialTheme.typography.titleMedium)
+                    BerkahPosSectionHeader(title = "Pembayaran QRIS Statis")
                     Text(
                         if (isDemoMode) {
                             "Pembayaran QRIS nyata dinonaktifkan selama mode demonstrasi. Gunakan data sintetis hanya untuk menguji alur POS."
@@ -318,48 +339,61 @@ fun SettingsScreen(
                 }
             }
 
-            Text("Profil usaha", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "Informasi ini digunakan pada data toko dan struk transaksi.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("settings.section.profile"),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(BerkahDimens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
+                ) {
+                    BerkahPosSectionHeader(
+                        title = "Profil usaha",
+                        supportingText = "Informasi ini digunakan pada data toko dan struk transaksi."
+                    )
             OutlinedTextField(
                 value = storeName,
                 onValueChange = { storeName = it; validationMessage = null },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("settings.profile.storeName"),
                 enabled = !backupBusy,
                 singleLine = true,
+                shape = MaterialTheme.shapes.medium,
                 label = { Text("Nama toko *") }
             )
             OutlinedTextField(
                 value = ownerName,
                 onValueChange = { ownerName = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("settings.profile.ownerName"),
                 enabled = !backupBusy,
                 singleLine = true,
+                shape = MaterialTheme.shapes.medium,
                 label = { Text("Nama pemilik (opsional)") }
             )
             OutlinedTextField(
                 value = address,
                 onValueChange = { address = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("settings.profile.address"),
                 enabled = !backupBusy,
+                shape = MaterialTheme.shapes.medium,
                 label = { Text("Alamat (opsional)") }
             )
             OutlinedTextField(
                 value = phoneNumber,
                 onValueChange = { phoneNumber = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("settings.profile.phone"),
                 enabled = !backupBusy,
                 singleLine = true,
+                shape = MaterialTheme.shapes.medium,
                 label = { Text("Nomor telepon (opsional)") }
             )
             OutlinedTextField(
                 value = receiptFooter,
                 onValueChange = { receiptFooter = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("settings.profile.receiptFooter"),
                 enabled = !backupBusy,
+                shape = MaterialTheme.shapes.medium,
                 label = { Text("Catatan bawah struk (opsional)") }
             )
             if (validationMessage != null) {
@@ -385,7 +419,10 @@ fun SettingsScreen(
                         )
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
+                    .heightIn(min = BerkahDimens.minimumTouchTarget)
+                    .testTag("settings.profile.save"),
+                shape = MaterialTheme.shapes.medium,
                 enabled = !saving && !backupBusy
             ) {
                 if (saving) {
@@ -397,15 +434,18 @@ fun SettingsScreen(
                 } else {
                     Text("Simpan profil toko")
                 }
+                }
+            }
             }
 
             if (message != null) {
                 Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { liveRegion = LiveRegionMode.Polite }
+                    modifier = Modifier.fillMaxWidth()
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
                 ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
+                    Column(modifier = Modifier.padding(BerkahDimens.cardPadding)) {
                         Text(message!!)
                         TextButton(onClick = viewModel::dismissMessage) {
                             Text("Tutup")
@@ -414,42 +454,61 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            Text("BERKAH TIGA PUTERI", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "Pemilik dan pengelola aplikasi BERKAH POS.",
-                style = MaterialTheme.typography.titleMedium
-            )
-            Text(
-                "Fungsi POS pada versi Android saat ini berjalan secara lokal di perangkat dan tidak memerlukan akun.",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            TextButton(onClick = { uriHandler.openUri(BuildConfig.WEBSITE_URL) }) {
-                Text("Website resmi: berkahtigaputeri.co.id")
-            }
-            if (BuildConfig.SUPPORT_EMAIL.isNotBlank()) {
-                TextButton(onClick = { uriHandler.openUri("mailto:" + BuildConfig.SUPPORT_EMAIL) }) {
-                    Text("Email resmi: ${BuildConfig.SUPPORT_EMAIL}")
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("settings.section.about"),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(BerkahDimens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(BerkahDimens.compactGap)
+                ) {
+                    BerkahPosSectionHeader(title = "Tentang BERKAH POS")
+                    Text("BERKAH TIGA PUTERI", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "Pemilik dan pengelola aplikasi BERKAH POS. Fungsi POS pada versi Android saat ini berjalan secara lokal di perangkat dan tidak memerlukan akun.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(onClick = { uriHandler.openUri(BuildConfig.WEBSITE_URL) }) {
+                        Text("Website resmi: berkahtigaputeri.co.id")
+                    }
+                    if (BuildConfig.SUPPORT_EMAIL.isNotBlank()) {
+                        TextButton(onClick = { uriHandler.openUri("mailto:" + BuildConfig.SUPPORT_EMAIL) }) {
+                            Text("Email resmi: ${BuildConfig.SUPPORT_EMAIL}")
+                        }
+                    }
+                    TextButton(onClick = { uriHandler.openUri("tel:" + BuildConfig.SUPPORT_PHONE) }) {
+                        Text("Telepon resmi: ${BuildConfig.SUPPORT_PHONE}")
+                    }
                 }
             }
-            TextButton(onClick = { uriHandler.openUri("tel:" + BuildConfig.SUPPORT_PHONE) }) {
-                Text("Telepon resmi: ${BuildConfig.SUPPORT_PHONE}")
-            }
 
-            Text("Pengaturan stok", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "Produk dengan stok sama dengan atau di bawah ambang ini akan ditandai sebagai stok rendah pada ringkasan usaha.",
-                style = MaterialTheme.typography.bodyMedium
-            )
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("settings.section.stock"),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(BerkahDimens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
+                ) {
+                    BerkahPosSectionHeader(
+                        title = "Pengaturan stok",
+                        supportingText = "Produk pada atau di bawah ambang ini akan ditandai sebagai stok rendah."
+                    )
             OutlinedTextField(
                 value = lowStockThresholdText,
                 onValueChange = {
                     lowStockThresholdText = it.filter(Char::isDigit)
                     thresholdValidationMessage = null
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("settings.stock.threshold"),
                 enabled = !backupBusy,
                 singleLine = true,
+                shape = MaterialTheme.shapes.medium,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 label = { Text("Ambang stok rendah (unit)") }
             )
@@ -470,45 +529,98 @@ fun SettingsScreen(
                         else -> viewModel.saveLowStockThreshold(parsed)
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
+                    .heightIn(min = BerkahDimens.minimumTouchTarget)
+                    .testTag("settings.stock.save"),
+                shape = MaterialTheme.shapes.medium,
                 enabled = !backupBusy && lowStockThresholdText.toLongOrNull()?.let { it in 0L..1_000_000L } == true
             ) {
                 Text("Simpan pengaturan stok")
             }
-
-            Text("Backup dan pemulihan", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "Backup manual memakai file JSON schema versi 8 (maks. 25 MiB); pemulihan versi 2–8 didukung. Backup mencakup profil toko, kategori/produk/stok, transaksi dan rincian item, pembelian, beban, penyesuaian, retur, status pembayaran, data statement/rekonsiliasi QRIS, serta ambang stok rendah. Konfigurasi/gambar QRIS merchant dan pilihan tema tidak termasuk. File JSON tidak dienkripsi oleh BERKAH POS dan tidak memerlukan kata sandi. Siapa pun yang memperoleh file mungkin dapat membaca atau mengubah isinya; simpan dan bagikan hanya melalui lokasi tepercaya.",
-                modifier = Modifier.testTag("settings.backup.disclosure"),
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Button(
-                onClick = { exportBackupLauncher.launch("berkah-pos-backup.json") },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !backupBusy
-            ) {
-                Text(if (backupBusy) "Memproses..." else "Ekspor backup JSON")
+                }
             }
-            TextButton(
-                onClick = { showRestoreConfirmation = true },
-                enabled = !backupBusy
-            ) {
-                Text("Pulihkan dari file JSON")
-            }
-            Text(
-                "Pemulihan akan mengganti seluruh data POS lokal dengan isi file cadangan. Simpan backup terbaru sebelum melanjutkan.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
-            )
 
-            Text("Informasi hukum", style = MaterialTheme.typography.titleLarge)
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("settings.section.backup"),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(BerkahDimens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
+                ) {
+                    BerkahPosSectionHeader(
+                        title = "Backup dan pemulihan",
+                        supportingText = "Ekspor atau pulihkan data POS lokal melalui file JSON."
+                    )
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.errorContainer
+                    ) {
+                        Text(
+                            "Backup manual memakai file JSON schema versi 8 (maks. 25 MiB); pemulihan versi 2–8 didukung. Backup mencakup profil toko, kategori/produk/stok, transaksi dan rincian item, pembelian, beban, penyesuaian, retur, status pembayaran, data statement/rekonsiliasi QRIS, serta ambang stok rendah. Konfigurasi/gambar QRIS merchant dan pilihan tema tidak termasuk. File JSON tidak dienkripsi oleh BERKAH POS dan tidak memerlukan kata sandi. Siapa pun yang memperoleh file mungkin dapat membaca atau mengubah isinya; simpan dan bagikan hanya melalui lokasi tepercaya.",
+                            modifier = Modifier.padding(BerkahDimens.cardPadding)
+                                .testTag("settings.backup.disclosure"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(BerkahDimens.compactGap)
+                    ) {
+                        Button(
+                            onClick = { exportBackupLauncher.launch("berkah-pos-backup.json") },
+                            modifier = Modifier.weight(1f)
+                                .heightIn(min = BerkahDimens.minimumTouchTarget)
+                                .testTag("settings.backup.export"),
+                            shape = MaterialTheme.shapes.medium,
+                            enabled = !backupBusy
+                        ) {
+                            Text(if (backupBusy) "Memproses..." else "Ekspor backup JSON")
+                        }
+                        OutlinedButton(
+                            onClick = { showRestoreConfirmation = true },
+                            modifier = Modifier.weight(1f)
+                                .heightIn(min = BerkahDimens.minimumTouchTarget)
+                                .testTag("settings.backup.restore"),
+                            shape = MaterialTheme.shapes.medium,
+                            enabled = !backupBusy
+                        ) {
+                            Text("Pulihkan dari file JSON")
+                        }
+                    }
+                    Text(
+                        "Pemulihan akan mengganti seluruh data POS lokal dengan isi file cadangan. Simpan backup terbaru sebelum melanjutkan.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("settings.section.legal"),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(BerkahDimens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(BerkahDimens.compactGap)
+                ) {
+                    BerkahPosSectionHeader(title = "Informasi hukum")
             TextButton(
                 onClick = { legalDocument = LegalDocument.PRIVACY },
                 modifier = Modifier.testTag("settings.privacy.open")
             ) {
                 Text("Kebijakan Privasi")
             }
-            TextButton(onClick = { uriHandler.openUri(BuildConfig.PRIVACY_POLICY_URL) }) {
+            TextButton(
+                onClick = { uriHandler.openUri(BuildConfig.PRIVACY_POLICY_URL) },
+                modifier = Modifier.heightIn(min = BerkahDimens.minimumTouchTarget)
+            ) {
                 Text("Baca Kebijakan Privasi lengkap di website")
             }
             TextButton(onClick = { legalDocument = LegalDocument.TERMS }) {
@@ -519,13 +631,17 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+                }
+            }
         }
     }
 
     when (legalDocument) {
         LegalDocument.PRIVACY -> AlertDialog(
             onDismissRequest = { legalDocument = null },
-            title = { Text("Kebijakan Privasi") },
+            shape = MaterialTheme.shapes.extraLarge,
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Kebijakan Privasi", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Column(
                     modifier = Modifier
@@ -677,7 +793,9 @@ Alamat korespondensi tidak dipublikasikan pada halaman kontak resmi. Gunakan ema
     if (showRestoreConfirmation) {
         AlertDialog(
             onDismissRequest = { showRestoreConfirmation = false },
-            title = { Text("Ganti data POS lokal?") },
+            shape = MaterialTheme.shapes.extraLarge,
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Ganti data POS lokal?", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Text(
                     "Data profil toko, produk, stok, kategori, transaksi, rincian struk, dan ambang stok rendah saat ini akan diganti oleh isi file backup. Operasi hanya diterapkan setelah file lolos validasi."
