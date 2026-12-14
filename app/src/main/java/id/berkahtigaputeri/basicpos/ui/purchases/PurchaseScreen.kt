@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.heightIn
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -174,25 +175,48 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                                 }
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = quantity,
-                                onValueChange = { quantity = it.filter(Char::isDigit) },
-                                modifier = Modifier.weight(1f).testTag("purchase.quantity"),
-                                singleLine = true,
-                                shape = MaterialTheme.shapes.medium,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                label = { Text("Jumlah") }
-                            )
-                            OutlinedTextField(
-                                value = unitCost,
-                                onValueChange = { unitCost = it.filter(Char::isDigit) },
-                                modifier = Modifier.weight(1f).testTag("purchase.unitCost"),
-                                singleLine = true,
-                                shape = MaterialTheme.shapes.medium,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                label = { Text("Harga beli/unit") }
-                            )
+                        BoxWithConstraints(
+                            modifier = Modifier.fillMaxWidth().testTag("purchase.number.fields")
+                        ) {
+                            if (maxWidth < 280.dp) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .testTag("purchase.number.fields.compact"),
+                                    verticalArrangement = Arrangement.spacedBy(BerkahDimens.compactGap)
+                                ) {
+                                    PurchaseNumberField(
+                                        value = quantity,
+                                        onValueChange = { quantity = it.filter(Char::isDigit) },
+                                        label = "Jumlah",
+                                        tag = "purchase.quantity",
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    PurchaseNumberField(
+                                        value = unitCost,
+                                        onValueChange = { unitCost = it.filter(Char::isDigit) },
+                                        label = "Harga beli/unit",
+                                        tag = "purchase.unitCost",
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            } else {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PurchaseNumberField(
+                                        value = quantity,
+                                        onValueChange = { quantity = it.filter(Char::isDigit) },
+                                        label = "Jumlah",
+                                        tag = "purchase.quantity",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    PurchaseNumberField(
+                                        value = unitCost,
+                                        onValueChange = { unitCost = it.filter(Char::isDigit) },
+                                        label = "Harga beli/unit",
+                                        tag = "purchase.unitCost",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
                         }
                         val parsedQuantity = quantity.toLongOrNull()
                         val parsedUnitCost = unitCost.toLongOrNull()
@@ -544,6 +568,25 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
             }
         )
     }
+}
+
+@Composable
+private fun PurchaseNumberField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    tag: String,
+    modifier: Modifier
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.testTag(tag),
+        singleLine = true,
+        shape = MaterialTheme.shapes.medium,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        label = { Text(label) }
+    )
 }
 
 @Composable

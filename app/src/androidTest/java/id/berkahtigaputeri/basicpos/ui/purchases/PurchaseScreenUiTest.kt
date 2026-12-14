@@ -1,6 +1,10 @@
 package id.berkahtigaputeri.basicpos.ui.purchases
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -14,6 +18,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -54,7 +59,9 @@ class PurchaseScreenUiTest {
         )[PurchaseViewModel::class.java]
         composeRule.setContent {
             MaterialTheme {
-                PurchaseScreen(viewModel)
+                Box(Modifier.width(320.dp).fillMaxHeight()) {
+                    PurchaseScreen(viewModel)
+                }
             }
         }
     }
@@ -187,4 +194,13 @@ class PurchaseScreenUiTest {
         }
         assertEquals(3L, viewModel.products.value.single().stockQuantity)
     }
+    @Test
+    fun purchaseQuantityAndUnitCostFieldsStackOnCompactWidth() {
+        composeRule.onNodeWithTag("purchase.screen.list")
+            .performScrollToNode(hasTestTag("purchase.number.fields"))
+        composeRule.onNodeWithTag("purchase.number.fields.compact").assertIsDisplayed()
+        composeRule.onNodeWithTag("purchase.quantity").assertIsDisplayed()
+        composeRule.onNodeWithTag("purchase.unitCost").assertIsDisplayed()
+    }
+
 }

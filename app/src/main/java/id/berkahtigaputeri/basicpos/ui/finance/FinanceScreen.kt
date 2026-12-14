@@ -1,6 +1,8 @@
 package id.berkahtigaputeri.basicpos.ui.finance
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
@@ -127,16 +129,33 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
                             title = "Periode laporan",
                             supportingText = "Pilih rentang waktu untuk melihat laba-rugi dan biaya operasional."
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PeriodButton("Harian", !customMode && period.label == "Hari ini") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .testTag("finance.period.presets"),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            PeriodButton(
+                                label = "Harian",
+                                selected = !customMode && period.label == "Hari ini",
+                                tag = "finance.period.daily"
+                            ) {
                                 customMode = false
                                 viewModel.selectPeriod(SalesPeriodType.DAILY)
                             }
-                            PeriodButton("Mingguan", !customMode && period.label == "Minggu ini") {
+                            PeriodButton(
+                                label = "Mingguan",
+                                selected = !customMode && period.label == "Minggu ini",
+                                tag = "finance.period.weekly"
+                            ) {
                                 customMode = false
                                 viewModel.selectPeriod(SalesPeriodType.WEEKLY)
                             }
-                            PeriodButton("Bulanan", !customMode && period.label == "Bulan ini") {
+                            PeriodButton(
+                                label = "Bulanan",
+                                selected = !customMode && period.label == "Bulan ini",
+                                tag = "finance.period.monthly"
+                            ) {
                                 customMode = false
                                 viewModel.selectPeriod(SalesPeriodType.MONTHLY)
                             }
@@ -548,15 +567,24 @@ private fun formatExpenseDate(epochMillis: Long): String =
     SimpleDateFormat("dd MMM yyyy", Locale.forLanguageTag("id-ID")).format(Date(epochMillis))
 
 @Composable
-private fun PeriodButton(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun PeriodButton(
+    label: String,
+    selected: Boolean,
+    tag: String,
+    onClick: () -> Unit
+) {
     if (selected) Button(
         onClick = onClick,
-        modifier = Modifier.width(92.dp).heightIn(min = BerkahDimens.minimumTouchTarget),
+        modifier = Modifier.width(92.dp)
+            .heightIn(min = BerkahDimens.minimumTouchTarget)
+            .testTag(tag),
         shape = MaterialTheme.shapes.medium
     ) { Text(label) }
     else OutlinedButton(
         onClick = onClick,
-        modifier = Modifier.width(92.dp).heightIn(min = BerkahDimens.minimumTouchTarget),
+        modifier = Modifier.width(92.dp)
+            .heightIn(min = BerkahDimens.minimumTouchTarget)
+            .testTag(tag),
         shape = MaterialTheme.shapes.medium
     ) { Text(label) }
 }
