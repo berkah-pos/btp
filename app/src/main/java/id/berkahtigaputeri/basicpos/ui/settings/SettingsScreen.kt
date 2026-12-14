@@ -30,6 +30,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosSectionHeader
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
+import id.berkahtigaputeri.basicpos.ui.settings.BluetoothPrinterSettingsSection
+import id.berkahtigaputeri.basicpos.ui.settings.BluetoothPrinterViewModel
 import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -58,6 +60,7 @@ private enum class LegalDocument { PRIVACY, TERMS }
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
+    printerViewModel: BluetoothPrinterViewModel,
     isDemoMode: Boolean,
     isDarkTheme: Boolean,
     onDarkThemeChange: (Boolean) -> Unit,
@@ -338,6 +341,8 @@ fun SettingsScreen(
                     }
                 }
             }
+
+            BluetoothPrinterSettingsSection(viewModel = printerViewModel)
 
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("settings.section.profile"),
