@@ -25,6 +25,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -130,6 +131,37 @@ fun TransactionsScreen(
                         keyboardOptions = KeyboardOptions.Default,
                         label = { Text("Cari nomor transaksi") }
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TransactionSummaryMetric(
+                            modifier = Modifier.weight(1f),
+                            label = "Hasil",
+                            value = transactions.size.toString(),
+                            tag = "transactions.metric.total",
+                            tone = MaterialTheme.colorScheme.primaryContainer,
+                            contentTone = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        TransactionSummaryMetric(
+                            modifier = Modifier.weight(1f),
+                            label = "PAID",
+                            value = transactions.count { it.paymentStatus == PaymentStatus.PAID }.toString(),
+                            tag = "transactions.metric.paid",
+                            tone = MaterialTheme.colorScheme.surfaceVariant,
+                            contentTone = MaterialTheme.colorScheme.onSurface
+                        )
+                        TransactionSummaryMetric(
+                            modifier = Modifier.weight(1f),
+                            label = "Pending",
+                            value = transactions.count {
+                                it.paymentStatus == PaymentStatus.PENDING_VERIFICATION
+                            }.toString(),
+                            tag = "transactions.metric.pending",
+                            tone = MaterialTheme.colorScheme.secondaryContainer,
+                            contentTone = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
                 }
             }
 
@@ -157,19 +189,47 @@ fun TransactionsScreen(
             }
 
             if (transactions.isEmpty()) {
-                Text(
-                    text = if (query.isBlank()) {
-                        "Belum ada transaksi yang tersimpan."
-                    } else {
-                        "Nomor transaksi tidak ditemukan."
-                    },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Surface(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = if (query.isBlank()) {
+                                "Belum ada transaksi yang tersimpan."
+                            } else {
+                                "Nomor transaksi tidak ditemukan."
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (query.isBlank()) {
+                                "Transaksi yang tersimpan akan muncul di sini."
+                            } else {
+                                "Periksa nomor transaksi dan coba pencarian lain."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    BerkahPosSectionHeader(
+                        title = "Daftar transaksi",
+                        supportingText = "${transactions.size} hasil pada pencarian saat ini."
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().testTag("transactions.list"),
+                        verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
+                    ) {
                     items(transactions, key = { it.id }) { sale ->
                         Card(
                             modifier = Modifier.fillMaxWidth()
@@ -253,6 +313,7 @@ fun TransactionsScreen(
             }
         }
     }
+    }
 
     receipt?.let { saved ->
         AlertDialog(
@@ -280,7 +341,9 @@ fun TransactionsScreen(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("transactions.personal-qris.confirm-open")
+                                .heightIn(min = BerkahDimens.minimumTouchTarget)
+                                .testTag("transactions.personal-qris.confirm-open"),
+                            shape = MaterialTheme.shapes.medium
                         ) {
                             Text("Konfirmasi dana diterima")
                         }
@@ -291,13 +354,17 @@ fun TransactionsScreen(
                                 Text("Retur barang")
                             }
                         }
-                        Button(onClick = {
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, buildReceiptText(saved))
-                            }
-                            context.startActivity(Intent.createChooser(intent, "Bagikan struk"))
-                        }) {
+                        Button(
+                            onClick = {
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, buildReceiptText(saved))
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Bagikan struk"))
+                            },
+                            modifier = Modifier.heightIn(min = BerkahDimens.minimumTouchTarget),
+                            shape = MaterialTheme.shapes.medium
+                        ) {
                             Text("Bagikan")
                         }
                     }
@@ -571,76 +638,177 @@ private fun ReceiptDetails(receipt: SaleReceipt) {
         modifier = Modifier
             .heightIn(max = 480.dp)
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
     ) {
-        Text(storeProfile?.storeName ?: "BERKAH POS", style = MaterialTheme.typography.titleMedium)
-        storeProfile?.ownerName?.takeIf(String::isNotBlank)?.let { Text("Pemilik: $it") }
-        storeProfile?.address?.takeIf(String::isNotBlank)?.let { Text(it) }
-        storeProfile?.phoneNumber?.takeIf(String::isNotBlank)?.let { Text(it) }
-        Text(receipt.sale.transactionNumber, style = MaterialTheme.typography.labelLarge)
-        Text(formatTransactionDate(receipt.sale.createdAtEpochMillis))
-        Text("Metode pembayaran: ${receipt.sale.paymentMethod.label}")
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceVariant
+        ) {
+            Column(
+                modifier = Modifier.padding(BerkahDimens.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    storeProfile?.storeName ?: "BERKAH POS",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                )
+                storeProfile?.ownerName?.takeIf(String::isNotBlank)?.let {
+                    Text("Pemilik: $it", style = MaterialTheme.typography.bodySmall)
+                }
+                storeProfile?.address?.takeIf(String::isNotBlank)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall)
+                }
+                storeProfile?.phoneNumber?.takeIf(String::isNotBlank)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall)
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(receipt.sale.transactionNumber, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    formatTransactionDate(receipt.sale.createdAtEpochMillis),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.large,
             color = if (isPendingVerification) MaterialTheme.colorScheme.secondaryContainer
             else MaterialTheme.colorScheme.primaryContainer
         ) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                BerkahPosStatusIndicator(
-                    label = receipt.sale.paymentStatus.displayLabel(),
-                    tone = receipt.sale.paymentStatus.statusTone()
-                )
-                Text(
-                    "Status pembayaran: ${receipt.sale.paymentStatus.displayLabel()}",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (isPendingVerification) MaterialTheme.colorScheme.onSecondaryContainer
-                    else MaterialTheme.colorScheme.onPrimaryContainer
-                )
+            Column(Modifier.padding(BerkahDimens.cardPadding), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Text("Status pembayaran", style = MaterialTheme.typography.labelMedium)
+                    BerkahPosStatusIndicator(
+                        label = receipt.sale.paymentStatus.displayLabel(),
+                        tone = receipt.sale.paymentStatus.statusTone()
+                    )
+                }
+                Text(receipt.sale.paymentMethod.label, style = MaterialTheme.typography.titleSmall)
                 if (isPendingVerification) {
                     Text(
                         "Pembayaran belum dikonfirmasi. Nominal dibayar dan kembalian tetap Rp 0 sampai verifikasi berhasil.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
+                } else {
+                    receipt.sale.paymentReference?.takeIf(String::isNotBlank)?.let {
+                        Text("Referensi QRIS: $it", style = MaterialTheme.typography.bodySmall)
+                    }
+                    receipt.sale.paymentConfirmedAtEpochMillis?.let {
+                        Text(
+                            "Waktu konfirmasi: ${formatTransactionDate(it)}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             }
         }
-        if (!isPendingVerification) {
-            receipt.sale.paymentReference?.takeIf(String::isNotBlank)?.let {
-                Text("Referensi QRIS: $it")
-            }
-            receipt.sale.paymentConfirmedAtEpochMillis?.let {
-                Text("Waktu konfirmasi: ${formatTransactionDate(it)}")
-            }
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        receipt.items.forEach { item ->
-            val itemTag = item.sku ?: item.productId?.toString() ?: "unknown"
-            Text(
-                "${item.productName} × ${item.quantity}",
-                modifier = Modifier.testTag("transactions.receipt.item.$itemTag")
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(
+                modifier = Modifier.padding(BerkahDimens.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(Rupiah.from(item.unitPriceRupiah).formatIdr())
-                Text(Rupiah.from(item.lineTotalRupiah).formatIdr())
+                BerkahPosSectionHeader(
+                    title = "Rincian item",
+                    supportingText = "${receipt.items.size} baris produk dalam transaksi."
+                )
+                receipt.items.forEach { item ->
+                    val itemTag = item.sku ?: item.productId?.toString() ?: "unknown"
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            "${item.productName} × ${item.quantity}",
+                            modifier = Modifier.testTag("transactions.receipt.item.$itemTag"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                Rupiah.from(item.unitPriceRupiah).formatIdr(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                Rupiah.from(item.lineTotalRupiah).formatIdr(),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                }
             }
         }
-        Spacer(modifier = Modifier.height(4.dp))
-        ReceiptAmountRow("Subtotal", receipt.subtotalRupiah)
-        ReceiptAmountRow("Diskon", receipt.discountRupiah)
-        ReceiptAmountRow("Pajak", receipt.taxRupiah)
-        ReceiptAmountRow(
-            "Total",
-            receipt.sale.totalRupiah,
-            modifier = Modifier.testTag("transactions.receipt.total")
-        )
-        ReceiptAmountRow("Dibayar", paidRupiah)
-        ReceiptAmountRow("Kembalian", changeRupiah)
-        storeProfile?.receiptFooter?.takeIf(String::isNotBlank)?.let { Text(it) }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.primaryContainer
+        ) {
+            Column(
+                modifier = Modifier.padding(BerkahDimens.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                BerkahPosSectionHeader(title = "Ringkasan pembayaran")
+                ReceiptAmountRow("Subtotal", receipt.subtotalRupiah)
+                ReceiptAmountRow("Diskon", receipt.discountRupiah)
+                ReceiptAmountRow("Pajak", receipt.taxRupiah)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                ReceiptAmountRow(
+                    "Total",
+                    receipt.sale.totalRupiah,
+                    modifier = Modifier.testTag("transactions.receipt.total"),
+                    emphasized = true
+                )
+                ReceiptAmountRow("Dibayar", paidRupiah)
+                ReceiptAmountRow("Kembalian", changeRupiah)
+            }
+        }
+        storeProfile?.receiptFooter?.takeIf(String::isNotBlank)?.let {
+            Text(
+                it,
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun TransactionSummaryMetric(
+    modifier: Modifier,
+    label: String,
+    value: String,
+    tag: String,
+    tone: androidx.compose.ui.graphics.Color,
+    contentTone: androidx.compose.ui.graphics.Color
+) {
+    Surface(modifier = modifier, shape = MaterialTheme.shapes.medium, color = tone) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                value,
+                modifier = Modifier.testTag(tag),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                color = contentTone
+            )
+            Text(label, style = MaterialTheme.typography.labelSmall, color = contentTone)
+        }
     }
 }
 
@@ -648,16 +816,28 @@ private fun ReceiptDetails(receipt: SaleReceipt) {
 private fun ReceiptAmountRow(
     label: String,
     amount: Long,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    emphasized: Boolean = false
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
     ) {
-        Text(label)
+        Text(
+            label,
+            style = if (emphasized) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+            fontWeight = if (emphasized) androidx.compose.ui.text.font.FontWeight.SemiBold
+            else androidx.compose.ui.text.font.FontWeight.Normal
+        )
         Text(
             Rupiah.from(amount).formatIdr(),
-            modifier = modifier
+            modifier = modifier,
+            style = if (emphasized) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium,
+            fontWeight = if (emphasized) androidx.compose.ui.text.font.FontWeight.Bold
+            else androidx.compose.ui.text.font.FontWeight.Medium,
+            color = if (emphasized) MaterialTheme.colorScheme.onPrimaryContainer
+            else MaterialTheme.colorScheme.onSurface
         )
     }
 }

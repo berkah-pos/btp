@@ -498,12 +498,34 @@ private class DashboardPdfWriter(
     private val contentBottom = pageHeight - 54f
     private val contentWidth = pageWidth - marginLeft - marginRight
 
-    private val titlePaint = textPaint(20f, bold = true)
-    private val headingPaint = textPaint(14f, bold = true)
-    private val sectionPaint = textPaint(12f, bold = true)
-    private val bodyPaint = textPaint(9.5f)
-    private val mutedPaint = textPaint(8f)
-    private val footerPaint = textPaint(8f)
+    private val titlePaint = textPaint(
+        20f,
+        bold = true,
+        color = android.graphics.Color.WHITE
+    )
+    private val headingPaint = textPaint(
+        14f,
+        bold = true,
+        color = android.graphics.Color.rgb(18, 88, 70)
+    )
+    private val sectionPaint = textPaint(
+        12f,
+        bold = true,
+        color = android.graphics.Color.rgb(18, 88, 70)
+    )
+    private val bodyPaint = textPaint(9.5f, color = android.graphics.Color.rgb(35, 45, 40))
+    private val mutedPaint = textPaint(8f, color = android.graphics.Color.DKGRAY)
+    private val footerPaint = textPaint(8f, color = android.graphics.Color.DKGRAY)
+    private val titleBackgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.rgb(18, 107, 85)
+    }
+    private val sectionBackgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.rgb(232, 243, 237)
+    }
+    private val accentLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.rgb(18, 107, 85)
+        strokeWidth = 0.9f
+    }
 
     private var currentPage: PdfDocument.Page? = null
     private var currentCanvas: Canvas? = null
@@ -515,7 +537,20 @@ private class DashboardPdfWriter(
     }
 
     fun title(text: String) {
-        drawWrapped(text, titlePaint, extraSpacing = 2f)
+        ensureSpace(48f)
+        val canvas = requireNotNull(currentCanvas)
+        val bannerHeight = 36f
+        canvas.drawRect(
+            marginLeft,
+            cursorY,
+            pageWidth - marginRight,
+            cursorY + bannerHeight,
+            titleBackgroundPaint
+        )
+        val baseline = cursorY + (bannerHeight / 2f) -
+            (titlePaint.fontMetrics.ascent + titlePaint.fontMetrics.descent) / 2f
+        canvas.drawText(text, marginLeft + 12f, baseline, titlePaint)
+        cursorY += bannerHeight + 12f
     }
 
     fun heading(text: String) {
@@ -523,20 +558,26 @@ private class DashboardPdfWriter(
     }
 
     fun section(text: String) {
-        ensureSpace(25f)
-        drawWrapped(text, sectionPaint, extraSpacing = 2f)
-        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.LTGRAY
-            strokeWidth = 0.8f
-        }
-        requireNotNull(currentCanvas).drawLine(
+        val lines = wrapText(text, sectionPaint)
+        val lineHeight = (sectionPaint.fontMetrics.descent - sectionPaint.fontMetrics.ascent) * 1.18f
+        val verticalPadding = 6f
+        val backgroundHeight = (lines.size * lineHeight) + verticalPadding * 2f
+        ensureSpace(backgroundHeight + 10f)
+        val canvas = requireNotNull(currentCanvas)
+        canvas.drawRect(
             marginLeft,
-            cursorY,
+            cursorY - 2f,
             pageWidth - marginRight,
-            cursorY,
-            linePaint
+            cursorY + backgroundHeight - 2f,
+            sectionBackgroundPaint
         )
-        cursorY += 8f
+        cursorY += verticalPadding
+        lines.forEach { line ->
+            val baseline = cursorY - sectionPaint.fontMetrics.ascent
+            canvas.drawText(line, marginLeft + 8f, baseline, sectionPaint)
+            cursorY += lineHeight
+        }
+        cursorY += verticalPadding + 8f
     }
 
     fun subsection(text: String) {
@@ -625,22 +666,18 @@ private class DashboardPdfWriter(
         cursorY = 42f
 
         if (pageNumber > 1) {
-            drawWrapped("BERKAH POS — Laporan Ringkasan (lanjutan)", mutedPaint, extraSpacing = 8f)
+            drawWrapped("BERKAH POS — Laporan Ringkasan (lanjutan)", headingPaint, extraSpacing = 8f)
         }
     }
 
     private fun finishPage() {
         val page = currentPage ?: return
-        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.LTGRAY
-            strokeWidth = 0.6f
-        }
         requireNotNull(currentCanvas).drawLine(
             marginLeft,
             pageHeight - 38f,
             pageWidth - marginRight,
             pageHeight - 38f,
-            linePaint
+            accentLinePaint
         )
         requireNotNull(currentCanvas).drawText(
             "BERKAH POS  •  Laporan Ringkasan  •  Halaman $pageNumber",
@@ -653,13 +690,16 @@ private class DashboardPdfWriter(
         currentCanvas = null
     }
 
-    private fun textPaint(textSize: Float, bold: Boolean = false): Paint =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.BLACK
-            this.textSize = textSize
-            typeface = Typeface.create(
-                Typeface.DEFAULT,
-                if (bold) Typeface.BOLD else Typeface.NORMAL
-            )
-        }
+    private fun textPaint(
+        textSize: Float,
+        bold: Boolean = false,
+        color: Int = android.graphics.Color.BLACK
+    ): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        this.textSize = textSize
+        typeface = Typeface.create(
+            Typeface.DEFAULT,
+            if (bold) Typeface.BOLD else Typeface.NORMAL
+        )
+    }
 }

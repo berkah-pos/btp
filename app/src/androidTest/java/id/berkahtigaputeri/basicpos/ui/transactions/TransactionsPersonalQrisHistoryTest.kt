@@ -6,6 +6,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertTextEquals
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
@@ -93,6 +95,9 @@ class TransactionsPersonalQrisHistoryTest {
         val methodLabel = "Metode pembayaran: QRIS Transfer Pribadi (Eksperimental)"
         composeRule.onAllNodesWithText(methodLabel).assertCountEquals(1)
         composeRule.onNodeWithText("Status pembayaran: Menunggu verifikasi").assertIsDisplayed()
+        composeRule.onNodeWithTag("transactions.metric.total").assertTextEquals("1")
+        composeRule.onNodeWithTag("transactions.metric.paid").assertTextEquals("0")
+        composeRule.onNodeWithTag("transactions.metric.pending").assertTextEquals("1")
         assertEquals(
             PaymentStatus.PENDING_VERIFICATION,
             viewModel.transactions.value.single().paymentStatus
@@ -109,6 +114,9 @@ class TransactionsPersonalQrisHistoryTest {
         }
 
         composeRule.onNodeWithText("Status pembayaran: PAID").assertIsDisplayed()
+        composeRule.onNodeWithTag("transactions.metric.total").assertTextEquals("1")
+        composeRule.onNodeWithTag("transactions.metric.paid").assertTextEquals("1")
+        composeRule.onNodeWithTag("transactions.metric.pending").assertTextEquals("0")
         val expectedTimestamp = SimpleDateFormat(
             "dd MMM yyyy, HH:mm",
             Locale.forLanguageTag("id-ID")
