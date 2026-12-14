@@ -130,6 +130,24 @@ class ProductsScreenHppTest {
     }
 
     @Test
+    fun initialStockStepperAdjustsQuantityAndStillAllowsSaving() {
+        composeRule.onNodeWithTag("products.add").performClick()
+        composeRule.onNodeWithTag("product.name").performTextInput("Produk stok awal")
+        composeRule.onNodeWithTag("product.price").performTextInput("3500")
+        composeRule.onNodeWithTag("product.stock.increase").performClick()
+        composeRule.onNodeWithTag("product.stock.increase").performClick()
+        composeRule.onNodeWithTag("product.stock.increase").performClick()
+        composeRule.onNodeWithTag("product.stock.decrease").performClick()
+        composeRule.onNodeWithTag("product.save").performClick()
+
+        composeRule.onNodeWithText("Produk berhasil disimpan.").assertIsDisplayed()
+        val savedProduct = kotlinx.coroutines.runBlocking {
+            repository.observeProducts().first().single()
+        }
+        assertEquals(2L, savedProduct.stockQuantity)
+    }
+
+    @Test
     fun categoryFilterShowsOnlySelectedCategoryAndAllRestoresTheFullCatalog() {
         val drinkCategoryId = kotlinx.coroutines.runBlocking {
             repository.saveCategory(Category(name = "Minuman"))
