@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -98,6 +99,34 @@ class ProductsScreenHppTest {
         }
         assertEquals(0L, zero.inventoryValueRupiah)
         assertEquals(0L, zero.currentUnitCostRupiah)
+    }
+
+    @Test
+    fun blankNameValidationFocusesRequiredFieldAndDoesNotPersist() {
+        composeRule.onNodeWithTag("products.add").performClick()
+        composeRule.onNodeWithTag("product.price").performTextInput("3500")
+        composeRule.onNodeWithTag("product.save").performClick()
+
+        composeRule.onNodeWithText("Nama produk wajib diisi.").assertIsDisplayed()
+        composeRule.onNodeWithTag("product.name").assertIsFocused()
+        assertEquals(
+            0,
+            kotlinx.coroutines.runBlocking { repository.observeProducts().first().size }
+        )
+    }
+
+    @Test
+    fun blankPriceValidationFocusesPriceFieldAndDoesNotPersist() {
+        composeRule.onNodeWithTag("products.add").performClick()
+        composeRule.onNodeWithTag("product.name").performTextInput("Produk tanpa harga")
+        composeRule.onNodeWithTag("product.save").performClick()
+
+        composeRule.onNodeWithText("Harga jual tidak valid.").assertIsDisplayed()
+        composeRule.onNodeWithTag("product.price").assertIsFocused()
+        assertEquals(
+            0,
+            kotlinx.coroutines.runBlocking { repository.observeProducts().first().size }
+        )
     }
 
     @Test
