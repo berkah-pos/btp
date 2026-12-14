@@ -1,12 +1,14 @@
 package id.berkahtigaputeri.basicpos.ui.purchases
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,6 +19,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +46,8 @@ import id.berkahtigaputeri.basicpos.domain.model.Product
 import id.berkahtigaputeri.basicpos.domain.model.PurchaseLineInput
 import id.berkahtigaputeri.basicpos.domain.model.PurchaseRequest
 import id.berkahtigaputeri.basicpos.domain.model.StockLossRequest
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosSectionHeader
+import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -79,17 +86,55 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { BerkahPosTopAppBar(pageTitle = "Pembelian & persediaan") }
     ) { innerPadding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.fillMaxSize().padding(innerPadding)
+                .padding(horizontal = BerkahDimens.screenHorizontal)
+                .testTag("purchase.screen.list"),
+            contentPadding = PaddingValues(vertical = BerkahDimens.screenVertical),
+            verticalArrangement = Arrangement.spacedBy(BerkahDimens.sectionGap)
         ) {
             item {
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text("Catat pembelian stok", style = MaterialTheme.typography.titleLarge)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(BerkahDimens.compactGap)
+                ) {
+                    PurchaseSummaryMetric(
+                        modifier = Modifier.weight(1f),
+                        label = "Produk",
+                        value = products.size.toString(),
+                        tag = "purchase.summary.products",
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    PurchaseSummaryMetric(
+                        modifier = Modifier.weight(1f),
+                        label = "Riwayat pembelian",
+                        value = purchases.size.toString(),
+                        tag = "purchase.summary.records",
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth().testTag("purchase.entry.section"),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        Modifier.padding(BerkahDimens.cardPadding),
+                        verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
+                    ) {
+                        BerkahPosSectionHeader(
+                            title = "Catat pembelian stok",
+                            supportingText = "Tambahkan item pembelian untuk memperbarui jumlah dan nilai persediaan."
+                        )
                         Text(
                             "Pembelian menambah nilai persediaan, bukan langsung menjadi biaya laba-rugi. HPP diakui ketika barang terjual. Biaya angkut/handling yang dapat dikapitalisasi dibagikan proporsional ke item.",
                             style = MaterialTheme.typography.bodySmall,
@@ -100,12 +145,16 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                             onValueChange = { supplier = it },
                             modifier = Modifier.fillMaxWidth().testTag("purchase.supplier"),
                             singleLine = true,
+                            shape = MaterialTheme.shapes.medium,
                             label = { Text("Pemasok (opsional)") }
                         )
                         Box {
                             OutlinedButton(
                                 onClick = { productMenuExpanded = true },
-                                modifier = Modifier.fillMaxWidth().testTag("purchase.product")
+                                modifier = Modifier.fillMaxWidth()
+                                    .heightIn(min = BerkahDimens.minimumTouchTarget)
+                                    .testTag("purchase.product"),
+                                shape = MaterialTheme.shapes.medium
                             ) {
                                 Text(selectedProduct?.name ?: "Pilih produk")
                             }
@@ -131,6 +180,7 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                                 onValueChange = { quantity = it.filter(Char::isDigit) },
                                 modifier = Modifier.weight(1f).testTag("purchase.quantity"),
                                 singleLine = true,
+                                shape = MaterialTheme.shapes.medium,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 label = { Text("Jumlah") }
                             )
@@ -139,6 +189,7 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                                 onValueChange = { unitCost = it.filter(Char::isDigit) },
                                 modifier = Modifier.weight(1f).testTag("purchase.unitCost"),
                                 singleLine = true,
+                                shape = MaterialTheme.shapes.medium,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 label = { Text("Harga beli/unit") }
                             )
@@ -173,7 +224,10 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                                     unitCost = ""
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
+                                .heightIn(min = BerkahDimens.minimumTouchTarget)
+                                .testTag("purchase.addLine"),
+                            shape = MaterialTheme.shapes.medium,
                             enabled = selectedProduct != null && !selectedProductNeedsBaseline &&
                                 parsedQuantity?.let { it > 0 } == true &&
                                 parsedUnitCost?.let { it >= 0 } == true &&
@@ -181,23 +235,39 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                         ) { Text("Tambahkan item pembelian") }
 
                         if (lines.isNotEmpty()) {
-                            Text("Item pembelian", style = MaterialTheme.typography.titleMedium)
+                            BerkahPosSectionHeader(
+                                title = "Item pembelian",
+                                supportingText = "${lines.size} produk dalam draf ini."
+                            )
                             lines.forEach { line ->
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .testTag("purchase.line.${line.product.id}"),
+                                    shape = MaterialTheme.shapes.large,
+                                    color = MaterialTheme.colorScheme.surfaceVariant
                                 ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(line.product.name, style = MaterialTheme.typography.bodyMedium)
-                                        val lineSubtotal = Math.multiplyExact(line.quantity, line.unitCostRupiah)
-                                        Text(
-                                            "${line.quantity} × ${Rupiah.from(line.unitCostRupiah).formatIdr()} = ${Rupiah.from(lineSubtotal).formatIdr()}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    TextButton(onClick = { lines = lines.filterNot { it.product.id == line.product.id } }) {
-                                        Text("Hapus")
+                                    Row(
+                                        Modifier.padding(BerkahDimens.cardPadding),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(
+                                            Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                line.product.name,
+                                                style = MaterialTheme.typography.titleSmall
+                                            )
+                                            val lineSubtotal = Math.multiplyExact(line.quantity, line.unitCostRupiah)
+                                            Text(
+                                                "${line.quantity} × ${Rupiah.from(line.unitCostRupiah).formatIdr()} = ${Rupiah.from(lineSubtotal).formatIdr()}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        TextButton(
+                                            onClick = { lines = lines.filterNot { it.product.id == line.product.id } }
+                                        ) { Text("Hapus") }
                                     }
                                 }
                             }
@@ -207,6 +277,7 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                             onValueChange = { additionalCost = it.filter(Char::isDigit) },
                             modifier = Modifier.fillMaxWidth().testTag("purchase.additionalCost"),
                             singleLine = true,
+                            shape = MaterialTheme.shapes.medium,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             label = { Text("Biaya perolehan tambahan (Rupiah)") },
                             supportingText = {
@@ -217,6 +288,7 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                             value = note,
                             onValueChange = { note = it },
                             modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.medium,
                             label = { Text("Catatan pembelian (opsional)") }
                         )
                         val subtotal = runCatching {
@@ -228,15 +300,33 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                         val totalCost = if (subtotal != null && parsedAdditional != null) {
                             runCatching { Math.addExact(subtotal, parsedAdditional) }.getOrNull()
                         } else null
-                        Text(
-                            "Subtotal barang: ${subtotal?.let { Rupiah.from(it).formatIdr() } ?: "Nominal terlalu besar atau tidak valid"}"
-                        )
-                        Text(
-                            "Total biaya perolehan: ${totalCost?.let { Rupiah.from(it).formatIdr() } ?: "Nominal terlalu besar atau tidak valid"}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (totalCost != null) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.error
-                        )
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().testTag("purchase.cost.summary"),
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Column(
+                                Modifier.padding(BerkahDimens.cardPadding),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                BerkahPosSectionHeader(title = "Ringkasan biaya perolehan")
+                                Text(
+                                    "Subtotal barang: ${subtotal?.let { Rupiah.from(it).formatIdr() } ?: "Nominal terlalu besar atau tidak valid"}",
+                                    modifier = Modifier.testTag("purchase.cost.subtotal"),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                Text(
+                                    "Total biaya perolehan: ${totalCost?.let { Rupiah.from(it).formatIdr() } ?: "Nominal terlalu besar atau tidak valid"}",
+                                    modifier = Modifier.testTag("purchase.cost.total"),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = if (totalCost != null) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.error,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                                )
+                            }
+                        }
                         Button(
                             onClick = {
                                 viewModel.savePurchase(
@@ -259,7 +349,10 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                                     unitCost = ""
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth().testTag("purchase.save"),
+                            modifier = Modifier.fillMaxWidth()
+                                .heightIn(min = BerkahDimens.minimumTouchTarget)
+                                .testTag("purchase.save"),
+                            shape = MaterialTheme.shapes.medium,
                             enabled = !isSaving && lines.isNotEmpty() && parsedAdditional != null &&
                                 parsedAdditional >= 0L && totalCost != null
                         ) { Text(if (isSaving) "Menyimpan pembelian…" else "Simpan pembelian & perbarui persediaan") }
@@ -268,9 +361,20 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
             }
 
             item {
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text("Kehilangan persediaan", style = MaterialTheme.typography.titleLarge)
+                Card(
+                    modifier = Modifier.fillMaxWidth().testTag("inventory.loss.section"),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        Modifier.padding(BerkahDimens.cardPadding),
+                        verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
+                    ) {
+                        BerkahPosSectionHeader(
+                            title = "Kehilangan persediaan",
+                            supportingText = "Catat kuantitas dan alasan untuk setiap kehilangan stok."
+                        )
                         Text(
                             "Catat barang rusak, hilang, atau kedaluwarsa. Nilai kerugian menggunakan bagian nilai persediaan yang dilepas secara proporsional.",
                             style = MaterialTheme.typography.bodySmall,
@@ -279,7 +383,10 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                         Box {
                             OutlinedButton(
                                 onClick = { lossMenuExpanded = true },
-                                modifier = Modifier.fillMaxWidth().testTag("inventory.loss.product")
+                                modifier = Modifier.fillMaxWidth()
+                                    .heightIn(min = BerkahDimens.minimumTouchTarget)
+                                    .testTag("inventory.loss.product"),
+                                shape = MaterialTheme.shapes.medium
                             ) {
                                 Text(lossProduct?.name ?: "Pilih produk")
                             }
@@ -298,20 +405,25 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                         OutlinedTextField(
                             value = lossQuantity,
                             onValueChange = { lossQuantity = it.filter(Char::isDigit) },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().testTag("inventory.loss.quantity"),
                             singleLine = true,
+                            shape = MaterialTheme.shapes.medium,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             label = { Text("Jumlah hilang/rusak") }
                         )
                         OutlinedTextField(
                             value = lossReason,
                             onValueChange = { lossReason = it },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().testTag("inventory.loss.reason"),
+                            shape = MaterialTheme.shapes.medium,
                             label = { Text("Alasan wajib diisi") }
                         )
                         Button(
                             onClick = { showLossConfirmation = true },
-                            modifier = Modifier.fillMaxWidth().testTag("inventory.loss.confirm"),
+                            modifier = Modifier.fillMaxWidth()
+                                .heightIn(min = BerkahDimens.minimumTouchTarget)
+                                .testTag("inventory.loss.confirm"),
+                            shape = MaterialTheme.shapes.medium,
                             enabled = lossProduct != null &&
                                 lossQuantity.toLongOrNull()?.let { it > 0 && it <= lossProduct!!.stockQuantity } == true &&
                                 lossReason.isNotBlank()
@@ -322,8 +434,13 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
 
             if (message != null) {
                 item {
-                    Card(Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Card(
+                        Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                    ) {
+                        Row(Modifier.padding(BerkahDimens.cardPadding),
+                            horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(message!!, Modifier.weight(1f))
                             TextButton(onClick = viewModel::dismissMessage) { Text("Tutup") }
                         }
@@ -331,15 +448,45 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                 }
             }
 
-            item { Text("Riwayat pembelian", style = MaterialTheme.typography.titleLarge) }
+            item {
+                BerkahPosSectionHeader(
+                    title = "Riwayat pembelian",
+                    supportingText = "${purchases.size} catatan pembelian tersimpan."
+                )
+            }
             if (purchases.isEmpty()) {
-                item { Text("Belum ada pembelian stok yang dicatat.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().testTag("purchase.history.empty"),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Column(Modifier.padding(BerkahDimens.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Belum ada pembelian stok yang dicatat.",
+                                style = MaterialTheme.typography.titleSmall)
+                            Text("Pembelian yang berhasil disimpan akan muncul di sini.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             } else {
                 items(purchases, key = { it.id }) { purchase ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Card(
+                        Modifier.fillMaxWidth().testTag("purchase.history.row.${purchase.id}"),
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(Modifier.padding(BerkahDimens.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(BerkahDimens.compactGap)) {
                             Text(purchase.purchaseNumber, style = MaterialTheme.typography.titleSmall)
-                            Text(purchase.supplierName ?: "Pemasok tidak dicantumkan")
+                            Text(
+                                purchase.supplierName ?: "Pemasok tidak dicantumkan",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             Text(
                                 "Total biaya perolehan: ${Rupiah.from(purchase.totalCostRupiah).formatIdr()}",
                                 style = MaterialTheme.typography.titleMedium,
@@ -362,7 +509,9 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
     if (showLossConfirmation) {
         AlertDialog(
             onDismissRequest = { showLossConfirmation = false },
-            title = { Text("Konfirmasi kehilangan stok") },
+            shape = MaterialTheme.shapes.extraLarge,
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Konfirmasi kehilangan stok", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Text(
                     "${lossProduct?.name}: $lossQuantity unit. Nilai kerugian persediaan akan masuk ke laporan pada tanggal pencatatan."
@@ -379,11 +528,44 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                     lossProduct = null
                     lossQuantity = "1"
                     lossReason = ""
-                }) { Text("Konfirmasi") }
+                },
+                    modifier = Modifier.heightIn(min = BerkahDimens.minimumTouchTarget),
+                    shape = MaterialTheme.shapes.medium
+                ) { Text("Konfirmasi") }
             },
             dismissButton = {
                 TextButton(onClick = { showLossConfirmation = false }) { Text("Batal") }
             }
         )
+    }
+}
+
+@Composable
+private fun PurchaseSummaryMetric(
+    modifier: Modifier,
+    label: String,
+    value: String,
+    tag: String,
+    containerColor: androidx.compose.ui.graphics.Color,
+    contentColor: androidx.compose.ui.graphics.Color
+) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        color = containerColor
+    ) {
+        Column(
+            Modifier.padding(BerkahDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                value,
+                modifier = Modifier.testTag(tag),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                color = contentColor
+            )
+            Text(label, style = MaterialTheme.typography.labelMedium, color = contentColor)
+        }
     }
 }
