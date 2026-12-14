@@ -97,7 +97,8 @@ class ProductsScreenHppTest {
         }
         assertEquals(0L, zero.inventoryValueRupiah)
         assertEquals(0L, zero.currentUnitCostRupiah)
-    } 
+    }
+
     @Test
     fun categoryFilterShowsOnlySelectedCategoryAndAllRestoresTheFullCatalog() {
         val drinkCategoryId = kotlinx.coroutines.runBlocking {

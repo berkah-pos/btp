@@ -46,7 +46,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosSectionHeader
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosStatusIndicator
