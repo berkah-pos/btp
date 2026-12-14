@@ -137,11 +137,23 @@ class ProductsScreenHppTest {
         composeRule.onNodeWithTag("product.name").performTextInput("Produk stok awal")
         composeRule.onNodeWithTag("product.price").performTextInput("3500")
         composeRule.onNodeWithTag("product.stock.increase").performScrollTo().assertIsDisplayed()
+
         composeRule.onNodeWithTag("product.stock.increase").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("product.stock").assertTextEquals("1")
+
         composeRule.onNodeWithTag("product.stock.increase").performClick()
-        composeRule.onNodeWithTag("product.stock.increase").performClick()
-        composeRule.onNodeWithTag("product.stock.decrease").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("product.stock").assertTextEquals("2")
+
+        composeRule.onNodeWithTag("product.stock.increase").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("product.stock").assertTextEquals("3")
+
+        composeRule.onNodeWithTag("product.stock.decrease").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("product.stock").assertTextEquals("2")
+
         composeRule.onNodeWithTag("product.save").performClick()
 
         composeRule.onNodeWithText("Produk berhasil disimpan.").assertIsDisplayed()
