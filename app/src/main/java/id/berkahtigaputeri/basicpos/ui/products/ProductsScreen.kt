@@ -29,6 +29,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -597,6 +599,10 @@ private fun ProductEditorDialog(
     val averageCostFocusRequester = remember(product?.id) { FocusRequester() }
     val priceFocusRequester = remember(product?.id) { FocusRequester() }
     val stockFocusRequester = remember(product?.id) { FocusRequester() }
+    val nameBringIntoViewRequester = remember(product?.id) { BringIntoViewRequester() }
+    val averageCostBringIntoViewRequester = remember(product?.id) { BringIntoViewRequester() }
+    val priceBringIntoViewRequester = remember(product?.id) { BringIntoViewRequester() }
+    val stockBringIntoViewRequester = remember(product?.id) { BringIntoViewRequester() }
     val focusManager = LocalFocusManager.current
 
     fun clearValidationFor(field: String) {
@@ -609,10 +615,22 @@ private fun ProductEditorDialog(
     LaunchedEffect(validationMessage, invalidField) {
         if (validationMessage != null) {
             when (invalidField) {
-                "name" -> nameFocusRequester.requestFocus()
-                "averageCost" -> averageCostFocusRequester.requestFocus()
-                "price" -> priceFocusRequester.requestFocus()
-                "stock" -> stockFocusRequester.requestFocus()
+                "name" -> {
+                    nameFocusRequester.requestFocus()
+                    nameBringIntoViewRequester.bringIntoView()
+                }
+                "averageCost" -> {
+                    averageCostFocusRequester.requestFocus()
+                    averageCostBringIntoViewRequester.bringIntoView()
+                }
+                "price" -> {
+                    priceFocusRequester.requestFocus()
+                    priceBringIntoViewRequester.bringIntoView()
+                }
+                "stock" -> {
+                    stockFocusRequester.requestFocus()
+                    stockBringIntoViewRequester.bringIntoView()
+                }
             }
         }
     }
@@ -637,12 +655,32 @@ private fun ProductEditorDialog(
             }
         },
         text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (validationMessage != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Text(
+                            text = validationMessage!!,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp)
+                                .semantics {
+                                    liveRegion = LiveRegionMode.Assertive
+                                }
+                                .testTag("product.validation.message"),
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                 Text(
                     "INFORMASI PRODUK",
                     style = MaterialTheme.typography.labelLarge,
@@ -658,6 +696,7 @@ private fun ProductEditorDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(nameFocusRequester)
+                        .bringIntoViewRequester(nameBringIntoViewRequester)
                         .testTag("product.name"),
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
@@ -736,6 +775,7 @@ private fun ProductEditorDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(averageCostFocusRequester)
+                        .bringIntoViewRequester(averageCostBringIntoViewRequester)
                         .testTag("product.averageCost"),
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
@@ -768,6 +808,7 @@ private fun ProductEditorDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(priceFocusRequester)
+                        .bringIntoViewRequester(priceBringIntoViewRequester)
                         .testTag("product.price"),
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
@@ -812,6 +853,7 @@ private fun ProductEditorDialog(
                         modifier = Modifier
                             .weight(1f)
                             .focusRequester(stockFocusRequester)
+                            .bringIntoViewRequester(stockBringIntoViewRequester)
                             .testTag("product.stock"),
                         singleLine = true,
                         shape = MaterialTheme.shapes.medium,
@@ -893,24 +935,7 @@ private fun ProductEditorDialog(
                     }
                 }
 
-                if (validationMessage != null) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = MaterialTheme.shapes.medium
-                    ) {
-                        Text(
-                            text = validationMessage!!,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp)
-                                .semantics {
-                                    liveRegion = LiveRegionMode.Assertive
-                                },
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
+            }
             }
         },
         confirmButton = {
