@@ -82,8 +82,10 @@ class BluetoothPrinterViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                runCatching { printerManager.disconnect() }
                 mutableUiState.update {
                     it.copy(
+                        selectedPrinter = null,
                         isLoading = false,
                         isConnected = false,
                         error = error.message ?: "Daftar perangkat Bluetooth tidak dapat dibaca."
