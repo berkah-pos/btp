@@ -687,20 +687,18 @@ private fun ProductEditorDialog(
                         onNext = { skuFocusRequester.requestFocus() }
                     ),
                     label = { Text("Nama produk *") },
-                    supportingText = {
-                        if (invalidField == "name" && validationMessage != null) {
-                            Text(
-                                validationMessage!!,
-                                modifier = Modifier
-                                    .testTag("product.validation.message")
-                                    .semantics { liveRegion = LiveRegionMode.Assertive },
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        } else {
-                            Text("Wajib diisi.")
-                        }
-                    }
+                    supportingText = { Text("Wajib diisi.") }
                 )
+                if (invalidField == "name" && validationMessage != null) {
+                    Text(
+                        validationMessage!!,
+                        modifier = Modifier
+                            .testTag("product.validation.message")
+                            .semantics { liveRegion = LiveRegionMode.Assertive },
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 OutlinedTextField(
                     value = sku,
                     onValueChange = { sku = it },
@@ -783,25 +781,25 @@ private fun ProductEditorDialog(
                     isError = invalidField == "averageCost",
                     label = { Text("Harga Pokok (HPP) — opsional") },
                     supportingText = {
-                        if (invalidField == "averageCost" && validationMessage != null) {
-                            Text(
-                                validationMessage!!,
-                                modifier = Modifier
-                                    .testTag("product.validation.message")
-                                    .semantics { liveRegion = LiveRegionMode.Assertive },
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        } else {
-                            Text(
-                                when {
-                                    !hppApplicable -> "HPP dapat diisi setelah stok tersedia."
-                                    averageCost.isBlank() -> "Kosong berarti belum diketahui. Isi 0 jika HPP memang nol."
-                                    else -> "Nominal Rupiah. Perubahan hanya berlaku untuk nilai stok saat ini; transaksi lama tetap."
-                                }
-                            )
-                        }
+                        Text(
+                            when {
+                                !hppApplicable -> "HPP dapat diisi setelah stok tersedia."
+                                averageCost.isBlank() -> "Kosong berarti belum diketahui. Isi 0 jika HPP memang nol."
+                                else -> "Nominal Rupiah. Perubahan hanya berlaku untuk nilai stok saat ini; transaksi lama tetap."
+                            }
+                        )
                     }
                 )
+                if (invalidField == "averageCost" && validationMessage != null) {
+                    Text(
+                        validationMessage!!,
+                        modifier = Modifier
+                            .testTag("product.validation.message")
+                            .semantics { liveRegion = LiveRegionMode.Assertive },
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 OutlinedTextField(
                     value = price,
                     onValueChange = {
@@ -826,19 +824,19 @@ private fun ProductEditorDialog(
                     isError = invalidField == "price",
                     label = { Text("Harga jual kasir *") },
                     supportingText = {
-                        if (invalidField == "price" && validationMessage != null) {
-                            Text(
-                                validationMessage!!,
-                                modifier = Modifier
-                                    .testTag("product.validation.message")
-                                    .semantics { liveRegion = LiveRegionMode.Assertive },
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        } else {
-                            Text("Wajib diisi dalam Rupiah, tanpa pemisah ribuan.")
-                        }
+                        Text("Wajib diisi dalam Rupiah, tanpa pemisah ribuan.")
                     }
                 )
+                if (invalidField == "price" && validationMessage != null) {
+                    Text(
+                        validationMessage!!,
+                        modifier = Modifier
+                            .testTag("product.validation.message")
+                            .semantics { liveRegion = LiveRegionMode.Assertive },
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -883,25 +881,25 @@ private fun ProductEditorDialog(
                         isError = invalidField == "stock",
                         label = { Text("Stok awal") },
                         supportingText = {
-                            if (invalidField == "stock" && validationMessage != null) {
-                                Text(
-                                    validationMessage!!,
-                                    modifier = Modifier
-                                        .testTag("product.validation.message")
-                                        .semantics { liveRegion = LiveRegionMode.Assertive },
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            } else {
-                                Text(
-                                    if (product == null) {
-                                        "Jumlah unit awal. Stok berikutnya dikelola melalui Pembelian & persediaan."
-                                    } else {
-                                        "Stok hanya berubah melalui pembelian atau penyesuaian persediaan."
-                                    }
-                                )
-                            }
+                            Text(
+                                if (product == null) {
+                                    "Jumlah unit awal. Stok berikutnya dikelola melalui Pembelian & persediaan."
+                                } else {
+                                    "Stok hanya berubah melalui pembelian atau penyesuaian persediaan."
+                                }
+                            )
                         }
                     )
+                    if (invalidField == "stock" && validationMessage != null) {
+                        Text(
+                            validationMessage!!,
+                            modifier = Modifier
+                                .testTag("product.validation.message")
+                                .semantics { liveRegion = LiveRegionMode.Assertive },
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     IconButton(
                         onClick = {
                             val current = stock.toLongOrNull() ?: 0L
