@@ -9,8 +9,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,6 +40,8 @@ import id.berkahtigaputeri.basicpos.BerkahPosApplication
 import id.berkahtigaputeri.basicpos.domain.model.QrisMerchantInformation
 import id.berkahtigaputeri.basicpos.domain.model.StaticQrisConfiguration
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosBottomNavigationBar
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosNavigationItem
 import id.berkahtigaputeri.basicpos.ui.cashier.CashierScreen
 import id.berkahtigaputeri.basicpos.ui.cashier.CashierViewModel
 import id.berkahtigaputeri.basicpos.ui.dashboard.DashboardScreen
@@ -69,18 +75,12 @@ private object PosRoute {
     const val PROFIT_INTELLIGENCE = "profit-intelligence"
 }
 
-private data class NavigationDestination(
-    val route: String,
-    val label: String,
-    val symbol: String
-)
-
 private val destinations = listOf(
-    NavigationDestination(PosRoute.DASHBOARD, "Ringkasan", "⌂"),
-    NavigationDestination(PosRoute.PRODUCTS, "Produk", "▦"),
-    NavigationDestination(PosRoute.CASHIER, "Kasir", "＋"),
-    NavigationDestination(PosRoute.TRANSACTIONS, "Riwayat", "≡"),
-    NavigationDestination(PosRoute.SETTINGS, "Pengaturan", "⚙")
+    BerkahPosNavigationItem(PosRoute.DASHBOARD, "Ringkasan", Icons.Filled.Home),
+    BerkahPosNavigationItem(PosRoute.PRODUCTS, "Produk", Icons.Filled.Inventory2),
+    BerkahPosNavigationItem(PosRoute.CASHIER, "Kasir", Icons.Filled.PointOfSale),
+    BerkahPosNavigationItem(PosRoute.TRANSACTIONS, "Riwayat", Icons.Filled.ReceiptLong),
+    BerkahPosNavigationItem(PosRoute.SETTINGS, "Pengaturan", Icons.Filled.Settings)
 )
 
 @Composable
@@ -144,35 +144,19 @@ private fun PosNavigationContent(
             }
         },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp
-            ) {
-                destinations.forEach { destination ->
-                    NavigationBarItem(
-                        modifier = Modifier.testTag("nav.${destination.route}"),
-                        selected = currentRoute == destination.route,
-                        onClick = {
-                            navController.navigate(destination.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Text(destination.symbol) },
-                        label = {
-                            Text(
-                                destination.label,
-                                maxLines = 1,
-                                softWrap = false,
-                                style = MaterialTheme.typography.labelSmall
-                            )
+            BerkahPosBottomNavigationBar(
+                destinations = destinations,
+                currentRoute = currentRoute,
+                onDestinationSelected = { route ->
+                    navController.navigate(route) {
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            saveState = true
                         }
-                    )
+                        launchSingleTop = true
+                        restoreState = true
+                    }
                 }
-            }
+            )
         }
     ) { innerPadding ->
         NavHost(

@@ -1,11 +1,13 @@
 package id.berkahtigaputeri.basicpos.ui.dashboard
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -14,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.ProductCoverageStatus
@@ -33,10 +36,15 @@ fun PredictiveIntelligenceSection(
     state: PredictiveIntelligenceUiState,
     modifier: Modifier = Modifier
 ) {
-    Card(modifier = modifier.fillMaxWidth().testTag("predictive.section")) {
+    Card(
+        modifier = modifier.fillMaxWidth().testTag("predictive.section"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
         Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(BerkahDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
         ) {
             Text("Prediksi & Pemantauan", style = MaterialTheme.typography.titleLarge)
             Text(
