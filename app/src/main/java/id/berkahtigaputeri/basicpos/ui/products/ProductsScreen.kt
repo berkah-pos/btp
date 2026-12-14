@@ -22,6 +22,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -48,6 +57,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.ui.text.font.FontWeight
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosSectionHeader
@@ -581,8 +591,52 @@ private fun ProductEditorDialog(
     var categoryId by remember(product?.id) { mutableStateOf(product?.categoryId) }
     var categoryMenuExpanded by remember { mutableStateOf(false) }
     var validationMessage by remember { mutableStateOf<String?>(null) }
+    var invalidField by remember { mutableStateOf<String?>(null) }
+
+    val nameFocusRequester = remember(product?.id) { FocusRequester() }
+    val skuFocusRequester = remember(product?.id) { FocusRequester() }
+    val barcodeFocusRequester = remember(product?.id) { FocusRequester() }
+    val averageCostFocusRequester = remember(product?.id) { FocusRequester() }
+    val priceFocusRequester = remember(product?.id) { FocusRequester() }
+    val stockFocusRequester = remember(product?.id) { FocusRequester() }
+    val nameBringIntoViewRequester = remember(product?.id) { BringIntoViewRequester() }
+    val averageCostBringIntoViewRequester = remember(product?.id) { BringIntoViewRequester() }
+    val priceBringIntoViewRequester = remember(product?.id) { BringIntoViewRequester() }
+    val stockBringIntoViewRequester = remember(product?.id) { BringIntoViewRequester() }
+    val focusManager = LocalFocusManager.current
+
+    fun clearValidationFor(field: String) {
+        if (invalidField == field) {
+            invalidField = null
+            validationMessage = null
+        }
+    }
+
+    LaunchedEffect(validationMessage, invalidField) {
+        if (validationMessage != null) {
+            when (invalidField) {
+                "name" -> {
+                    nameFocusRequester.requestFocus()
+                    nameBringIntoViewRequester.bringIntoView()
+                }
+                "averageCost" -> {
+                    averageCostFocusRequester.requestFocus()
+                    averageCostBringIntoViewRequester.bringIntoView()
+                }
+                "price" -> {
+                    priceFocusRequester.requestFocus()
+                    priceBringIntoViewRequester.bringIntoView()
+                }
+                "stock" -> {
+                    stockFocusRequester.requestFocus()
+                    stockBringIntoViewRequester.bringIntoView()
+                }
+            }
+        }
+    }
 
     AlertDialog(
+        modifier = Modifier.imePadding(),
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.extraLarge,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -590,36 +644,74 @@ private fun ProductEditorDialog(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = if (product == null) "Tambah produk" else "Edit produk",
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    "Lengkapi informasi produk dan harga.",
+                    "Informasi produk, identitas, harga, dan persediaan.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
         text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                Text(
+                    "INFORMASI PRODUK",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
-                    modifier = Modifier.fillMaxWidth().testTag("product.name"),
+                    onValueChange = {
+                        name = it
+                        clearValidationFor("name")
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(nameFocusRequester)
+                        .bringIntoViewRequester(nameBringIntoViewRequester)
+                        .testTag("product.name"),
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
-                    label = { Text("Nama produk") }
+                    isError = invalidField == "name",
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(
+                        onNext = { skuFocusRequester.requestFocus() }
+                    ),
+                    label = { Text("Nama produk *") },
+                    supportingText = { Text("Wajib diisi.") }
                 )
+                if (invalidField == "name" && validationMessage != null) {
+                    Text(
+                        validationMessage!!,
+                        modifier = Modifier
+                            .testTag("product.validation.message")
+                            .semantics { liveRegion = LiveRegionMode.Assertive },
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 OutlinedTextField(
                     value = sku,
                     onValueChange = { sku = it },
-                    modifier = Modifier.fillMaxWidth().testTag("product.sku"),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(skuFocusRequester)
+                        .testTag("product.sku"),
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(
+                        onNext = { barcodeFocusRequester.requestFocus() }
+                    ),
                     label = { Text("SKU (opsional)") }
                 )
                 Row(
@@ -629,9 +721,22 @@ private fun ProductEditorDialog(
                     OutlinedTextField(
                         value = barcode,
                         onValueChange = { barcode = it.filterNot(Char::isWhitespace) },
-                        modifier = Modifier.weight(1f).testTag("product.barcode"),
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(barcodeFocusRequester)
+                            .testTag("product.barcode"),
                         singleLine = true,
                         shape = MaterialTheme.shapes.medium,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(
+                            onNext = {
+                                if (product == null || product.stockQuantity > 0L) {
+                                    averageCostFocusRequester.requestFocus()
+                                } else {
+                                    priceFocusRequester.requestFocus()
+                                }
+                            }
+                        ),
                         label = { Text("Barcode (opsional)") }
                     )
                     OutlinedButton(
@@ -641,49 +746,182 @@ private fun ProductEditorDialog(
                         Icon(Icons.Filled.QrCodeScanner, contentDescription = "Scan barcode")
                     }
                 }
+
+                androidx.compose.material3.HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+                Text(
+                    "HARGA & PERSEDIAAN",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
                 OutlinedTextField(
                     value = averageCost,
                     onValueChange = {
                         averageCost = it.filter(Char::isDigit)
                         hppChanged = true
+                        clearValidationFor("averageCost")
                     },
-                    modifier = Modifier.fillMaxWidth().testTag("product.averageCost"),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(averageCostFocusRequester)
+                        .bringIntoViewRequester(averageCostBringIntoViewRequester)
+                        .testTag("product.averageCost"),
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
                     enabled = product == null || product.stockQuantity > 0L,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    label = { Text("Harga Pokok (HPP)") },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Next
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { priceFocusRequester.requestFocus() }
+                    ),
+                    isError = invalidField == "averageCost",
+                    label = { Text("Harga Pokok (HPP) — opsional") },
                     supportingText = {
                         Text(
                             when {
-                                !hppApplicable -> "HPP akan ditetapkan setelah stok tersedia."
-                                averageCost.isBlank() -> "Belum diisi. Kosong berarti belum diketahui; isi 0 jika HPP memang nol."
-                                else -> "Dalam Rupiah. Perubahan hanya berlaku untuk nilai stok saat ini; transaksi lama tetap."
+                                !hppApplicable -> "HPP dapat diisi setelah stok tersedia."
+                                averageCost.isBlank() -> "Kosong berarti belum diketahui. Isi 0 jika HPP memang nol."
+                                else -> "Nominal Rupiah. Perubahan hanya berlaku untuk nilai stok saat ini; transaksi lama tetap."
                             }
                         )
                     }
                 )
+                if (invalidField == "averageCost" && validationMessage != null) {
+                    Text(
+                        validationMessage!!,
+                        modifier = Modifier
+                            .testTag("product.validation.message")
+                            .semantics { liveRegion = LiveRegionMode.Assertive },
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 OutlinedTextField(
                     value = price,
-                    onValueChange = { price = it.filter(Char::isDigit) },
-                    modifier = Modifier.fillMaxWidth().testTag("product.price"),
+                    onValueChange = {
+                        price = it.filter(Char::isDigit)
+                        clearValidationFor("price")
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(priceFocusRequester)
+                        .bringIntoViewRequester(priceBringIntoViewRequester)
+                        .testTag("product.price"),
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    label = { Text("Harga jual kasir (Rupiah)") }
-                )
-                OutlinedTextField(
-                    value = stock,
-                    onValueChange = { stock = it.filter(Char::isDigit) },
-                    modifier = Modifier.fillMaxWidth().testTag("product.stock"),
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
-                    enabled = product == null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    label = { Text("Stok awal") },
+                    textStyle = MaterialTheme.typography.titleMedium,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Next
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { stockFocusRequester.requestFocus() }
+                    ),
+                    isError = invalidField == "price",
+                    label = { Text("Harga jual kasir *") },
                     supportingText = {
-                        Text(if (product == null) "Stok setelah ini dikelola melalui menu Pembelian & persediaan." else "Stok produk hanya berubah melalui pembelian atau penyesuaian persediaan.")
+                        Text("Wajib diisi dalam Rupiah, tanpa pemisah ribuan.")
                     }
+                )
+                if (invalidField == "price" && validationMessage != null) {
+                    Text(
+                        validationMessage!!,
+                        modifier = Modifier
+                            .testTag("product.validation.message")
+                            .semantics { liveRegion = LiveRegionMode.Assertive },
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = {
+                            val current = stock.toLongOrNull() ?: 0L
+                            if (current > 0L) {
+                                stock = (current - 1L).toString()
+                                clearValidationFor("stock")
+                            }
+                        },
+                        enabled = product == null && (stock.toLongOrNull() ?: 0L) > 0L,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("product.stock.decrease")
+                    ) {
+                        Icon(Icons.Filled.Remove, contentDescription = "Kurangi stok awal")
+                    }
+                    OutlinedTextField(
+                        value = stock,
+                        onValueChange = {
+                            stock = it.filter(Char::isDigit)
+                            clearValidationFor("stock")
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(stockFocusRequester)
+                            .bringIntoViewRequester(stockBringIntoViewRequester)
+                            .testTag("product.stock"),
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
+                        enabled = product == null,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { focusManager.clearFocus() }
+                        ),
+                        isError = invalidField == "stock",
+                        label = { Text("Stok awal") },
+                        supportingText = {
+                            Text(
+                                if (product == null) {
+                                    "Jumlah unit awal. Stok berikutnya dikelola melalui Pembelian & persediaan."
+                                } else {
+                                    "Stok hanya berubah melalui pembelian atau penyesuaian persediaan."
+                                }
+                            )
+                        }
+                    )
+                    if (invalidField == "stock" && validationMessage != null) {
+                        Text(
+                            validationMessage!!,
+                            modifier = Modifier
+                                .testTag("product.validation.message")
+                                .semantics { liveRegion = LiveRegionMode.Assertive },
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val current = stock.toLongOrNull() ?: 0L
+                            if (current < Long.MAX_VALUE) {
+                                stock = (current + 1L).toString()
+                                clearValidationFor("stock")
+                            }
+                        },
+                        enabled = product == null && stock.toLongOrNull() != Long.MAX_VALUE,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("product.stock.increase")
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "Tambah stok awal")
+                    }
+                }
+
+                Text(
+                    "KATEGORI",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Box {
                     OutlinedButton(
@@ -719,57 +957,69 @@ private fun ProductEditorDialog(
                         }
                     }
                 }
-                if (validationMessage != null) {
-                    Text(
-                        text = validationMessage!!,
-                        modifier = Modifier.semantics {
-                            liveRegion = LiveRegionMode.Assertive
-                        },
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
+
+            }
             }
         },
         confirmButton = {
-            Button(
-                modifier = Modifier.testTag("product.save"),
-                onClick = {
-                    val parsedPrice = price.toLongOrNull()
-                    val parsedAverageCost = averageCost.takeIf(String::isNotBlank)?.toLongOrNull()
-                    val parsedStock = stock.toLongOrNull()
-                    validationMessage = when {
-                        name.isBlank() -> "Nama produk wajib diisi."
-                        parsedPrice == null -> "Harga jual tidak valid."
-                        averageCost.isNotBlank() && parsedAverageCost == null -> "Harga Pokok (HPP) tidak valid."
-                        parsedStock == null -> "Stok tidak valid."
-                        parsedStock == 0L && averageCost.isNotBlank() ->
-                            "HPP hanya dapat ditetapkan jika stok tersedia."
-                        product != null && parsedStock != product.stockQuantity ->
-                            "Stok hanya dapat diubah melalui menu Pembelian & persediaan."
-                        else -> null
-                    }
-                    if (validationMessage == null) {
-                        onSave(
-                            Product(
-                                id = product?.id ?: 0,
-                                name = name,
-                                sku = sku,
-                                barcode = barcode,
-                                priceRupiah = parsedPrice!!,
-                                stockQuantity = parsedStock!!,
-                                categoryId = categoryId,
-                                inventoryValueRupiah = product?.inventoryValueRupiah,
-                                inputAverageCostRupiah = parsedAverageCost,
-                                currentUnitCostInputChanged = product != null && hppChanged
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Button(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("product.save"),
+                    onClick = {
+                        val parsedPrice = price.toLongOrNull()
+                        val parsedAverageCost = averageCost.takeIf(String::isNotBlank)?.toLongOrNull()
+                        val parsedStock = stock.toLongOrNull()
+                        val validation = when {
+                            name.isBlank() -> "Nama produk wajib diisi." to "name"
+                            parsedPrice == null -> "Harga jual tidak valid." to "price"
+                            averageCost.isNotBlank() && parsedAverageCost == null ->
+                                "Harga Pokok (HPP) tidak valid." to "averageCost"
+                            parsedStock == null -> "Stok tidak valid." to "stock"
+                            parsedStock == 0L && averageCost.isNotBlank() ->
+                                "HPP hanya dapat ditetapkan jika stok tersedia." to "averageCost"
+                            product != null && parsedStock != product.stockQuantity ->
+                                "Stok hanya dapat diubah melalui menu Pembelian & persediaan." to "stock"
+                            else -> null
+                        }
+
+                        if (validation != null) {
+                            validationMessage = validation.first
+                            invalidField = validation.second
+                        } else {
+                            validationMessage = null
+                            invalidField = null
+                            onSave(
+                                Product(
+                                    id = product?.id ?: 0,
+                                    name = name,
+                                    sku = sku,
+                                    barcode = barcode,
+                                    priceRupiah = parsedPrice!!,
+                                    stockQuantity = parsedStock!!,
+                                    categoryId = categoryId,
+                                    inventoryValueRupiah = product?.inventoryValueRupiah,
+                                    inputAverageCostRupiah = parsedAverageCost,
+                                    currentUnitCostInputChanged = product != null && hppChanged
+                                )
                             )
-                        )
+                        }
                     }
+                ) {
+                    Text("Simpan produk")
                 }
-            ) { Text("Simpan") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal") }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                ) {
+                    Text("Batal")
+                }
+            }
         }
     )
 

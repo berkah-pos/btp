@@ -5,11 +5,18 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performScrollToNode
@@ -75,7 +82,7 @@ class ProductsScreenHppTest {
         composeRule.onNodeWithTag("product.name").performTextInput("Produk HPP kosong")
         composeRule.onNodeWithTag("product.price").performTextInput("5000")
         composeRule.onNodeWithTag("product.stock").performTextReplacement("2")
-        composeRule.onNodeWithTag("product.averageCost").assertIsDisplayed()
+        composeRule.onNodeWithTag("product.averageCost").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("product.save").performClick()
         composeRule.onNodeWithText("Produk berhasil disimpan.").assertIsDisplayed()
 
@@ -98,6 +105,78 @@ class ProductsScreenHppTest {
         }
         assertEquals(0L, zero.inventoryValueRupiah)
         assertEquals(0L, zero.currentUnitCostRupiah)
+    }
+
+    @Test
+    fun blankNameValidationFocusesRequiredFieldAndDoesNotPersist() {
+        composeRule.onNodeWithTag("products.add").performClick()
+        composeRule.onNodeWithTag("product.price").performTextInput("3500")
+        composeRule.onNodeWithTag("product.save").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("product.validation.message").performScrollTo().assertIsDisplayed()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("product.name").assertIsFocused()
+        assertEquals(
+            0,
+            kotlinx.coroutines.runBlocking { repository.observeProducts().first().size }
+        )
+    }
+
+    @Test
+    fun blankPriceValidationFocusesPriceFieldAndDoesNotPersist() {
+        composeRule.onNodeWithTag("products.add").performClick()
+        composeRule.onNodeWithTag("product.name").performTextInput("Produk tanpa harga")
+        composeRule.onNodeWithTag("product.save").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("product.validation.message").performScrollTo().assertIsDisplayed()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("product.price").assertIsFocused()
+        assertEquals(
+            0,
+            kotlinx.coroutines.runBlocking { repository.observeProducts().first().size }
+        )
+    }
+
+    @Test
+    fun initialStockStepperAdjustsQuantityAndStillAllowsSaving() {
+        composeRule.onNodeWithTag("products.add").performClick()
+        composeRule.onNodeWithTag("product.name").performTextInput("Produk stok awal")
+        composeRule.onNodeWithTag("product.price").performTextInput("3500")
+        composeRule.onNodeWithTag("product.stock.increase").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("product.stock.increase").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("product.stock").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("1"))
+        )
+
+        composeRule.onNodeWithTag("product.stock.increase").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("product.stock").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("2"))
+        )
+
+        composeRule.onNodeWithTag("product.stock.increase").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("product.stock").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("3"))
+        )
+
+        composeRule.onNodeWithTag("product.stock.decrease").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("product.stock").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("2"))
+        )
+
+        composeRule.onNodeWithTag("product.save").performClick()
+
+        composeRule.onNodeWithText("Produk berhasil disimpan.").assertIsDisplayed()
+        val savedProduct = kotlinx.coroutines.runBlocking {
+            repository.observeProducts().first().single()
+        }
+        assertEquals(2L, savedProduct.stockQuantity)
     }
 
     @Test
