@@ -2,4 +2,6 @@ BERKAH POS QA build trigger.
 The qa-build branch is reserved for generating side-by-side QA preview APKs from the latest main source.
 The workflow requires the protected android-qa Environment and validates the persistent QA signing certificate before artifact upload.
 
-Build QA Preview for latest main commit 61ab275805f01d3718ac8aee6baf704441cf4d07 on 2026-12-14.
+Build QA Preview for latest main commit fd5294b51f6bc55d60d84235445279443aab1e5a on 2026-12-14.
+Verification target: preserve the Cashier payment choices shown in QA Preview #26, including Tunai, QRIS Statis with the saved merchant QR image, and QRIS Transfer Pribadi (Eksperimental) when the build flag is enabled.
+The existing QRIS Statis end-to-end test covers rendering the local merchant image, exact payment amount, required manual confirmation, and successful QRIS_STATIC transaction persistence.
