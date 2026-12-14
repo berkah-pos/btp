@@ -112,7 +112,8 @@ class BluetoothPrinterManager(context: Context) {
     suspend fun printTestReceipt() = withContext(Dispatchers.IO) {
         connectionMutex.withLock {
             val socket = activeSocket
-            check(socket?.isConnected == true) {
+                ?: error("Printer belum tersambung. Sambungkan printer terlebih dahulu.")
+            check(socket.isConnected) {
                 "Printer belum tersambung. Sambungkan printer terlebih dahulu."
             }
             val output = socket.outputStream
