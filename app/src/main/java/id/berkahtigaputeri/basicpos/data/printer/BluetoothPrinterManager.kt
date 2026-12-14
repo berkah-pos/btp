@@ -4,11 +4,14 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
@@ -20,12 +23,18 @@ data class BluetoothPrinterDevice(
 /**
  * Local Bluetooth Classic SPP transport for paired ESC/POS receipt printers.
  *
- * The app does not perform device discovery or pairing. Users pair a printer through
- * Android Settings; this class only reads the OS paired-device list and opens a socket
- * when a print operation is requested.
+ * Pairing and discovery are handled by Android Settings. The manager only reads
+ * the paired-device list, opens an RFCOMM connection, and sends ESC/POS bytes.
  */
 class BluetoothPrinterManager(context: Context) {
     private val appContext = context.applicationContext
+    private val connectionMutex = Mutex()
+
+    @Volatile
+    private var activeSocket: BluetoothSocket? = null
+
+    @Volatile
+    private var activeDevice: BluetoothPrinterDevice? = null
 
     private val adapter: BluetoothAdapter?
         get() = appContext.getSystemService(BluetoothManager::class.java)?.adapter
@@ -38,6 +47,9 @@ class BluetoothPrinterManager(context: Context) {
                 appContext,
                 Manifest.permission.BLUETOOTH_CONNECT
             ) == PackageManager.PERMISSION_GRANTED
+
+    fun connectedPrinter(): BluetoothPrinterDevice? =
+        activeDevice.takeIf { activeSocket?.isConnected == true }
 
     @SuppressLint("MissingPermission")
     fun isBluetoothEnabled(): Boolean {
@@ -59,30 +71,66 @@ class BluetoothPrinterManager(context: Context) {
                         address = device.address
                     )
                 }
-                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+                .sortedBy { it.name.lowercase() }
         }
 
     @SuppressLint("MissingPermission")
-    suspend fun printTestReceipt(address: String) = withContext(Dispatchers.IO) {
-        requireConnectPermission()
-        val currentAdapter = adapter
-            ?: throw IllegalStateException("Perangkat ini tidak mendukung Bluetooth.")
-        check(currentAdapter.isEnabled) { "Aktifkan Bluetooth sebelum mencetak." }
-        require(address.matches(Regex("(?i)^[0-9a-f]{2}(:[0-9a-f]{2}){5}$"))) {
-            "Alamat printer Bluetooth tidak valid."
+    suspend fun connect(address: String): BluetoothPrinterDevice =
+        withContext(Dispatchers.IO) {
+            requireConnectPermission()
+            val currentAdapter = adapter
+                ?: throw IllegalStateException("Perangkat ini tidak mendukung Bluetooth.")
+            check(currentAdapter.isEnabled) { "Aktifkan Bluetooth sebelum menyambungkan printer." }
+            require(address.matches(Regex("(?i)^[0-9a-f]{2}(:[0-9a-f]{2}){5}$"))) {
+                "Alamat printer Bluetooth tidak valid."
+            }
+
+            connectionMutex.withLock {
+                closeActiveSocket()
+                val device = currentAdapter.getRemoteDevice(address)
+                val socket = device.createRfcommSocketToServiceRecord(SERIAL_PORT_PROFILE_UUID)
+                try {
+                    socket.connect()
+                    val selected = BluetoothPrinterDevice(
+                        name = device.name?.takeIf(String::isNotBlank) ?: "Printer Bluetooth",
+                        address = device.address
+                    )
+                    activeSocket = socket
+                    activeDevice = selected
+                    selected
+                } catch (error: Exception) {
+                    runCatching { socket.close() }
+                    throw error
+                }
+            }
         }
 
-        val device = currentAdapter.getRemoteDevice(address)
-        val socket = device.createRfcommSocketToServiceRecord(SERIAL_PORT_PROFILE_UUID)
-        try {
-            socket.connect()
-            socket.outputStream.apply {
-                write(EscPosTestReceiptEncoder.encode())
-                flush()
+    suspend fun disconnect() = withContext(Dispatchers.IO) {
+        connectionMutex.withLock { closeActiveSocket() }
+    }
+
+    suspend fun printTestReceipt() = withContext(Dispatchers.IO) {
+        connectionMutex.withLock {
+            val socket = activeSocket
+            check(socket?.isConnected == true) {
+                "Printer belum tersambung. Sambungkan printer terlebih dahulu."
             }
-        } finally {
-            runCatching { socket.close() }
+            val output = socket.outputStream
+            output.write(EscPosTestReceiptEncoder.encode())
+            output.flush()
         }
+    }
+
+    /** Called when the owning ViewModel is cleared. */
+    fun close() {
+        closeActiveSocket()
+    }
+
+    private fun closeActiveSocket() {
+        val socket = activeSocket
+        activeSocket = null
+        activeDevice = null
+        runCatching { socket?.close() }
     }
 
     private fun requireConnectPermission() {
