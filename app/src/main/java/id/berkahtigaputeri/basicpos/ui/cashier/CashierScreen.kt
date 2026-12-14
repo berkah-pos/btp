@@ -1,17 +1,20 @@
 package id.berkahtigaputeri.basicpos.ui.cashier
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.WindowInsets
-
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
@@ -19,15 +22,31 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.text.font.FontWeight
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosSectionHeader
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosStatusIndicator
+import id.berkahtigaputeri.basicpos.ui.components.BerkahPosStatusTone
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
+import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -199,6 +218,7 @@ fun CashierScreen(
         qrisTotalValid
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { BerkahPosTopAppBar(pageTitle = "Kasir") }
     ) { innerPadding ->
@@ -206,34 +226,88 @@ fun CashierScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = BerkahDimens.screenHorizontal)
                 .testTag("cashier.list"),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(
+                top = BerkahDimens.screenVertical,
+                bottom = 28.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(BerkahDimens.sectionGap)
         ) {
             item {
-                Text("Pilih produk", style = MaterialTheme.typography.titleLarge)
-                OutlinedButton(
-                    onClick = { showBarcodeScanner = true },
-                    modifier = Modifier.fillMaxWidth().testTag("cashier.scan"),
-                    enabled = !isSubmitting
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
-                    Text("Scan barcode")
+                    Column(
+                        modifier = Modifier.padding(BerkahDimens.cardPadding),
+                        verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
+                    ) {
+                        BerkahPosSectionHeader(
+                            title = "Pilih produk",
+                            supportingText = "Cari katalog atau pindai barcode untuk menambahkan item."
+                        )
+                        OutlinedButton(
+                            onClick = { showBarcodeScanner = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = BerkahDimens.minimumTouchTarget)
+                                .testTag("cashier.scan"),
+                            enabled = !isSubmitting,
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Scan barcode")
+                        }
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = viewModel::updateQuery,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("cashier.search"),
+                            singleLine = true,
+                            shape = MaterialTheme.shapes.medium,
+                            leadingIcon = {
+                                Icon(Icons.Filled.Search, contentDescription = null)
+                            },
+                            placeholder = { Text("Cari nama, SKU, atau barcode") }
+                        )
+                    }
                 }
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = viewModel::updateQuery,
-                    modifier = Modifier.fillMaxWidth().testTag("cashier.search"),
-                    singleLine = true,
-                    label = { Text("Cari nama, SKU, atau barcode") }
-                )
             }
 
             if (products.isEmpty()) {
                 item {
-                    Text(
-                        text = "Produk belum tersedia. Tambahkan produk terlebih dahulu pada menu Produk.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(BerkahDimens.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.Inventory2,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Text(
+                                text = "Produk belum tersedia. Tambahkan produk terlebih dahulu pada menu Produk.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
                 }
             } else {
                 items(products, key = { "product-${it.id}" }) { product ->
@@ -246,69 +320,178 @@ fun CashierScreen(
             }
 
             item {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text("Keranjang", style = MaterialTheme.typography.titleLarge)
+                BerkahPosSectionHeader(
+                    title = "Keranjang",
+                    supportingText = if (cart.isEmpty()) {
+                        "Item yang dipilih akan muncul di sini."
+                    } else {
+                        "${cart.size} jenis produk dalam transaksi ini."
+                    }
+                )
             }
 
             if (cart.isEmpty()) {
                 item {
-                    Text(
-                        text = "Belum ada item dalam keranjang.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(BerkahDimens.cardPadding),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.Inventory2,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Text(
+                                text = "Belum ada item dalam keranjang.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
                 }
             } else {
                 items(cart, key = { "cart-${it.product.id}" }) { item ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.padding(BerkahDimens.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
                         ) {
-                            Text(item.product.name, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = "${Rupiah.from(item.product.priceRupiah).formatIdr()} × ${item.quantity}",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(
-                                    onClick = { viewModel.changeQuantity(item.product.id, -1) },
-                                    modifier = Modifier.semantics {
-                                        contentDescription = "Kurangi jumlah ${item.product.name}"
-                                    },
-                                    enabled = !isSubmitting
-                                ) { Text("−") }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        item.product.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        "${Rupiah.from(item.product.priceRupiah).formatIdr()} per unit",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 Text(
-                                    item.quantity.toString(),
-                                    modifier = Modifier.padding(top = 10.dp)
+                                    text = runCatching {
+                                        Rupiah.from(
+                                            Math.multiplyExact(item.product.priceRupiah, item.quantity)
+                                        ).formatIdr()
+                                    }.getOrElse { "Nilai terlalu besar" },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
                                 )
-                                TextButton(
-                                    onClick = { viewModel.changeQuantity(item.product.id, 1) },
-                                    modifier = Modifier.semantics {
-                                        contentDescription = "Tambah jumlah ${item.product.name}"
-                                    },
-                                    enabled = !isSubmitting
-                                ) { Text("+") }
-                                TextButton(
-                                    onClick = { viewModel.removeProduct(item.product.id) },
-                                    modifier = Modifier.semantics {
-                                        contentDescription = "Hapus ${item.product.name} dari keranjang"
-                                    },
-                                    enabled = !isSubmitting
-                                ) { Text("Hapus") }
                             }
-                            Text(
-                                text = "Jumlah: ${runCatching {
-                                    Rupiah.from(Math.multiplyExact(item.product.priceRupiah, item.quantity)).formatIdr()
-                                }.getOrElse { "Nilai terlalu besar" }}",
-                                style = MaterialTheme.typography.labelLarge
-                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "Jumlah · ${item.quantity}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { viewModel.changeQuantity(item.product.id, -1) },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .semantics {
+                                                contentDescription = "Kurangi jumlah ${item.product.name}"
+                                            },
+                                        contentPadding = PaddingValues(0.dp),
+                                        enabled = !isSubmitting,
+                                        shape = MaterialTheme.shapes.medium
+                                    ) {
+                                        Icon(Icons.Filled.Remove, contentDescription = null)
+                                    }
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        shape = MaterialTheme.shapes.medium
+                                    ) {
+                                        Text(
+                                            item.quantity.toString(),
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { viewModel.changeQuantity(item.product.id, 1) },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .semantics {
+                                                contentDescription = "Tambah jumlah ${item.product.name}"
+                                            },
+                                        contentPadding = PaddingValues(0.dp),
+                                        enabled = !isSubmitting,
+                                        shape = MaterialTheme.shapes.medium
+                                    ) {
+                                        Icon(Icons.Filled.Add, contentDescription = null)
+                                    }
+                                    TextButton(
+                                        onClick = { viewModel.removeProduct(item.product.id) },
+                                        modifier = Modifier.semantics {
+                                            contentDescription = "Hapus ${item.product.name} dari keranjang"
+                                        },
+                                        enabled = !isSubmitting
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.DeleteOutline,
+                                            contentDescription = "Hapus",
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
 
             item {
-                Text("Pembayaran", style = MaterialTheme.typography.titleLarge)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(BerkahDimens.cardPadding),
+                        verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
+                    ) {
+                BerkahPosSectionHeader(
+                    title = "Pembayaran",
+                    supportingText = "Periksa rincian tagihan dan pilih metode pembayaran."
+                )
                 OutlinedTextField(
                     value = discountText,
                     onValueChange = { discountText = it.filter(Char::isDigit) },
@@ -416,10 +599,16 @@ fun CashierScreen(
                         label = { Text("Uang diterima") }
                     )
                 } else if (paymentMethod == PaymentMethod.QRIS_STATIC) {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.padding(BerkahDimens.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
                         ) {
                             Text("QRIS Statis • ${staticQris.merchantName}", style = MaterialTheme.typography.titleSmall)
                             Text(
@@ -464,10 +653,16 @@ fun CashierScreen(
                         }
                     }
                 } else {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.padding(BerkahDimens.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
                         ) {
                             Text(
                                 "QRIS Transfer Pribadi (Eksperimental)",
@@ -540,7 +735,11 @@ fun CashierScreen(
                                 )
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().testTag("cashier.checkout"),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = BerkahDimens.minimumTouchTarget)
+                            .testTag("cashier.checkout"),
+                        shape = MaterialTheme.shapes.medium,
                         enabled = cart.isNotEmpty() &&
                             !isSubmitting &&
                             cartHasCurrentStock &&
@@ -583,7 +782,11 @@ fun CashierScreen(
                                     )
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth().testTag("cashier.checkout"),
+                            modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = BerkahDimens.minimumTouchTarget)
+                            .testTag("cashier.checkout"),
+                        shape = MaterialTheme.shapes.medium,
                             enabled = canSaveQris && qrisPaymentVerified
                         ) {
                             if (isSubmitting) {
@@ -615,8 +818,12 @@ fun CashierScreen(
                                     )
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth().testTag("cashier.qris.pending"),
-                            enabled = canSaveQris
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = BerkahDimens.minimumTouchTarget)
+                                .testTag("cashier.qris.pending"),
+                            enabled = canSaveQris,
+                            shape = MaterialTheme.shapes.medium
                         ) {
                             Text("Simpan menunggu verifikasi")
                         }
@@ -642,8 +849,12 @@ fun CashierScreen(
                                 )
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().testTag("cashier.personal-qris.checkout"),
-                        enabled = canSavePersonalQris
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = BerkahDimens.minimumTouchTarget)
+                            .testTag("cashier.personal-qris.checkout"),
+                        enabled = canSavePersonalQris,
+                        shape = MaterialTheme.shapes.medium
                     ) {
                         if (isSubmitting) {
                             CircularProgressIndicator(
@@ -661,6 +872,8 @@ fun CashierScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                    }
+                }
             }
 
             if (message != null) {
@@ -668,13 +881,23 @@ fun CashierScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .semantics { liveRegion = LiveRegionMode.Polite }
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer
+                        )
                     ) {
                         Row(
-                            modifier = Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            modifier = Modifier.padding(BerkahDimens.cardPadding),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                         ) {
-                            Text(message!!, modifier = Modifier.weight(1f))
+                            Text(
+                                message.orEmpty(),
+                                modifier = Modifier.weight(1f),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
                             TextButton(onClick = viewModel::dismissMessage) { Text("Tutup") }
                         }
                     }
@@ -708,7 +931,15 @@ fun CashierScreen(
     receipt?.takeUnless { showPersonalQrisScanner }?.let { saved ->
         AlertDialog(
             onDismissRequest = viewModel::clearReceipt,
-            title = { Text("Transaksi tersimpan", modifier = Modifier.testTag("cashier.receipt.title")) },
+            shape = MaterialTheme.shapes.extraLarge,
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    "Transaksi tersimpan",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.testTag("cashier.receipt.title")
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     val receiptProfile = saved.storeProfileSnapshot
@@ -802,29 +1033,74 @@ private fun CashierProductCard(
     isSubmitting: Boolean,
     onAdd: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
         Row(
-            modifier = Modifier.padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(BerkahDimens.cardPadding),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(product.name, style = MaterialTheme.typography.titleSmall)
-                Text(Rupiah.from(product.priceRupiah).formatIdr())
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Icon(
+                    Icons.Filled.Inventory2,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(11.dp).size(22.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Text(
-                    text = "Stok: ${product.stockQuantity}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    product.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    Rupiah.from(product.priceRupiah).formatIdr(),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+                BerkahPosStatusIndicator(
+                    label = if (product.stockQuantity > 0L) {
+                        "Stok tersedia · ${product.stockQuantity}"
+                    } else {
+                        "Stok kosong"
+                    },
+                    tone = if (product.stockQuantity > 0L) {
+                        BerkahPosStatusTone.Success
+                    } else {
+                        BerkahPosStatusTone.Warning
+                    }
                 )
             }
             Button(
                 onClick = onAdd,
                 modifier = Modifier
+                    .heightIn(min = BerkahDimens.minimumTouchTarget)
                     .testTag("cashier.add.${product.sku ?: product.id}")
                     .semantics {
                         contentDescription = "Tambah ${product.name} ke keranjang"
                     },
-                enabled = product.stockQuantity > 0 && !isSubmitting
-            ) { Text("Tambah") }
+                enabled = product.stockQuantity > 0 && !isSubmitting,
+                shape = MaterialTheme.shapes.medium,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("Tambah")
+            }
         }
     }
 }
@@ -844,9 +1120,20 @@ private fun PaymentSummaryRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        Text(value, style = MaterialTheme.typography.bodyMedium)
+        val isTotal = label == "Total"
+        Text(
+            label,
+            style = if (isTotal) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+            fontWeight = if (isTotal) FontWeight.SemiBold else FontWeight.Normal
+        )
+        Text(
+            value,
+            style = if (isTotal) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyMedium,
+            color = if (isTotal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (isTotal) FontWeight.Bold else FontWeight.Normal
+        )
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -87,7 +88,8 @@ class PosCashierHappyPathTest {
             composeRule.onAllNodesWithTag("cashier.add.$sku").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("cashier.add.$sku").performClick()
-        composeRule.onNodeWithTag("cashier.paid").performScrollTo().performTextInput("15000")
+        composeRule.onNodeWithTag("cashier.list").performScrollToNode(hasTestTag("cashier.paid"))
+        composeRule.onNodeWithTag("cashier.paid").performTextInput("15000")
         composeRule.onNodeWithTag("cashier.checkout").performScrollTo().assertIsEnabled().performClick()
 
         composeRule.waitUntil(timeoutMillis = 10_000) {
@@ -159,7 +161,8 @@ class PosCashierHappyPathTest {
         }
         composeRule.onNodeWithTag("cashier.add.$sku").performClick()
 
-        composeRule.onNodeWithText("QRIS Statis", substring = false).performScrollTo().performClick()
+        composeRule.onNodeWithTag("cashier.list").performScrollToNode(hasText("QRIS Statis"))
+        composeRule.onNodeWithText("QRIS Statis", substring = false).performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithContentDescription(
                 "QRIS Statis SIMULASI MERCHANT UJI"
@@ -170,21 +173,20 @@ class PosCashierHappyPathTest {
         ).assertCountEquals(1)
         composeRule.onNodeWithText("Nominal pembayaran: Rp 12.500", substring = true)
             .assertTextContains("Rp 12.500", substring = true)
-        composeRule.onNodeWithTag("cashier.qris.reference")
-            .performScrollTo()
-            .performTextInput(paymentReference)
+        composeRule.onNodeWithTag("cashier.list")
+            .performScrollToNode(hasTestTag("cashier.qris.reference"))
+        composeRule.onNodeWithTag("cashier.qris.reference").performTextInput(paymentReference)
 
-        composeRule.onNodeWithTag("cashier.checkout")
-            .performScrollTo()
-            .assertIsNotEnabled()
+        composeRule.onNodeWithTag("cashier.list")
+            .performScrollToNode(hasTestTag("cashier.checkout"))
+        composeRule.onNodeWithTag("cashier.checkout").assertIsNotEnabled()
 
-        composeRule.onNodeWithTag("cashier.qris.confirmation")
-            .performScrollTo()
-            .performClick()
-        composeRule.onNodeWithTag("cashier.checkout")
-            .performScrollTo()
-            .assertIsEnabled()
-            .performClick()
+        composeRule.onNodeWithTag("cashier.list")
+            .performScrollToNode(hasTestTag("cashier.qris.confirmation"))
+        composeRule.onNodeWithTag("cashier.qris.confirmation").performClick()
+        composeRule.onNodeWithTag("cashier.list")
+            .performScrollToNode(hasTestTag("cashier.checkout"))
+        composeRule.onNodeWithTag("cashier.checkout").assertIsEnabled().performClick()
 
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithTag("cashier.receipt.title").fetchSemanticsNodes().isNotEmpty()
@@ -232,17 +234,21 @@ class PosCashierHappyPathTest {
             composeRule.onAllNodesWithTag("cashier.add.$sku").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("cashier.add.$sku").performClick()
-        composeRule.onNodeWithText("QRIS Statis", substring = false).performScrollTo().performClick()
+        composeRule.onNodeWithTag("cashier.list").performScrollToNode(hasText("QRIS Statis"))
+        composeRule.onNodeWithText("QRIS Statis", substring = false).performClick()
 
         composeRule.onAllNodesWithTag("cashier.qris.image").assertCountEquals(1)
         composeRule.onAllNodesWithTag("cashier.qris.confirmation").assertCountEquals(1)
-        composeRule.onNodeWithTag("cashier.qris.pending").performScrollTo().assertIsEnabled()
-        composeRule.onNodeWithTag("cashier.checkout").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithTag("cashier.list").performScrollToNode(hasTestTag("cashier.qris.pending"))
+        composeRule.onNodeWithTag("cashier.qris.pending").assertIsEnabled()
+        composeRule.onNodeWithTag("cashier.list").performScrollToNode(hasTestTag("cashier.checkout"))
+        composeRule.onNodeWithTag("cashier.checkout").assertIsNotEnabled()
 
         val dao = testApplication.instrumentationDatabase.posDao()
         assertEquals(0, dao.getAllTransactionsForBackup().size)
 
-        composeRule.onNodeWithTag("cashier.qris.pending").performScrollTo().performClick()
+        composeRule.onNodeWithTag("cashier.list").performScrollToNode(hasTestTag("cashier.qris.pending"))
+        composeRule.onNodeWithTag("cashier.qris.pending").performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithTag("cashier.receipt.title").fetchSemanticsNodes().isNotEmpty()
         }
@@ -292,7 +298,8 @@ class PosCashierHappyPathTest {
             composeRule.onAllNodesWithTag("cashier.add.$sku").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("cashier.add.$sku").performClick()
-        composeRule.onNodeWithText("QRIS Statis", substring = false).performScrollTo().performClick()
+        composeRule.onNodeWithTag("cashier.list").performScrollToNode(hasText("QRIS Statis"))
+        composeRule.onNodeWithText("QRIS Statis", substring = false).performClick()
 
         val database = testApplication.instrumentationDatabase
         database.openHelper.writableDatabase.execSQL(
@@ -306,7 +313,8 @@ class PosCashierHappyPathTest {
         )
 
         try {
-            composeRule.onNodeWithTag("cashier.qris.pending").performScrollTo().performClick()
+            composeRule.onNodeWithTag("cashier.list").performScrollToNode(hasTestTag("cashier.qris.pending"))
+        composeRule.onNodeWithTag("cashier.qris.pending").performClick()
             composeRule.onNodeWithTag("cashier.list").performScrollToNode(hasText("Tutup"))
             composeRule.onAllNodesWithText("Tutup", substring = false).assertCountEquals(1)
 
