@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,8 +69,17 @@ fun BluetoothPrinterSettingsSection(
         viewModel.refreshPairedPrinters()
     }
 
+    LaunchedEffect(uiState.isConnected, uiState.isConnecting) {
+        if (showPrinterPicker && uiState.isConnected && !uiState.isConnecting) {
+            showPrinterPicker = false
+        }
+    }
+
     fun openPrinterPicker() {
         showPrinterPicker = true
+        if (!uiState.bluetoothSupported) {
+            return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             !viewModel.hasBluetoothPermission()
         ) {
@@ -116,7 +126,10 @@ fun BluetoothPrinterSettingsSection(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        uiState.selectedPrinter?.name ?: "Belum Tersambung",
+                        uiState.selectedPrinter
+                            ?.takeIf { uiState.isConnected }
+                            ?.let { "Terhubung: ${it.name}" }
+                            ?: "Belum Tersambung",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -125,7 +138,7 @@ fun BluetoothPrinterSettingsSection(
                     onClick = ::openPrinterPicker,
                     modifier = Modifier.testTag("printer.choose")
                 ) {
-                    Text(if (uiState.selectedPrinter == null) "Pilih" else "Ganti")
+                    Text(if (uiState.isConnected) "Ganti" else "Sambungkan")
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -148,7 +161,7 @@ fun BluetoothPrinterSettingsSection(
                 }
                 Button(
                     onClick = viewModel::printTestReceipt,
-                    enabled = uiState.selectedPrinter != null && !uiState.isPrinting,
+                    enabled = uiState.isConnected && !uiState.isPrinting && !uiState.isConnecting,
                     modifier = Modifier.testTag("printer.test")
                 ) {
                     if (uiState.isPrinting) {
@@ -267,6 +280,10 @@ fun BluetoothPrinterSettingsSection(
                             ) { Text("Aktifkan") }
                         }
                     }
+                    uiState.isConnecting -> {
+                        CircularProgressIndicator()
+                        Text("Menyambungkan ke printer...")
+                    }
                     uiState.isLoading -> {
                         CircularProgressIndicator()
                     }
@@ -290,7 +307,9 @@ fun BluetoothPrinterSettingsSection(
                         uiState.pairedPrinters.forEach { device ->
                             PairedPrinterRow(
                                 device = device,
-                                selected = device.address == uiState.selectedPrinter?.address,
+                                selected = device.address == uiState.selectedPrinter?.address &&
+                                    uiState.isConnected,
+                                enabled = !uiState.isConnecting,
                                 onClick = {
                                     viewModel.selectPrinter(device)
                                     showPrinterPicker = false
@@ -320,10 +339,11 @@ fun BluetoothPrinterSettingsSection(
 private fun PairedPrinterRow(
     device: BluetoothPrinterDevice,
     selected: Boolean,
+    enabled: Boolean,
     onClick: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick),
         colors = CardDefaults.cardColors(
             containerColor = if (selected) {
                 MaterialTheme.colorScheme.secondaryContainer
