@@ -13,6 +13,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performScrollToNode
@@ -140,15 +143,21 @@ class ProductsScreenHppTest {
 
         composeRule.onNodeWithTag("product.stock.increase").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("product.stock").assertTextEquals("1")
+        composeRule.onNodeWithTag("product.stock").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("1"))
+        )
 
         composeRule.onNodeWithTag("product.stock.increase").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("product.stock").assertTextEquals("2")
+        composeRule.onNodeWithTag("product.stock").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("2"))
+        )
 
         composeRule.onNodeWithTag("product.stock.increase").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("product.stock").assertTextEquals("3")
+        composeRule.onNodeWithTag("product.stock").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("3"))
+        )
 
         composeRule.onNodeWithTag("product.stock.decrease").performClick()
         composeRule.waitForIdle()
