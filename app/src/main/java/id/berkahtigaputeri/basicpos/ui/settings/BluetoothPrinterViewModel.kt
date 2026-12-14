@@ -99,6 +99,8 @@ class BluetoothPrinterViewModel(
         mutableUiState.update {
             it.copy(
                 permissionRequired = true,
+                selectedPrinter = null,
+                isConnected = false,
                 isLoading = false,
                 isConnecting = false,
                 error = "Izin Bluetooth diperlukan untuk membaca perangkat yang sudah dipasangkan."
