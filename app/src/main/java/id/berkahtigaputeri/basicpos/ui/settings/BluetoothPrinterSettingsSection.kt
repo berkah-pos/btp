@@ -206,6 +206,9 @@ fun BluetoothPrinterSettingsSection(
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
+                uiState.error?.let { error ->
+                    Text(error, color = MaterialTheme.colorScheme.error)
+                }
                 when {
                     !uiState.bluetoothSupported -> {
                         Text("Perangkat ini tidak memiliki Bluetooth.")
