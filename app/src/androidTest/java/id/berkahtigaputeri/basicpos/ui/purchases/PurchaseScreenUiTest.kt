@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -110,8 +111,9 @@ class PurchaseScreenUiTest {
         composeRule.onNodeWithTag("purchase.history.row.$purchaseId").assertIsDisplayed()
         composeRule.onNodeWithText("UD Sumber").assertIsDisplayed()
         assertEquals(2L, viewModel.products.value.single().stockQuantity)
+        composeRule.onNodeWithTag("purchase.screen.list")
+            .performScrollToNode(hasTestTag("purchase.summary.records"))
         composeRule.onNodeWithTag("purchase.summary.records")
-            .performScrollTo()
             .assertTextEquals("1")
     }
 
@@ -164,10 +166,19 @@ class PurchaseScreenUiTest {
 
         composeRule.onNodeWithTag("inventory.loss.reason")
             .performTextInput("Barang rusak")
+        composeRule.onNodeWithTag("purchase.screen.list")
+            .performScrollToNode(hasTestTag("inventory.loss.confirm"))
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("inventory.loss.confirm")
+            .assertIsDisplayed()
             .assertIsEnabled()
             .performClick()
-        composeRule.onNodeWithText("Konfirmasi kehilangan stok").assertIsDisplayed()
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodesWithTag("inventory.loss.confirmation.dialog.title")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("inventory.loss.confirmation.dialog.title")
+            .assertIsDisplayed()
         composeRule.onNodeWithText("Konfirmasi").performClick()
 
         composeRule.waitUntil(timeoutMillis = 10_000L) {

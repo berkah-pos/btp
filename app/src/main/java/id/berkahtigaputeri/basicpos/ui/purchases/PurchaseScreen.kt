@@ -511,7 +511,13 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
             onDismissRequest = { showLossConfirmation = false },
             shape = MaterialTheme.shapes.extraLarge,
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Konfirmasi kehilangan stok", style = MaterialTheme.typography.titleLarge) },
+            title = {
+                Text(
+                    "Konfirmasi kehilangan stok",
+                    modifier = Modifier.testTag("inventory.loss.confirmation.dialog.title"),
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
             text = {
                 Text(
                     "${lossProduct?.name}: $lossQuantity unit. Nilai kerugian persediaan akan masuk ke laporan pada tanggal pencatatan."
