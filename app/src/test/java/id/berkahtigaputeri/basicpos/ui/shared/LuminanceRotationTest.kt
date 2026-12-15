@@ -55,6 +55,23 @@ class LuminanceRotationTest {
         assertEquals(2, result.height)
     }
 
+
+    @Test
+    fun ninetyDegreeRotationReusesCompatibleOutputBuffer() {
+        val reusableOutput = ByteArray(source.size)
+
+        val result = rotateLuminance(
+            source,
+            width = 2,
+            height = 3,
+            rotationDegrees = 90,
+            reusableOutput = reusableOutput
+        )
+
+        assertSame(reusableOutput, result.bytes)
+        assertArrayEquals(byteArrayOf(5, 3, 1, 6, 4, 2), result.bytes)
+    }
+
     @Test
     fun unsupportedRotationPreservesOriginalFrame() {
         val result = rotateLuminance(source, width = 2, height = 3, rotationDegrees = 45)
