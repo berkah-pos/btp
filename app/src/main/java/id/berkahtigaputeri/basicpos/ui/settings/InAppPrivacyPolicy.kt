@@ -4,8 +4,8 @@ package id.berkahtigaputeri.basicpos.ui.settings
  * Source-backed summary of the Android app's current local data handling.
  *
  * Keep backup claims aligned with PosBackupService, UserPreferencesRepository,
- * and the Room entities. This disclosure describes the existing plaintext JSON
- * backup; it does not imply encryption or a backup-password feature.
+ * and the Room entities. New exports use the authenticated encrypted .btpbackup
+ * envelope; plaintext JSON remains supported only for legacy restore compatibility.
  */
 internal fun inAppPrivacyPolicyParagraphs(supportPhone: String): List<String> = listOf(
     "Kebijakan Privasi BERKAH POS",
