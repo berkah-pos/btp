@@ -48,10 +48,11 @@ class TransactionsViewModel(
         query,
         observationRetryToken
     ) { currentQuery, _ -> currentQuery }
-        .flatMapLatest(repository::observeTransactions)
-        .catch { error ->
-            mutableObservationError.value =
-                error.message ?: "Riwayat transaksi tidak dapat dimuat. Periksa penyimpanan lokal."
+        .flatMapLatest { currentQuery ->
+            repository.observeTransactions(currentQuery).catch { error ->
+                mutableObservationError.value =
+                    error.message ?: "Riwayat transaksi tidak dapat dimuat. Periksa penyimpanan lokal."
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
