@@ -316,6 +316,30 @@ class PosRepositoryCheckoutTest {
         assertEquals(0L, itemCount)
     }
 
+
+    @Test
+    fun deletingProductWithRemainingStockIsRejectedWithoutLosingCarryingValue() = runBlocking {
+        repository.saveProduct(
+            Product(
+                name = "Produk stok terlindungi",
+                sku = "STOCK-DELETE-GUARD",
+                priceRupiah = 5_000L,
+                stockQuantity = 3L,
+                inputAverageCostRupiah = 2_000L
+            )
+        )
+        val product = repository.observeProducts().first().single { it.sku == "STOCK-DELETE-GUARD" }
+
+        val deletion = runCatching { repository.deleteProduct(product.id) }
+
+        assertTrue("A product with active stock must not be deleted.", deletion.isFailure)
+        assertTrue(deletion.exceptionOrNull() is IllegalArgumentException)
+        val retained = database.posDao().getProductById(product.id)
+        assertNotNull(retained)
+        assertEquals(3L, retained?.stockQuantity)
+        assertEquals(6_000L, retained?.inventoryValueRupiah)
+    }
+
     @Test
     fun deletingProductPreservesHistoricalReceiptItemSnapshot() = runBlocking {
         val dao = database.posDao()
