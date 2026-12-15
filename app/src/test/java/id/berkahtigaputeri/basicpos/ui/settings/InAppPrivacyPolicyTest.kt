@@ -9,13 +9,13 @@ class InAppPrivacyPolicyTest {
 
     @Test
     fun describesPlaintextJsonBackupAndUserResponsibilities() {
-        assertTrue(disclosure.contains("file JSON"))
-        assertTrue(disclosure.contains("tidak mengenkripsi"))
-        assertTrue(disclosure.contains("tidak meminta kata sandi backup"))
-        assertTrue(disclosure.contains("tidak menyediakan pemulihan kata sandi"))
+        assertTrue(disclosure.contains("file .btpbackup"))
+        assertTrue(disclosure.contains("AES-256-GCM"))
+        assertTrue(disclosure.contains("tidak disimpan oleh aplikasi"))
+        assertTrue(disclosure.contains("tidak dapat dipulihkan"))
         assertTrue(disclosure.contains("25 MiB"))
-        assertTrue(disclosure.contains("dapat membaca atau mengubah"))
-        assertTrue(disclosure.contains("lokasi atau layanan penyimpanan yang dipercaya"))
+        assertTrue(disclosure.contains("JSON plaintext dari versi lama"))
+        assertTrue(disclosure.contains("Simpan file backup dan kata sandi secara terpisah pada lokasi tepercaya"))
     }
 
     @Test
@@ -50,7 +50,10 @@ class InAppPrivacyPolicyTest {
 
     @Test
     fun preservesSupportedLegacyRestoreDisclosure() {
-        assertTrue(disclosure.contains("versi 2 sampai 8"))
+        assertTrue(disclosure.contains("versi 2 sampai 10"))
         assertTrue(disclosure.contains("dipulihkan sebagai PAID"))
+        assertTrue(disclosure.contains("schema versi 10"))
+        assertTrue(disclosure.contains("PBKDF2-HMAC-SHA256 600.000 iterasi"))
+        assertTrue(disclosure.contains("kata sandi 12–128 karakter"))
     }
 }
