@@ -194,6 +194,60 @@ class PosBackupServiceRoundTripTest {
     }
 
     @Test
+    fun legacyPlaintextSchemaTenRestoresWithoutPassword() = runBlocking {
+        val sourceDatabase = newDatabase()
+        val targetDatabase = newDatabase()
+        val sourcePreferences = newPreferences("legacy-v10-source")
+        val targetPreferences = newPreferences("legacy-v10-target")
+        sourcePreferences.setLowStockThreshold(19L)
+        targetPreferences.setLowStockThreshold(3L)
+        seedLegacyCashSnapshot(sourceDatabase)
+
+        val backupFile = newBackupFile("legacy-plaintext-v10")
+        exportPlaintextJsonFixture(
+            PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences),
+            backupFile
+        )
+        val legacyPayload = JSONObject(backupFile.readText(Charsets.UTF_8))
+        assertEquals(10L, legacyPayload.getLong("schemaVersion"))
+        assertFalse(PosBackupEncryption.isEncryptedBackup(backupFile.readBytes()))
+
+        val summary = PosBackupService(targetDatabase, context.contentResolver, targetPreferences)
+            .restoreFrom(Uri.fromFile(backupFile))
+
+        assertEquals(1, summary.transactionCount)
+        assertEquals("PAID", targetDatabase.posDao().getAllTransactionsForBackup().single().paymentStatus)
+        assertEquals(19L, targetPreferences.lowStockThreshold.first())
+    }
+
+    @Test
+    fun encryptedBackupWithWrongPasswordDoesNotMutateTargetState() = runBlocking {
+        val sourceDatabase = newDatabase()
+        val targetDatabase = newDatabase()
+        val sourcePreferences = newPreferences("wrong-password-source")
+        val targetPreferences = newPreferences("wrong-password-target")
+        sourcePreferences.setLowStockThreshold(23L)
+        targetPreferences.setLowStockThreshold(6L)
+        seedLegacyCashSnapshot(sourceDatabase)
+
+        val backupFile = newBackupFile("wrong-password")
+        val backupPassword = "BerkahPOS-Test-Backup-2026"
+        PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences)
+            .exportTo(Uri.fromFile(backupFile), backupPassword.toCharArray())
+
+        val beforeTransactions = targetDatabase.posDao().getAllTransactionsForBackup()
+        val beforeThreshold = targetPreferences.lowStockThreshold.first()
+        val attempt = runCatching {
+            PosBackupService(targetDatabase, context.contentResolver, targetPreferences)
+                .restoreFrom(Uri.fromFile(backupFile), "Wrong-Backup-Password-2026".toCharArray())
+        }
+
+        assertTrue(attempt.isFailure)
+        assertEquals(beforeTransactions, targetDatabase.posDao().getAllTransactionsForBackup())
+        assertEquals(beforeThreshold, targetPreferences.lowStockThreshold.first())
+    }
+
+    @Test
     fun legacyBackupWithoutQrisArraysRestoresWithEmptyQrisHistory() = runBlocking {
         val sourceDatabase = newDatabase()
         val targetDatabase = newDatabase()
