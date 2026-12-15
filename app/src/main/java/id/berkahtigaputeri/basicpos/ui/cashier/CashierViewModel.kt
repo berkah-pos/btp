@@ -8,6 +8,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.createSavedStateHandle
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.onEach
 import id.berkahtigaputeri.basicpos.BuildConfig
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CancellationException
@@ -50,17 +51,25 @@ class CashierViewModel(
         )
     private val query = MutableStateFlow("")
     private val observationRetryToken = MutableStateFlow(0)
-    private val mutableObservationError = MutableStateFlow<String?>(null)
-    val observationError: StateFlow<String?> = mutableObservationError.asStateFlow()
+    private val mutableCatalogObservationError = MutableStateFlow<String?>(null)
+    private val mutableInventoryObservationError = MutableStateFlow<String?>(null)
+    val observationError: StateFlow<String?> = combine(
+        mutableCatalogObservationError,
+        mutableInventoryObservationError
+    ) { catalogError, inventoryError ->
+        catalogError ?: inventoryError
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val searchQuery: StateFlow<String> = query.asStateFlow()
 
     val products: StateFlow<List<Product>> = combine(query, observationRetryToken) { value, _ -> value }
         .flatMapLatest { search ->
-            repository.observeProducts(search).catch { error ->
-                mutableObservationError.value =
-                    error.message ?: "Katalog produk tidak dapat dimuat. Periksa penyimpanan lokal."
-            }
+            repository.observeProducts(search)
+                .onEach { mutableCatalogObservationError.value = null }
+                .catch { error ->
+                    mutableCatalogObservationError.value =
+                        error.message ?: "Katalog produk tidak dapat dimuat. Periksa penyimpanan lokal."
+                }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -95,10 +104,12 @@ class CashierViewModel(
 
         viewModelScope.launch {
             observationRetryToken.flatMapLatest {
-                repository.observeProducts().catch { error ->
-                    mutableObservationError.value =
-                        error.message ?: "Data persediaan tidak dapat dimuat. Periksa penyimpanan lokal."
-                }
+                repository.observeProducts()
+                    .onEach { mutableInventoryObservationError.value = null }
+                    .catch { error ->
+                        mutableInventoryObservationError.value =
+                            error.message ?: "Data persediaan tidak dapat dimuat. Periksa penyimpanan lokal."
+                    }
             }.collect { latestProducts ->
                 val latestById = latestProducts.associateBy { it.id }
                 if (!cartDraftRestored) {
@@ -137,7 +148,8 @@ class CashierViewModel(
     }
 
     fun retryObservations() {
-        mutableObservationError.value = null
+        mutableCatalogObservationError.value = null
+        mutableInventoryObservationError.value = null
         observationRetryToken.value += 1
     }
 
