@@ -12,6 +12,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -34,7 +35,8 @@ import java.util.Locale
 @Composable
 fun PredictiveIntelligenceSection(
     state: PredictiveIntelligenceUiState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null
 ) {
     Card(
         modifier = modifier.fillMaxWidth().testTag("predictive.section"),
@@ -65,6 +67,14 @@ fun PredictiveIntelligenceSection(
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.testTag("predictive.error")
                     )
+                    onRetry?.let { retry ->
+                        TextButton(
+                            onClick = retry,
+                            modifier = Modifier.testTag("predictive.retry")
+                        ) {
+                            Text("Coba lagi")
+                        }
+                    }
                 }
                 is PredictiveIntelligenceUiState.Available -> {
                     ForecastPanel(state.summary.forecast)
