@@ -221,11 +221,13 @@ internal object PosBackupValidator {
         }) { "Catatan biaya operasional tidak valid." }
 
         require(adjustments.all { row ->
-            row.adjustmentType in setOf("OPENING", "COST_BASELINE", "COST_REVALUATION", "LOSS") &&
+            row.adjustmentType in setOf("OPENING", "STOCK_BASELINE", "COST_BASELINE", "COST_REVALUATION", "LOSS") &&
                 row.productNameSnapshot.isNotBlank() && row.quantity > 0L &&
                 row.createdAtEpochMillis > 0L &&
                 (row.productId == null || row.productId > 0L) &&
                 (row.inventoryValueChangeRupiah == null || row.inventoryValueChangeRupiah >= 0L) &&
+                (row.previousInventoryValueRupiah == null || row.previousInventoryValueRupiah >= 0L) &&
+                (row.nextInventoryValueRupiah == null || row.nextInventoryValueRupiah >= 0L) &&
                 (row.financialLossRupiah == null || row.financialLossRupiah >= 0L) &&
                 when (row.adjustmentType) {
                     "LOSS" -> row.financialLossRupiah == row.inventoryValueChangeRupiah
