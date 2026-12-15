@@ -1,59 +1,73 @@
 # Google Play Data Safety — source and build review
 
-Status: **NOT SUBMITTED / NOT FINAL**. The evidence below is a source/build review, not a completed Play Console declaration.
+Status: **NOT SUBMITTED / NOT FINAL**. Dokumen ini adalah inventaris teknis berbasis source dan bukti build; dokumen ini bukan pengisian atau pengiriman formulir Google Play Console.
 
-## Current source and CI evidence
+## Baseline source dan CI
 
-Proposed Android privacy/backup review is based on main commit `9715132f2aa9527d07103689c52ea35ea4ee0d26` plus the unmerged branch `feat/encrypted-backup-schema-v10`. This document must be rechecked against the final merged commit and release binary.
+- Repository: [berkah-pos/btp](https://github.com/berkah-pos/btp), branch `main`.
+- Commit yang diperiksa: [`6a2589b3a11980ae6cbbfc7727adc248bb63d3dd`](https://github.com/berkah-pos/btp/commit/6a2589b3a11980ae6cbbfc7727adc248bb63d3dd).
+- CI pada commit tersebut: [Android CI run #49551091510](https://github.com/berkah-pos/btp/actions/runs/49551091510) — selesai dengan status sukses.
+- Source review ini tidak menyatakan bahwa AAB rilis bertanda tangan telah dibuat, diunggah, atau diuji pada perangkat fisik. Status rilis dan listing Play Console harus diperiksa terpisah.
 
-- Android CI [run #49487835443](https://github.com/berkah-pos/btp/actions/runs/49487835443) passed the base `main` unit-test/lint/debug-build job. The encrypted-backup branch has not yet completed its own CI/instrumentation validation.
-- Run #930 was a push validation, not a signed release. Signed release AAB preparation and upload were not performed by this run.
-- Android CI #870 and POS/Room Instrumentation #687 are historical evidence for the earlier source tree `d594636a6c994ce2f690cbf5353539211450b126`; they must not be treated as current-main validation.
-- PR #101's focused QRIS regression workflows are documented separately in its PR and workflow runs. Do not substitute PR-head tests for a current-main build result.
+## Inventaris teknis yang didukung source
 
-## Observasi implementasi
+### Data yang disimpan secara lokal
 
-- Profil toko, kategori, produk, stok/nilai persediaan, penjualan dan item snapshot, pembelian dan item pembelian, beban operasional, penyesuaian persediaan, retur dan item retur, batch/entri statement QRIS, catatan rekonsiliasi, serta preferensi ambang stok rendah disimpan lokal melalui Room/SQLite dan Preferences DataStore.
-- Konfigurasi QRIS merchant (nama, MID bila diisi, status aktif/nonaktif) berada pada Preferences DataStore. Gambar QR merchant disalin ke penyimpanan privat aplikasi. Preferensi tema terang/gelap juga disimpan lokal melalui Preferences DataStore.
-- Tidak ada alur akun atau registrasi POS. Mode demonstrasi memakai database, preferensi, dan backup service yang terpisah dari runtime produksi.
-- Source manifest mendeklarasikan CAMERA untuk pemindaian barcode offline dan tidak mendeklarasikan INTERNET. Android CI #930 validasi unit tests, lint, dan debug build pada current main; pemeriksaan manifest/release dependency harus tetap diulang pada commit rilis yang sebenarnya.
-- QRIS V1 saat ini menggunakan pencatatan statement manual. Aplikasi tidak memiliki alur impor CSV aktif pada current main, tidak menghubungi API bank/penyedia pembayaran, dan tidak menerima callback otomatis. Batch/entri statement historis yang telah tersimpan tetap dapat mempertahankan metadata sumber lama; byte atau salinan isi file CSV asli tidak disimpan. Aplikasi tidak menyimpan kredensial bank atau kata sandi merchant.
-- Backup manual menggunakan Android Storage Access Framework. Payload JSON `BERKAH_POS_BACKUP` schema v10 dibungkus dalam file `.btpbackup` terenkripsi AES-256-GCM; kunci diturunkan dari kata sandi 12–128 karakter dengan PBKDF2-HMAC-SHA256 600.000 iterasi. Restore mendukung schema v2–v10 dan JSON plaintext legacy; payload JSON maksimum 25 MiB.
-- Backup JSON berisi `storeProfile`, `categories`, `products`, `transactions`, `transactionItems`, `purchases`, `purchaseItems`, `operatingExpenses`, `inventoryAdjustments`, `salesReturns`, `salesReturnItems`, `qrisStatementBatches`, `qrisStatementEntries`, `qrisReconciliations`, dan `settings.lowStockThreshold`. Status pembayaran, snapshot transaksi, data statement QRIS yang dinormalisasi, dan relasi rekonsiliasi ikut dipertahankan. Transaksi legacy tanpa `paymentStatus` dipulihkan sebagai `PAID`.
-- File `.btpbackup` baru dienkripsi dan integritasnya diverifikasi saat restore. Kata sandi tidak disimpan dan tidak dapat dipulihkan; simpan file dan kata sandi secara terpisah. JSON plaintext legacy v2–v10 masih dapat dipulihkan tetapi tidak dienkripsi.
-- Konfigurasi QRIS merchant dan gambar QR serta preferensi tema tidak termasuk file JSON. Byte file CSV asli juga tidak dimasukkan ke backup; yang disimpan hanya metadata batch yang memang ada pada database dan entri statement ternormalisasi.
-- Restore memvalidasi format, versi, struktur, ukuran, nilai, ID, serta hubungan antarcatatan sebelum penggantian database. Penggantian Room dijalankan dalam transaksi Room. DataStore dan Room tidak berbagi satu transaksi ACID: kompensasi preferensi melindungi kegagalan/cancellation yang ditangani kode, tetapi tidak menjamin pemulihan lintas-store setelah process death atau power loss.
-- Berbagi struk dimulai pengguna. Fitur Bagikan Ringkasan menghasilkan PDF di cache lokal `cache/reports`, lalu membuka Sharesheet Android. File dibagikan sebagai content URI melalui FileProvider non-exported, yang hanya mengizinkan `cache/reports` dan memberikan izin baca sementara; tidak ada upload otomatis ke layanan pengembang.
-- Link informasi SaaS membuka browser eksternal hanya ketika URL HTTPS asli telah dikonfigurasi. Email dukungan membuka aplikasi email yang dipilih pengguna.
-- Aplikasi tidak mengunggah data POS atau backup ke backend BERKAH TIGA PUTERI.
+Room/SQLite menyimpan profil toko, kategori, produk, SKU/barcode, harga, stok/nilai persediaan, transaksi dan item snapshot, pembelian dan item pembelian, beban operasional, penyesuaian persediaan, retur dan item retur, batch/entri statement QRIS yang dinormalisasi, serta catatan rekonsiliasi.
 
-## Interpretasi kebijakan untuk diverifikasi
+Preferences DataStore menyimpan preferensi aplikasi termasuk ambang stok rendah, tema, dan konfigurasi QRIS merchant yang digunakan aplikasi. Gambar QR merchant disalin ke penyimpanan privat aplikasi. Mode demo menggunakan database, preferensi, dan layanan backup terpisah dari runtime produksi.
 
-Google Play's Data Safety rules distinguish data processed only on-device from data collected off-device. User-initiated transfers may qualify for a sharing exclusion when the transfer is expected and explicitly initiated by the user. The manual backup export and receipt share appear to be user-initiated, but the final interpretation must be checked against current Play Console wording and the actual release behavior. This document is not a final declaration.
+Data tersebut dapat memuat informasi pribadi yang dimasukkan pengguna, misalnya nama pemilik, alamat, nomor telepon, nama pemasok, atau data pelanggan yang ditulis dalam catatan/transaksi.
 
-## Candidate declaration, subject to final binary and console review
+### Kamera dan pemindaian
 
-- Data collected off-device by BERKAH POS: candidate **No**, subject to review of the exact final binary and all SDK behavior.
-- Data shared by developer-operated services: candidate **No**; user-directed PDF/receipt sharing and backup export must be assessed under the current user-initiated transfer rule.
-- Data processed locally: shop profile; categories/products/SKU/barcodes/prices/stock and inventory value; sales, receipt items and payment status; purchases and purchase items; operating expenses; inventory adjustments/losses; sales returns and return items; QRIS merchant configuration/image, statement batch metadata, normalized statement entries and reconciliation history; and the low-stock threshold.
-- Data in transit: the reviewed source manifest does not declare INTERNET. User-selected PDF/receipt sharing transfers content to the app the user selects through Android Sharesheet. Backup export/restore is user-directed through the Android document picker; the app does not upload backup files to a BERKAH POS server. Newly exported backups are encrypted locally; legacy plaintext JSON remains readable.
-- Account deletion: not applicable while no account/login exists. The app has no in-app wipe-all-data control; users can clear app storage or uninstall through Android.
-- SDKs: release runtime inventory reviewed as above. Re-review all transitive dependencies on every dependency change.
+Manifest mendeklarasikan izin `CAMERA`. Kamera digunakan ketika pengguna membuka pemindai barcode/QR. Frame diproses di perangkat untuk membaca kode; alur pemindaian yang diperiksa tidak menyimpan foto/video hasil pemindaian. Izin kamera bukan syarat untuk penggunaan fungsi POS lainnya.
 
-## Verifikasi wajib sebelum release
+### Bluetooth dan printer
 
-1. Re-run manifest and dependency capture for the exact release commit.
-2. Review source code for any new network-capable APIs, external intents, and URI grants.
-3. Inspect export/restore and receipt-sharing behavior on a device.
-4. Confirm Privacy Policy wording and legal controller details.
-5. Complete and save the Data Safety form in Play Console; this document is not a substitute for the form.
-6. Complete the Ads declaration based on the final binary and informational SaaS page.
-7. Revisit these declarations for every release that changes data flows or dependencies.
+Manifest mendeklarasikan `BLUETOOTH`, `BLUETOOTH_ADMIN` (hingga API 30), dan `BLUETOOTH_CONNECT`. Implementasi membaca daftar perangkat yang sudah dipasangkan oleh pengguna dan membuka koneksi Bluetooth Classic RFCOMM menggunakan UUID Serial Port Profile (SPP). Output saat ini adalah halaman tes ESC/POS. Pencetakan struk penjualan otomatis belum diimplementasikan. Tidak ada model printer yang disertifikasi oleh source audit; koneksi dan hasil cetak memerlukan pengujian perangkat fisik.
 
-## Blocker privasi yang diketahui
+### Network dan pemindahan data yang dipicu pengguna
 
-- URL HTTPS kebijakan privasi publik belum tersedia.
-- Kontak privasi dan alamat resmi pengendali belum tersedia.
-- Data Safety and Ads declarations have not yet been submitted in Play Console.
-- Signed release AAB, upload-certificate verification, and physical-device verification remain outstanding. The unsigned PR candidate is not a substitute.
-- Dependency verification metadata is committed. Android CI #870 passed its quality gates against reviewed hashes; the separate clean strict verification job was skipped on the pull-request event, and publisher-signature verification remains disabled (`verify-signatures=false`).
+Manifest yang diperiksa tidak mendeklarasikan izin Android `INTERNET`; source audit tidak menemukan alur otomatis untuk mengunggah data POS lokal atau backup ke backend BERKAH POS. Ini adalah batas kesimpulan pada source/manifest yang diperiksa, bukan pernyataan bahwa tidak ada aplikasi eksternal pada perangkat yang menggunakan jaringan.
+
+Berbagi struk/PDF dimulai oleh pengguna melalui Android Sharesheet dan URI FileProvider non-exported dengan izin baca sementara. Konten diserahkan ke aplikasi penerima yang dipilih pengguna; penyedia aplikasi tersebut dapat memproses atau mengirimkan konten sesuai tindakan pengguna dan kebijakannya. Backup export/restore dimulai pengguna melalui Android Storage Access Framework dan lokasi dokumen yang dipilih pengguna. Aplikasi tidak otomatis mengunggah file backup ke server BERKAH POS.
+
+### QRIS
+
+QRIS V1 menggunakan pencatatan statement manual. Source saat ini tidak menunjukkan impor file CSV/XLS/XLSX aktif, API bank/PJP, callback pembayaran otomatis, atau penyimpanan kredensial bank. Metadata batch/entri historis dapat tetap ada di database; byte atau salinan isi file CSV asli tidak disimpan. Kasir harus memeriksa penerimaan dana melalui kanal resmi merchant sebelum mengonfirmasi pembayaran.
+
+### Backup dan pemulihan
+
+Backup baru diekspor melalui Android Storage Access Framework sebagai file `.btpbackup`. Payload JSON `BERKAH_POS_BACKUP` schema v10 dienkripsi dengan AES-256-GCM; kunci diturunkan dari kata sandi pengguna melalui PBKDF2-HMAC-SHA256 600.000 iterasi. Kata sandi 12–128 karakter tidak disimpan dan tidak dapat dipulihkan. Batas payload JSON adalah 25 MiB.
+
+Restore mendukung schema v2–v10 serta file JSON plaintext legacy. JSON plaintext legacy tidak dienkripsi oleh aplikasi. File backup baru yang terenkripsi tidak berarti database aktif Room/SQLite, Preferences DataStore, atau gambar QR lokal dienkripsi app-layer: source audit tidak mengidentifikasi implementasi enkripsi app-layer BERKAH POS untuk penyimpanan tersebut. Room dan DataStore juga tidak membentuk satu transaksi ACID lintas-store saat restore.
+
+## Pemisahan source facts dan Google Play Console
+
+Informasi di atas menjelaskan apa yang ditemukan pada source. Hal-hal berikut tetap memerlukan verifikasi oleh pemilik di Google Play Console dan/atau pada binary rilis yang sebenarnya:
+
+- Apakah data dikategorikan sebagai collected, shared, atau dikecualikan berdasarkan definisi dan pengecualian Data Safety yang berlaku pada saat pengisian.
+- Jawaban final untuk setiap kategori data, tujuan pemrosesan, praktik berbagi, retensi, dan penghapusan.
+- Deklarasi Ads, target audience, serta detail SDK yang benar-benar terdapat pada binary rilis.
+- Status apakah formulir Data Safety sudah disimpan atau dikirimkan; repository ini tidak membuktikan status Console.
+
+Jangan menyalin kandidat jawaban dari dokumen ini langsung ke Play Console tanpa menilai binary rilis dan panduan Console yang berlaku.
+
+## Verifikasi sebelum rilis
+
+1. Ulangi pemeriksaan manifest, dependency graph, dan SDK pada commit rilis yang tepat.
+2. Periksa binary AAB/APK yang benar-benar akan didistribusikan, termasuk deklarasi permission hasil merge manifest.
+3. Uji pemindaian kamera, koneksi printer Bluetooth Classic, test print, Sharesheet, FileProvider URI grants, serta backup/restore pada perangkat fisik.
+4. Pastikan halaman kebijakan publik dan in-app privacy notice tetap sesuai dengan perilaku binary tersebut.
+5. Pemilik melengkapi serta memeriksa Data Safety dan Ads declarations di Play Console; jangan menyatakan telah dikirim tanpa bukti Console.
+
+## Risiko dan batas yang masih terbuka
+
+- Room/SQLite, Preferences DataStore, dan gambar QR lokal tidak memiliki enkripsi app-layer BERKAH POS yang teridentifikasi pada source yang diperiksa. Perlindungan penyimpanan sistem operasi/perangkat tidak dinyatakan sebagai enkripsi aplikasi.
+- JSON backup plaintext legacy v2–v10 masih dapat dipulihkan dan tidak dienkripsi; pengguna harus mengamankan file tersebut secara terpisah.
+- Berbagi melalui aplikasi penerima menyerahkan konten kepada aplikasi/penyedia eksternal yang dipilih pengguna.
+- Kompatibilitas dan keberhasilan output printer bergantung pada perangkat fisik; source hanya membuktikan koneksi SPP dan pengiriman halaman tes ESC/POS, bukan sertifikasi model atau pencetakan struk otomatis.
+- Interpretasi Data Safety final, deklarasi Ads, dan status pengiriman Console belum diverifikasi.
+- AAB rilis bertanda tangan, sertifikat upload, serta validasi pada perangkat fisik harus dibuktikan dari proses rilis aktual.
+
