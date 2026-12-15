@@ -118,10 +118,15 @@ class SettingsBackupDisclosureTest {
             "Backup baru menggunakan file .btpbackup",
             substring = true
         ).assertIsDisplayed()
+        val encryptedBackupDisclosure =
+            "Backup baru menggunakan file .btpbackup yang mengenkripsi payload JSON BERKAH_POS_BACKUP schema versi 10 (maksimum 25 MiB)"
         privacyContent.performScrollToNode(
-            hasText("schema versi 10", substring = true)
+            hasText(encryptedBackupDisclosure, substring = true)
         )
-        composeRule.onNodeWithText("schema versi 10", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            encryptedBackupDisclosure,
+            substring = true
+        ).assertIsDisplayed()
         composeRule.onNodeWithText("Tutup").performClick()
     }
     @Test
