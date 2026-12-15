@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -34,13 +36,36 @@ class FinanceViewModel(
     private val mutablePeriod = MutableStateFlow(presetPeriod(SalesPeriodType.MONTHLY))
     val period: StateFlow<ProfitLossPeriod> = mutablePeriod.asStateFlow()
 
-    val summary: StateFlow<ProfitLossSummary?> = mutablePeriod
+    private val observationRetryToken = MutableStateFlow(0)
+    private val mutableObservationError = MutableStateFlow<String?>(null)
+    val observationError: StateFlow<String?> = mutableObservationError.asStateFlow()
+
+    val summary: StateFlow<ProfitLossSummary?> = combine(
+        mutablePeriod,
+        observationRetryToken
+    ) { selectedPeriod, _ -> selectedPeriod }
         .flatMapLatest(repository::observeProfitLoss)
+        .catch { error ->
+            mutableObservationError.value =
+                error.message ?: "Laporan laba-rugi tidak dapat dimuat. Periksa penyimpanan lokal."
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val expenses: StateFlow<List<ProfitLossExpenseRow>> = mutablePeriod
+    val expenses: StateFlow<List<ProfitLossExpenseRow>> = combine(
+        mutablePeriod,
+        observationRetryToken
+    ) { selectedPeriod, _ -> selectedPeriod }
         .flatMapLatest(repository::observeOperatingExpenses)
+        .catch { error ->
+            mutableObservationError.value =
+                error.message ?: "Biaya operasional tidak dapat dimuat. Periksa penyimpanan lokal."
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun retryObservations() {
+        mutableObservationError.value = null
+        observationRetryToken.value += 1
+    }
 
     private val mutableMessage = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = mutableMessage.asStateFlow()
