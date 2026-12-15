@@ -4,9 +4,9 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisReconciliationEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementBatchEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementEntryEntity
-import id.berkahtigaputeri.basicpos.data.local.entity.QrisReconciliationEntity
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutLine
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
 import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
@@ -239,11 +239,16 @@ class QrisReconciliationRepositoryTest {
         assertTrue(repository.observeQrisReconciliationHistory().first().isEmpty())
     }
 
-
     @Test
     fun reconciliationTimestampEarlierThanSaleIsRejectedWithoutMutation() = runBlocking {
-        val sale = createPendingSale("RECONCILIATION-TIMESTAMP-REPOSITORY", 26_000L)
-        assertTrue("The test requires a positive sale timestamp.", sale.sale.createdAtEpochMillis > 1L)
+        val sale = createPendingSale(
+            "RECONCILIATION-TIMESTAMP-REPOSITORY",
+            26_000L
+        )
+        assertTrue(
+            "The test requires a positive sale timestamp.",
+            sale.sale.createdAtEpochMillis > 1L
+        )
         val entry = manualEntry(
             reference = "PROVIDER-RECONCILIATION-TIMESTAMP-REPOSITORY",
             amountRupiah = sale.sale.totalRupiah,
@@ -269,8 +274,14 @@ class QrisReconciliationRepositoryTest {
 
     @Test
     fun daoRejectsEarlierReconciliationTimestampInsideRoomTransaction() = runBlocking {
-        val sale = createPendingSale("RECONCILIATION-TIMESTAMP-DAO", 27_000L)
-        assertTrue("The test requires a positive sale timestamp.", sale.sale.createdAtEpochMillis > 1L)
+        val sale = createPendingSale(
+            "RECONCILIATION-TIMESTAMP-DAO",
+            27_000L
+        )
+        assertTrue(
+            "The test requires a positive sale timestamp.",
+            sale.sale.createdAtEpochMillis > 1L
+        )
         val entry = manualEntry(
             reference = "PROVIDER-RECONCILIATION-TIMESTAMP-DAO",
             amountRupiah = sale.sale.totalRupiah,
