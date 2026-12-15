@@ -1447,7 +1447,7 @@ class PosRepositoryImpl(
                     createdAtEpochMillis = now,
                     salesReversalRupiah = salesTotal,
                     taxReversalRupiah = taxTotal,
-                    refundCashRupiah = Math.addExact(salesTotal, taxTotal),
+                    refundAmountRupiah = Math.addExact(salesTotal, taxTotal),
                     costReversalRupiah = costTotal,
                     note = request.note?.trim()?.takeIf(String::isNotEmpty)
                 )
