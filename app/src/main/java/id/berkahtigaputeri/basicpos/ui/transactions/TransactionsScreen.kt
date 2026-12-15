@@ -37,7 +37,7 @@ import id.berkahtigaputeri.basicpos.ui.components.BerkahPosStatusTone
 import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -67,11 +67,11 @@ fun TransactionsScreen(
     viewModel: TransactionsViewModel
 ) {
     val context = LocalContext.current
-    val transactions by viewModel.transactions.collectAsState()
-    val query by viewModel.searchQuery.collectAsState()
-    val receipt by viewModel.receipt.collectAsState()
-    val message by viewModel.message.collectAsState()
-    val isConfirmingPersonalQrisTransfer by viewModel.isConfirmingPersonalQrisTransfer.collectAsState()
+    val transactions by viewModel.transactions.collectAsStateWithLifecycle()
+    val query by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val receipt by viewModel.receipt.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    val isConfirmingPersonalQrisTransfer by viewModel.isConfirmingPersonalQrisTransfer.collectAsStateWithLifecycle()
     var confirmingPersonalQrisReceipt by androidx.compose.runtime.remember {
         androidx.compose.runtime.mutableStateOf<SaleReceipt?>(null)
     }
