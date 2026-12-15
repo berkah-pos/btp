@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -49,7 +50,9 @@ class TransactionsViewModel(
         observationRetryToken
     ) { currentQuery, _ -> currentQuery }
         .flatMapLatest { currentQuery ->
-            repository.observeTransactions(currentQuery).catch { error ->
+            repository.observeTransactions(currentQuery)
+                .onEach { mutableObservationError.value = null }
+                .catch { error ->
                 mutableObservationError.value =
                     error.message ?: "Riwayat transaksi tidak dapat dimuat. Periksa penyimpanan lokal."
             }
