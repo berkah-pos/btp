@@ -3,6 +3,11 @@ package id.berkahtigaputeri.basicpos.ui.cashier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.CreationExtras
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.createSavedStateHandle
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.catch
 import id.berkahtigaputeri.basicpos.BuildConfig
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CancellationException
@@ -34,7 +39,8 @@ data class CashierCartItem(
 @OptIn(ExperimentalCoroutinesApi::class)
 class CashierViewModel(
     private val repository: PosRepository,
-    preferencesRepository: UserPreferencesRepository
+    preferencesRepository: UserPreferencesRepository,
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle()
 ) : ViewModel() {
     val staticQrisConfiguration: StateFlow<StaticQrisConfiguration> =
         preferencesRepository.staticQrisConfiguration.stateIn(
@@ -43,13 +49,19 @@ class CashierViewModel(
             StaticQrisConfiguration()
         )
     private val query = MutableStateFlow("")
-    private val inventory = repository.observeProducts()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val observationRetryToken = MutableStateFlow(0)
+    private val mutableObservationError = MutableStateFlow<String?>(null)
+    val observationError: StateFlow<String?> = mutableObservationError.asStateFlow()
 
     val searchQuery: StateFlow<String> = query.asStateFlow()
 
-    val products: StateFlow<List<Product>> = query
-        .flatMapLatest(repository::observeProducts)
+    val products: StateFlow<List<Product>> = combine(query, observationRetryToken) { value, _ -> value }
+        .flatMapLatest { search ->
+            repository.observeProducts(search).catch { error ->
+                mutableObservationError.value =
+                    error.message ?: "Katalog produk tidak dapat dimuat. Periksa penyimpanan lokal."
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val mutableCart = MutableStateFlow<List<CashierCartItem>>(emptyList())
@@ -69,18 +81,76 @@ class CashierViewModel(
     val personalQrisTransferSession: StateFlow<PersonalQrisTransferSessionSnapshot> =
         personalQrisTransferSessionManager.state
 
+    private val interruptedCheckoutOnRestore =
+        savedStateHandle.get<Boolean>(KEY_CHECKOUT_IN_PROGRESS) == true
+    private var cartDraftRestored = false
+
     init {
+        if (interruptedCheckoutOnRestore) {
+            savedStateHandle[KEY_CHECKOUT_IN_PROGRESS] = false
+            clearSavedCartDraft()
+            mutableMessage.value =
+                "Checkout sebelumnya terputus. Periksa Riwayat transaksi sebelum mengulangi penjualan."
+        }
+
         viewModelScope.launch {
-            inventory.collect { latestProducts ->
-                val latestById = latestProducts.associateBy { it.id }
-                mutableCart.value = mutableCart.value.map { item ->
-                    val latest = latestById[item.product.id]
-                    item.copy(
-                        product = latest ?: item.product.copy(stockQuantity = 0)
-                    )
+            observationRetryToken.flatMapLatest {
+                repository.observeProducts().catch { error ->
+                    mutableObservationError.value =
+                        error.message ?: "Data persediaan tidak dapat dimuat. Periksa penyimpanan lokal."
                 }
+            }.collect { latestProducts ->
+                val latestById = latestProducts.associateBy { it.id }
+                if (!cartDraftRestored) {
+                    cartDraftRestored = true
+                    if (!interruptedCheckoutOnRestore) {
+                        val savedIds = savedStateHandle.get<LongArray>(KEY_CART_PRODUCT_IDS).orEmpty()
+                        val savedQuantities =
+                            savedStateHandle.get<LongArray>(KEY_CART_QUANTITIES).orEmpty()
+                        var discardedLines = 0
+                        mutableCart.value = savedIds.indices.mapNotNull { index ->
+                            val product = latestById[savedIds[index]]
+                            val quantity = savedQuantities.getOrNull(index) ?: 0L
+                            if (product == null || quantity <= 0L) {
+                                discardedLines += 1
+                                null
+                            } else {
+                                CashierCartItem(product, quantity)
+                            }
+                        }
+                        if (discardedLines > 0) {
+                            mutableMessage.value =
+                                "$discardedLines item draft tidak dipulihkan karena produk sudah tidak tersedia. Periksa keranjang sebelum checkout."
+                        }
+                    }
+                } else {
+                    mutableCart.value = mutableCart.value.map { item ->
+                        val latest = latestById[item.product.id]
+                        item.copy(
+                            product = latest ?: item.product.copy(stockQuantity = 0)
+                        )
+                    }
+                }
+                persistCartDraft()
             }
         }
+    }
+
+    fun retryObservations() {
+        mutableObservationError.value = null
+        observationRetryToken.value += 1
+    }
+
+    private fun persistCartDraft() {
+        savedStateHandle[KEY_CART_PRODUCT_IDS] =
+            mutableCart.value.map { it.product.id }.toLongArray()
+        savedStateHandle[KEY_CART_QUANTITIES] =
+            mutableCart.value.map { it.quantity }.toLongArray()
+    }
+
+    private fun clearSavedCartDraft() {
+        savedStateHandle[KEY_CART_PRODUCT_IDS] = longArrayOf()
+        savedStateHandle[KEY_CART_QUANTITIES] = longArrayOf()
     }
 
     fun updateQuery(value: String) {
@@ -126,6 +196,7 @@ class CashierViewModel(
                 if (it.product.id == product.id) it.copy(quantity = nextQuantity) else it
             }
         }
+        persistCartDraft()
         mutableMessage.value = null
     }
 
@@ -147,11 +218,13 @@ class CashierViewModel(
                 else -> item.copy(quantity = next)
             }
         }
+        persistCartDraft()
     }
 
     fun removeProduct(productId: Long) {
         if (mutableSubmitting.value) return
         mutableCart.value = mutableCart.value.filterNot { it.product.id == productId }
+        persistCartDraft()
     }
 
     fun dismissMessage() {
@@ -248,6 +321,7 @@ class CashierViewModel(
         )
 
         mutableSubmitting.value = true
+        savedStateHandle[KEY_CHECKOUT_IN_PROGRESS] = true
         viewModelScope.launch {
             try {
                 val savedReceipt =
@@ -257,6 +331,7 @@ class CashierViewModel(
                     expectedAmountRupiah = savedReceipt.sale.totalRupiah
                 )
                 mutableCart.value = emptyList()
+                persistCartDraft()
                 mutableReceipt.value = savedReceipt
                 mutableMessage.value = if (sessionBound) {
                     "Transaksi QRIS Transfer tersimpan. Pembayaran belum dikonfirmasi; tampilkan QR aktif kepada pengirim."
@@ -270,6 +345,7 @@ class CashierViewModel(
                     error.message ?: "Transaksi QRIS Transfer tidak dapat disimpan."
             } finally {
                 mutableSubmitting.value = false
+                savedStateHandle[KEY_CHECKOUT_IN_PROGRESS] = false
             }
         }
     }
@@ -323,8 +399,9 @@ class CashierViewModel(
             return
         }
 
+        mutableSubmitting.value = true
+        savedStateHandle[KEY_CHECKOUT_IN_PROGRESS] = true
         viewModelScope.launch {
-            mutableSubmitting.value = true
             try {
                 val request = CheckoutRequest(
                     lines = currentCart.map {
@@ -379,5 +456,26 @@ class CashierViewModel(
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
+
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(
+            modelClass: Class<T>,
+            extras: CreationExtras
+        ): T {
+            if (modelClass.isAssignableFrom(CashierViewModel::class.java)) {
+                return CashierViewModel(
+                    repository,
+                    preferencesRepository,
+                    extras.createSavedStateHandle()
+                ) as T
+            }
+            throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+        }
+    }
+
+    private companion object {
+        const val KEY_CART_PRODUCT_IDS = "cashier.cart.productIds"
+        const val KEY_CART_QUANTITIES = "cashier.cart.quantities"
+        const val KEY_CHECKOUT_IN_PROGRESS = "cashier.checkout.inProgress"
     }
 }
