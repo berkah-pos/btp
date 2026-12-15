@@ -130,12 +130,14 @@ class ProfitIntelligenceViewModel(
 ) : ViewModel() {
     private val mutableSelectedPeriod = MutableStateFlow(SalesPeriodType.MONTHLY)
     val selectedPeriod: StateFlow<SalesPeriodType> = mutableSelectedPeriod.asStateFlow()
+    private val observationRetryToken = MutableStateFlow(0)
 
     val state: StateFlow<ProfitIntelligenceUiState> = combine(
         mutableSelectedPeriod,
         useCases.observeDataChanges(),
-        periodRefreshSignals
-    ) { periodType, _, _ ->
+        periodRefreshSignals,
+        observationRetryToken
+    ) { periodType, _, _, _ ->
         // Read the clock at the moment of either a Room invalidation or a midnight tick.
         periodType to nowProvider()
     }.flatMapLatest { (periodType, nowEpochMillis) ->
@@ -187,6 +189,11 @@ class ProfitIntelligenceViewModel(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = ProfitIntelligenceUiState.Loading
         )
+
+    /** Re-subscribes to the Room-backed observation after an explicit user retry. */
+    fun retryObservation() {
+        observationRetryToken.value += 1
+    }
 
     fun selectPeriod(periodType: SalesPeriodType) {
         if (mutableSelectedPeriod.value != periodType) {
