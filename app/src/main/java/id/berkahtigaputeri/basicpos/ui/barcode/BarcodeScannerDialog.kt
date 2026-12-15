@@ -42,6 +42,7 @@ import com.google.zxing.NotFoundException
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import id.berkahtigaputeri.basicpos.ui.shared.rotateLuminance
+import id.berkahtigaputeri.basicpos.ui.shared.shutdownAfterReaderReset
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -128,7 +129,11 @@ private fun BarcodeCameraPreview(
         val executor = Executors.newSingleThreadExecutor()
         val delivered = AtomicBoolean(false)
         val disposed = AtomicBoolean(false)
+        val acceptingFrames = AtomicBoolean(true)
         val errorReported = AtomicBoolean(false)
+        val readerLock = Any()
+        var luminanceBuffer: ByteArray? = null
+        var rotationBuffer: ByteArray? = null
         val reader = MultiFormatReader().apply {
             setHints(
                 mapOf(
@@ -147,6 +152,8 @@ private fun BarcodeCameraPreview(
         }
         val providerFuture = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null
+        var previewUseCase: Preview? = null
+        var analysisUseCase: ImageAnalysis? = null
 
         providerFuture.addListener({
             if (!disposed.get()) {
@@ -156,25 +163,35 @@ private fun BarcodeCameraPreview(
                     val preview = Preview.Builder().build().also {
                         it.surfaceProvider = previewView.surfaceProvider
                     }
+                    previewUseCase = preview
                     val analysis = ImageAnalysis.Builder()
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
+                    analysisUseCase = analysis
 
                     analysis.setAnalyzer(executor) { imageProxy ->
                         try {
-                            if (!disposed.get() && !delivered.get()) {
-                                val bitmap = imageProxy.toBarcodeBitmap()
-                                if (bitmap != null) {
-                                    val value = try {
-                                        reader.decodeWithState(bitmap).text
-                                    } catch (_: NotFoundException) {
-                                        null
-                                    } catch (_: ChecksumException) {
-                                        null
-                                    } catch (_: FormatException) {
-                                        null
-                                    } finally {
-                                        reader.reset()
+                            if (acceptingFrames.get() && !disposed.get() && !delivered.get()) {
+                                val frame = imageProxy.toBarcodeFrame(luminanceBuffer, rotationBuffer)
+                                if (frame != null) {
+                                    luminanceBuffer = frame.luminanceBuffer
+                                    rotationBuffer = frame.rotationBuffer
+                                    val value = synchronized(readerLock) {
+                                        if (!acceptingFrames.get() || disposed.get()) {
+                                            null
+                                        } else {
+                                            try {
+                                                reader.decodeWithState(frame.bitmap).text
+                                            } catch (_: NotFoundException) {
+                                                null
+                                            } catch (_: ChecksumException) {
+                                                null
+                                            } catch (_: FormatException) {
+                                                null
+                                            } finally {
+                                                reader.reset()
+                                            }
+                                        }
                                     }
                                     if (
                                         value != null &&
@@ -203,7 +220,6 @@ private fun BarcodeCameraPreview(
                         }
                     }
 
-                    cameraProvider.unbindAll()
                     cameraProvider.bindToLifecycle(
                         lifecycleOwner,
                         CameraSelector.DEFAULT_BACK_CAMERA,
@@ -222,9 +238,15 @@ private fun BarcodeCameraPreview(
 
         onDispose {
             disposed.set(true)
-            provider?.unbindAll()
-            reader.reset()
-            executor.shutdown()
+            acceptingFrames.set(false)
+            analysisUseCase?.clearAnalyzer()
+            provider?.let { cameraProvider ->
+                previewUseCase?.let { cameraProvider.unbind(it) }
+                analysisUseCase?.let { cameraProvider.unbind(it) }
+            }
+            executor.shutdownAfterReaderReset(readerLock) {
+                reader.reset()
+            }
         }
     }
 
@@ -240,22 +262,38 @@ private fun BarcodeCameraPreview(
  * Converts only the Y (luminance) plane, respecting CameraX row/pixel strides, then applies
  * the frame rotation before handing it to ZXing's YUV luminance source.
  */
-private fun ImageProxy.toBarcodeBitmap(): BinaryBitmap? {
+private data class BarcodeFrame(
+    val bitmap: BinaryBitmap,
+    val luminanceBuffer: ByteArray,
+    val rotationBuffer: ByteArray?
+)
+
+/**
+ * Converts the CameraX Y plane into ZXing's required contiguous byte-array format.
+ * The analyzer is single-threaded, so its two frame buffers can be safely reused.
+ */
+private fun ImageProxy.toBarcodeFrame(
+    reusableLuminance: ByteArray?,
+    reusableRotation: ByteArray?
+): BarcodeFrame? {
     val plane = planes.firstOrNull() ?: return null
     val frameWidth = width
     val frameHeight = height
     if (frameWidth <= 0 || frameHeight <= 0) return null
 
+    val requiredSize = frameWidth * frameHeight
+    if (requiredSize <= 0) return null
     val buffer = plane.buffer.duplicate()
     val basePosition = buffer.position()
     val bufferLimit = buffer.limit()
-    val luminance = ByteArray(frameWidth * frameHeight)
+    val luminance = reusableLuminance?.takeIf { it.size == requiredSize }
+        ?: ByteArray(requiredSize)
 
     for (row in 0 until frameHeight) {
         val rowStart = basePosition + row * plane.rowStride
         for (column in 0 until frameWidth) {
             val index = rowStart + column * plane.pixelStride
-            if (index >= bufferLimit) return null
+            if (index < basePosition || index >= bufferLimit) return null
             luminance[row * frameWidth + column] = buffer.get(index)
         }
     }
@@ -264,8 +302,14 @@ private fun ImageProxy.toBarcodeBitmap(): BinaryBitmap? {
         data = luminance,
         width = frameWidth,
         height = frameHeight,
-        rotationDegrees = imageInfo.rotationDegrees
+        rotationDegrees = imageInfo.rotationDegrees,
+        reusableOutput = reusableRotation
     )
+    val retainedRotationBuffer = if (rotated.bytes === luminance) {
+        reusableRotation
+    } else {
+        rotated.bytes
+    }
     val source = PlanarYUVLuminanceSource(
         rotated.bytes,
         rotated.width,
@@ -276,6 +320,10 @@ private fun ImageProxy.toBarcodeBitmap(): BinaryBitmap? {
         rotated.height,
         false
     )
-    return BinaryBitmap(HybridBinarizer(source))
+    return BarcodeFrame(
+        bitmap = BinaryBitmap(HybridBinarizer(source)),
+        luminanceBuffer = luminance,
+        rotationBuffer = retainedRotationBuffer
+    )
 }
 
