@@ -41,6 +41,7 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.NotFoundException
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import id.berkahtigaputeri.basicpos.ui.shared.rotateLuminance
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -278,47 +279,3 @@ private fun ImageProxy.toBarcodeBitmap(): BinaryBitmap? {
     return BinaryBitmap(HybridBinarizer(source))
 }
 
-private data class RotatedLuminance(
-    val bytes: ByteArray,
-    val width: Int,
-    val height: Int
-)
-
-private fun rotateLuminance(
-    data: ByteArray,
-    width: Int,
-    height: Int,
-    rotationDegrees: Int
-): RotatedLuminance =
-    when (rotationDegrees.mod(360)) {
-        0 -> RotatedLuminance(data, width, height)
-        90 -> {
-            val rotated = ByteArray(data.size)
-            for (y in 0 until height) {
-                for (x in 0 until width) {
-                    rotated[x * height + (height - 1 - y)] = data[y * width + x]
-                }
-            }
-            RotatedLuminance(rotated, height, width)
-        }
-        180 -> {
-            val rotated = ByteArray(data.size)
-            for (y in 0 until height) {
-                for (x in 0 until width) {
-                    rotated[(height - 1 - y) * width + (width - 1 - x)] =
-                        data[y * width + x]
-                }
-            }
-            RotatedLuminance(rotated, width, height)
-        }
-        270 -> {
-            val rotated = ByteArray(data.size)
-            for (y in 0 until height) {
-                for (x in 0 until width) {
-                    rotated[(width - 1 - x) * height + y] = data[y * width + x]
-                }
-            }
-            RotatedLuminance(rotated, height, width)
-        }
-        else -> RotatedLuminance(data, width, height)
-    }
