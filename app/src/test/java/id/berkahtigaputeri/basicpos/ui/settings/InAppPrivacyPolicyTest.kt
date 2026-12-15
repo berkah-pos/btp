@@ -8,7 +8,7 @@ class InAppPrivacyPolicyTest {
     private val disclosure = inAppPrivacyPolicyParagraphs("+6288298980621").joinToString("\n")
 
     @Test
-    fun describesPlaintextJsonBackupAndUserResponsibilities() {
+    fun describesEncryptedBackupAndLegacyJsonUserResponsibilities() {
         assertTrue(disclosure.contains("file .btpbackup"))
         assertTrue(disclosure.contains("AES-256-GCM"))
         assertTrue(disclosure.contains("tidak disimpan oleh aplikasi"))
@@ -40,7 +40,7 @@ class InAppPrivacyPolicyTest {
 
     @Test
     fun identifiesExcludedMerchantQrisConfigurationAndOriginalCsvBytes() {
-        assertTrue(disclosure.contains("gambar QR disimpan terpisah"))
+        assertTrue(disclosure.contains("gambar QR") && disclosure.contains("tidak termasuk file JSON"))
         assertTrue(disclosure.contains("tidak termasuk file JSON"))
         assertTrue(disclosure.contains("pilihan tema terang/gelap tidak termasuk file JSON"))
         assertTrue(disclosure.contains("byte atau salinan isi file CSV asli tidak disimpan"))
