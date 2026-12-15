@@ -115,7 +115,9 @@ class ProductsScreenHppTest {
         composeRule.onNodeWithTag("product.save").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("product.validation.message").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("product.validation.message")
+            .assertExists()
+            .assertTextEquals("Nama produk wajib diisi.")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("product.name").assertIsFocused()
         assertEquals(
@@ -131,7 +133,9 @@ class ProductsScreenHppTest {
         composeRule.onNodeWithTag("product.save").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("product.validation.message").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("product.validation.message")
+            .assertExists()
+            .assertTextEquals("Harga jual tidak valid.")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("product.price").assertIsFocused()
         assertEquals(
