@@ -23,11 +23,13 @@ import id.berkahtigaputeri.basicpos.domain.model.QrisVerificationMethods
 import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -62,6 +64,7 @@ data class QrisReconciliationUiState(
         emptyList(),
     val reconciliationResult: QrisReconciliationResult? = null,
     val operation: QrisReconciliationOperation = QrisReconciliationOperation.IDLE,
+    val observationError: String? = null,
     val errorMessage: String? = null,
     val operationSuccessMessage: String? = null
 ) {
@@ -76,6 +79,7 @@ data class QrisReconciliationUiState(
  * and local validation in this class never mark a sale paid; only the repository's explicit
  * reconciliation confirmation can do that.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class QrisReconciliationViewModel(
     private val repository: PosRepository,
     private val expectedMerchantInformation: QrisMerchantInformation? = null,
@@ -87,6 +91,7 @@ class QrisReconciliationViewModel(
     val state: StateFlow<QrisReconciliationUiState> = mutableState.asStateFlow()
 
     private val operationMutex = Mutex()
+    private val observationRetryToken = MutableStateFlow(0)
     private var restoredSelectionResolved = false
 
     init {
@@ -95,24 +100,26 @@ class QrisReconciliationViewModel(
 
     private fun observeReconciliationData() {
         viewModelScope.launch {
-            combine(
-                repository.observePendingQrisTransactions(),
-                repository.observeQrisStatementBatches(),
-                repository.observeUnmatchedQrisStatementEntries(),
-                repository.observeQrisReconciliationHistory()
-            ) { pending, batches, unmatchedEntries, history ->
-                ObservedReconciliationData(
-                    pendingTransactions = pending,
-                    batches = batches,
-                    unmatchedEntries = unmatchedEntries,
-                    history = history
-                )
-            }.catch { error ->
-                mutableState.update {
-                    it.copy(
-                        errorMessage = error.message
-                            ?: "Data rekonsiliasi QRIS tidak dapat dimuat."
+            observationRetryToken.flatMapLatest {
+                combine(
+                    repository.observePendingQrisTransactions(),
+                    repository.observeQrisStatementBatches(),
+                    repository.observeUnmatchedQrisStatementEntries(),
+                    repository.observeQrisReconciliationHistory()
+                ) { pending, batches, unmatchedEntries, history ->
+                    ObservedReconciliationData(
+                        pendingTransactions = pending,
+                        batches = batches,
+                        unmatchedEntries = unmatchedEntries,
+                        history = history
                     )
+                }.catch { error ->
+                    mutableState.update {
+                        it.copy(
+                            observationError = error.message
+                                ?: "Data rekonsiliasi QRIS tidak dapat dimuat. Periksa penyimpanan lokal."
+                        )
+                    }
                 }
             }.collect { observed ->
                 val savedEntryId = savedStateHandle.get<Long>(KEY_SELECTED_STATEMENT_ENTRY_ID)
@@ -135,6 +142,7 @@ class QrisReconciliationViewModel(
                         statementEntries = observed.unmatchedEntries,
                         unmatchedStatementEntries = observed.unmatchedEntries,
                         reconciliationHistory = observed.history,
+                        observationError = null,
                         selectedStatementEntry = selectedEntry,
                         selectedCandidate = if (restoredEntry != null) null else current.selectedCandidate,
                         matchingCandidates = if (restoredEntry != null) null else current.matchingCandidates,
@@ -157,6 +165,13 @@ class QrisReconciliationViewModel(
                 }
             }
         }
+    }
+
+
+    /** Re-subscribes to all persisted reconciliation observations after a database error. */
+    fun retryObservations() {
+        mutableState.update { it.copy(observationError = null) }
+        observationRetryToken.value += 1
     }
 
     /** Creates a manual statement record only when the request includes explicit attestation. */
