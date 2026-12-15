@@ -2,6 +2,9 @@ package id.berkahtigaputeri.basicpos.ui.reconciliation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import id.berkahtigaputeri.basicpos.domain.model.QrisCandidateMatchResult
 import id.berkahtigaputeri.basicpos.domain.model.QrisManualStatementEntryRequest
@@ -76,13 +79,15 @@ data class QrisReconciliationUiState(
 class QrisReconciliationViewModel(
     private val repository: PosRepository,
     private val expectedMerchantInformation: QrisMerchantInformation? = null,
-    private val nowProvider: () -> Long = System::currentTimeMillis
+    private val nowProvider: () -> Long = System::currentTimeMillis,
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle()
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(QrisReconciliationUiState())
     val state: StateFlow<QrisReconciliationUiState> = mutableState.asStateFlow()
 
     private val operationMutex = Mutex()
+    private var restoredSelectionResolved = false
 
     init {
         observeReconciliationData()
@@ -110,14 +115,45 @@ class QrisReconciliationViewModel(
                     )
                 }
             }.collect { observed ->
+                val savedEntryId = savedStateHandle.get<Long>(KEY_SELECTED_STATEMENT_ENTRY_ID)
+                val restoredEntry = if (!restoredSelectionResolved && savedEntryId != null) {
+                    observed.unmatchedEntries.firstOrNull { it.id == savedEntryId }
+                } else {
+                    null
+                }
                 mutableState.update { current ->
+                    val selectedEntry = when {
+                        !restoredSelectionResolved -> restoredEntry
+                        current.selectedStatementEntry == null -> null
+                        else -> observed.unmatchedEntries.firstOrNull {
+                            it.id == current.selectedStatementEntry.id
+                        }
+                    }
                     current.copy(
                         pendingQrisTransactions = observed.pendingTransactions,
                         statementBatches = observed.batches,
                         statementEntries = observed.unmatchedEntries,
                         unmatchedStatementEntries = observed.unmatchedEntries,
-                        reconciliationHistory = observed.history
+                        reconciliationHistory = observed.history,
+                        selectedStatementEntry = selectedEntry,
+                        selectedCandidate = if (restoredEntry != null) null else current.selectedCandidate,
+                        matchingCandidates = if (restoredEntry != null) null else current.matchingCandidates,
+                        validationResult = if (restoredEntry != null) null else current.validationResult,
+                        operationSuccessMessage = if (restoredEntry != null) {
+                            "Pilihan statement dipulihkan. Cari ulang kandidat transaksi sebelum konfirmasi."
+                        } else current.operationSuccessMessage,
+                        errorMessage = if (
+                            !restoredSelectionResolved && savedEntryId != null && restoredEntry == null
+                        ) {
+                            "Pilihan statement sebelumnya tidak dipulihkan karena entri tidak lagi tersedia untuk rekonsiliasi."
+                        } else current.errorMessage
                     )
+                }
+                if (!restoredSelectionResolved) {
+                    restoredSelectionResolved = true
+                    if (savedEntryId != null && restoredEntry == null) {
+                        savedStateHandle[KEY_SELECTED_STATEMENT_ENTRY_ID] = null
+                    }
                 }
             }
         }
@@ -128,6 +164,7 @@ class QrisReconciliationViewModel(
         executeOperation(QrisReconciliationOperation.SAVING_MANUAL_ENTRY) {
             val entry = repository.createManualQrisStatementEntry(request)
             mutableState.update {
+                savedStateHandle[KEY_SELECTED_STATEMENT_ENTRY_ID] = entry.id
                 it.copy(
                     selectedStatementEntry = entry,
                     matchingCandidates = null,
@@ -299,6 +336,9 @@ class QrisReconciliationViewModel(
                 reconciledByLabel = reconciledByLabel
             )
 
+            if (result.success) {
+                savedStateHandle[KEY_SELECTED_STATEMENT_ENTRY_ID] = null
+            }
             mutableState.update {
                 it.copy(
                     reconciliationResult = result,
@@ -339,6 +379,7 @@ class QrisReconciliationViewModel(
             }
             return
         }
+        savedStateHandle[KEY_SELECTED_STATEMENT_ENTRY_ID] = entry.id
         mutableState.update {
             it.copy(
                 selectedStatementEntry = entry,
@@ -356,6 +397,7 @@ class QrisReconciliationViewModel(
 
     fun clearSelection() {
         if (mutableState.value.isBusy) return
+        savedStateHandle[KEY_SELECTED_STATEMENT_ENTRY_ID] = null
         mutableState.update {
             it.copy(
                 selectedStatementEntry = null,
@@ -443,10 +485,26 @@ class QrisReconciliationViewModel(
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
+
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(
+            modelClass: Class<T>,
+            extras: CreationExtras
+        ): T {
+            if (modelClass.isAssignableFrom(QrisReconciliationViewModel::class.java)) {
+                return QrisReconciliationViewModel(
+                    repository = repository,
+                    expectedMerchantInformation = expectedMerchantInformation,
+                    savedStateHandle = extras.createSavedStateHandle()
+                ) as T
+            }
+            throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+        }
     }
 
     private companion object {
         const val CSV_STATEMENT_REVIEW_METHOD = "CSV_STATEMENT_REVIEW"
+        const val KEY_SELECTED_STATEMENT_ENTRY_ID = "qrisReconciliation.selectedStatementEntryId"
     }
 }
 

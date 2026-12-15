@@ -18,6 +18,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -38,9 +41,28 @@ class TransactionsViewModel(
      * Includes every transaction returned by the repository, including pending QRIS sales.
      * Each SaleSummary exposes its persisted paymentStatus to the presentation layer.
      */
-    val transactions: StateFlow<List<SaleSummary>> = query
-        .flatMapLatest(repository::observeTransactions)
+    private val observationRetryToken = MutableStateFlow(0)
+    private val mutableObservationError = MutableStateFlow<String?>(null)
+    val observationError: StateFlow<String?> = mutableObservationError.asStateFlow()
+
+    val transactions: StateFlow<List<SaleSummary>> = combine(
+        query,
+        observationRetryToken
+    ) { currentQuery, _ -> currentQuery }
+        .flatMapLatest { currentQuery ->
+            repository.observeTransactions(currentQuery)
+                .onEach { mutableObservationError.value = null }
+                .catch { error ->
+                mutableObservationError.value =
+                    error.message ?: "Riwayat transaksi tidak dapat dimuat. Periksa penyimpanan lokal."
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun retryTransactions() {
+        mutableObservationError.value = null
+        observationRetryToken.value += 1
+    }
 
     private val navigationEventsChannel =
         Channel<TransactionsNavigationEvent>(Channel.BUFFERED)

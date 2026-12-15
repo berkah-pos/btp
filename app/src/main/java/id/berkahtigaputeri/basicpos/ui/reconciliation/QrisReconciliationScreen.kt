@@ -30,10 +30,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,24 +67,24 @@ import java.util.TimeZone
 fun QrisReconciliationScreen(
     viewModel: QrisReconciliationViewModel
 ) {
-    val state by viewModel.state.collectAsState()
-    var inputError by remember { mutableStateOf<String?>(null) }
-    var showConfirmationDialog by remember { mutableStateOf(false) }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    var inputError by rememberSaveable { mutableStateOf<String?>(null) }
+    var showConfirmationDialog by rememberSaveable { mutableStateOf(false) }
 
-    var provider by remember { mutableStateOf("") }
-    var transactionReference by remember { mutableStateOf("") }
-    var retrievalReference by remember { mutableStateOf("") }
-    var merchantId by remember { mutableStateOf("") }
-    var amountText by remember { mutableStateOf("") }
-    var transactionDateText by remember { mutableStateOf("") }
-    var cashierLabel by remember { mutableStateOf("") }
-    var timeToleranceMinutes by remember { mutableStateOf("60") }
+    var provider by rememberSaveable { mutableStateOf("") }
+    var transactionReference by rememberSaveable { mutableStateOf("") }
+    var retrievalReference by rememberSaveable { mutableStateOf("") }
+    var merchantId by rememberSaveable { mutableStateOf("") }
+    var amountText by rememberSaveable { mutableStateOf("") }
+    var transactionDateText by rememberSaveable { mutableStateOf("") }
+    var cashierLabel by rememberSaveable { mutableStateOf("") }
+    var timeToleranceMinutes by rememberSaveable { mutableStateOf("60") }
     var providerStatus by remember {
         mutableStateOf(QrisProviderTransactionStatus.SUCCESS)
     }
-    var statusMenuExpanded by remember { mutableStateOf(false) }
-    var manualAttestation by remember { mutableStateOf(false) }
-    var manualValidationError by remember { mutableStateOf<String?>(null) }
+    var statusMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    var manualAttestation by rememberSaveable { mutableStateOf(false) }
+    var manualValidationError by rememberSaveable { mutableStateOf<String?>(null) }
 
     val candidateRows = state.matchingCandidates?.candidates.orEmpty()
     val selectedEntry = state.selectedStatementEntry
