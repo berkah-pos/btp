@@ -37,7 +37,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.QrisReconciliationEntity
         QrisStatementEntryEntity::class,
         QrisReconciliationEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 abstract class BerkahPosDatabase : RoomDatabase() {
@@ -151,6 +151,21 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                 """.trimIndent())
                 database.execSQL("CREATE INDEX IF NOT EXISTS index_inventory_adjustments_createdAtEpochMillis ON inventory_adjustments(createdAtEpochMillis)")
                 database.execSQL("CREATE INDEX IF NOT EXISTS index_inventory_adjustments_productId ON inventory_adjustments(productId)")
+
+                // Snapshot legacy on-hand stock at the point inventory movement tracking begins.
+                // A legacy unknown carrying value remains NULL; it is never inferred from selling price.
+                database.execSQL("""
+                    INSERT INTO inventory_adjustments (
+                        productId, productNameSnapshot, adjustmentType, quantity,
+                        inventoryValueChangeRupiah, financialLossRupiah, note, createdAtEpochMillis
+                    )
+                    SELECT
+                        id, name, 'OPENING', stockQuantity, inventoryValueRupiah, NULL,
+                        'Saldo awal sebelum pencatatan mutasi persediaan',
+                        CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)
+                    FROM products
+                    WHERE stockQuantity > 0
+                """.trimIndent())
 
                 database.execSQL("""
                     CREATE TABLE IF NOT EXISTS sales_returns (
@@ -399,6 +414,60 @@ abstract class BerkahPosDatabase : RoomDatabase() {
                     "CREATE INDEX IF NOT EXISTS index_qris_reconciliations_verificationMethod " +
                         "ON qris_reconciliations(verificationMethod)"
                 )
+            }
+        }
+
+        /**
+         * Adds replayable carrying-value transition fields and establishes a one-time stock
+         * checkpoint for products whose earlier opening movement was never recorded.
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.ensureColumn(
+                    "inventory_adjustments",
+                    "previousInventoryValueRupiah",
+                    "INTEGER"
+                )
+                database.ensureColumn(
+                    "inventory_adjustments",
+                    "nextInventoryValueRupiah",
+                    "INTEGER"
+                )
+
+                // Existing OPENING rows predate structured values; their old value is the
+                // known opening carrying amount, while unknown HPP remains NULL.
+                database.execSQL("""
+                    UPDATE inventory_adjustments
+                    SET previousInventoryValueRupiah = 0,
+                        nextInventoryValueRupiah = inventoryValueChangeRupiah
+                    WHERE adjustmentType = 'OPENING'
+                      AND previousInventoryValueRupiah IS NULL
+                      AND nextInventoryValueRupiah IS NULL
+                """.trimIndent())
+
+                // Products already on schema 4-7 may have stock but no opening event. Use the
+                // current balance as a migration checkpoint, not a fabricated historical opening.
+                database.execSQL("""
+                    INSERT INTO inventory_adjustments (
+                        productId, productNameSnapshot, adjustmentType, quantity,
+                        inventoryValueChangeRupiah, financialLossRupiah, note, createdAtEpochMillis,
+                        previousInventoryValueRupiah, nextInventoryValueRupiah
+                    )
+                    SELECT
+                        p.id, p.name, 'STOCK_BASELINE', p.stockQuantity,
+                        p.inventoryValueRupiah, NULL,
+                        'Saldo stok dan nilai saat migrasi; mutasi sebelum titik ini tidak direplay',
+                        CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER),
+                        NULL, p.inventoryValueRupiah
+                    FROM products AS p
+                    WHERE p.stockQuantity > 0
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM inventory_adjustments AS a
+                          WHERE a.productId = p.id
+                            AND a.adjustmentType IN ('OPENING', 'STOCK_BASELINE')
+                      )
+                """.trimIndent())
             }
         }
 
