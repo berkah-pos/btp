@@ -217,11 +217,17 @@ class PosBackupService(
             .decode(MAX_TRANSACTIONS) { it.toSalesReturn() }
         val returnItems = root.backupArray("salesReturnItems", backupSchemaVersion, FIRST_FINANCE_LEDGER_SCHEMA_VERSION)
             .decode(MAX_ITEMS) { it.toSalesReturnItem() }
-        val qrisStatementBatches = root.backupArray("qrisStatementBatches", backupSchemaVersion, FIRST_QRIS_RECONCILIATION_SCHEMA_VERSION)
+        val qrisStatementBatches = root.backupArray(
+            "qrisStatementBatches", backupSchemaVersion, FIRST_QRIS_RECONCILIATION_SCHEMA_VERSION
+        )
             .decode(MAX_TRANSACTIONS) { it.toQrisStatementBatch() }
-        val qrisStatementEntries = root.backupArray("qrisStatementEntries", backupSchemaVersion, FIRST_QRIS_RECONCILIATION_SCHEMA_VERSION)
+        val qrisStatementEntries = root.backupArray(
+            "qrisStatementEntries", backupSchemaVersion, FIRST_QRIS_RECONCILIATION_SCHEMA_VERSION
+        )
             .decode(MAX_ITEMS) { it.toQrisStatementEntry() }
-        val qrisReconciliations = root.backupArray("qrisReconciliations", backupSchemaVersion, FIRST_QRIS_RECONCILIATION_SCHEMA_VERSION)
+        val qrisReconciliations = root.backupArray(
+            "qrisReconciliations", backupSchemaVersion, FIRST_QRIS_RECONCILIATION_SCHEMA_VERSION
+        )
             .decode(MAX_TRANSACTIONS) { it.toQrisReconciliation() }
 
         PosBackupValidator.validate(
