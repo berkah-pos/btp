@@ -22,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.key
@@ -87,8 +88,10 @@ private val destinations = listOf(
 @Composable
 fun PosNavigation() {
     val application = LocalContext.current.applicationContext as BerkahPosApplication
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val demoMode by application.container.demoModeController.isDemoMode.collectAsStateWithLifecycle(
-        initial = null as Boolean?
+        initialValue = null as Boolean?,
+        lifecycle = lifecycle
     )
 
     if (demoMode == null) {
@@ -111,7 +114,7 @@ private fun PosNavigationContent(
     isDemoMode: Boolean
 ) {
     val runtime = application.container.runtime(isDemoMode)
-    val isDarkTheme by application.appearancePreferences.isDarkTheme.collectAsStateWithLifecycle(initial = false)
+    val isDarkTheme by application.appearancePreferences.isDarkTheme.collectAsStateWithLifecycle(initialValue = false, lifecycle = LocalLifecycleOwner.current.lifecycle)
     val coroutineScope = rememberCoroutineScope()
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -223,7 +226,7 @@ private fun PosNavigationContent(
             }
             composable(PosRoute.QRIS_RECONCILIATION) {
                 val qrisConfiguration by runtime.preferencesRepository.staticQrisConfiguration
-                    .collectAsStateWithLifecycle(initial = null as StaticQrisConfiguration?)
+                    .collectAsStateWithLifecycle(initialValue = null as StaticQrisConfiguration?, lifecycle = LocalLifecycleOwner.current.lifecycle)
                 if (qrisConfiguration == null) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
