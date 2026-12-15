@@ -55,7 +55,7 @@ class PosBackupAllCollectionsRoundTripTest {
     }
 
     @Test
-    fun schemaNineRoundTripPreservesEveryPersistedCollectionAndUtf8Text() = runBlocking {
+    fun schemaTenRoundTripPreservesEveryPersistedCollectionAndUtf8Text() = runBlocking {
         val sourceDatabase = newDatabase()
         val targetDatabase = newDatabase()
         val sourcePreferences = newPreferences("source")
@@ -71,10 +71,13 @@ class PosBackupAllCollectionsRoundTripTest {
 
         assertTrue("Export must create a non-empty file.", backupFile.isFile && backupFile.length() > 0L)
         val payload = JSONObject(backupFile.readText(Charsets.UTF_8))
-        assertEquals(9L, payload.getLong("schemaVersion"))
+        assertEquals(10L, payload.getLong("schemaVersion"))
         val exportedReturn = payload.getJSONArray("salesReturns").getJSONObject(0)
         assertEquals(110L, exportedReturn.getLong("refundAmountRupiah"))
         assertTrue(!exportedReturn.has("refundCashRupiah"))
+        val exportedAdjustment = payload.getJSONArray("inventoryAdjustments").getJSONObject(0)
+        assertEquals(500L, exportedAdjustment.getLong("previousInventoryValueRupiah"))
+        assertEquals(380L, exportedAdjustment.getLong("nextInventoryValueRupiah"))
         listOf(
             "storeProfile",
             "categories",
@@ -289,7 +292,9 @@ class PosBackupAllCollectionsRoundTripTest {
                 inventoryValueChangeRupiah = 120L,
                 financialLossRupiah = 120L,
                 note = "Barang rusak",
-                createdAtEpochMillis = 1_800L
+                createdAtEpochMillis = 1_800L,
+                previousInventoryValueRupiah = 500L,
+                nextInventoryValueRupiah = 380L
             )
         )
         dao.insertSalesReturn(
