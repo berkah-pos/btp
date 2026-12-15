@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementBatchEntity
 import id.berkahtigaputeri.basicpos.data.local.entity.QrisStatementEntryEntity
+import id.berkahtigaputeri.basicpos.data.local.entity.QrisReconciliationEntity
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutLine
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
 import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
@@ -236,6 +237,70 @@ class QrisReconciliationRepositoryTest {
             repository.observePendingQrisTransactions().first().single().paymentStatus
         )
         assertTrue(repository.observeQrisReconciliationHistory().first().isEmpty())
+    }
+
+
+    @Test
+    fun reconciliationTimestampEarlierThanSaleIsRejectedWithoutMutation() = runBlocking {
+        val sale = createPendingSale("RECONCILIATION-TIMESTAMP-REPOSITORY", 26_000L)
+        assertTrue("The test requires a positive sale timestamp.", sale.sale.createdAtEpochMillis > 1L)
+        val entry = manualEntry(
+            reference = "PROVIDER-RECONCILIATION-TIMESTAMP-REPOSITORY",
+            amountRupiah = sale.sale.totalRupiah,
+            transactionAtEpochMillis = sale.sale.createdAtEpochMillis
+        )
+
+        val result = confirm(
+            saleId = sale.sale.id,
+            entryId = entry.id,
+            reconciledAt = sale.sale.createdAtEpochMillis - 1L
+        )
+
+        assertFalse(result.success)
+        assertTrue(result.message.contains("earlier than POS transaction time"))
+        assertTrue(repository.observeQrisReconciliationHistory().first().isEmpty())
+        val stored = database.posDao().getTransactionById(sale.sale.id)
+        assertEquals("PENDING_VERIFICATION", stored?.paymentStatus)
+        assertEquals(0L, stored?.paidRupiah)
+        assertEquals(0L, stored?.changeRupiah)
+        assertNull(stored?.paymentConfirmedAtEpochMillis)
+        assertNull(stored?.paymentReference)
+    }
+
+    @Test
+    fun daoRejectsEarlierReconciliationTimestampInsideRoomTransaction() = runBlocking {
+        val sale = createPendingSale("RECONCILIATION-TIMESTAMP-DAO", 27_000L)
+        assertTrue("The test requires a positive sale timestamp.", sale.sale.createdAtEpochMillis > 1L)
+        val entry = manualEntry(
+            reference = "PROVIDER-RECONCILIATION-TIMESTAMP-DAO",
+            amountRupiah = sale.sale.totalRupiah,
+            transactionAtEpochMillis = sale.sale.createdAtEpochMillis
+        )
+
+        val attempt = runCatching {
+            database.posDao().insertQrisReconciliationRecord(
+                reconciliation = QrisReconciliationEntity(
+                    posTransactionId = sale.sale.id,
+                    statementEntryId = entry.id,
+                    verificationMethod = QrisVerificationMethods.MANUAL_STATEMENT_ENTRY,
+                    reconciledAtEpochMillis = sale.sale.createdAtEpochMillis - 1L,
+                    reconciledByLabel = "Synthetic cashier"
+                )
+            )
+        }
+
+        assertTrue(attempt.isFailure)
+        assertTrue(
+            attempt.exceptionOrNull()?.message.orEmpty()
+                .contains("earlier than POS transaction time")
+        )
+        assertTrue(repository.observeQrisReconciliationHistory().first().isEmpty())
+        val stored = database.posDao().getTransactionById(sale.sale.id)
+        assertEquals("PENDING_VERIFICATION", stored?.paymentStatus)
+        assertEquals(0L, stored?.paidRupiah)
+        assertEquals(0L, stored?.changeRupiah)
+        assertNull(stored?.paymentConfirmedAtEpochMillis)
+        assertNull(stored?.paymentReference)
     }
 
     @Test
