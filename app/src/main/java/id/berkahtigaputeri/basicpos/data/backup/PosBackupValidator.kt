@@ -238,7 +238,7 @@ internal object PosBackupValidator {
             it.returnNumber.isNotBlank() && it.sourceTransactionId in transactionIds &&
                 it.createdAtEpochMillis > 0L && it.salesReversalRupiah >= 0L &&
                 it.taxReversalRupiah >= 0L &&
-                it.refundCashRupiah == Math.addExact(it.salesReversalRupiah, it.taxReversalRupiah) &&
+                it.refundAmountRupiah == Math.addExact(it.salesReversalRupiah, it.taxReversalRupiah) &&
                 it.costReversalRupiah >= 0L
         }) { "Header retur tidak valid." }
         require(returns.map { it.returnNumber }.toSet().size == returns.size) {
