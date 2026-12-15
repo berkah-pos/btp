@@ -85,6 +85,40 @@ class ProfitIntelligenceViewModelTest {
     }
 
     @Test
+    fun upstreamDatabaseInvalidationFailureCanRecoverAfterRetry() = runBlocking {
+        val repository = RecordingProfitIntelligenceRepository(failChanges = true)
+        val viewModel = ProfitIntelligenceViewModel(
+            useCases = ProfitIntelligenceUseCases(repository),
+            nowProvider = { 1_801_234_567_000L },
+            timeZoneProvider = { TimeZone.getTimeZone("Asia/Jakarta") }
+        )
+        val viewModelStore = ViewModelStore().apply { put("profit-invalidation-retry", viewModel) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val collection = scope.launch { viewModel.state.collect() }
+
+        try {
+            val failed = withTimeout(5_000L) {
+                viewModel.state.first { it is ProfitIntelligenceUiState.Error }
+            }
+            assertTrue(failed is ProfitIntelligenceUiState.Error)
+            assertEquals(1, repository.changeObservationAttempts)
+
+            repository.failChanges = false
+            viewModel.retryObservation()
+
+            val recovered = withTimeout(5_000L) {
+                viewModel.state.first { it is ProfitIntelligenceUiState.Empty }
+            }
+            assertTrue(recovered is ProfitIntelligenceUiState.Empty)
+            assertEquals(2, repository.changeObservationAttempts)
+        } finally {
+            collection.cancelAndJoin()
+            scope.cancel()
+            viewModelStore.clear()
+        }
+    }
+
+    @Test
     fun selectedPeriodRequeriesRepositoryUsingTheExistingLocalPeriodBoundaries() = runBlocking {
         val now = 1_801_234_567_000L
         val zone = TimeZone.getTimeZone("Asia/Jakarta")
@@ -658,14 +692,20 @@ private class RoomBackedProfitIntelligenceFixture(
 
 private class RecordingProfitIntelligenceRepository(
     var fail: Boolean = false,
+    var failChanges: Boolean = false,
     private val inventoryLossFacts: InventoryLossFacts? = InventoryLossFacts(0L, 0L, 0L)
 ) : ProfitIntelligenceRepository {
     val observedPeriods = MutableStateFlow<List<ProfitPeriod>>(emptyList())
     var observationAttempts: Int = 0
+    var changeObservationAttempts: Int = 0
     private val changes = MutableStateFlow(0)
 
-    override fun observeProfitIntelligenceDataChanges(): Flow<Unit> =
-        changes.map { Unit }
+    override fun observeProfitIntelligenceDataChanges(): Flow<Unit> = flow {
+        changeObservationAttempts += 1
+        if (failChanges) error("Room invalidation observer unavailable")
+        emit(Unit)
+        changes.collect { emit(Unit) }
+    }
 
     override fun observeProfitIntelligence(period: ProfitPeriod): Flow<ProfitIntelligenceSnapshot> =
         flow {
