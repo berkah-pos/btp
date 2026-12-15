@@ -421,6 +421,7 @@ class CashierViewModel(
                     repository.checkout(request)
                 }
                 mutableCart.value = emptyList()
+                persistCartDraft()
                 mutableReceipt.value = savedReceipt
                 mutableMessage.value = when {
                     isPendingQris ->
@@ -436,6 +437,7 @@ class CashierViewModel(
                 mutableMessage.value = error.message ?: "Transaksi tidak dapat disimpan."
             } finally {
                 mutableSubmitting.value = false
+                savedStateHandle[KEY_CHECKOUT_IN_PROGRESS] = false
             }
         }
     }
