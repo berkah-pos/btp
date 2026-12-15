@@ -5,6 +5,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.BerkahPosTestApplication
 import id.berkahtigaputeri.basicpos.domain.model.Product
+import id.berkahtigaputeri.basicpos.domain.model.PurchaseLineInput
+import id.berkahtigaputeri.basicpos.domain.model.PurchaseRequest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -54,7 +56,23 @@ class CashierSavedStateRestorationTest {
         assertEquals(listOf(originalProduct.id), savedIds.toList())
         assertEquals(listOf(1L), savedQuantities.toList())
 
-        repository.saveProduct(originalProduct.copy(priceRupiah = 15_000L, stockQuantity = 4L))
+        // Change stock through the inventory purchase workflow; product editing must not
+        // directly alter stock. Then edit only the selling price while preserving stock.
+        repository.recordPurchase(
+            PurchaseRequest(
+                lines = listOf(
+                    PurchaseLineInput(
+                        productId = originalProduct.id,
+                        quantity = 1L,
+                        unitPurchaseCostRupiah = 10_000L
+                    )
+                )
+            )
+        )
+        val currentProduct = repository.observeProducts()
+            .first { products -> products.any { it.id == originalProduct.id && it.stockQuantity == 6L } }
+            .single { it.id == originalProduct.id }
+        repository.saveProduct(currentProduct.copy(priceRupiah = 15_000L))
 
         // A new handle populated from the saved-state bundle simulates process recreation.
         val restoredHandle = SavedStateHandle(
@@ -74,7 +92,7 @@ class CashierSavedStateRestorationTest {
         assertEquals(originalProduct.id, restoredItem.product.id)
         assertEquals(1L, restoredItem.quantity)
         assertEquals(15_000L, restoredItem.product.priceRupiah)
-        assertEquals(4L, restoredItem.product.stockQuantity)
+        assertEquals(6L, restoredItem.product.stockQuantity)
     }
 
     @Test
