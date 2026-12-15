@@ -37,7 +37,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,12 +68,12 @@ fun SettingsScreen(
     onResetDemoMode: () -> Unit,
     onExitDemoMode: () -> Unit
 ) {
-    val profile by viewModel.profile.collectAsState()
-    val message by viewModel.message.collectAsState()
-    val saving by viewModel.isSaving.collectAsState()
-    val backupBusy by viewModel.isBackupBusy.collectAsState()
-    val lowStockThreshold by viewModel.lowStockThreshold.collectAsState()
-    val staticQris by viewModel.staticQrisConfiguration.collectAsState()
+    val profile by viewModel.profile.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    val saving by viewModel.isSaving.collectAsStateWithLifecycle()
+    val backupBusy by viewModel.isBackupBusy.collectAsStateWithLifecycle()
+    val lowStockThreshold by viewModel.lowStockThreshold.collectAsStateWithLifecycle()
+    val staticQris by viewModel.staticQrisConfiguration.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
 
     var showRestoreConfirmation by remember { mutableStateOf(false) }
