@@ -3,7 +3,7 @@ package id.berkahtigaputeri.basicpos.ui.cashier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.CreationExtras
+import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.createSavedStateHandle
 import kotlinx.coroutines.flow.combine
@@ -117,9 +117,9 @@ class CashierViewModel(
                 if (!cartDraftRestored) {
                     cartDraftRestored = true
                     if (!interruptedCheckoutOnRestore) {
-                        val savedIds = savedStateHandle.get<LongArray>(KEY_CART_PRODUCT_IDS).orEmpty()
+                        val savedIds = savedStateHandle.get<LongArray>(KEY_CART_PRODUCT_IDS) ?: longArrayOf()
                         val savedQuantities =
-                            savedStateHandle.get<LongArray>(KEY_CART_QUANTITIES).orEmpty()
+                            savedStateHandle.get<LongArray>(KEY_CART_QUANTITIES) ?: longArrayOf()
                         var discardedLines = 0
                         mutableCart.value = savedIds.indices.mapNotNull { index ->
                             val product = latestById[savedIds[index]]
