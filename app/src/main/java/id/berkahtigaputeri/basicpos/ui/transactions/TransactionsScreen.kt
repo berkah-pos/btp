@@ -36,6 +36,7 @@ import id.berkahtigaputeri.basicpos.ui.components.BerkahPosStatusIndicator
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosStatusTone
 import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
+import id.berkahtigaputeri.basicpos.ui.components.ObservationErrorCard
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -68,6 +69,7 @@ fun TransactionsScreen(
 ) {
     val context = LocalContext.current
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
+    val observationError by viewModel.observationError.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
     val receipt by viewModel.receipt.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -164,6 +166,8 @@ fun TransactionsScreen(
                     }
                 }
             }
+
+            ObservationErrorCard(message = observationError, onRetry = viewModel::retryTransactions)
 
             if (message != null) {
                 Card(
