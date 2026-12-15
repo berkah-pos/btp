@@ -546,6 +546,8 @@ class PosBackupService(
         .put("inventoryValueChangeRupiah", inventoryValueChangeRupiah ?: JSONObject.NULL)
         .put("financialLossRupiah", financialLossRupiah ?: JSONObject.NULL)
         .put("note", note ?: JSONObject.NULL).put("createdAtEpochMillis", createdAtEpochMillis)
+        .put("previousInventoryValueRupiah", previousInventoryValueRupiah ?: JSONObject.NULL)
+        .put("nextInventoryValueRupiah", nextInventoryValueRupiah ?: JSONObject.NULL)
 
     private fun SalesReturnEntity.toJson() = JSONObject()
         .put("id", id).put("returnNumber", returnNumber)
@@ -603,7 +605,9 @@ class PosBackupService(
         adjustmentType = getString("adjustmentType"), quantity = long("quantity"),
         inventoryValueChangeRupiah = optionalLong("inventoryValueChangeRupiah"),
         financialLossRupiah = optionalLong("financialLossRupiah"),
-        note = optionalString("note"), createdAtEpochMillis = long("createdAtEpochMillis")
+        note = optionalString("note"), createdAtEpochMillis = long("createdAtEpochMillis"),
+        previousInventoryValueRupiah = optionalLong("previousInventoryValueRupiah"),
+        nextInventoryValueRupiah = optionalLong("nextInventoryValueRupiah")
     )
 
     private fun JSONObject.toSalesReturn(): SalesReturnEntity {
@@ -684,11 +688,11 @@ class PosBackupService(
 
     companion object {
         private const val FORMAT_NAME = "BERKAH_POS_BACKUP"
-        private const val SCHEMA_VERSION = 9
+        private const val SCHEMA_VERSION = 10
         private const val FIRST_FINANCE_LEDGER_SCHEMA_VERSION = 5L
         private const val FIRST_QRIS_RECONCILIATION_SCHEMA_VERSION = 8L
         // Versions 2-4 predate finance ledgers; v5 predates payment metadata, v6 predates
-        // Profit Intelligence costing-basis/audit fields, v8 adds payment status and QRIS history, and v9 clarifies return amounts as tender-neutral.
+        // v8 adds payment status and QRIS history, v9 clarifies return amounts, and v10 adds structured inventory valuation transitions.
         private val SUPPORTED_SCHEMA_VERSIONS = (2L..SCHEMA_VERSION.toLong()).toSet()
 
         private const val MAX_CATEGORIES = 5_000

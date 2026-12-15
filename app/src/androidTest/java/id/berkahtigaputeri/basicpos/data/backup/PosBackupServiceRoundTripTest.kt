@@ -50,7 +50,7 @@ class PosBackupServiceRoundTripTest {
     }
 
     @Test
-    fun versionNineExportRestorePreservesPaidPendingAndReconciliationGraph() = runBlocking {
+    fun versionTenExportRestorePreservesPaidPendingAndReconciliationGraph() = runBlocking {
         val sourceDatabase = newDatabase()
         val targetDatabase = newDatabase()
         val sourcePreferences = newPreferences("roundtrip-source")
@@ -59,13 +59,13 @@ class PosBackupServiceRoundTripTest {
         sourcePreferences.setLowStockThreshold(17L)
         targetPreferences.setLowStockThreshold(4L)
 
-        val backupFile = newBackupFile("version-9-roundtrip")
+        val backupFile = newBackupFile("version-10-roundtrip")
         val backupUri = Uri.fromFile(backupFile)
         PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences)
             .exportTo(backupUri)
 
         val exported = JSONObject(backupFile.readText())
-        assertEquals(9L, exported.getLong("schemaVersion"))
+        assertEquals(10L, exported.getLong("schemaVersion"))
         assertTrue(exported.has("qrisStatementBatches"))
         assertTrue(exported.has("qrisStatementEntries"))
         assertTrue(exported.has("qrisReconciliations"))
@@ -148,9 +148,9 @@ class PosBackupServiceRoundTripTest {
         PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences)
             .exportTo(backupUri)
 
-        val versionEightPayload = JSONObject(backupFile.readText())
+        val currentPayload = JSONObject(backupFile.readText())
         for (schemaVersion in 2L..7L) {
-            val legacyPayload = JSONObject(versionEightPayload.toString())
+            val legacyPayload = JSONObject(currentPayload.toString())
             legacyPayload.put("schemaVersion", schemaVersion)
             legacyPayload.getJSONArray("transactions")
                 .getJSONObject(0)

@@ -105,6 +105,8 @@ class ProductCostManagementTest {
             .first { it.adjustmentType == "COST_REVALUATION" }
         assertEquals(8L, adjustment.quantity)
         assertEquals(2_400L, adjustment.inventoryValueChangeRupiah)
+        assertEquals(9_600L, adjustment.previousInventoryValueRupiah)
+        assertEquals(12_000L, adjustment.nextInventoryValueRupiah)
         assertNull(adjustment.financialLossRupiah)
 
         repository.saveProduct(
@@ -115,6 +117,11 @@ class ProductCostManagementTest {
         )
         val cleared = repository.observeProducts().first().single()
         assertNull(cleared.inventoryValueRupiah)
+        val clearedAdjustment = database.posDao().getAllInventoryAdjustmentsForBackup()
+            .last { it.adjustmentType == "COST_REVALUATION" }
+        assertEquals(12_000L, clearedAdjustment.previousInventoryValueRupiah)
+        assertNull(clearedAdjustment.nextInventoryValueRupiah)
+        assertNull(clearedAdjustment.inventoryValueChangeRupiah)
         assertEquals(
             2_400L,
             repository.getTransactionReceipt(receipt.sale.id)!!.items.single().lineCostRupiah
@@ -128,6 +135,44 @@ class ProductCostManagementTest {
         )
         assertNull(saleAfterClearingHpp.items.single().lineCostRupiah)
         assertNull(saleAfterClearingHpp.items.single().costingUnitBasisSnapshot)
+    }
+
+
+    @Test
+    fun unknownBaselineAndDownwardRevaluationStoreStructuredValues() = runBlocking {
+        repository.saveProduct(
+            Product(
+                name = "Produk HPP baseline",
+                sku = "PHM-BASELINE",
+                priceRupiah = 7_000L,
+                stockQuantity = 3L
+            )
+        )
+        val unknown = repository.observeProducts().first().single()
+
+        repository.saveProduct(
+            unknown.copy(
+                inputAverageCostRupiah = 5_000L,
+                currentUnitCostInputChanged = true
+            )
+        )
+        val baseline = database.posDao().getAllInventoryAdjustmentsForBackup()
+            .single { it.adjustmentType == "COST_BASELINE" }
+        assertNull(baseline.previousInventoryValueRupiah)
+        assertEquals(15_000L, baseline.nextInventoryValueRupiah)
+
+        val valued = repository.observeProducts().first().single()
+        repository.saveProduct(
+            valued.copy(
+                inputAverageCostRupiah = 4_000L,
+                currentUnitCostInputChanged = true
+            )
+        )
+        val downward = database.posDao().getAllInventoryAdjustmentsForBackup()
+            .single { it.adjustmentType == "COST_REVALUATION" }
+        assertEquals(15_000L, downward.previousInventoryValueRupiah)
+        assertEquals(12_000L, downward.nextInventoryValueRupiah)
+        assertEquals(3L, repository.observeProducts().first().single().stockQuantity)
     }
 
     @Test

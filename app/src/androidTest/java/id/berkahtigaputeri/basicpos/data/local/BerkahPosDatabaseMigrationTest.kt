@@ -256,13 +256,14 @@ class BerkahPosDatabaseMigrationTest {
                 BerkahPosDatabase.MIGRATION_3_4,
                 BerkahPosDatabase.MIGRATION_4_5,
                 BerkahPosDatabase.MIGRATION_5_6,
-                BerkahPosDatabase.MIGRATION_6_7
+                BerkahPosDatabase.MIGRATION_6_7,
+                BerkahPosDatabase.MIGRATION_7_8
             )
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = room.openHelper.writableDatabase
-            assertEquals(7, migrated.version)
+            assertEquals(8, migrated.version)
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM sales_transactions"))
             assertEquals(1L, scalarLong(migrated, "SELECT COUNT(*) FROM transaction_items"))
             assertEquals(25_000L, scalarLong(
@@ -270,7 +271,7 @@ class BerkahPosDatabaseMigrationTest {
                 "SELECT lineTotalRupiah FROM transaction_items WHERE id = 40"
             ))
             assertTrue(
-                "Legacy stock value must remain unknown after v3→v6.",
+                "Legacy stock value must remain unknown after v3→v8.",
                 migrated.query("SELECT inventoryValueRupiah FROM products WHERE id = 20").use {
                     it.moveToFirst() && it.isNull(0)
                 }
@@ -307,6 +308,23 @@ class BerkahPosDatabaseMigrationTest {
             assertTrue(tableExists(migrated, "operating_expenses"))
             assertTrue(tableExists(migrated, "inventory_adjustments"))
             assertTrue(tableExists(migrated, "sales_returns"))
+            assertEquals(
+                1L,
+                scalarLong(
+                    migrated,
+                    "SELECT COUNT(*) FROM inventory_adjustments " +
+                        "WHERE productId = 20 AND adjustmentType = 'OPENING' AND quantity = 8"
+                )
+            )
+            assertTrue(
+                "The legacy opening movement must preserve an unknown HPP value.",
+                migrated.query(
+                    "SELECT previousInventoryValueRupiah, nextInventoryValueRupiah " +
+                        "FROM inventory_adjustments WHERE productId = 20 AND adjustmentType = 'OPENING'"
+                ).use { cursor ->
+                    cursor.moveToFirst() && cursor.getLong(0) == 0L && cursor.isNull(1)
+                }
+            )
             assertTrue(tableExists(migrated, "sales_return_items"))
             assertEquals(1L, scalarLong(
                 migrated,
@@ -371,12 +389,12 @@ class BerkahPosDatabaseMigrationTest {
         }
 
         val migratedRoom = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
-            .addMigrations(BerkahPosDatabase.MIGRATION_6_7)
+            .addMigrations(BerkahPosDatabase.MIGRATION_6_7, BerkahPosDatabase.MIGRATION_7_8)
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = migratedRoom.openHelper.writableDatabase
-            assertEquals(7, migrated.version)
+            assertEquals(8, migrated.version)
             assertEquals(
                 1L,
                 scalarLong(
@@ -565,18 +583,18 @@ class BerkahPosDatabaseMigrationTest {
             legacy.close()
         }
 
-        // Opening Room executes MIGRATION_6_7 and validates the generated KSP v7 schema.
+        // Opening Room executes MIGRATION_6_7 and validates the generated KSP v8 schema.
         val migratedRoom = Room.databaseBuilder(
             context,
             BerkahPosDatabase::class.java,
             databaseName
         )
-            .addMigrations(BerkahPosDatabase.MIGRATION_6_7)
+            .addMigrations(BerkahPosDatabase.MIGRATION_6_7, BerkahPosDatabase.MIGRATION_7_8)
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = migratedRoom.openHelper.writableDatabase
-            assertEquals(7, migrated.version)
+            assertEquals(8, migrated.version)
             assertEquals(2L, scalarLong(migrated, "SELECT COUNT(*) FROM sales_transactions"))
 
             migrated.query(
@@ -952,12 +970,12 @@ class BerkahPosDatabaseMigrationTest {
         }
 
         val migratedRoom = Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
-            .addMigrations(BerkahPosDatabase.MIGRATION_5_6, BerkahPosDatabase.MIGRATION_6_7)
+            .addMigrations(BerkahPosDatabase.MIGRATION_5_6, BerkahPosDatabase.MIGRATION_6_7, BerkahPosDatabase.MIGRATION_7_8)
             .allowMainThreadQueries()
             .build()
         try {
             val migrated = migratedRoom.openHelper.writableDatabase
-            assertEquals(7, migrated.version)
+            assertEquals(8, migrated.version)
             val dao = migratedRoom.posDao()
             val retainedProduct = dao.getProductById(productId)
             assertEquals(4_000L, retainedProduct?.inventoryValueRupiah)
@@ -979,6 +997,50 @@ class BerkahPosDatabaseMigrationTest {
         }
     }
 
+
+    @Test
+    fun migrationSevenToEightCreatesOneCheckpointForUntrackedPositiveStock() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.inMemoryDatabaseBuilder(context, BerkahPosDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val sqlite = database.openHelper.writableDatabase
+            sqlite.execSQL(
+                "INSERT INTO products " +
+                    "(id, name, sku, barcode, priceRupiah, stockQuantity, categoryId, updatedAtEpochMillis, inventoryValueRupiah) " +
+                    "VALUES (900, 'Produk baseline', 'BASELINE-900', NULL, 1000, 5, NULL, 1, 25000)"
+            )
+
+            BerkahPosDatabase.MIGRATION_7_8.migrate(sqlite)
+            // A second invocation must not add another checkpoint for the same product.
+            BerkahPosDatabase.MIGRATION_7_8.migrate(sqlite)
+
+            assertEquals(
+                1L,
+                scalarLong(
+                    sqlite,
+                    "SELECT COUNT(*) FROM inventory_adjustments " +
+                        "WHERE productId = 900 AND adjustmentType = 'STOCK_BASELINE'"
+                )
+            )
+            sqlite.query(
+                "SELECT quantity, inventoryValueChangeRupiah, previousInventoryValueRupiah, " +
+                    "nextInventoryValueRupiah FROM inventory_adjustments " +
+                    "WHERE productId = 900 AND adjustmentType = 'STOCK_BASELINE'"
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(5L, cursor.getLong(0))
+                assertEquals(25_000L, cursor.getLong(1))
+                assertTrue(cursor.isNull(2))
+                assertEquals(25_000L, cursor.getLong(3))
+            }
+            assertEquals(5L, scalarLong(sqlite, "SELECT stockQuantity FROM products WHERE id = 900"))
+        } finally {
+            database.close()
+        }
+    }
+
     private fun openMigratedDatabase(context: Context, databaseName: String): BerkahPosDatabase =
         Room.databaseBuilder(context, BerkahPosDatabase::class.java, databaseName)
             .addMigrations(
@@ -987,7 +1049,8 @@ class BerkahPosDatabaseMigrationTest {
                 BerkahPosDatabase.MIGRATION_3_4,
                 BerkahPosDatabase.MIGRATION_4_5,
                 BerkahPosDatabase.MIGRATION_5_6,
-                BerkahPosDatabase.MIGRATION_6_7
+                BerkahPosDatabase.MIGRATION_6_7,
+                BerkahPosDatabase.MIGRATION_7_8
             )
             .allowMainThreadQueries()
             .build()

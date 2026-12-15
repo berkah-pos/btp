@@ -146,7 +146,7 @@ class PosBackupRestorePreflightTest {
             assertEquals(beforeActiveState, snapshotBackupState(activeDatabase, activePreferences))
         }
 
-        for (schemaVersion in 5L..9L) {
+        for (schemaVersion in 5L..10L) {
             for (key in financeKeys) {
                 val missingArray = JSONObject(validPayload.toString()).apply {
                     put("schemaVersion", schemaVersion)
@@ -238,7 +238,7 @@ class PosBackupRestorePreflightTest {
 
 
     @Test
-    fun rejectsMissingQrisStatementCollectionsForSchemaVersionsEightAndNine() = runBlocking {
+    fun rejectsMissingQrisStatementCollectionsForSchemaVersionsEightThroughTen() = runBlocking {
         val sourceDatabase = newDatabase()
         val targetDatabase = newDatabase()
         val sourcePreferences = newPreferences("qris-schema-source")
@@ -256,7 +256,7 @@ class PosBackupRestorePreflightTest {
             "qrisReconciliations"
         )
 
-        for (schemaVersion in 8L..9L) {
+        for (schemaVersion in 8L..10L) {
             for (key in qrisKeys) {
                 val missingCollection = JSONObject(validPayload.toString()).apply {
                     put("schemaVersion", schemaVersion)

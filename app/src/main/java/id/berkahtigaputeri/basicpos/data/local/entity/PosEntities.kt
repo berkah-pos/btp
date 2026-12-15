@@ -180,13 +180,17 @@ data class InventoryAdjustmentEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val productId: Long?,
     val productNameSnapshot: String,
-    /** OPENING, COST_BASELINE, COST_REVALUATION or LOSS. */
+    /** OPENING, STOCK_BASELINE, COST_BASELINE, COST_REVALUATION or LOSS. */
     val adjustmentType: String,
     val quantity: Long,
     val inventoryValueChangeRupiah: Long?,
     val financialLossRupiah: Long?,
     val note: String?,
-    val createdAtEpochMillis: Long
+    val createdAtEpochMillis: Long,
+    /** Previous total carrying value; NULL when it was not known or not applicable. */
+    val previousInventoryValueRupiah: Long? = null,
+    /** Next total carrying value; NULL when the valuation was explicitly cleared or unknown. */
+    val nextInventoryValueRupiah: Long? = null
 )
 
 @Entity(

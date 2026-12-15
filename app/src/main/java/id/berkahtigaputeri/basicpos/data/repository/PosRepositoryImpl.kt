@@ -397,6 +397,8 @@ class PosRepositoryImpl(
                                 quantity = existing.stockQuantity,
                                 inventoryValueChangeRupiah = recordedValueChange,
                                 financialLossRupiah = null,
+                                previousInventoryValueRupiah = existing.inventoryValueRupiah,
+                                nextInventoryValueRupiah = nextValue,
                                 note = if (wasUnknown) {
                                     "Penetapan HPP untuk saldo stok yang sebelumnya belum diketahui; tidak mengubah HPP transaksi historis"
                                 } else if (nextValue == null) {
@@ -433,7 +435,9 @@ class PosRepositoryImpl(
                         inventoryValueChangeRupiah = inventoryValue,
                         financialLossRupiah = null,
                         note = "Saldo awal persediaan",
-                        createdAtEpochMillis = timestamp
+                        createdAtEpochMillis = timestamp,
+                        previousInventoryValueRupiah = 0L,
+                        nextInventoryValueRupiah = inventoryValue
                     )
                 )
             }
@@ -485,7 +489,9 @@ class PosRepositoryImpl(
                         inventoryValueChangeRupiah = inserted.inventoryValueRupiah,
                         financialLossRupiah = null,
                         note = "Saldo awal data contoh",
-                        createdAtEpochMillis = timestamp
+                        createdAtEpochMillis = timestamp,
+                        previousInventoryValueRupiah = 0L,
+                        nextInventoryValueRupiah = inserted.inventoryValueRupiah
                     )
                 )
             }
@@ -493,8 +499,16 @@ class PosRepositoryImpl(
     }
 
     override suspend fun deleteProduct(productId: Long) {
-        val existing = dao.getProductById(productId) ?: return
-        dao.deleteProduct(existing)
+        database.withTransaction {
+            val existing = dao.getProductById(productId) ?: return@withTransaction
+            require(
+                existing.stockQuantity == 0L &&
+                    (existing.inventoryValueRupiah == null || existing.inventoryValueRupiah == 0L)
+            ) {
+                "Produk masih memiliki stok atau nilai persediaan. Habiskan stok atau catat kehilangan persediaan sebelum menghapus produk."
+            }
+            dao.deleteProduct(existing)
+        }
     }
 
     override suspend fun saveCategory(category: Category) {
@@ -1238,7 +1252,9 @@ class PosRepositoryImpl(
                     inventoryValueChangeRupiah = lossValue,
                     financialLossRupiah = lossValue,
                     note = request.note.trim(),
-                    createdAtEpochMillis = nowProvider()
+                    createdAtEpochMillis = nowProvider(),
+                    previousInventoryValueRupiah = product.inventoryValueRupiah,
+                    nextInventoryValueRupiah = nextValue
                 )
             )
         }
