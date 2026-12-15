@@ -66,7 +66,7 @@ import id.berkahtigaputeri.basicpos.ui.components.BerkahPosStatusTone
 import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,10 +91,10 @@ fun ProductsScreen(
     viewModel: ProductsViewModel,
     onOpenPurchases: () -> Unit
 ) {
-    val products by viewModel.products.collectAsState()
-    val categories by viewModel.categories.collectAsState()
-    val query by viewModel.searchQuery.collectAsState()
-    val message by viewModel.message.collectAsState()
+    val products by viewModel.products.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val query by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var showProductDialog by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
