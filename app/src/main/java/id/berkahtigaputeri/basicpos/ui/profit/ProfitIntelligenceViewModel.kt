@@ -132,62 +132,59 @@ class ProfitIntelligenceViewModel(
     val selectedPeriod: StateFlow<SalesPeriodType> = mutableSelectedPeriod.asStateFlow()
     private val observationRetryToken = MutableStateFlow(0)
 
-    val state: StateFlow<ProfitIntelligenceUiState> = observationRetryToken.flatMapLatest {
-        combine(
-            mutableSelectedPeriod,
-            useCases.observeDataChanges(),
-            periodRefreshSignals
-        ) { periodType, _, _ ->
-        // Read the clock at the moment of either a Room invalidation or a midnight tick.
-        periodType to nowProvider()
-    }.flatMapLatest { (periodType, nowEpochMillis) ->
-        // This is the selected current-period summary, not a current-vs-previous comparison.
-        // Always include the full current month/week/day through now; comparison cutoffs remain
-        // isolated in BuildComparableProfitPeriods.
-        val timeZone = timeZoneProvider()
-        val period = ProfitPeriod(
-            startInclusiveEpochMillis = SalesPeriodCalculator.startOfPeriod(
-                periodType = periodType,
-                epochMillis = nowEpochMillis,
-                timeZone = timeZone
-            ),
-            endExclusiveEpochMillis = Math.addExact(nowEpochMillis, 1L)
-        )
-        combine(
-            useCases.observe(period),
-            useCases.getComparableProfitIntelligence(periodType, nowEpochMillis, timeZone)
-        ) { snapshot, comparableSnapshot ->
-            val profitGrowth = useCases.calculateProfitGrowthComparison(comparableSnapshot)
-            val productInsights = useCases.calculateProductProfitabilityInsights(snapshot.products)
-            // Widen the branch result to the sealed UI-state contract. Without this explicit
-            // declaration Kotlin infers the intersection shared only by Available and Empty,
-            // preventing catch/onStart from emitting Error and Loading.
-            val uiState: ProfitIntelligenceUiState =
-                if (
-                    snapshot.summary.status == ProfitCalculationStatus.NO_SALES &&
-                    snapshot.hasNoRecordedDeductions()
-                ) {
-                    ProfitIntelligenceUiState.Empty(snapshot, profitGrowth, productInsights)
-                } else {
-                    // A no-sales period can still contain real operating deductions. Keep that
-                    // period data-bearing and expose isNoSales through the immutable state contract.
-                    ProfitIntelligenceUiState.Available(snapshot, profitGrowth, productInsights)
+    val state: StateFlow<ProfitIntelligenceUiState> = observationRetryToken
+        .flatMapLatest {
+            combine(
+                mutableSelectedPeriod,
+                useCases.observeDataChanges(),
+                periodRefreshSignals
+            ) { periodType, _, _ ->
+                // Read the clock at the moment of either a Room invalidation or a midnight tick.
+                periodType to nowProvider()
+            }.flatMapLatest { (periodType, nowEpochMillis) ->
+                // This is the selected current-period summary, not a current-vs-previous comparison.
+                // Always include the full current month/week/day through now; comparison cutoffs remain
+                // isolated in BuildComparableProfitPeriods.
+                val timeZone = timeZoneProvider()
+                val period = ProfitPeriod(
+                    startInclusiveEpochMillis = SalesPeriodCalculator.startOfPeriod(
+                        periodType = periodType,
+                        epochMillis = nowEpochMillis,
+                        timeZone = timeZone
+                    ),
+                    endExclusiveEpochMillis = Math.addExact(nowEpochMillis, 1L)
+                )
+                combine(
+                    useCases.observe(period),
+                    useCases.getComparableProfitIntelligence(periodType, nowEpochMillis, timeZone)
+                ) { snapshot, comparableSnapshot ->
+                    val profitGrowth =
+                        useCases.calculateProfitGrowthComparison(comparableSnapshot)
+                    val productInsights =
+                        useCases.calculateProductProfitabilityInsights(snapshot.products)
+                    // Widen the branch result to the sealed UI-state contract. Without this explicit
+                    // declaration Kotlin infers the intersection shared only by Available and Empty,
+                    // preventing catch/onStart from emitting Error and Loading.
+                    val uiState: ProfitIntelligenceUiState =
+                        if (
+                            snapshot.summary.status == ProfitCalculationStatus.NO_SALES &&
+                            snapshot.hasNoRecordedDeductions()
+                        ) {
+                            ProfitIntelligenceUiState.Empty(snapshot, profitGrowth, productInsights)
+                        } else {
+                            // A no-sales period can still contain real operating deductions. Keep that
+                            // period data-bearing and expose isNoSales through the immutable state contract.
+                            ProfitIntelligenceUiState.Available(snapshot, profitGrowth, productInsights)
+                        }
+                    uiState
                 }
-            uiState
-        }
-            .catch {
+            }.catch {
                 emit(
                     ProfitIntelligenceUiState.Error(
                         "Profit Intelligence tidak dapat dimuat. Periksa penyimpanan lokal dan coba lagi."
                     )
                 )
             }
-        }.catch {
-            emit(
-                ProfitIntelligenceUiState.Error(
-                    "Profit Intelligence tidak dapat dimuat. Periksa penyimpanan lokal dan coba lagi."
-                )
-            )
         }
         .onStart { emit(ProfitIntelligenceUiState.Loading) }
         .stateIn(
