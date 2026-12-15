@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -120,12 +121,12 @@ fun CashierScreen(
         null
     }
 
-    var discountText by remember { mutableStateOf("0") }
-    var taxText by remember { mutableStateOf("0") }
-    var paidText by remember { mutableStateOf("") }
-    var paymentReferenceText by remember { mutableStateOf("") }
-    var paymentMethod by remember { mutableStateOf(PaymentMethod.CASH) }
-    var qrisPaymentVerified by remember { mutableStateOf(false) }
+    var discountText by rememberSaveable { mutableStateOf("0") }
+    var taxText by rememberSaveable { mutableStateOf("0") }
+    var paidText by rememberSaveable { mutableStateOf("") }
+    var paymentReferenceText by rememberSaveable { mutableStateOf("") }
+    var paymentMethod by rememberSaveable { mutableStateOf(PaymentMethod.CASH) }
+    var qrisPaymentVerified by rememberSaveable { mutableStateOf(false) }
 
     androidx.compose.runtime.LaunchedEffect(staticQris.enabled, staticQris.isConfigured) {
         if (
