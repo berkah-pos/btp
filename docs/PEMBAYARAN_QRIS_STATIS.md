@@ -96,6 +96,14 @@ Versi Room saat ini adalah **8**, termasuk tabel lokal untuk batch statement, en
 
 Payload JSON dibatasi maksimum 25 MiB dan ekspor baru disimpan sebagai `.btpbackup` terenkripsi AES-256-GCM, dengan kunci PBKDF2-HMAC-SHA256 600.000 iterasi. Kata sandi 12–128 karakter tidak disimpan dan tidak dapat dipulihkan. File JSON plaintext legacy tetap dapat dipulihkan tetapi tidak dienkripsi secara retroaktif. Gambar/konfigurasi QRIS merchant tetap device-local dan tidak disertakan dalam backup, sehingga harus diatur ulang pada perangkat baru.
 
+## Status kompatibilitas ekspor BRI
+
+BERKAH POS V1 pada Android `main` saat ini tidak menyediakan alur impor laporan CSV BRImerchant, Transaction Report, atau Settlement Report. Rekonsiliasi QRIS V1 menggunakan pencatatan statement manual yang dilakukan kasir setelah memeriksa statement transaksi individual melalui kanal resmi merchant.
+
+**Kompatibilitas format ekspor CSV BRI belum diverifikasi.** Belum ada file ekspor transaksi atau settlement BRImerchant asli yang telah diperiksa sebagai fixture terverifikasi. Contoh CSV sintetis atau header buatan pengujian tidak membuktikan bahwa parser cocok dengan ekspor merchant sebenarnya. Karena itu, dokumentasi dan aplikasi tidak boleh mengklaim bahwa BERKAH POS membaca atau mendukung format BRImerchant tertentu.
+
+Sebelum dukungan impor file dipertimbangkan, header, format nominal, waktu, status, referensi transaksi, dan identitas merchant harus diverifikasi terhadap salinan ekspor asli yang telah disamarkan. Transaction Report dan Settlement Report harus dinilai terpisah; total settlement/payout tidak dapat menggantikan bukti transaksi QRIS individual. Jangan menambahkan alias header atau aturan parsing berdasarkan tebakan.
+
 ## Data lokal dan privasi
 
 - Aplikasi tidak menyediakan impor file CSV; data statement dimasukkan secara manual oleh kasir setelah pemeriksaan pada sumber resmi.
