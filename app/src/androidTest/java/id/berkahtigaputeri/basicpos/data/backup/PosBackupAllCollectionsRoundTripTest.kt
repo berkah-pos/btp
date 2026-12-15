@@ -55,7 +55,7 @@ class PosBackupAllCollectionsRoundTripTest {
     }
 
     @Test
-    fun schemaEightRoundTripPreservesEveryPersistedCollectionAndUtf8Text() = runBlocking {
+    fun schemaNineRoundTripPreservesEveryPersistedCollectionAndUtf8Text() = runBlocking {
         val sourceDatabase = newDatabase()
         val targetDatabase = newDatabase()
         val sourcePreferences = newPreferences("source")
@@ -71,7 +71,10 @@ class PosBackupAllCollectionsRoundTripTest {
 
         assertTrue("Export must create a non-empty file.", backupFile.isFile && backupFile.length() > 0L)
         val payload = JSONObject(backupFile.readText(Charsets.UTF_8))
-        assertEquals(8L, payload.getLong("schemaVersion"))
+        assertEquals(9L, payload.getLong("schemaVersion"))
+        val exportedReturn = payload.getJSONArray("salesReturns").getJSONObject(0)
+        assertEquals(110L, exportedReturn.getLong("refundAmountRupiah"))
+        assertTrue(!exportedReturn.has("refundCashRupiah"))
         listOf(
             "storeProfile",
             "categories",
@@ -297,7 +300,7 @@ class PosBackupAllCollectionsRoundTripTest {
                 createdAtEpochMillis = 2_100L,
                 salesReversalRupiah = 100L,
                 taxReversalRupiah = 10L,
-                refundCashRupiah = 110L,
+                refundAmountRupiah = 110L,
                 costReversalRupiah = 0L,
                 note = "Retur contoh"
             )
