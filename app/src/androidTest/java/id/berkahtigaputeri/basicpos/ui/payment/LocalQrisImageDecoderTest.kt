@@ -77,6 +77,29 @@ class LocalQrisImageDecoderTest {
     }
 
     @Test
+    fun smallStaticQrisImageKeepsItsSourceResolutionAndRemainsReadable() {
+        val payload = "BERKAH-POS-SMALL-QR"
+        val sourceFile = createQrImage(width = 256, height = 256, payload = payload)
+
+        try {
+            val decoded = requireNotNull(
+                decodeStaticQrisBitmap(
+                    imagePath = sourceFile.absolutePath,
+                    targetWidthPx = 640,
+                    targetHeightPx = 600
+                )
+            )
+
+            assertEquals(256, decoded.width)
+            assertEquals(256, decoded.height)
+            assertEquals(payload, decodeQrPayload(decoded))
+            decoded.recycle()
+        } finally {
+            sourceFile.delete()
+        }
+    }
+
+    @Test
     fun malformedImageReturnsNull() {
         val file = File(context.cacheDir, "malformed-qris-image-${System.nanoTime()}.bin")
         file.writeBytes(byteArrayOf(1, 2, 3, 4, 5))
