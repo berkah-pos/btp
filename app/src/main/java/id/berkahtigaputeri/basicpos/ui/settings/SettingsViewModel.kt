@@ -141,7 +141,7 @@ class SettingsViewModel(
 
     fun exportBackup(uri: Uri, password: CharArray) {
         if (mutableBackupBusy.value) {
-            password.fill('\\u0000')
+            password.fill('\u0000')
             return
         }
         // Clear an earlier success before starting; cancellation must not leave stale success UI.
@@ -157,7 +157,7 @@ class SettingsViewModel(
             } catch (error: Exception) {
                 mutableMessage.value = error.message ?: "Backup tidak dapat dibuat."
             } finally {
-                password.fill('\\u0000')
+                password.fill('\u0000')
                 mutableBackupBusy.value = false
             }
         }
@@ -165,7 +165,7 @@ class SettingsViewModel(
 
     fun restoreBackup(uri: Uri, password: CharArray? = null) {
         if (mutableBackupBusy.value) {
-            password?.fill('\\u0000')
+            password?.fill('\u0000')
             return
         }
         // Clear an earlier success before starting; cancellation must not leave stale success UI.
@@ -181,7 +181,7 @@ class SettingsViewModel(
             } catch (error: Exception) {
                 mutableMessage.value = error.message ?: "File cadangan tidak valid atau gagal dipulihkan."
             } finally {
-                password?.fill('\\u0000')
+                password?.fill('\u0000')
                 mutableBackupBusy.value = false
             }
         }
