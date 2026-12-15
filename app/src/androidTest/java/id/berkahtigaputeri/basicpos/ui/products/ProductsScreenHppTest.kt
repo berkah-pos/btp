@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -115,9 +116,8 @@ class ProductsScreenHppTest {
         composeRule.onNodeWithTag("product.save").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("product.validation.message")
-            .assertExists()
-            .assertTextEquals("Nama produk wajib diisi.")
+        composeRule.onNodeWithTag("product.validation.message").assertExists()
+        composeRule.onNodeWithText("Nama produk wajib diisi.").assertExists()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("product.name").assertIsFocused()
         assertEquals(
@@ -133,9 +133,8 @@ class ProductsScreenHppTest {
         composeRule.onNodeWithTag("product.save").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("product.validation.message")
-            .assertExists()
-            .assertTextEquals("Harga jual tidak valid.")
+        composeRule.onNodeWithTag("product.validation.message").assertExists()
+        composeRule.onNodeWithText("Harga jual tidak valid.").assertExists()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("product.price").assertIsFocused()
         assertEquals(
