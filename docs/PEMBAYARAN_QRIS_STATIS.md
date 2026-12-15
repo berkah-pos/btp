@@ -92,9 +92,9 @@ Pencatatan manual, penyimpanan batch, dan saran kandidat tidak pernah menandai p
 
 Setelah rekonsiliasi berhasil, aplikasi menyimpan catatan audit yang menghubungkan penjualan POS dengan entri statement, metode verifikasi, waktu rekonsiliasi, dan label kasir bila tersedia. Data batch, entri statement, dan catatan rekonsiliasi menggunakan tabel Room lokal; riwayat tidak boleh dianggap sebagai bukti bahwa penyedia melakukan verifikasi melalui API.
 
-Versi Room saat ini adalah **7**, termasuk tabel lokal untuk batch statement, entri statement, dan riwayat rekonsiliasi. Format backup JSON saat ini adalah **versi 8**. Backup mencakup status pembayaran penjualan, batch statement, entri statement yang dinormalisasi, dan catatan rekonsiliasi. Pemulihan versi backup lama 2–7 tetap didukung sesuai aturan migrasi backup aplikasi.
+Versi Room saat ini adalah **8**, termasuk tabel lokal untuk batch statement, entri statement, dan riwayat rekonsiliasi. Payload backup JSON saat ini adalah **schema versi 10**. Backup mencakup status pembayaran penjualan, batch statement, entri statement yang dinormalisasi, catatan rekonsiliasi, dan perubahan nilai persediaan yang dicatat. Pemulihan schema backup versi 2–10 didukung sesuai aturan kompatibilitas backup aplikasi.
 
-Backup dibatasi maksimum 25 MB. File backup JSON tidak dienkripsi oleh aplikasi; simpan file pada lokasi yang aman. Gambar QRIS merchant tetap device-local dan tidak disertakan dalam backup, sehingga harus diunggah ulang pada perangkat baru.
+Payload JSON dibatasi maksimum 25 MiB dan ekspor baru disimpan sebagai `.btpbackup` terenkripsi AES-256-GCM, dengan kunci PBKDF2-HMAC-SHA256 600.000 iterasi. Kata sandi 12–128 karakter tidak disimpan dan tidak dapat dipulihkan. File JSON plaintext legacy tetap dapat dipulihkan tetapi tidak dienkripsi secara retroaktif. Gambar/konfigurasi QRIS merchant tetap device-local dan tidak disertakan dalam backup, sehingga harus diatur ulang pada perangkat baru.
 
 ## Data lokal dan privasi
 
