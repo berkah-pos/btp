@@ -38,6 +38,29 @@ internal fun validatePosBackupPayloadSize(sizeInBytes: Long) {
     }
 }
 
+/** Counts the UTF-8 bytes without allocating the encoded byte array. */
+internal fun utf8ByteLength(value: String): Long {
+    var byteCount = 0L
+    var index = 0
+    while (index < value.length) {
+        val character = value[index]
+        val encodedBytes = when {
+            character <= '\u007F' -> 1L
+            character <= '\u07FF' -> 2L
+            Character.isHighSurrogate(character) &&
+                index + 1 < value.length && Character.isLowSurrogate(value[index + 1]) -> {
+                index += 1
+                4L
+            }
+            Character.isSurrogate(character) -> 1L // UTF-8 encoder replacement for an unpaired surrogate.
+            else -> 3L
+        }
+        byteCount = Math.addExact(byteCount, encodedBytes)
+        index += 1
+    }
+    return byteCount
+}
+
 class PosBackupService(
     private val database: BerkahPosDatabase,
     private val contentResolver: ContentResolver,
@@ -108,8 +131,12 @@ class PosBackupService(
                 .toString(2)
         }
 
+        val payloadSizeInBytes = utf8ByteLength(json)
+        validatePosBackupPayloadSize(payloadSizeInBytes)
         val payload = json.toByteArray(Charsets.UTF_8)
-        validatePosBackupPayloadSize(payload.size.toLong())
+        check(payload.size.toLong() == payloadSizeInBytes) {
+            "Ukuran hasil encoding backup tidak sesuai dengan estimasi UTF-8."
+        }
         val output = contentResolver.openOutputStream(uri, "wt")
             ?: throw IllegalStateException("File tujuan tidak dapat dibuka.")
         output.use { it.write(payload) }
@@ -177,13 +204,19 @@ class PosBackupService(
             it.toTransaction(backupSchemaVersion)
         }
         val items = root.getJSONArray("transactionItems").decode(MAX_ITEMS) { it.toTransactionItem() }
-        // New finance ledgers are absent in legacy schema v2-v4 backups.
-        val purchases = root.optJSONArray("purchases").decode(MAX_TRANSACTIONS) { it.toPurchase() }
-        val purchaseItems = root.optJSONArray("purchaseItems").decode(MAX_ITEMS) { it.toPurchaseItem() }
-        val expenses = root.optJSONArray("operatingExpenses").decode(MAX_TRANSACTIONS) { it.toOperatingExpense() }
-        val adjustments = root.optJSONArray("inventoryAdjustments").decode(MAX_ITEMS) { it.toInventoryAdjustment() }
-        val returns = root.optJSONArray("salesReturns").decode(MAX_TRANSACTIONS) { it.toSalesReturn() }
-        val returnItems = root.optJSONArray("salesReturnItems").decode(MAX_ITEMS) { it.toSalesReturnItem() }
+        // Finance ledgers were introduced in schema v5; only v2-v4 may omit them.
+        val purchases = root.backupArray("purchases", backupSchemaVersion, FIRST_FINANCE_LEDGER_SCHEMA_VERSION)
+            .decode(MAX_TRANSACTIONS) { it.toPurchase() }
+        val purchaseItems = root.backupArray("purchaseItems", backupSchemaVersion, FIRST_FINANCE_LEDGER_SCHEMA_VERSION)
+            .decode(MAX_ITEMS) { it.toPurchaseItem() }
+        val expenses = root.backupArray("operatingExpenses", backupSchemaVersion, FIRST_FINANCE_LEDGER_SCHEMA_VERSION)
+            .decode(MAX_TRANSACTIONS) { it.toOperatingExpense(backupSchemaVersion) }
+        val adjustments = root.backupArray("inventoryAdjustments", backupSchemaVersion, FIRST_FINANCE_LEDGER_SCHEMA_VERSION)
+            .decode(MAX_ITEMS) { it.toInventoryAdjustment() }
+        val returns = root.backupArray("salesReturns", backupSchemaVersion, FIRST_FINANCE_LEDGER_SCHEMA_VERSION)
+            .decode(MAX_TRANSACTIONS) { it.toSalesReturn() }
+        val returnItems = root.backupArray("salesReturnItems", backupSchemaVersion, FIRST_FINANCE_LEDGER_SCHEMA_VERSION)
+            .decode(MAX_ITEMS) { it.toSalesReturnItem() }
         val qrisStatementBatches = root.backupArray("qrisStatementBatches", backupSchemaVersion)
             .decode(MAX_TRANSACTIONS) { it.toQrisStatementBatch() }
         val qrisStatementEntries = root.backupArray("qrisStatementEntries", backupSchemaVersion)
@@ -274,14 +307,18 @@ class PosBackupService(
         return List(array.length()) { array.getJSONObject(it).let(convert) }
     }
 
-    private fun JSONObject.backupArray(key: String, schemaVersion: Long): JSONArray? {
+    private fun JSONObject.backupArray(
+        key: String,
+        schemaVersion: Long,
+        introducedInSchemaVersion: Long = SCHEMA_VERSION.toLong()
+    ): JSONArray? {
         if (!has(key)) {
-            require(schemaVersion < SCHEMA_VERSION.toLong()) {
-                "Bagian $key tidak ditemukan pada backup versi 8."
+            require(schemaVersion < introducedInSchemaVersion) {
+                "Bagian $key tidak ditemukan pada backup versi $schemaVersion."
             }
             return null
         }
-        return get(key) as? JSONArray
+        return opt(key) as? JSONArray
             ?: throw IllegalArgumentException("Bagian $key pada file cadangan harus berupa array.")
     }
 
@@ -540,12 +577,16 @@ class PosBackupService(
         inventoryValueAfterRupiah = long("inventoryValueAfterRupiah")
     )
 
-    private fun JSONObject.toOperatingExpense() = OperatingExpenseEntity(
+    private fun JSONObject.toOperatingExpense(schemaVersion: Long) = OperatingExpenseEntity(
         id = long("id"),
         category = OperatingExpenseValidator.normalizeCategory(getString("category")),
         description = optionalString("description"),
         amountRupiah = long("amountRupiah"), incurredAtEpochMillis = long("incurredAtEpochMillis"),
-        isVoided = optBoolean("isVoided", false),
+        isVoided = if (schemaVersion >= FIRST_FINANCE_LEDGER_SCHEMA_VERSION) {
+            boolean("isVoided")
+        } else {
+            optBoolean("isVoided", false)
+        },
         createdAtEpochMillis = optionalLong("createdAtEpochMillis"),
         updatedAtEpochMillis = optionalLong("updatedAtEpochMillis")
     )
@@ -590,6 +631,12 @@ class PosBackupService(
         return value.toInt()
     }
 
+    private fun JSONObject.boolean(key: String): Boolean {
+        val value = opt(key)
+        require(value is Boolean) { "Kolom $key harus berupa Boolean." }
+        return value as Boolean
+    }
+
     private fun JSONObject.long(key: String): Long {
         val value = get(key)
         require(value is Number) { "Kolom $key harus berupa angka." }
@@ -623,6 +670,7 @@ class PosBackupService(
     companion object {
         private const val FORMAT_NAME = "BERKAH_POS_BACKUP"
         private const val SCHEMA_VERSION = 8
+        private const val FIRST_FINANCE_LEDGER_SCHEMA_VERSION = 5L
         // Versions 2-4 predate finance ledgers; v5 predates payment metadata, v6 predates
         // Profit Intelligence costing-basis/audit fields, and v8 adds payment status and QRIS history.
         private val SUPPORTED_SCHEMA_VERSIONS = (2L..SCHEMA_VERSION.toLong()).toSet()
