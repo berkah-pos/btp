@@ -32,7 +32,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,10 +62,10 @@ private data class PurchaseDraftLine(
 
 @Composable
 fun PurchaseScreen(viewModel: PurchaseViewModel) {
-    val products by viewModel.products.collectAsState()
-    val purchases by viewModel.purchases.collectAsState()
-    val message by viewModel.message.collectAsState()
-    val isSaving by viewModel.isSaving.collectAsState()
+    val products by viewModel.products.collectAsStateWithLifecycle()
+    val purchases by viewModel.purchases.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
 
     var supplier by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
