@@ -51,6 +51,40 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 @RunWith(AndroidJUnit4::class)
 class ProfitIntelligenceViewModelTest {
     @Test
+    fun databaseObservationFailureCanRecoverAfterExplicitRetry() = runBlocking {
+        val repository = RecordingProfitIntelligenceRepository(fail = true)
+        val viewModel = ProfitIntelligenceViewModel(
+            useCases = ProfitIntelligenceUseCases(repository),
+            nowProvider = { 1_801_234_567_000L },
+            timeZoneProvider = { TimeZone.getTimeZone("Asia/Jakarta") }
+        )
+        val viewModelStore = ViewModelStore().apply { put("profit-retry", viewModel) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val collection = scope.launch { viewModel.state.collect() }
+
+        try {
+            val failed = withTimeout(5_000L) {
+                viewModel.state.first { it is ProfitIntelligenceUiState.Error }
+            }
+            assertTrue(failed is ProfitIntelligenceUiState.Error)
+            assertEquals(1, repository.observationAttempts)
+
+            repository.fail = false
+            viewModel.retryObservation()
+
+            val recovered = withTimeout(5_000L) {
+                viewModel.state.first { it is ProfitIntelligenceUiState.Empty }
+            }
+            assertTrue(recovered is ProfitIntelligenceUiState.Empty)
+            assertEquals(2, repository.observationAttempts)
+        } finally {
+            collection.cancelAndJoin()
+            scope.cancel()
+            viewModelStore.clear()
+        }
+    }
+
+    @Test
     fun selectedPeriodRequeriesRepositoryUsingTheExistingLocalPeriodBoundaries() = runBlocking {
         val now = 1_801_234_567_000L
         val zone = TimeZone.getTimeZone("Asia/Jakarta")
@@ -623,10 +657,11 @@ private class RoomBackedProfitIntelligenceFixture(
 }
 
 private class RecordingProfitIntelligenceRepository(
-    private val fail: Boolean = false,
+    var fail: Boolean = false,
     private val inventoryLossFacts: InventoryLossFacts? = InventoryLossFacts(0L, 0L, 0L)
 ) : ProfitIntelligenceRepository {
     val observedPeriods = MutableStateFlow<List<ProfitPeriod>>(emptyList())
+    var observationAttempts: Int = 0
     private val changes = MutableStateFlow(0)
 
     override fun observeProfitIntelligenceDataChanges(): Flow<Unit> =
@@ -634,6 +669,7 @@ private class RecordingProfitIntelligenceRepository(
 
     override fun observeProfitIntelligence(period: ProfitPeriod): Flow<ProfitIntelligenceSnapshot> =
         flow {
+            observationAttempts += 1
             if (fail) error("Local database unavailable")
             observedPeriods.value = observedPeriods.value + period
             val coverage = HppCoverage(
