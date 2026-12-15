@@ -39,7 +39,9 @@ Data POS disimpan pada perangkat menggunakan Room/SQLite dan Preferences DataSto
 
 Aplikasi tidak menyediakan akun atau login POS. Data usaha POS, analitik, dan rekonsiliasi yang dijelaskan di atas diproses secara lokal. Mode demo terisolasi dari data usaha utama.
 
-Pemindaian barcode menggunakan izin kamera saat pengguna membuka pemindai. Frame kamera diproses di perangkat untuk membaca barcode; alur tersebut tidak menyimpan foto/video hasil pemindaian. Koneksi printer thermal memakai perangkat Bluetooth yang telah dipasangkan; aplikasi mengirim data cetak lokal ke printer yang dipilih pengguna.
+Pemindaian barcode/QR menggunakan izin kamera saat pengguna membuka pemindai. Frame kamera diproses di perangkat untuk membaca kode; alur pemindaian tidak menyimpan foto/video hasil pemindaian. Akses Bluetooth digunakan untuk membaca daftar printer yang telah dipasangkan pengguna dan membuat koneksi Bluetooth Classic RFCOMM/SPP ke printer lokal. Implementasi saat ini hanya mengirim halaman tes ESC/POS; pencetakan struk penjualan otomatis belum tersedia dan tidak ada model printer yang dinyatakan tersertifikasi. Koneksi dan hasil cetak tetap memerlukan pengujian pada perangkat fisik dan printer yang digunakan.
+
+Data Room/SQLite, Preferences DataStore, serta gambar QR merchant di penyimpanan privat tidak memiliki implementasi enkripsi app-layer BERKAH POS yang teridentifikasi pada source yang diperiksa. Enkripsi file backup baru tidak boleh ditafsirkan sebagai enkripsi database aktif atau seluruh data lokal.
 
 Aplikasi tidak mengunggah data POS lokal atau backup ke server Berkah Tiga Puteri dan source manifest aplikasi tidak mendeklarasikan izin Android `INTERNET`. Analitik POS dihitung secara deterministik di perangkat; fitur tersebut bukan model machine learning terlatih, bukan LLM, dan bukan layanan AI cloud.
 
@@ -53,7 +55,7 @@ Byte atau salinan isi file CSV asli tidak disimpan oleh aplikasi. Batch dan entr
 
 ## 6. PDF, struk, dan pembagian data
 
-PDF Ringkasan dibuat pada cache lokal aplikasi, bukan sebagai catatan Room dan bukan bagian backup. Saat pengguna memilih Bagikan Ringkasan atau berbagi struk, konten diteruskan melalui Android Sharesheet/URI FileProvider ke aplikasi penerima yang dipilih pengguna. Aplikasi penerima dan penyedia layanannya tunduk pada kebijakan masing-masing. File cache dapat dibersihkan Android.
+PDF Ringkasan dibuat pada cache lokal aplikasi, bukan sebagai catatan Room dan bukan bagian backup. Saat pengguna memilih Bagikan Ringkasan atau berbagi struk, konten diteruskan melalui Android Sharesheet/URI FileProvider ke aplikasi penerima yang dipilih pengguna. Pengguna menentukan apakah akan melanjutkan pengiriman di aplikasi tersebut. Aplikasi penerima dan penyedia layanannya tunduk pada kebijakan masing-masing. File cache dapat dibersihkan Android.
 
 ## 7. Backup dan pemulihan
 
