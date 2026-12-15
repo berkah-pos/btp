@@ -21,7 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.key
@@ -87,7 +87,7 @@ private val destinations = listOf(
 @Composable
 fun PosNavigation() {
     val application = LocalContext.current.applicationContext as BerkahPosApplication
-    val demoMode by application.container.demoModeController.isDemoMode.collectAsState(
+    val demoMode by application.container.demoModeController.isDemoMode.collectAsStateWithLifecycle(
         initial = null as Boolean?
     )
 
@@ -111,7 +111,7 @@ private fun PosNavigationContent(
     isDemoMode: Boolean
 ) {
     val runtime = application.container.runtime(isDemoMode)
-    val isDarkTheme by application.appearancePreferences.isDarkTheme.collectAsState(initial = false)
+    val isDarkTheme by application.appearancePreferences.isDarkTheme.collectAsStateWithLifecycle(initial = false)
     val coroutineScope = rememberCoroutineScope()
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -223,7 +223,7 @@ private fun PosNavigationContent(
             }
             composable(PosRoute.QRIS_RECONCILIATION) {
                 val qrisConfiguration by runtime.preferencesRepository.staticQrisConfiguration
-                    .collectAsState(initial = null as StaticQrisConfiguration?)
+                    .collectAsStateWithLifecycle(initial = null as StaticQrisConfiguration?)
                 if (qrisConfiguration == null) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
