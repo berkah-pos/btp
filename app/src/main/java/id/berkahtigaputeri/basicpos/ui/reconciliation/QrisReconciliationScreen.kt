@@ -53,6 +53,7 @@ import id.berkahtigaputeri.basicpos.ui.components.BerkahPosStatusIndicator
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosStatusTone
 import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
+import id.berkahtigaputeri.basicpos.ui.components.ObservationErrorCard
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -108,6 +109,12 @@ fun QrisReconciliationScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(BerkahDimens.sectionGap)
         ) {
+            item {
+                ObservationErrorCard(
+                    message = state.observationError,
+                    onRetry = viewModel::retryObservations
+                )
+            }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
