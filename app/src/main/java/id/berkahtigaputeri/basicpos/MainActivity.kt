@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = application as BerkahPosApplication
         setContent {
-            val darkTheme by app.appearancePreferences.isDarkTheme.collectAsStateWithLifecycle(initial = false)
+            val darkTheme by app.appearancePreferences.isDarkTheme.collectAsStateWithLifecycle(initialValue = false, lifecycle = lifecycle)
             SideEffect {
                 WindowCompat.getInsetsController(window, window.decorView).apply {
                     isAppearanceLightStatusBars = !darkTheme
