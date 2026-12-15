@@ -1,8 +1,8 @@
 # Syarat dan Ketentuan BERKAH POS
 
 **Pengelola:** Berkah Tiga Puteri  
-**Versi:** 1.1  
-**Tanggal berlaku:** 30 November 2026  
+**Versi:** 1.2  
+**Tanggal berlaku:** 15 Desember 2026  
 **Website resmi:** https://berkahtigaputeri.co.id/
 
 Harap membaca ketentuan ini sebelum menggunakan aplikasi BERKAH POS. Dengan menggunakan aplikasi, Anda menyatakan telah membaca dan memahami ketentuan yang berlaku. Apabila Anda tidak menyetujuinya, hentikan penggunaan aplikasi.
@@ -25,7 +25,9 @@ Pengguna hanya boleh memasukkan atau memproses data pribadi apabila memiliki das
 
 Pada versi aplikasi saat ini, data POS disimpan secara lokal pada perangkat menggunakan penyimpanan aplikasi. Pengelola tidak menerima atau menyimpan salinan data POS tersebut pada server Pengelola dan tidak dapat melihat, mengubah, atau memulihkannya dari jarak jauh.
 
-Pengguna dapat mengekspor atau memulihkan backup melalui pemilih file Android. File backup JSON dapat berisi profil toko, kategori, produk, stok, transaksi, snapshot identitas toko, rincian struk, dan preferensi. **File backup JSON tidak dienkripsi oleh aplikasi.** Pengguna bertanggung jawab memilih lokasi penyimpanan yang aman, membatasi akses, memastikan file cadangan dapat dibaca, serta menghapus salinan yang tidak lagi diperlukan. Kehilangan akses ke perangkat atau file backup dapat menyebabkan data tidak dapat dipulihkan.
+Pengguna dapat mengekspor dan memulihkan backup melalui pemilih file Android. Backup baru disimpan sebagai file .btpbackup dengan payload JSON BERKAH_POS_BACKUP schema versi 10 yang dienkripsi AES-256-GCM. Kunci diturunkan dari kata sandi pilihan pengguna melalui PBKDF2-HMAC-SHA256 600.000 iterasi; kata sandi 12–128 karakter tidak disimpan oleh aplikasi dan tidak dapat dipulihkan. File backup dapat mencakup profil toko, katalog/stok/nilai persediaan, transaksi dan item, pembelian, beban, penyesuaian, retur, status pembayaran, batch/entri statement QRIS, catatan rekonsiliasi, serta ambang stok rendah. Konfigurasi/gambar QRIS merchant dan pilihan tema tidak termasuk. Byte CSV asli juga tidak disertakan.
+
+Pemulihan mendukung schema backup versi 2–10. File JSON plaintext dari versi lama tetap dapat dipulihkan, tetapi tidak dienkripsi oleh aplikasi dan perlu diamankan secara terpisah. Pengguna bertanggung jawab menyimpan file backup dan kata sandi secara terpisah, membatasi akses, menguji pemulihan, dan menghapus salinan yang tidak lagi diperlukan. Kehilangan kata sandi backup terenkripsi dapat menyebabkan file tidak dapat dipulihkan.
 
 Pengelola tidak menjamin pemulihan data yang hilang akibat kerusakan perangkat, penghapusan aplikasi, reset perangkat, atau kegagalan media penyimpanan. Lakukan backup berkala dan periksa apakah file cadangan dapat dipulihkan.
 
