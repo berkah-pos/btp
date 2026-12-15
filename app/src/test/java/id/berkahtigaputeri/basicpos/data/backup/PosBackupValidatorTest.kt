@@ -137,7 +137,9 @@ class PosBackupValidatorTest {
             inventoryValueChangeRupiah = 2_400L,
             financialLossRupiah = null,
             note = "Revaluasi HPP sisa persediaan",
-            createdAtEpochMillis = 600L
+            createdAtEpochMillis = 600L,
+            previousInventoryValueRupiah = 9_600L,
+            nextInventoryValueRupiah = 12_000L
         )
         PosBackupValidator.validate(
             profile = profile,
@@ -147,6 +149,34 @@ class PosBackupValidatorTest {
             items = listOf(item),
             adjustments = listOf(revaluation)
         )
+    }
+
+
+    @Test
+    fun rejectsNegativeStructuredInventoryCarryingValues() {
+        val invalid = InventoryAdjustmentEntity(
+            id = 4,
+            productId = 1,
+            productNameSnapshot = "Kopi",
+            adjustmentType = "COST_REVALUATION",
+            quantity = 8,
+            inventoryValueChangeRupiah = 1_000L,
+            financialLossRupiah = null,
+            note = "Revaluasi tidak valid",
+            createdAtEpochMillis = 700L,
+            previousInventoryValueRupiah = 12_000L,
+            nextInventoryValueRupiah = -1L
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            PosBackupValidator.validate(
+                profile = profile,
+                categories = listOf(category),
+                products = listOf(product.copy(inventoryValueRupiah = 11_000L)),
+                transactions = listOf(transaction),
+                items = listOf(item),
+                adjustments = listOf(invalid)
+            )
+        }
     }
 
     @Test
