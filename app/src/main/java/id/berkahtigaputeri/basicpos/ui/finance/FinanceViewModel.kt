@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -37,17 +38,26 @@ class FinanceViewModel(
     val period: StateFlow<ProfitLossPeriod> = mutablePeriod.asStateFlow()
 
     private val observationRetryToken = MutableStateFlow(0)
-    private val mutableObservationError = MutableStateFlow<String?>(null)
-    val observationError: StateFlow<String?> = mutableObservationError.asStateFlow()
+    private val mutableSummaryObservationError = MutableStateFlow<String?>(null)
+    private val mutableExpensesObservationError = MutableStateFlow<String?>(null)
+    val observationError: StateFlow<String?> = combine(
+        mutableSummaryObservationError,
+        mutableExpensesObservationError
+    ) { summaryError, expensesError ->
+        summaryError ?: expensesError
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val summary: StateFlow<ProfitLossSummary?> = combine(
         mutablePeriod,
         observationRetryToken
     ) { selectedPeriod, _ -> selectedPeriod }
-        .flatMapLatest(repository::observeProfitLoss)
-        .catch { error ->
-            mutableObservationError.value =
-                error.message ?: "Laporan laba-rugi tidak dapat dimuat. Periksa penyimpanan lokal."
+        .flatMapLatest { selectedPeriod ->
+            repository.observeProfitLoss(selectedPeriod)
+                .onEach { mutableSummaryObservationError.value = null }
+                .catch { error ->
+                    mutableSummaryObservationError.value =
+                        error.message ?: "Laporan laba-rugi tidak dapat dimuat. Periksa penyimpanan lokal."
+                }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -55,18 +65,21 @@ class FinanceViewModel(
         mutablePeriod,
         observationRetryToken
     ) { selectedPeriod, _ -> selectedPeriod }
-        .flatMapLatest(repository::observeOperatingExpenses)
-        .catch { error ->
-            mutableObservationError.value =
-                error.message ?: "Biaya operasional tidak dapat dimuat. Periksa penyimpanan lokal."
+        .flatMapLatest { selectedPeriod ->
+            repository.observeOperatingExpenses(selectedPeriod)
+                .onEach { mutableExpensesObservationError.value = null }
+                .catch { error ->
+                    mutableExpensesObservationError.value =
+                        error.message ?: "Biaya operasional tidak dapat dimuat. Periksa penyimpanan lokal."
+                }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun retryObservations() {
-        mutableObservationError.value = null
+        mutableSummaryObservationError.value = null
+        mutableExpensesObservationError.value = null
         observationRetryToken.value += 1
     }
-
     private val mutableMessage = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = mutableMessage.asStateFlow()
 
