@@ -54,6 +54,6 @@ class InAppPrivacyPolicyTest {
         assertTrue(disclosure.contains("dipulihkan sebagai PAID"))
         assertTrue(disclosure.contains("schema versi 10"))
         assertTrue(disclosure.contains("PBKDF2-HMAC-SHA256 600.000 iterasi"))
-        assertTrue(disclosure.contains("kata sandi 12–128 karakter"))
+        assertTrue(disclosure.contains("Kata sandi 12–128 karakter"))
     }
 }
