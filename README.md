@@ -15,7 +15,7 @@ Fondasi MVP POS tersedia pada `main` melalui [PR #1](https://github.com/berkah-p
 - Riwayat transaksi, detail item snapshot, dan berbagi struk. Identitas toko dan rincian item disimpan sebagai snapshot saat checkout agar struk historis tidak berubah ketika master data diperbarui.
 - Koneksi printer thermal Bluetooth Classic untuk perangkat yang sudah dipasangkan di Android, pemilihan printer, status koneksi, dan tes cetak ESC/POS lokal. Batas dukungan dan cara pemasangan dijelaskan pada [docs/BLUETOOTH_PRINTER.md](docs/BLUETOOTH_PRINTER.md).
 - Ringkasan dapat dibuat menjadi PDF dari state dashboard saat ini dan dibagikan melalui tombol **Bagikan Ringkasan**. File sementara disimpan di cache/reports dan dibagikan menggunakan AndroidX FileProvider sebagai content URI dengan izin baca sementara; pengguna memilih aplikasi tujuan melalui Sharesheet Android.
-- Backup/restore JSON lokal melalui Android Storage Access Framework.
+- Backup/restore lokal melalui Android Storage Access Framework. Ekspor baru memakai file `.btpbackup` terenkripsi; file JSON plaintext versi lama tetap didukung untuk pemulihan.
 - Rekonsiliasi QRIS offline tersedia pada main: status pembayaran pending, pencatatan statement manual, validasi, audit Room, backup/restore, layar Compose, dan route **Riwayat transaksi → Rekonsiliasi QRIS**. Integrasi data dan layar telah digabung melalui [PR #81](https://github.com/berkah-pos/btp/pull/81) dan [PR #80](https://github.com/berkah-pos/btp/pull/80).
 - Informasi pemilik dan kontak resmi aplikasi: Berkah Tiga Puteri, admin@berkahtigaputeri.co.id, +6288298980621, dan https://berkahtigaputeri.co.id/.
 - Katalog contoh dasar tiga produk yang tidak membuat transaksi palsu.
@@ -39,7 +39,7 @@ Validasi ini membuktikan workflow pada tree source yang sama dengan main; valida
 - Checkout menyimpan header transaksi, item snapshot, pengurangan stok, dan snapshot profil toko dalam satu transaksi Room.
 - Backup JSON versi 10 mengekspor status pembayaran, batch/entri statement QRIS, catatan rekonsiliasi, dan nilai carrying persediaan sebelum/sesudah. Restore menerima format versi 2–10; backup legacy tanpa `paymentStatus` dipulihkan sebagai `PAID`. Field carrying baru opsional pada backup v2–v9. Validator memeriksa relasi, nominal, duplikasi ID/SKU/barcode/nomor transaksi, dan overflow sebelum restore.
 - Room dan Preferences DataStore tidak berbagi satu transaksi ACID. Restore memakai kompensasi preference dan satu operation gate aplikasi untuk menyerialkan backup/restore dengan mutasi profil dan ambang stok.
-- File backup JSON tidak dienkripsi oleh aplikasi; pengguna harus menyimpannya secara aman.
+- Backup baru `.btpbackup` memakai AES-256-GCM dengan kunci PBKDF2-HMAC-SHA256 600.000 iterasi dan kata sandi 12–128 karakter. Kata sandi tidak disimpan dan tidak dapat dipulihkan. JSON legacy versi 2–10 tetap dapat dipulihkan tetapi tidak dienkripsi.
 
 ## Identitas aplikasi
 
@@ -85,7 +85,7 @@ BTP_SAAS_URL tetap kosong secara default. BTP_SUPPORT_EMAIL dapat mengganti emai
 
 ## Backup dan privasi
 
-Backup JSON versi 10 berada di lokasi pilihan pengguna dan **tidak dienkripsi oleh aplikasi**. File memuat profil toko, kategori, produk, stok, transaksi beserta status pembayaran, pembelian, biaya, penyesuaian (termasuk nilai carrying sebelum/sesudah), retur, batch/entri statement QRIS yang dinormalisasi, catatan audit rekonsiliasi, dan preferensi ambang stok rendah. Restore menerima backup versi 2–10; pada versi lama yang tidak memiliki `paymentStatus`, transaksi dipulihkan sebagai `PAID`. Data QRIS dan transaksi demo dipisahkan dari data produksi. Rekonsiliasi QRIS saat ini menggunakan pencatatan statement manual; aplikasi tidak mengimpor file laporan atau menyimpan kredensial bank. Automatic Android backup dan transfer perangkat dikecualikan melalui manifest serta aturan backup legacy/Android 12+. Backup POS tetap dilakukan manual melalui file JSON yang dipilih pengguna.
+Payload JSON schema versi 10 diekspor ke file `.btpbackup` terenkripsi AES-256-GCM. Kunci diturunkan melalui PBKDF2-HMAC-SHA256 600.000 iterasi dari kata sandi 12–128 karakter yang dipilih pengguna; aplikasi tidak menyimpan atau memulihkan kata sandi. Payload memuat profil toko, kategori, produk, stok/nilai persediaan, transaksi beserta status pembayaran, pembelian, biaya, penyesuaian, retur, batch/entri statement QRIS yang dinormalisasi, catatan rekonsiliasi, dan ambang stok rendah. Restore menerima backup versi 2–10; transaksi legacy tanpa `paymentStatus` dipulihkan sebagai `PAID`. File JSON plaintext lama masih dapat dipulihkan tetapi tidak dienkripsi. Data QRIS dan transaksi demo tetap dipisahkan dari data produksi. Rekonsiliasi QRIS V1 menggunakan pencatatan statement manual; aplikasi tidak mengimpor file laporan atau menyimpan kredensial bank. Automatic Android backup dan transfer perangkat dikecualikan melalui manifest serta aturan backup legacy/Android 12+. File backup dan kata sandi harus disimpan secara terpisah.
 
 ## Repository public
 

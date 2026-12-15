@@ -39,7 +39,7 @@ BERKAH POS adalah **offline-first**. Tidak ada login, signup SaaS, remote sync, 
 - Snapshot nama/SKU/harga produk dan profil toko menjaga struk lama tidak berubah saat master data diperbarui.
 - Dashboard: penjualan hari ini, jumlah transaksi, produk, dan stok rendah.
 - Riwayat transaksi dan detail/berbagi struk.
-- Backup/restore JSON manual melalui Android Storage Access Framework; restore memvalidasi payload sebelum mengganti data.
+- Backup/restore manual melalui Android Storage Access Framework; ekspor baru menggunakan `.btpbackup` terenkripsi AES-256-GCM dan restore tetap menerima JSON plaintext legacy v2–v10 setelah validasi payload.
 
 Diskon dan pajak yang ada berupa nominal, bukan persen dan bukan perhitungan pajak otomatis. Nilai uang disimpan sebagai integer Long Rupiah; arithmetic overflow ditolak.
 
@@ -47,9 +47,9 @@ Diskon dan pajak yang ada berupa nominal, bukan persen dan bukan perhitungan paj
 
 Data toko, produk, kategori, SKU, harga, stok, transaksi, item struk, dan preferensi disimpan lokal di Room/DataStore. Release manifest yang diaudit tidak meminta INTERNET; dependency review tidak menemukan Firebase, analytics, crash-reporting, ad SDK, atau HTTP client.
 
-Ekspor backup dilakukan setelah pengguna memilih lokasi. JSON **tidak dienkripsi oleh aplikasi**; file dapat berisi seluruh data toko dan riwayat transaksi, sehingga harus disimpan di tempat aman. Berbagi struk diteruskan melalui chooser Android ke aplikasi yang dipilih pengguna.
+Ekspor backup baru dilakukan setelah pengguna memilih lokasi dan menetapkan kata sandi 12–128 karakter. Payload JSON schema v10 dienkripsi AES-256-GCM dengan kunci PBKDF2-HMAC-SHA256 600.000 iterasi. Kata sandi tidak disimpan dan tidak dapat dipulihkan; simpan file dan kata sandi secara terpisah. JSON plaintext legacy tetap didukung tetapi tidak dienkripsi. Berbagi struk diteruskan melalui chooser Android ke aplikasi yang dipilih pengguna.
 
-Dokumen Syarat dan Ketentuan versi 1.1 telah difinalisasi pada `docs/TERMS_OF_SERVICE.md` dan dipublikasikan di https://berkahtigaputeri.co.id/syarat-ketentuan/. Dokumen Kebijakan Privasi di repository Android ini masih berupa draf; gunakan kebijakan privasi publik versi terbaru pada website sampai dokumen internal diselaraskan. Data Safety form harus sesuai binary final dan seluruh SDK transitif; dokumen review bukan pengganti form Play Console.
+Dokumen Syarat dan Ketentuan versi 1.2 telah diperbarui pada `docs/TERMS_OF_SERVICE.md` dan dipublikasikan di https://berkahtigaputeri.co.id/syarat-ketentuan/. Dokumen Kebijakan Privasi di repository Android ini masih berupa draf; gunakan kebijakan privasi publik versi terbaru pada website sampai dokumen internal diselaraskan. Data Safety form harus sesuai binary final dan seluruh SDK transitif; dokumen review bukan pengganti form Play Console.
 
 
 ## 4. Costing persediaan dan laporan laba-rugi
@@ -270,6 +270,6 @@ Retur mengurangi penjualan pada periode saat retur dicatat, tidak memindahkan ta
 
 Kelengkapan HPP dan kerugian persediaan merupakan dua dimensi independen: laba kotor dapat tetap definitif ketika HPP lengkap meskipun LOSS belum lengkap, tetapi estimasi laba operasional final membutuhkan keduanya lengkap. Pada `NO_SALES`, status tanpa penjualan dan margin null dipertahankan; bila ada biaya/kerugian terukur, estimasi operasional mengikuti basis Finance/P&L `0 − biaya operasional − kerugian persediaan`. Nilai LOSS yang belum diketahui menahan hasil final tanpa menghapus subtotal yang diketahui.
 
-Room saat ini berada pada schema version **8** dengan migrasi berurutan 1→2→3→4→5→6→7→8. Migrasi 3→4 mencatat opening stock positif untuk produk lama; migrasi 7→8 menambahkan checkpoint `STOCK_BASELINE` untuk saldo positif yang belum mempunyai opening record serta field carrying-value sebelum/sesudah. Penghapusan produk ditolak selama stok atau nilai persediaan masih tersisa. Backup JSON saat ini schema version **10** dan restore tetap menerima format historis v2–v9, termasuk refund key v8 dan rekonsiliasi QRIS mulai v8. Versi backup dan Room merupakan dua nomor terpisah.
+Room saat ini berada pada schema version **8** dengan migrasi berurutan 1→2→3→4→5→6→7→8. Migrasi 3→4 mencatat opening stock positif untuk produk lama; migrasi 7→8 menambahkan checkpoint `STOCK_BASELINE` untuk saldo positif yang belum mempunyai opening record serta field carrying-value sebelum/sesudah. Penghapusan produk ditolak selama stok atau nilai persediaan masih tersisa. Payload backup JSON saat ini schema version **10** dan restore menerima format historis v2–v10, termasuk refund key v9 dan rekonsiliasi QRIS mulai v8. Ekspor baru dienkripsi sebagai `.btpbackup`; file JSON legacy tetap dapat dipulihkan tanpa enkripsi. Versi backup dan Room merupakan dua nomor terpisah.
 
 Validasi sumber menunjukkan implementasi masih lokal/offline: merged Android manifest tidak meminta `android.permission.INTERNET`; dependency yang terdaftar untuk aplikasi adalah AndroidX/Compose/Room/DataStore/Coroutines/CameraX/ZXing, JUnit, dan AndroidX Test. Tidak ada backend, analytics, telemetry, atau remote ML untuk Profit Intelligence.

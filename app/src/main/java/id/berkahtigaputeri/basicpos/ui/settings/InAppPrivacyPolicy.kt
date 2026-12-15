@@ -9,7 +9,7 @@ package id.berkahtigaputeri.basicpos.ui.settings
  */
 internal fun inAppPrivacyPolicyParagraphs(supportPhone: String): List<String> = listOf(
     "Kebijakan Privasi BERKAH POS",
-    "Versi 1.6 — terakhir diperbarui 11 Desember 2026.",
+    "Versi 1.7 — terakhir diperbarui 15 Desember 2026.",
     "Pengelola aplikasi",
     "BERKAH POS dikelola oleh Berkah Tiga Puteri.",
     "Email dukungan dan privasi: admin@berkahtigaputeri.co.id.",
@@ -35,11 +35,11 @@ internal fun inAppPrivacyPolicyParagraphs(supportPhone: String): List<String> = 
     "Pengiriman dan pembagian data",
     "Aplikasi tidak mengunggah data POS lokal atau backup ke server Berkah Tiga Puteri. Ekspor dan pemulihan backup dilakukan melalui pemilih dokumen Android; pengguna menentukan lokasi file. Bila pengguna membagikan struk atau PDF, konten diteruskan ke aplikasi penerima yang dipilih pengguna dan tunduk pada kebijakan penyedia aplikasi tersebut.",
     "Backup dan pemulihan",
-    "Backup manual menggunakan file JSON format BERKAH_POS_BACKUP, schema versi 8, dengan batas ukuran maksimum 25 MiB. BERKAH POS tidak mengenkripsi file JSON tersebut dan tidak meminta kata sandi backup. Aplikasi tidak menyediakan pemulihan kata sandi.",
-    "File backup JSON tidak memiliki perlindungan enkripsi dari aplikasi. Siapa pun yang memperoleh file mungkin dapat membaca atau mengubah isinya. Simpan dan bagikan file secara hati-hati, hanya melalui lokasi atau layanan penyimpanan yang dipercaya.",
+    "Backup baru menggunakan file .btpbackup yang mengenkripsi payload JSON BERKAH_POS_BACKUP schema versi 10 (maksimum 25 MiB) dengan AES-256-GCM. Kunci diturunkan dari kata sandi pilihan pengguna melalui PBKDF2-HMAC-SHA256 600.000 iterasi. Kata sandi 12–128 karakter tidak disimpan oleh aplikasi dan tidak dapat dipulihkan.",
+    "File .btpbackup baru dienkripsi dan integritasnya diverifikasi saat pemulihan. File JSON plaintext dari versi lama tetap dapat dipulihkan untuk kompatibilitas schema versi 2–10, tetapi tidak dienkripsi oleh aplikasi; siapa pun yang memperoleh file lama mungkin dapat membaca atau mengubah isinya. Simpan file backup dan kata sandi secara terpisah pada lokasi tepercaya.",
     "Backup mencakup profil toko, kategori, produk, stok/nilai persediaan, transaksi beserta rincian item dan status pembayaran, pembelian beserta item, beban operasional, penyesuaian persediaan, retur beserta item, batch statement QRIS, entri statement QRIS yang dinormalisasi, catatan rekonsiliasi, dan ambang stok rendah.",
     "Byte file CSV asli tidak dimasukkan ke backup. Konfigurasi QRIS merchant—nama, MID, status aktif, dan gambar QR—serta pilihan tema terang/gelap tidak termasuk file JSON. Konfigurasi QRIS perlu diatur kembali pada perangkat tujuan.",
-    "Aplikasi mengekspor schema backup versi 8 dan mendukung pemulihan versi 2 sampai 8. Transaksi legacy yang tidak memiliki paymentStatus dipulihkan sebagai PAID. Restore memvalidasi format, ukuran, struktur, nominal, ID, dan hubungan antarcatatan sebelum mengganti data lokal.",
+    "Aplikasi mengekspor payload JSON schema versi 10 dan mendukung pemulihan versi 2 sampai 10, baik dari envelope .btpbackup terenkripsi maupun file JSON plaintext lama. Transaksi legacy yang tidak memiliki paymentStatus dipulihkan sebagai PAID. Restore memvalidasi format, ukuran, struktur, nominal, ID, dan hubungan antarcatatan sebelum mengganti data lokal.",
     "Pemulihan mengganti seluruh data POS lokal pada database runtime yang dipilih. Pengguna harus memastikan file berasal dari sumber yang dipercaya dan membuat cadangan terbaru sebelum melakukan pemulihan.",
     "Retensi dan penghapusan",
     "Data POS tetap berada pada perangkat sampai diubah/dihapus, data aplikasi dihapus melalui pengaturan Android, atau aplikasi dihapus. File backup di lokasi pilihan pengguna tidak otomatis dihapus bersama aplikasi; pengguna harus menghapusnya secara terpisah bila tidak lagi diperlukan.",

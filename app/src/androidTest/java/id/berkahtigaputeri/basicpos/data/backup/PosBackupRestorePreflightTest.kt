@@ -67,8 +67,10 @@ class PosBackupRestorePreflightTest {
 
         val backupFile = newFile("preflight")
         val backupUri = Uri.fromFile(backupFile)
-        PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences)
-            .exportTo(backupUri)
+        exportPlaintextJsonFixture(
+            PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences),
+            backupFile
+        )
         val validPayload = JSONObject(backupFile.readText(Charsets.UTF_8))
 
         val beforeActiveState = snapshotBackupState(activeDatabase, activePreferences)
@@ -105,8 +107,10 @@ class PosBackupRestorePreflightTest {
 
         val backupFile = newFile("finance-validation")
         val backupUri = Uri.fromFile(backupFile)
-        PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences)
-            .exportTo(backupUri)
+        exportPlaintextJsonFixture(
+            PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences),
+            backupFile
+        )
         val validPayload = JSONObject(backupFile.readText(Charsets.UTF_8))
         // Prove the unmodified fixture is valid before using it for negative schema tests.
         val validTargetDatabase = newDatabase()
@@ -218,8 +222,10 @@ class PosBackupRestorePreflightTest {
 
         val backupFile = newFile("refund-v8-compatibility")
         val backupUri = Uri.fromFile(backupFile)
-        PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences)
-            .exportTo(backupUri)
+        exportPlaintextJsonFixture(
+            PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences),
+            backupFile
+        )
 
         val legacyPayload = JSONObject(backupFile.readText(Charsets.UTF_8)).apply {
             put("schemaVersion", 8L)
@@ -247,8 +253,10 @@ class PosBackupRestorePreflightTest {
 
         val backupFile = newFile("qris-schema-preflight")
         val backupUri = Uri.fromFile(backupFile)
-        PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences)
-            .exportTo(backupUri)
+        exportPlaintextJsonFixture(
+            PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences),
+            backupFile
+        )
         val validPayload = JSONObject(backupFile.readText(Charsets.UTF_8))
         val qrisKeys = listOf(
             "qrisStatementBatches",
@@ -350,7 +358,9 @@ class PosBackupRestorePreflightTest {
         val readFailure = runCatching { service.restoreFrom(unavailableUri) }
         assertTrue("An unavailable SAF source must fail.", readFailure.isFailure)
 
-        val writeFailure = runCatching { service.exportTo(unavailableUri) }
+        val writeFailure = runCatching {
+            service.exportTo(unavailableUri, "BerkahPOS-Test-Backup-2026".toCharArray())
+        }
         assertTrue("An unavailable SAF destination must fail.", writeFailure.isFailure)
 
         assertEquals(beforeState, snapshotBackupState(database, preferences))

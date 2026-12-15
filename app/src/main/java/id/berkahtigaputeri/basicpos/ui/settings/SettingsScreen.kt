@@ -35,6 +35,7 @@ import id.berkahtigaputeri.basicpos.ui.settings.BluetoothPrinterViewModel
 import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,17 +78,39 @@ fun SettingsScreen(
     val uriHandler = LocalUriHandler.current
 
     var showRestoreConfirmation by remember { mutableStateOf(false) }
+    var showExportPasswordDialog by remember { mutableStateOf(false) }
+    var showRestorePasswordDialog by remember { mutableStateOf(false) }
+    var exportBackupPassword by remember { mutableStateOf("") }
+    var confirmExportBackupPassword by remember { mutableStateOf("") }
+    var pendingExportBackupPassword by remember { mutableStateOf<CharArray?>(null) }
+    var restoreBackupPassword by remember { mutableStateOf("") }
+    var backupPasswordError by remember { mutableStateOf<String?>(null) }
+    var selectedRestoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var showDemoResetConfirmation by remember { mutableStateOf(false) }
     var showQrisEnableConfirmation by remember { mutableStateOf(false) }
+
     val exportBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
-        if (uri != null) viewModel.exportBackup(uri)
+        val password = pendingExportBackupPassword
+        if (uri != null && password != null) {
+            viewModel.exportBackup(uri, password)
+        } else {
+            password?.fill('\u0000')
+        }
+        pendingExportBackupPassword = null
+        exportBackupPassword = ""
+        confirmExportBackupPassword = ""
     }
     val importBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) viewModel.restoreBackup(uri)
+        if (uri != null) {
+            selectedRestoreUri = uri
+            restoreBackupPassword = ""
+            backupPasswordError = null
+            showRestorePasswordDialog = true
+        }
     }
     var qrisMerchantName by remember { mutableStateOf("") }
     var qrisMerchantId by remember { mutableStateOf("") }
@@ -559,7 +582,7 @@ fun SettingsScreen(
                 ) {
                     BerkahPosSectionHeader(
                         title = "Backup dan pemulihan",
-                        supportingText = "Ekspor atau pulihkan data POS lokal melalui file JSON."
+                        supportingText = "Ekspor dan pulihkan backup POS lokal melalui file terenkripsi."
                     )
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -567,36 +590,38 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.errorContainer
                     ) {
                         Text(
-                            "Backup manual memakai file JSON schema versi 8 (maks. 25 MiB); pemulihan versi 2–8 didukung. Backup mencakup profil toko, kategori/produk/stok, transaksi dan rincian item, pembelian, beban, penyesuaian, retur, status pembayaran, data statement/rekonsiliasi QRIS, serta ambang stok rendah. Konfigurasi/gambar QRIS merchant dan pilihan tema tidak termasuk. File JSON tidak dienkripsi oleh BERKAH POS dan tidak memerlukan kata sandi. Siapa pun yang memperoleh file mungkin dapat membaca atau mengubah isinya; simpan dan bagikan hanya melalui lokasi tepercaya.",
+                            "Backup baru disimpan sebagai file .btpbackup terenkripsi AES-256-GCM. Kunci diturunkan dari kata sandi pilihan Anda menggunakan PBKDF2-HMAC-SHA256 600.000 iterasi. Kata sandi 12–128 karakter tidak disimpan dan tidak dapat dipulihkan. Isi backup memakai JSON BERKAH_POS_BACKUP schema versi 10 (maks. 25 MiB); pemulihan mendukung versi 2–10. File JSON lama tetap dapat dipulihkan tetapi tidak dienkripsi. Backup mencakup profil toko, katalog/stok dan nilai persediaan, transaksi/item/status pembayaran, pembelian, beban, penyesuaian, retur, data statement/rekonsiliasi QRIS, dan ambang stok rendah. Konfigurasi/gambar QRIS merchant serta pilihan tema tidak termasuk. Simpan file dan kata sandinya secara terpisah di lokasi tepercaya.",
                             modifier = Modifier.padding(BerkahDimens.cardPadding)
                                 .testTag("settings.backup.disclosure"),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(BerkahDimens.compactGap)
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(BerkahDimens.compactGap)) {
                         Button(
-                            onClick = { exportBackupLauncher.launch("berkah-pos-backup.json") },
-                            modifier = Modifier.weight(1f)
+                            onClick = {
+                                backupPasswordError = null
+                                exportBackupPassword = ""
+                                confirmExportBackupPassword = ""
+                                showExportPasswordDialog = true
+                            },
+                            modifier = Modifier.fillMaxWidth()
                                 .heightIn(min = BerkahDimens.minimumTouchTarget)
                                 .testTag("settings.backup.export"),
                             shape = MaterialTheme.shapes.medium,
                             enabled = !backupBusy
                         ) {
-                            Text(if (backupBusy) "Memproses..." else "Ekspor backup JSON")
+                            Text(if (backupBusy) "Memproses..." else "Ekspor backup terenkripsi")
                         }
                         OutlinedButton(
                             onClick = { showRestoreConfirmation = true },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth()
                                 .heightIn(min = BerkahDimens.minimumTouchTarget)
                                 .testTag("settings.backup.restore"),
                             shape = MaterialTheme.shapes.medium,
                             enabled = !backupBusy
                         ) {
-                            Text("Pulihkan dari file JSON")
+                            Text("Pulihkan dari file backup")
                         }
                     }
                     Text(
@@ -676,7 +701,7 @@ fun SettingsScreen(
         )
         LegalDocument.TERMS -> AlertDialog(
             onDismissRequest = { legalDocument = null },
-            title = { Text("Syarat dan Ketentuan — Versi 1.1") },
+            title = { Text("Syarat dan Ketentuan — Versi 1.2") },
             text = {
                 Column(
                     modifier = Modifier
@@ -686,7 +711,7 @@ fun SettingsScreen(
                 ) {
                     Text(
                         """BERKAH POS — Syarat dan Ketentuan
-Versi 1.1 — berlaku 30 November 2026.
+Versi 1.2 — berlaku 15 Desember 2026.
 Pengelola: Berkah Tiga Puteri.
 Website resmi: https://berkahtigaputeri.co.id/.
 
@@ -699,7 +724,7 @@ BERKAH POS dikelola oleh Berkah Tiga Puteri. Ketentuan ini berlaku untuk versi A
 Pengguna bertanggung jawab atas kebenaran data produk, SKU, harga, stok, pajak, diskon, jumlah barang, pembayaran, profil toko, dan transaksi. Periksa transaksi sebelum menyelesaikan pembayaran. Pengguna tetap bertanggung jawab atas pembukuan, pajak, kewajiban kepada konsumen, dan kepatuhan usaha. BERKAH POS bukan pengganti penasihat hukum, konsultan pajak, atau akuntan. Pengguna hanya boleh memproses data pribadi jika memiliki dasar dan kewenangan yang diperlukan serta memenuhi kewajiban pemberitahuan dan pemrosesan menurut hukum.
 
 3. Penyimpanan data dan backup
-Data POS disimpan secara lokal pada perangkat. Pengelola tidak menerima salinan data POS pada server dan tidak dapat melihat, mengubah, atau memulihkannya dari jarak jauh. Backup JSON dapat berisi profil toko, kategori, produk, stok, transaksi, snapshot identitas toko, rincian struk, dan preferensi. File backup tidak dienkripsi oleh aplikasi. Pengguna bertanggung jawab menyimpan file dengan aman, membatasi akses, menguji pemulihan, dan menghapus salinan yang tidak diperlukan. Data yang tidak memiliki backup dapat hilang akibat kerusakan perangkat, reset, penghapusan aplikasi, atau kegagalan penyimpanan.
+Data POS disimpan secara lokal pada perangkat. Pengelola tidak menerima salinan data POS pada server dan tidak dapat melihat, mengubah, atau memulihkannya dari jarak jauh. Backup baru menggunakan file .btpbackup berisi payload JSON BERKAH_POS_BACKUP schema versi 10 yang dienkripsi AES-256-GCM. Kunci diturunkan dari kata sandi pilihan pengguna dengan PBKDF2-HMAC-SHA256 600.000 iterasi; kata sandi 12–128 karakter tidak disimpan dan tidak dapat dipulihkan. File dapat berisi profil toko, katalog/stok/nilai persediaan, transaksi dan item, pembelian, biaya, penyesuaian, retur, status pembayaran, data statement/rekonsiliasi QRIS, dan ambang stok rendah. Konfigurasi/gambar QRIS merchant serta pilihan tema tidak termasuk. Pemulihan mendukung schema versi 2–10. File JSON plaintext dari versi lama tetap dapat dipulihkan, tetapi tidak dienkripsi dan perlu diamankan secara terpisah. Pengguna bertanggung jawab menyimpan file dan kata sandi secara terpisah. Data yang tidak memiliki backup dapat hilang akibat kerusakan perangkat, reset, penghapusan aplikasi, atau kegagalan penyimpanan.
 
 4. Analisis dan informasi penjualan
 Dashboard, Insight Penjualan, Sales Growth Candle, prediksi omzet, sales velocity, estimasi cakupan stok, dan kandidat anomali dihitung secara deterministik di perangkat. Analisis bukan model machine learning terlatih atau layanan AI generatif eksternal. Hasilnya adalah informasi bantu, bukan jaminan hasil usaha, saran pembelian, tanggal pasti stok habis, atau bukti kecurangan. Kandidat anomali harus diperiksa pengguna. Omzet analitik dihitung setelah diskon dan sebelum pajak; bukan laba atau laba bersih dan belum memperhitungkan retur/refund yang tidak tercatat.
@@ -797,6 +822,142 @@ Alamat korespondensi tidak dipublikasikan pada halaman kontak resmi. Gunakan ema
         )
     }
 
+    if (showExportPasswordDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showExportPasswordDialog = false
+                exportBackupPassword = ""
+                confirmExportBackupPassword = ""
+                backupPasswordError = null
+            },
+            title = { Text("Enkripsi backup baru") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Buat kata sandi 12–128 karakter untuk membuka file backup di perangkat ini atau perangkat lain. Kata sandi tidak disimpan oleh aplikasi dan tidak dapat dipulihkan."
+                    )
+                    OutlinedTextField(
+                        value = exportBackupPassword,
+                        onValueChange = {
+                            exportBackupPassword = it
+                            backupPasswordError = null
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("settings.backup.export.password"),
+                        singleLine = true,
+                        label = { Text("Kata sandi backup") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    )
+                    OutlinedTextField(
+                        value = confirmExportBackupPassword,
+                        onValueChange = {
+                            confirmExportBackupPassword = it
+                            backupPasswordError = null
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("settings.backup.export.password.confirm"),
+                        singleLine = true,
+                        label = { Text("Ulangi kata sandi") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    )
+                    backupPasswordError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        when {
+                            exportBackupPassword.length !in 12..128 ->
+                                backupPasswordError = "Kata sandi harus 12–128 karakter."
+                            exportBackupPassword != confirmExportBackupPassword ->
+                                backupPasswordError = "Konfirmasi kata sandi tidak sama."
+                            else -> {
+                                pendingExportBackupPassword = exportBackupPassword.toCharArray()
+                                exportBackupPassword = ""
+                                confirmExportBackupPassword = ""
+                                showExportPasswordDialog = false
+                                backupPasswordError = null
+                                exportBackupLauncher.launch("berkah-pos-backup.btpbackup")
+                            }
+                        }
+                    }
+                ) { Text("Lanjutkan") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showExportPasswordDialog = false
+                        exportBackupPassword = ""
+                        confirmExportBackupPassword = ""
+                        backupPasswordError = null
+                    }
+                ) { Text("Batal") }
+            }
+        )
+    }
+
+    if (showRestorePasswordDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showRestorePasswordDialog = false
+                selectedRestoreUri = null
+                restoreBackupPassword = ""
+                backupPasswordError = null
+            },
+            title = { Text("Kata sandi backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Untuk file .btpbackup, masukkan kata sandi yang digunakan saat ekspor. Untuk file JSON lama yang belum dienkripsi, biarkan kolom ini kosong."
+                    )
+                    OutlinedTextField(
+                        value = restoreBackupPassword,
+                        onValueChange = {
+                            restoreBackupPassword = it
+                            backupPasswordError = null
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("settings.backup.restore.password"),
+                        singleLine = true,
+                        label = { Text("Kata sandi backup (opsional untuk JSON lama)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    )
+                    backupPasswordError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val uri = selectedRestoreUri
+                        if (uri != null) {
+                            val password = restoreBackupPassword.takeIf { it.isNotEmpty() }?.toCharArray()
+                            showRestorePasswordDialog = false
+                            selectedRestoreUri = null
+                            restoreBackupPassword = ""
+                            backupPasswordError = null
+                            viewModel.restoreBackup(uri, password)
+                        }
+                    },
+                    enabled = !backupBusy
+                ) { Text("Pulihkan backup") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showRestorePasswordDialog = false
+                        selectedRestoreUri = null
+                        restoreBackupPassword = ""
+                        backupPasswordError = null
+                    }
+                ) { Text("Batal") }
+            }
+        )
+    }
+
     if (showRestoreConfirmation) {
         AlertDialog(
             onDismissRequest = { showRestoreConfirmation = false },
@@ -805,14 +966,16 @@ Alamat korespondensi tidak dipublikasikan pada halaman kontak resmi. Gunakan ema
             title = { Text("Ganti data POS lokal?", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Text(
-                    "Data profil toko, produk, stok, kategori, transaksi, rincian struk, dan ambang stok rendah saat ini akan diganti oleh isi file backup. Operasi hanya diterapkan setelah file lolos validasi."
+                    "Pemulihan akan mengganti seluruh data POS lokal pada database yang aktif. Pilih hanya file backup dari sumber tepercaya. File .btpbackup memerlukan kata sandi; file JSON lama dapat dipulihkan tanpa kata sandi tetapi tidak terenkripsi."
                 )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showRestoreConfirmation = false
-                        importBackupLauncher.launch(arrayOf("application/json", "text/json"))
+                        importBackupLauncher.launch(
+                            arrayOf("application/octet-stream", "application/json", "text/json")
+                        )
                     }
                 ) { Text("Pilih file backup") }
             },

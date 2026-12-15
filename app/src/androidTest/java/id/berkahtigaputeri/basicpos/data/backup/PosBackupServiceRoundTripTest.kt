@@ -61,10 +61,19 @@ class PosBackupServiceRoundTripTest {
 
         val backupFile = newBackupFile("version-10-roundtrip")
         val backupUri = Uri.fromFile(backupFile)
+        val backupPassword = "BerkahPOS-Test-Backup-2026"
         PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences)
-            .exportTo(backupUri)
+            .exportTo(backupUri, backupPassword.toCharArray())
 
-        val exported = JSONObject(backupFile.readText())
+        val encryptedEnvelope = backupFile.readBytes()
+        assertTrue(PosBackupEncryption.isEncryptedBackup(encryptedEnvelope))
+        val exportedBytes = PosBackupEncryption.decrypt(encryptedEnvelope, backupPassword.toCharArray())
+        val exported = try {
+            JSONObject(String(exportedBytes, Charsets.UTF_8))
+        } finally {
+            encryptedEnvelope.fill(0)
+            exportedBytes.fill(0)
+        }
         assertEquals(10L, exported.getLong("schemaVersion"))
         assertTrue(exported.has("qrisStatementBatches"))
         assertTrue(exported.has("qrisStatementEntries"))
@@ -79,7 +88,7 @@ class PosBackupServiceRoundTripTest {
         assertEquals("PENDING_VERIFICATION", exportedPersonalSales.getValue(104L).getString("paymentStatus"))
 
         val summary = PosBackupService(targetDatabase, context.contentResolver, targetPreferences)
-            .restoreFrom(backupUri)
+            .restoreFrom(backupUri, backupPassword.toCharArray())
 
         assertEquals(1, summary.categoryCount)
         assertEquals(1, summary.productCount)
@@ -145,8 +154,10 @@ class PosBackupServiceRoundTripTest {
 
         val backupFile = newBackupFile("legacy-version-fixture")
         val backupUri = Uri.fromFile(backupFile)
-        PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences)
-            .exportTo(backupUri)
+        exportPlaintextJsonFixture(
+            PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences),
+            backupFile
+        )
 
         val currentPayload = JSONObject(backupFile.readText())
         for (schemaVersion in 2L..7L) {
@@ -183,6 +194,60 @@ class PosBackupServiceRoundTripTest {
     }
 
     @Test
+    fun legacyPlaintextSchemaTenRestoresWithoutPassword() = runBlocking {
+        val sourceDatabase = newDatabase()
+        val targetDatabase = newDatabase()
+        val sourcePreferences = newPreferences("legacy-v10-source")
+        val targetPreferences = newPreferences("legacy-v10-target")
+        sourcePreferences.setLowStockThreshold(19L)
+        targetPreferences.setLowStockThreshold(3L)
+        seedLegacyCashSnapshot(sourceDatabase)
+
+        val backupFile = newBackupFile("legacy-plaintext-v10")
+        exportPlaintextJsonFixture(
+            PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences),
+            backupFile
+        )
+        val legacyPayload = JSONObject(backupFile.readText(Charsets.UTF_8))
+        assertEquals(10L, legacyPayload.getLong("schemaVersion"))
+        assertFalse(PosBackupEncryption.isEncryptedBackup(backupFile.readBytes()))
+
+        val summary = PosBackupService(targetDatabase, context.contentResolver, targetPreferences)
+            .restoreFrom(Uri.fromFile(backupFile))
+
+        assertEquals(1, summary.transactionCount)
+        assertEquals("PAID", targetDatabase.posDao().getAllTransactionsForBackup().single().paymentStatus)
+        assertEquals(19L, targetPreferences.lowStockThreshold.first())
+    }
+
+    @Test
+    fun encryptedBackupWithWrongPasswordDoesNotMutateTargetState() = runBlocking {
+        val sourceDatabase = newDatabase()
+        val targetDatabase = newDatabase()
+        val sourcePreferences = newPreferences("wrong-password-source")
+        val targetPreferences = newPreferences("wrong-password-target")
+        sourcePreferences.setLowStockThreshold(23L)
+        targetPreferences.setLowStockThreshold(6L)
+        seedLegacyCashSnapshot(sourceDatabase)
+
+        val backupFile = newBackupFile("wrong-password")
+        val backupPassword = "BerkahPOS-Test-Backup-2026"
+        PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences)
+            .exportTo(Uri.fromFile(backupFile), backupPassword.toCharArray())
+
+        val beforeTransactions = targetDatabase.posDao().getAllTransactionsForBackup()
+        val beforeThreshold = targetPreferences.lowStockThreshold.first()
+        val attempt = runCatching {
+            PosBackupService(targetDatabase, context.contentResolver, targetPreferences)
+                .restoreFrom(Uri.fromFile(backupFile), "Wrong-Backup-Password-2026".toCharArray())
+        }
+
+        assertTrue(attempt.isFailure)
+        assertEquals(beforeTransactions, targetDatabase.posDao().getAllTransactionsForBackup())
+        assertEquals(beforeThreshold, targetPreferences.lowStockThreshold.first())
+    }
+
+    @Test
     fun legacyBackupWithoutQrisArraysRestoresWithEmptyQrisHistory() = runBlocking {
         val sourceDatabase = newDatabase()
         val targetDatabase = newDatabase()
@@ -191,7 +256,10 @@ class PosBackupServiceRoundTripTest {
 
         val backupFile = newBackupFile("legacy-without-qris-arrays")
         val backupUri = Uri.fromFile(backupFile)
-        PosBackupService(sourceDatabase, context.contentResolver, preferences).exportTo(backupUri)
+        exportPlaintextJsonFixture(
+            PosBackupService(sourceDatabase, context.contentResolver, preferences),
+            backupFile
+        )
 
         val legacyPayload = JSONObject(backupFile.readText()).apply {
             put("schemaVersion", 7L)
@@ -221,8 +289,10 @@ class PosBackupServiceRoundTripTest {
 
         val backupFile = newBackupFile("restore-rollback")
         val backupUri = Uri.fromFile(backupFile)
-        PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences)
-            .exportTo(backupUri)
+        exportPlaintextJsonFixture(
+            PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences),
+            backupFile
+        )
 
         val activeDao = activeDatabase.posDao()
         val beforeProfile = activeDao.getStoreProfileForBackup()
@@ -278,10 +348,14 @@ class PosBackupServiceRoundTripTest {
 
         val productionFile = newBackupFile("production-isolated")
         val demoFile = newBackupFile("demo-isolated")
-        PosBackupService(productionDatabase, context.contentResolver, productionPreferences)
-            .exportTo(Uri.fromFile(productionFile))
-        PosBackupService(demoDatabase, context.contentResolver, demoPreferences)
-            .exportTo(Uri.fromFile(demoFile))
+        exportPlaintextJsonFixture(
+            PosBackupService(productionDatabase, context.contentResolver, productionPreferences),
+            productionFile
+        )
+        exportPlaintextJsonFixture(
+            PosBackupService(demoDatabase, context.contentResolver, demoPreferences),
+            demoFile
+        )
 
         val productionBackup = JSONObject(productionFile.readText())
         val demoBackup = JSONObject(demoFile.readText())

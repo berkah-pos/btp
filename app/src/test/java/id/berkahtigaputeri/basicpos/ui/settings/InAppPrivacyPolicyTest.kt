@@ -8,14 +8,14 @@ class InAppPrivacyPolicyTest {
     private val disclosure = inAppPrivacyPolicyParagraphs("+6288298980621").joinToString("\n")
 
     @Test
-    fun describesPlaintextJsonBackupAndUserResponsibilities() {
-        assertTrue(disclosure.contains("file JSON"))
-        assertTrue(disclosure.contains("tidak mengenkripsi"))
-        assertTrue(disclosure.contains("tidak meminta kata sandi backup"))
-        assertTrue(disclosure.contains("tidak menyediakan pemulihan kata sandi"))
+    fun describesEncryptedBackupAndLegacyJsonUserResponsibilities() {
+        assertTrue(disclosure.contains("file .btpbackup"))
+        assertTrue(disclosure.contains("AES-256-GCM"))
+        assertTrue(disclosure.contains("tidak disimpan oleh aplikasi"))
+        assertTrue(disclosure.contains("tidak dapat dipulihkan"))
         assertTrue(disclosure.contains("25 MiB"))
-        assertTrue(disclosure.contains("dapat membaca atau mengubah"))
-        assertTrue(disclosure.contains("lokasi atau layanan penyimpanan yang dipercaya"))
+        assertTrue(disclosure.contains("JSON plaintext dari versi lama"))
+        assertTrue(disclosure.contains("Simpan file backup dan kata sandi secara terpisah pada lokasi tepercaya"))
     }
 
     @Test
@@ -40,7 +40,7 @@ class InAppPrivacyPolicyTest {
 
     @Test
     fun identifiesExcludedMerchantQrisConfigurationAndOriginalCsvBytes() {
-        assertTrue(disclosure.contains("gambar QR disimpan terpisah"))
+        assertTrue(disclosure.contains("gambar QR") && disclosure.contains("tidak termasuk file JSON"))
         assertTrue(disclosure.contains("tidak termasuk file JSON"))
         assertTrue(disclosure.contains("pilihan tema terang/gelap tidak termasuk file JSON"))
         assertTrue(disclosure.contains("byte atau salinan isi file CSV asli tidak disimpan"))
@@ -50,7 +50,10 @@ class InAppPrivacyPolicyTest {
 
     @Test
     fun preservesSupportedLegacyRestoreDisclosure() {
-        assertTrue(disclosure.contains("versi 2 sampai 8"))
+        assertTrue(disclosure.contains("versi 2 sampai 10"))
         assertTrue(disclosure.contains("dipulihkan sebagai PAID"))
+        assertTrue(disclosure.contains("schema versi 10"))
+        assertTrue(disclosure.contains("PBKDF2-HMAC-SHA256 600.000 iterasi"))
+        assertTrue(disclosure.contains("Kata sandi 12–128 karakter"))
     }
 }

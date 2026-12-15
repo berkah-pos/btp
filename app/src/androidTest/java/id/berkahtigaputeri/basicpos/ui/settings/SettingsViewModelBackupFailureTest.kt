@@ -59,15 +59,15 @@ class SettingsViewModelBackupFailureTest {
             val unavailableUri = Uri.parse("content://prompt10-no-provider/backup.json")
 
             // Establish a real prior success so the next failed operation must clear it.
-            backupService.exportTo(validUri)
-            viewModel.exportBackup(validUri)
+            backupService.exportTo(validUri, "BerkahPOS-Test-Backup-2026".toCharArray())
+            viewModel.exportBackup(validUri, "BerkahPOS-Test-Backup-2026".toCharArray())
             val priorExportSuccess = withTimeout(10_000L) {
                 viewModel.message.first { it?.contains("berhasil", ignoreCase = true) == true }
             }
             assertFalse(priorExportSuccess.isNullOrBlank())
             withTimeout(10_000L) { viewModel.isBackupBusy.first { !it } }
 
-            viewModel.exportBackup(unavailableUri)
+            viewModel.exportBackup(unavailableUri, "BerkahPOS-Test-Backup-2026".toCharArray())
             val exportMessage = withTimeout(10_000L) {
                 viewModel.message.first { it != null }
             }
@@ -76,14 +76,14 @@ class SettingsViewModelBackupFailureTest {
 
             // Restore once successfully, then ensure an unavailable source cannot leave
             // that previous restore-success message visible.
-            viewModel.restoreBackup(validUri)
+            viewModel.restoreBackup(validUri, "BerkahPOS-Test-Backup-2026".toCharArray())
             val priorRestoreSuccess = withTimeout(10_000L) {
                 viewModel.message.first { it?.startsWith("Pemulihan berhasil") == true }
             }
             assertFalse(priorRestoreSuccess.isNullOrBlank())
             withTimeout(10_000L) { viewModel.isBackupBusy.first { !it } }
 
-            viewModel.restoreBackup(unavailableUri)
+            viewModel.restoreBackup(unavailableUri, "BerkahPOS-Test-Backup-2026".toCharArray())
             val restoreMessage = withTimeout(10_000L) {
                 viewModel.message.first { it != null }
             }
@@ -104,7 +104,7 @@ class SettingsViewModelBackupFailureTest {
                 }
             }
             lockAcquired.await()
-            viewModel.exportBackup(validUri)
+            viewModel.exportBackup(validUri, "BerkahPOS-Test-Backup-2026".toCharArray())
             withTimeout(10_000L) { viewModel.isBackupBusy.first { it } }
             viewModelStore.clear()
             withTimeout(10_000L) { viewModel.isBackupBusy.first { !it } }

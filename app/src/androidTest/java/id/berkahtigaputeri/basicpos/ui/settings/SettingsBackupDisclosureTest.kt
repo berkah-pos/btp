@@ -71,7 +71,7 @@ class SettingsBackupDisclosureTest {
     }
 
     @Test
-    fun settingsAndInAppPrivacyClearlyDescribePlaintextJsonBackup() {
+    fun settingsAndInAppPrivacyClearlyDescribeEncryptedV10BackupAndLegacyJsonCompatibility() {
         composeRule.setContent {
             MaterialTheme {
                 Box(Modifier.width(320.dp).fillMaxHeight()) {
@@ -92,12 +92,17 @@ class SettingsBackupDisclosureTest {
             .performScrollToNode(hasTestTag("settings.backup.disclosure"))
         composeRule.onNodeWithTag("settings.backup.disclosure")
             .assertIsDisplayed()
-            .assertTextContains("File JSON tidak dienkripsi oleh BERKAH POS", substring = true)
+            .assertTextContains("AES-256-GCM", substring = true)
+            .assertTextContains("schema versi 10", substring = true)
+            .assertTextContains("versi 2–10", substring = true)
             .assertTextContains("25 MiB", substring = true)
 
         composeRule.onNodeWithTag("settings.list")
             .performScrollToNode(hasTestTag("settings.backup.export"))
         composeRule.onNodeWithTag("settings.backup.export").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("settings.list")
+            .performScrollToNode(hasTestTag("settings.backup.restore"))
         composeRule.onNodeWithTag("settings.backup.restore").assertIsDisplayed()
 
         composeRule.onNodeWithTag("settings.list")
@@ -107,19 +112,16 @@ class SettingsBackupDisclosureTest {
         val privacyContent = composeRule.onNodeWithTag("settings.privacy.content")
         privacyContent.assertIsDisplayed()
         privacyContent.performScrollToNode(
-            hasText("File backup JSON tidak memiliki perlindungan enkripsi dari aplikasi", substring = true)
+            hasText("Backup baru menggunakan file .btpbackup", substring = true)
         )
         composeRule.onNodeWithText(
-            "File backup JSON tidak memiliki perlindungan enkripsi dari aplikasi",
+            "Backup baru menggunakan file .btpbackup",
             substring = true
         ).assertIsDisplayed()
         privacyContent.performScrollToNode(
-            hasText("Aplikasi tidak menyediakan pemulihan kata sandi.", substring = true)
+            hasText("schema versi 10", substring = true)
         )
-        composeRule.onNodeWithText(
-            "Aplikasi tidak menyediakan pemulihan kata sandi.",
-            substring = true
-        ).assertIsDisplayed()
+        composeRule.onNodeWithText("schema versi 10", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Tutup").performClick()
     }
     @Test
