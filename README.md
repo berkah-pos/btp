@@ -35,7 +35,7 @@ Validasi ini membuktikan workflow pada tree source yang sama dengan main; valida
 
 ## Keputusan teknis
 
-- Room memakai schema versi 7 dengan migrasi berantai `1 → 2 → 3 → 4 → 5 → 6 → 7`. Migrasi 6 → 7 menambahkan `paymentStatus` dengan default `PAID` untuk penjualan historis dan membuat tabel statement serta audit rekonsiliasi QRIS tanpa mengubah transaksi lama menjadi pending.
+- Room memakai schema versi 8 dengan migrasi berantai `1 → 2 → 3 → 4 → 5 → 6 → 7 → 8`. Migrasi 7 → 8 menambahkan `previousInventoryValueRupiah` dan `nextInventoryValueRupiah`, mempertahankan HPP historis yang tidak diketahui sebagai `NULL`, dan membuat `STOCK_BASELINE` satu kali untuk stok positif yang belum mempunyai catatan `OPENING`. Penghapusan produk ditolak selama kuantitas atau nilai persediaan masih tersisa.
 - Checkout menyimpan header transaksi, item snapshot, pengurangan stok, dan snapshot profil toko dalam satu transaksi Room.
 - Backup JSON versi 8 mengekspor status pembayaran, batch/entri statement QRIS, dan catatan rekonsiliasi. Restore menerima format versi 2–8; backup legacy tanpa `paymentStatus` dipulihkan sebagai `PAID`. Validator memeriksa relasi, nominal, duplikasi ID/SKU/barcode/nomor transaksi, dan overflow sebelum restore.
 - Room dan Preferences DataStore tidak berbagi satu transaksi ACID. Restore memakai kompensasi preference dan satu operation gate aplikasi untuk menyerialkan backup/restore dengan mutasi profil dan ambang stok.
