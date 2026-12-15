@@ -66,11 +66,20 @@ class PosBackupAllCollectionsRoundTripTest {
 
         val backupFile = newBackupFile()
         val backupUri = Uri.fromFile(backupFile)
+        val backupPassword = "BerkahPOS-Test-Backup-2026"
         PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences)
-            .exportTo(backupUri)
+            .exportTo(backupUri, backupPassword.toCharArray())
 
         assertTrue("Export must create a non-empty file.", backupFile.isFile && backupFile.length() > 0L)
-        val payload = JSONObject(backupFile.readText(Charsets.UTF_8))
+        val encryptedEnvelope = backupFile.readBytes()
+        assertTrue("New backup exports must use the authenticated encrypted envelope.", PosBackupEncryption.isEncryptedBackup(encryptedEnvelope))
+        val payloadBytes = PosBackupEncryption.decrypt(encryptedEnvelope, backupPassword.toCharArray())
+        val payload = try {
+            JSONObject(String(payloadBytes, Charsets.UTF_8))
+        } finally {
+            encryptedEnvelope.fill(0)
+            payloadBytes.fill(0)
+        }
         assertEquals(10L, payload.getLong("schemaVersion"))
         val exportedReconciliation = payload.getJSONArray("qrisReconciliations").getJSONObject(0)
         val exportedSale = (0 until payload.getJSONArray("transactions").length())
@@ -107,7 +116,7 @@ class PosBackupAllCollectionsRoundTripTest {
         ).forEach { key -> assertTrue("Missing backup collection: $key", payload.has(key)) }
 
         val summary = PosBackupService(targetDatabase, context.contentResolver, targetPreferences)
-            .restoreFrom(backupUri)
+            .restoreFrom(backupUri, backupPassword.toCharArray())
         assertEquals(1, summary.categoryCount)
         assertEquals(1, summary.productCount)
         assertEquals(3, summary.transactionCount)
