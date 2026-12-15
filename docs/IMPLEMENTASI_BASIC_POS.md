@@ -39,7 +39,7 @@ BERKAH POS adalah **offline-first**. Tidak ada login, signup SaaS, remote sync, 
 - Snapshot nama/SKU/harga produk dan profil toko menjaga struk lama tidak berubah saat master data diperbarui.
 - Dashboard: penjualan hari ini, jumlah transaksi, produk, dan stok rendah.
 - Riwayat transaksi dan detail/berbagi struk.
-- Backup/restore JSON manual melalui Android Storage Access Framework; restore memvalidasi payload sebelum mengganti data.
+- Backup/restore manual melalui Android Storage Access Framework; ekspor baru menggunakan `.btpbackup` terenkripsi AES-256-GCM dan restore tetap menerima JSON plaintext legacy v2–v10 setelah validasi payload.
 
 Diskon dan pajak yang ada berupa nominal, bukan persen dan bukan perhitungan pajak otomatis. Nilai uang disimpan sebagai integer Long Rupiah; arithmetic overflow ditolak.
 
@@ -47,9 +47,9 @@ Diskon dan pajak yang ada berupa nominal, bukan persen dan bukan perhitungan paj
 
 Data toko, produk, kategori, SKU, harga, stok, transaksi, item struk, dan preferensi disimpan lokal di Room/DataStore. Release manifest yang diaudit tidak meminta INTERNET; dependency review tidak menemukan Firebase, analytics, crash-reporting, ad SDK, atau HTTP client.
 
-Ekspor backup dilakukan setelah pengguna memilih lokasi. JSON **tidak dienkripsi oleh aplikasi**; file dapat berisi seluruh data toko dan riwayat transaksi, sehingga harus disimpan di tempat aman. Berbagi struk diteruskan melalui chooser Android ke aplikasi yang dipilih pengguna.
+Ekspor backup baru dilakukan setelah pengguna memilih lokasi dan menetapkan kata sandi 12–128 karakter. Payload JSON schema v10 dienkripsi AES-256-GCM dengan kunci PBKDF2-HMAC-SHA256 600.000 iterasi. Kata sandi tidak disimpan dan tidak dapat dipulihkan; simpan file dan kata sandi secara terpisah. JSON plaintext legacy tetap didukung tetapi tidak dienkripsi. Berbagi struk diteruskan melalui chooser Android ke aplikasi yang dipilih pengguna.
 
-Dokumen Syarat dan Ketentuan versi 1.1 telah difinalisasi pada `docs/TERMS_OF_SERVICE.md` dan dipublikasikan di https://berkahtigaputeri.co.id/syarat-ketentuan/. Dokumen Kebijakan Privasi di repository Android ini masih berupa draf; gunakan kebijakan privasi publik versi terbaru pada website sampai dokumen internal diselaraskan. Data Safety form harus sesuai binary final dan seluruh SDK transitif; dokumen review bukan pengganti form Play Console.
+Dokumen Syarat dan Ketentuan versi 1.2 telah diperbarui pada `docs/TERMS_OF_SERVICE.md` dan dipublikasikan di https://berkahtigaputeri.co.id/syarat-ketentuan/. Dokumen Kebijakan Privasi di repository Android ini masih berupa draf; gunakan kebijakan privasi publik versi terbaru pada website sampai dokumen internal diselaraskan. Data Safety form harus sesuai binary final dan seluruh SDK transitif; dokumen review bukan pengganti form Play Console.
 
 
 ## 4. Costing persediaan dan laporan laba-rugi
