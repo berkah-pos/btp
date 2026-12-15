@@ -72,6 +72,16 @@ class PosBackupAllCollectionsRoundTripTest {
         assertTrue("Export must create a non-empty file.", backupFile.isFile && backupFile.length() > 0L)
         val payload = JSONObject(backupFile.readText(Charsets.UTF_8))
         assertEquals(10L, payload.getLong("schemaVersion"))
+        val exportedReconciliation = payload.getJSONArray("qrisReconciliations").getJSONObject(0)
+        val exportedSale = (0 until payload.getJSONArray("transactions").length())
+            .map { payload.getJSONArray("transactions").getJSONObject(it) }
+            .single { it.getLong("id") == 102L }
+        assertTrue(
+            "Accepted reconciliation timestamps must not precede the POS sale.",
+            exportedReconciliation.getLong("reconciledAtEpochMillis") >=
+                exportedSale.getLong("createdAtEpochMillis")
+        )
+        assertEquals(4_000L, exportedReconciliation.getLong("reconciledAtEpochMillis"))
         val exportedReturn = payload.getJSONArray("salesReturns").getJSONObject(0)
         assertEquals(110L, exportedReturn.getLong("refundAmountRupiah"))
         assertTrue(!exportedReturn.has("refundCashRupiah"))
@@ -119,6 +129,10 @@ class PosBackupAllCollectionsRoundTripTest {
         assertEquals(sourceDao.getAllQrisStatementBatchesForBackup(), restoredDao.getAllQrisStatementBatchesForBackup())
         assertEquals(sourceDao.getAllQrisStatementEntriesForBackup(), restoredDao.getAllQrisStatementEntriesForBackup())
         assertEquals(sourceDao.getAllQrisReconciliationsForBackup(), restoredDao.getAllQrisReconciliationsForBackup())
+        assertEquals(
+            4_000L,
+            restoredDao.getAllQrisReconciliationsForBackup().single().reconciledAtEpochMillis
+        )
 
         assertEquals("Toko Berkah – Cabang Pagi", restoredDao.getStoreProfileForBackup()?.storeName)
         assertEquals("Listrik – toko pagi", restoredDao.getAllOperatingExpensesForBackup().single().description)

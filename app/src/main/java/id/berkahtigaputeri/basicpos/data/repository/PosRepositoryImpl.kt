@@ -1020,6 +1020,12 @@ class PosRepositoryImpl(
                 success = false,
                 message = "POS transaction does not exist."
             )
+        if (reconciledAtEpochMillis < sale.createdAtEpochMillis) {
+            return QrisReconciliationResult(
+                success = false,
+                message = "QRIS reconciliation timestamp cannot be earlier than POS transaction time."
+            )
+        }
         val entry = dao.getQrisStatementEntryById(statementEntryId)
             ?: return QrisReconciliationResult(
                 success = false,

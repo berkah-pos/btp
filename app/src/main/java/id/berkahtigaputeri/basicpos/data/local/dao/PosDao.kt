@@ -601,6 +601,9 @@ interface PosDao {
 
         val transaction = getTransactionById(reconciliation.posTransactionId)
             ?: throw IllegalArgumentException("POS transaction does not exist.")
+        require(reconciliation.reconciledAtEpochMillis >= transaction.createdAtEpochMillis) {
+            "QRIS reconciliation timestamp cannot be earlier than POS transaction time."
+        }
         require(transaction.paymentMethod == "QRIS_STATIC") {
             "Only QRIS transactions can be reconciled."
         }
