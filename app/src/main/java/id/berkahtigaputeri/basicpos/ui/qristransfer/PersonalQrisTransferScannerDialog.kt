@@ -51,6 +51,7 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import id.berkahtigaputeri.basicpos.data.qristransfer.EmvQrisTransferParser
 import id.berkahtigaputeri.basicpos.domain.model.PersonalQrisTransferSession
+import id.berkahtigaputeri.basicpos.ui.shared.rotateLuminance
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -432,7 +433,7 @@ private fun ImageProxy.toQrBinaryBitmap(): BinaryBitmap? {
         }
     }
 
-    val rotated = rotateQrLuminance(
+    val rotated = rotateLuminance(
         data = luminance,
         width = frameWidth,
         height = frameHeight,
@@ -451,47 +452,3 @@ private fun ImageProxy.toQrBinaryBitmap(): BinaryBitmap? {
     return BinaryBitmap(HybridBinarizer(source))
 }
 
-private data class RotatedQrLuminance(
-    val bytes: ByteArray,
-    val width: Int,
-    val height: Int
-)
-
-private fun rotateQrLuminance(
-    data: ByteArray,
-    width: Int,
-    height: Int,
-    rotationDegrees: Int
-): RotatedQrLuminance =
-    when (rotationDegrees.mod(360)) {
-        0 -> RotatedQrLuminance(data, width, height)
-        90 -> {
-            val rotated = ByteArray(data.size)
-            for (y in 0 until height) {
-                for (x in 0 until width) {
-                    rotated[x * height + (height - 1 - y)] = data[y * width + x]
-                }
-            }
-            RotatedQrLuminance(rotated, height, width)
-        }
-        180 -> {
-            val rotated = ByteArray(data.size)
-            for (y in 0 until height) {
-                for (x in 0 until width) {
-                    rotated[(height - 1 - y) * width + (width - 1 - x)] =
-                        data[y * width + x]
-                }
-            }
-            RotatedQrLuminance(rotated, width, height)
-        }
-        270 -> {
-            val rotated = ByteArray(data.size)
-            for (y in 0 until height) {
-                for (x in 0 until width) {
-                    rotated[(width - 1 - x) * height + y] = data[y * width + x]
-                }
-            }
-            RotatedQrLuminance(rotated, height, width)
-        }
-        else -> RotatedQrLuminance(data, width, height)
-    }
