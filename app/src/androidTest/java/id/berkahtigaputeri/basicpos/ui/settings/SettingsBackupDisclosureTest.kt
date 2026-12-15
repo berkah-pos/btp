@@ -100,6 +100,9 @@ class SettingsBackupDisclosureTest {
         composeRule.onNodeWithTag("settings.list")
             .performScrollToNode(hasTestTag("settings.backup.export"))
         composeRule.onNodeWithTag("settings.backup.export").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("settings.list")
+            .performScrollToNode(hasTestTag("settings.backup.restore"))
         composeRule.onNodeWithTag("settings.backup.restore").assertIsDisplayed()
 
         composeRule.onNodeWithTag("settings.list")
