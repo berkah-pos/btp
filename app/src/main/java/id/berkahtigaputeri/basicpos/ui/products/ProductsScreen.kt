@@ -345,7 +345,12 @@ fun ProductsScreen(
         AlertDialog(
             onDismissRequest = { deletingProduct = null },
             title = { Text("Hapus produk?") },
-            text = { Text("Produk ${product.name} akan dihapus dari daftar produk. Riwayat struk lama tetap disimpan.") },
+            text = {
+                Text(
+                    "Produk ${product.name} hanya dapat dihapus setelah stok dan nilai persediaannya nol. " +
+                        "Habiskan stok atau catat kehilangan persediaan terlebih dahulu. Riwayat struk lama tetap disimpan."
+                )
+            },
             confirmButton = {
                 Button(onClick = {
                     viewModel.deleteProduct(product.id)
