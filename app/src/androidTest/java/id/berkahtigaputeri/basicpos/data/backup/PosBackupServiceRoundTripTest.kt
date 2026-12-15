@@ -235,8 +235,10 @@ class PosBackupServiceRoundTripTest {
 
         val backupFile = newBackupFile("restore-rollback")
         val backupUri = Uri.fromFile(backupFile)
-        PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences)
-            .exportTo(backupUri)
+        exportPlaintextJsonFixture(
+            PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences),
+            backupFile
+        )
 
         val activeDao = activeDatabase.posDao()
         val beforeProfile = activeDao.getStoreProfileForBackup()
