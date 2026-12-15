@@ -82,7 +82,7 @@ fun SettingsScreen(
     var showRestorePasswordDialog by remember { mutableStateOf(false) }
     var exportBackupPassword by remember { mutableStateOf("") }
     var confirmExportBackupPassword by remember { mutableStateOf("") }
-    var pendingExportBackupPassword by remember { mutableStateOf<String?>(null) }
+    var pendingExportBackupPassword by remember { mutableStateOf<CharArray?>(null) }
     var restoreBackupPassword by remember { mutableStateOf("") }
     var backupPasswordError by remember { mutableStateOf<String?>(null) }
     var selectedRestoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -94,7 +94,9 @@ fun SettingsScreen(
     ) { uri ->
         val password = pendingExportBackupPassword
         if (uri != null && password != null) {
-            viewModel.exportBackup(uri, password.toCharArray())
+            viewModel.exportBackup(uri, password)
+        } else {
+            password?.fill('\\u0000')
         }
         pendingExportBackupPassword = null
         exportBackupPassword = ""
@@ -872,7 +874,9 @@ Alamat korespondensi tidak dipublikasikan pada halaman kontak resmi. Gunakan ema
                             exportBackupPassword != confirmExportBackupPassword ->
                                 backupPasswordError = "Konfirmasi kata sandi tidak sama."
                             else -> {
-                                pendingExportBackupPassword = exportBackupPassword
+                                pendingExportBackupPassword = exportBackupPassword.toCharArray()
+                                exportBackupPassword = ""
+                                confirmExportBackupPassword = ""
                                 showExportPasswordDialog = false
                                 backupPasswordError = null
                                 exportBackupLauncher.launch("berkah-pos-backup.btpbackup")
