@@ -50,7 +50,7 @@ class PosBackupServiceRoundTripTest {
     }
 
     @Test
-    fun versionEightExportRestorePreservesPaidPendingAndReconciliationGraph() = runBlocking {
+    fun versionNineExportRestorePreservesPaidPendingAndReconciliationGraph() = runBlocking {
         val sourceDatabase = newDatabase()
         val targetDatabase = newDatabase()
         val sourcePreferences = newPreferences("roundtrip-source")
@@ -59,13 +59,13 @@ class PosBackupServiceRoundTripTest {
         sourcePreferences.setLowStockThreshold(17L)
         targetPreferences.setLowStockThreshold(4L)
 
-        val backupFile = newBackupFile("version-8-roundtrip")
+        val backupFile = newBackupFile("version-9-roundtrip")
         val backupUri = Uri.fromFile(backupFile)
         PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences)
             .exportTo(backupUri)
 
         val exported = JSONObject(backupFile.readText())
-        assertEquals(8L, exported.getLong("schemaVersion"))
+        assertEquals(9L, exported.getLong("schemaVersion"))
         assertTrue(exported.has("qrisStatementBatches"))
         assertTrue(exported.has("qrisStatementEntries"))
         assertTrue(exported.has("qrisReconciliations"))
