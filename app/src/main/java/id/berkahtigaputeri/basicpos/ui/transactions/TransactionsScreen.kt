@@ -552,7 +552,7 @@ fun TransactionsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "Transaksi ${returnReceipt.sale.transactionNumber}. Masukkan jumlah yang dikembalikan. Retur direkam pada tanggal sekarang; pajak dicatat sebagai pengembalian pajak, bukan pendapatan.",
+                        "Transaksi ${returnReceipt.sale.transactionNumber}. Masukkan jumlah yang dikembalikan. Retur direkam pada tanggal sekarang; pajak dicatat sebagai pengembalian pajak, bukan pendapatan. Nominal pengembalian adalah hasil perhitungan, bukan bukti dana telah dibayarkan. Metode dan konfirmasi pembayaran pengembalian tidak dicatat aplikasi.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     returnReceipt.items.forEach { item ->
