@@ -49,7 +49,7 @@ import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,14 +85,14 @@ import id.berkahtigaputeri.basicpos.ui.barcode.BarcodeScannerDialog
 fun CashierScreen(
     viewModel: CashierViewModel
 ) {
-    val products by viewModel.products.collectAsState()
-    val cart by viewModel.cart.collectAsState()
-    val query by viewModel.searchQuery.collectAsState()
-    val message by viewModel.message.collectAsState()
-    val receipt by viewModel.receipt.collectAsState()
-    val isSubmitting by viewModel.isSubmitting.collectAsState()
-    val staticQris by viewModel.staticQrisConfiguration.collectAsState()
-    val personalQrisSession by viewModel.personalQrisTransferSession.collectAsState()
+    val products by viewModel.products.collectAsStateWithLifecycle()
+    val cart by viewModel.cart.collectAsStateWithLifecycle()
+    val query by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    val receipt by viewModel.receipt.collectAsStateWithLifecycle()
+    val isSubmitting by viewModel.isSubmitting.collectAsStateWithLifecycle()
+    val staticQris by viewModel.staticQrisConfiguration.collectAsStateWithLifecycle()
+    val personalQrisSession by viewModel.personalQrisTransferSession.collectAsStateWithLifecycle()
     val cartHasCurrentStock = cart.all { it.product.stockQuantity >= it.quantity }
     val keyboardController = LocalSoftwareKeyboardController.current
     val lifecycleOwner = LocalLifecycleOwner.current
