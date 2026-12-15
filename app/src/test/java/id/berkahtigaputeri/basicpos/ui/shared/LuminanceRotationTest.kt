@@ -23,7 +23,7 @@ class LuminanceRotationTest {
     fun ninetyDegreesRotatesClockwiseAndSwapsDimensions() {
         val result = rotateLuminance(source, width = 2, height = 3, rotationDegrees = 90)
 
-        assertArrayEquals(byteArrayOf(5, 4, 1, 6, 3, 2), result.bytes)
+        assertArrayEquals(byteArrayOf(5, 3, 1, 6, 4, 2), result.bytes)
         assertEquals(3, result.width)
         assertEquals(2, result.height)
     }
@@ -50,7 +50,7 @@ class LuminanceRotationTest {
     fun equivalentRotationAnglesAreNormalized() {
         val result = rotateLuminance(source, width = 2, height = 3, rotationDegrees = 450)
 
-        assertArrayEquals(byteArrayOf(5, 4, 1, 6, 3, 2), result.bytes)
+        assertArrayEquals(byteArrayOf(5, 3, 1, 6, 4, 2), result.bytes)
         assertEquals(3, result.width)
         assertEquals(2, result.height)
     }
