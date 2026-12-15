@@ -96,7 +96,7 @@ fun SettingsScreen(
         if (uri != null && password != null) {
             viewModel.exportBackup(uri, password)
         } else {
-            password?.fill('\\u0000')
+            password?.fill('\u0000')
         }
         pendingExportBackupPassword = null
         exportBackupPassword = ""
