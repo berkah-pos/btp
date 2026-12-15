@@ -236,6 +236,38 @@ class PosBackupRestorePreflightTest {
         assertEquals(100L, restoredReturn.refundAmountRupiah)
     }
 
+
+    @Test
+    fun rejectsMissingQrisStatementCollectionsForSchemaVersionsEightAndNine() = runBlocking {
+        val sourceDatabase = newDatabase()
+        val targetDatabase = newDatabase()
+        val sourcePreferences = newPreferences("qris-schema-source")
+        val targetPreferences = newPreferences("qris-schema-target")
+        seedDatabase(sourceDatabase, "QRIS schema compatibility")
+
+        val backupFile = newFile("qris-schema-preflight")
+        val backupUri = Uri.fromFile(backupFile)
+        PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences)
+            .exportTo(backupUri)
+        val validPayload = JSONObject(backupFile.readText(Charsets.UTF_8))
+        val qrisKeys = listOf(
+            "qrisStatementBatches",
+            "qrisStatementEntries",
+            "qrisReconciliations"
+        )
+
+        for (schemaVersion in 8L..9L) {
+            for (key in qrisKeys) {
+                val missingCollection = JSONObject(validPayload.toString()).apply {
+                    put("schemaVersion", schemaVersion)
+                    remove(key)
+                }
+                backupFile.writeText(missingCollection.toString(), Charsets.UTF_8)
+                assertRestoreFails(backupUri, targetDatabase, targetPreferences)
+            }
+        }
+    }
+
     @Test
     fun acceptsHistoricalSchemaVersionsTwoThroughFourWithoutFinanceCollections() = runBlocking {
         val backupFile = newFile("legacy-finance-omissions")
