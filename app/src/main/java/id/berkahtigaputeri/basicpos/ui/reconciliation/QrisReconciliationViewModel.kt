@@ -80,6 +80,7 @@ data class QrisReconciliationUiState(
  * reconciliation confirmation can do that.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 class QrisReconciliationViewModel(
     private val repository: PosRepository,
     private val expectedMerchantInformation: QrisMerchantInformation? = null,
