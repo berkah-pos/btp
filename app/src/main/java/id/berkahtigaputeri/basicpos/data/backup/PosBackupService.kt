@@ -217,11 +217,11 @@ class PosBackupService(
             .decode(MAX_TRANSACTIONS) { it.toSalesReturn() }
         val returnItems = root.backupArray("salesReturnItems", backupSchemaVersion, FIRST_FINANCE_LEDGER_SCHEMA_VERSION)
             .decode(MAX_ITEMS) { it.toSalesReturnItem() }
-        val qrisStatementBatches = root.backupArray("qrisStatementBatches", backupSchemaVersion)
+        val qrisStatementBatches = root.backupArray("qrisStatementBatches", backupSchemaVersion, FIRST_QRIS_RECONCILIATION_SCHEMA_VERSION)
             .decode(MAX_TRANSACTIONS) { it.toQrisStatementBatch() }
-        val qrisStatementEntries = root.backupArray("qrisStatementEntries", backupSchemaVersion)
+        val qrisStatementEntries = root.backupArray("qrisStatementEntries", backupSchemaVersion, FIRST_QRIS_RECONCILIATION_SCHEMA_VERSION)
             .decode(MAX_ITEMS) { it.toQrisStatementEntry() }
-        val qrisReconciliations = root.backupArray("qrisReconciliations", backupSchemaVersion)
+        val qrisReconciliations = root.backupArray("qrisReconciliations", backupSchemaVersion, FIRST_QRIS_RECONCILIATION_SCHEMA_VERSION)
             .decode(MAX_TRANSACTIONS) { it.toQrisReconciliation() }
 
         PosBackupValidator.validate(
@@ -680,6 +680,7 @@ class PosBackupService(
         private const val FORMAT_NAME = "BERKAH_POS_BACKUP"
         private const val SCHEMA_VERSION = 9
         private const val FIRST_FINANCE_LEDGER_SCHEMA_VERSION = 5L
+        private const val FIRST_QRIS_RECONCILIATION_SCHEMA_VERSION = 8L
         // Versions 2-4 predate finance ledgers; v5 predates payment metadata, v6 predates
         // Profit Intelligence costing-basis/audit fields, v8 adds payment status and QRIS history, and v9 clarifies return amounts as tender-neutral.
         private val SUPPORTED_SCHEMA_VERSIONS = (2L..SCHEMA_VERSION.toLong()).toSet()
