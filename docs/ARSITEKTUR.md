@@ -108,7 +108,7 @@ Jika Open dan Close sama-sama nol, persentase tidak berlaku dan UI menyatakan ti
 
 Analisis Pertumbuhan Penjualan tetap melaporkan omzet setelah diskon dan sebelum pajak; metrik tersebut tidak disebut laba. Pelaporan Laba-Rugi adalah modul terpisah yang menghitung penjualan bersih setelah retur, HPP dari snapshot nilai persediaan per item, biaya operasional, dan kerugian persediaan. Laporan menandai periode belum lengkap ketika HPP atau nilai kehilangan stok tidak diketahui. Kategori historis produk belum disnapshot pada item transaksi; karena itu laporan ini belum mengatribusikan laba historis ke kategori yang dapat berubah. Sumber analisis penjualan tetap ditampilkan sebagai **“Berdasarkan transaksi yang tersimpan di perangkat.”**
 
-Perubahan costing awal memperbarui entity, migrasi Room 3→4, DAO/repository, dan backup JSON. Evolusi berikutnya menambahkan migrasi 4→5 untuk metadata pembayaran, 5→6 untuk basis snapshot HPP/audit biaya, dan 6→7 untuk status pembayaran QRIS serta tabel statement/rekonsiliasi; format backup saat ini versi 8 dengan kompatibilitas restore versi 2–7. Tidak ada permission jaringan, SDK baru, server, atau sinkronisasi cloud.
+Perubahan costing awal memperbarui entity, migrasi Room 3→4, DAO/repository, dan backup JSON. Evolusi berikutnya menambahkan migrasi 4→5 untuk metadata pembayaran, 5→6 untuk basis snapshot HPP/audit biaya, 6→7 untuk status pembayaran QRIS serta tabel statement/rekonsiliasi, dan 7→8 untuk nilai carrying persediaan. Payload backup saat ini schema versi 10 dengan kompatibilitas restore versi 2–10; ekspor baru dibungkus envelope `.btpbackup` terenkripsi AES-256-GCM. Tidak ada permission jaringan, SDK jaringan baru, server, atau sinkronisasi cloud.
 
 ## Prediksi & Pemantauan Penjualan (Level 2)
 
