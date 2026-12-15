@@ -64,6 +64,7 @@ import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.ProfitLossSummary
 import id.berkahtigaputeri.basicpos.domain.model.SalesPeriodType
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosSectionHeader
+import id.berkahtigaputeri.basicpos.ui.components.ObservationErrorCard
 import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import java.text.SimpleDateFormat
@@ -76,6 +77,7 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
     val period by viewModel.period.collectAsStateWithLifecycle()
     val summary by viewModel.summary.collectAsStateWithLifecycle()
     val expenses by viewModel.expenses.collectAsStateWithLifecycle()
+    val observationError by viewModel.observationError.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val expenseMutationInProgress by viewModel.expenseMutationInProgress.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -116,6 +118,9 @@ fun FinanceScreen(viewModel: FinanceViewModel) {
             contentPadding = PaddingValues(vertical = BerkahDimens.screenVertical),
             verticalArrangement = Arrangement.spacedBy(BerkahDimens.sectionGap)
         ) {
+            item {
+                ObservationErrorCard(message = observationError, onRetry = viewModel::retryObservations)
+            }
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
