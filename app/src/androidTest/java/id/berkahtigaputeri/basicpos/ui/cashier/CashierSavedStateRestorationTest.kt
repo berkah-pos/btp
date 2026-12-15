@@ -34,7 +34,7 @@ class CashierSavedStateRestorationTest {
                 sku = "SAVED-$suffix",
                 priceRupiah = 12_500L,
                 stockQuantity = 5L,
-                inventoryValueRupiah = 50_000L
+                inputAverageCostRupiah = 10_000L
             )
         )
         val originalProduct = repository.observeProducts()
