@@ -108,7 +108,7 @@ class ProfitIntelligenceRepositoryTest {
                     createdAtEpochMillis = timestamp,
                     salesReversalRupiah = 100L,
                     taxReversalRupiah = 0L,
-                    refundCashRupiah = 100L,
+                    refundAmountRupiah = 100L,
                     costReversalRupiah = 0L
                 )
             )
