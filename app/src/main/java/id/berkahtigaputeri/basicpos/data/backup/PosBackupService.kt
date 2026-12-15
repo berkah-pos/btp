@@ -78,8 +78,9 @@ class PosBackupService(
         }
     }
 
-    suspend fun exportTo(uri: Uri) = operationGate.withExclusiveOperation {
-        withContext(Dispatchers.IO) {
+    suspend fun exportTo(uri: Uri, password: CharArray) = try {
+        operationGate.withExclusiveOperation {
+            withContext(Dispatchers.IO) {
         val lowStockThreshold = preferencesRepository.lowStockThreshold.first()
         val json = database.withTransaction {
             val dao = database.posDao()
@@ -130,20 +131,31 @@ class PosBackupService(
                 })
                 .toString(2)
         }
-
-        val payloadSizeInBytes = utf8ByteLength(json)
-        validatePosBackupPayloadSize(payloadSizeInBytes)
-        val payload = json.toByteArray(Charsets.UTF_8)
-        check(payload.size.toLong() == payloadSizeInBytes) {
-            "Ukuran hasil encoding backup tidak sesuai dengan estimasi UTF-8."
+                val payloadSizeInBytes = utf8ByteLength(json)
+                validatePosBackupPayloadSize(payloadSizeInBytes)
+                val payload = json.toByteArray(Charsets.UTF_8)
+                check(payload.size.toLong() == payloadSizeInBytes) {
+                    "Ukuran hasil encoding backup tidak sesuai dengan estimasi UTF-8."
+                }
+                var encryptedPayload: ByteArray? = null
+                try {
+                    val encrypted = PosBackupEncryption.encrypt(payload, password)
+                    encryptedPayload = encrypted
+                    val output = contentResolver.openOutputStream(uri, "wt")
+                        ?: throw IllegalStateException("File tujuan tidak dapat dibuka.")
+                    output.use { it.write(encrypted) }
+                } finally {
+                    payload.fill(0)
+                    encryptedPayload?.fill(0)
+                }
+            }
         }
-        val output = contentResolver.openOutputStream(uri, "wt")
-            ?: throw IllegalStateException("File tujuan tidak dapat dibuka.")
-        output.use { it.write(payload) }
-        }
+    } finally {
+        password.fill('\u0000')
     }
 
-    suspend fun restoreFrom(uri: Uri): RestoreSummary = operationGate.withExclusiveOperation {
+    suspend fun restoreFrom(uri: Uri, password: CharArray? = null): RestoreSummary = try {
+        operationGate.withExclusiveOperation {
         withContext(Dispatchers.IO) {
         val input = contentResolver.openInputStream(uri)
             ?: throw IllegalArgumentException("File cadangan tidak dapat dibuka.")
@@ -155,14 +167,29 @@ class PosBackupService(
                 val count = stream.read(buffer)
                 if (count < 0) break
                 total += count
-                validatePosBackupPayloadSize(total.toLong())
+                require(total.toLong() <= MAX_ENCRYPTED_BACKUP_BYTES) {
+                    "Ukuran file cadangan melebihi batas 25 MiB."
+                }
                 output.write(buffer, 0, count)
             }
             output.toByteArray()
         }
 
-        val root = runCatching { JSONObject(PosBackupPayloadDecoder.decodeUtf8(bytes)) }
-            .getOrElse { throw IllegalArgumentException("File bukan JSON yang valid.", it) }
+        val payload = try {
+            PosBackupPayloadReader.unwrap(bytes, password)
+        } catch (error: Exception) {
+            bytes.fill(0)
+            throw error
+        }
+        val root = try {
+            validatePosBackupPayloadSize(payload.size.toLong())
+            JSONObject(PosBackupPayloadDecoder.decodeUtf8(payload))
+        } catch (error: Exception) {
+            throw IllegalArgumentException("File bukan JSON backup BERKAH POS yang valid.", error)
+        } finally {
+            payload.fill(0)
+            if (payload !== bytes) bytes.fill(0)
+        }
         require(root.getString("format") == FORMAT_NAME) {
             "Format file bukan cadangan BERKAH POS."
         }
@@ -305,6 +332,9 @@ class PosBackupService(
             restoredLowStockThreshold
         )
         }
+    }
+} finally {
+        password?.fill('\u0000')
     }
 
     private inline fun <T> JSONArray?.decode(limit: Int, convert: (JSONObject) -> T): List<T> {
@@ -695,6 +725,8 @@ class PosBackupService(
         // v8 adds payment status and QRIS history, v9 clarifies return amounts, and v10 adds structured inventory valuation transitions.
         private val SUPPORTED_SCHEMA_VERSIONS = (2L..SCHEMA_VERSION.toLong()).toSet()
 
+        private const val MAX_ENCRYPTED_BACKUP_BYTES =
+            POS_BACKUP_MAX_BYTES + PosBackupEncryption.ENVELOPE_OVERHEAD_BYTES
         private const val MAX_CATEGORIES = 5_000
         private const val MAX_PRODUCTS = 50_000
         private const val MAX_TRANSACTIONS = 100_000
