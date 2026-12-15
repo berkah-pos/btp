@@ -68,10 +68,22 @@ private class RetryableQrisObservationRepository {
         arrayOf(PosRepository::class.java)
     ) { _, method, _ ->
         when (method.name) {
-            "observePendingQrisTransactions" -> observeValues<SaleSummary>()
-            "observeQrisStatementBatches" -> observeValues<QrisStatementBatch>()
-            "observeUnmatchedQrisStatementEntries" -> observeValues<QrisStatementEntry>()
-            "observeQrisReconciliationHistory" -> observeValues<QrisReconciliation>()
+            "observePendingQrisTransactions" -> {
+                subscriptionCount += 1
+                observeValues<SaleSummary>()
+            }
+            "observeQrisStatementBatches" -> {
+                subscriptionCount += 1
+                observeValues<QrisStatementBatch>()
+            }
+            "observeUnmatchedQrisStatementEntries" -> {
+                subscriptionCount += 1
+                observeValues<QrisStatementEntry>()
+            }
+            "observeQrisReconciliationHistory" -> {
+                subscriptionCount += 1
+                observeValues<QrisReconciliation>()
+            }
             else -> throw UnsupportedOperationException(
                 "Unexpected repository method in observation test: ${method.name}"
             )
@@ -79,7 +91,6 @@ private class RetryableQrisObservationRepository {
     } as PosRepository
 
     private fun <T> observeValues(): Flow<List<T>> = flow {
-        subscriptionCount += 1
         if (fail) error("Local Room observation failed")
         emit(emptyList())
     }
