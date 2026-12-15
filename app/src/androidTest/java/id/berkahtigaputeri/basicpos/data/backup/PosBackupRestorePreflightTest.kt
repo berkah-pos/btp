@@ -93,7 +93,7 @@ class PosBackupRestorePreflightTest {
     }
 
     @Test
-    fun rejectsMissingAndNonArrayFinanceCollectionsForSchemaVersionsFiveThroughEight() = runBlocking {
+    fun rejectsMissingAndNonArrayFinanceCollectionsForSchemaVersionsFiveThroughNine() = runBlocking {
         val sourceDatabase = newDatabase()
         val activeDatabase = newDatabase()
         val sourcePreferences = newPreferences("finance-source")
@@ -146,7 +146,7 @@ class PosBackupRestorePreflightTest {
             assertEquals(beforeActiveState, snapshotBackupState(activeDatabase, activePreferences))
         }
 
-        for (schemaVersion in 5L..8L) {
+        for (schemaVersion in 5L..9L) {
             for (key in financeKeys) {
                 val missingArray = JSONObject(validPayload.toString()).apply {
                     put("schemaVersion", schemaVersion)
@@ -204,6 +204,67 @@ class PosBackupRestorePreflightTest {
             backupFile.writeText(nullVoidedFlag.toString(), Charsets.UTF_8)
             assertRestoreFails(backupUri, activeDatabase, activePreferences)
             assertActiveStateUnchanged()
+        }
+    }
+
+
+    @Test
+    fun restoresVersionEightCashNamedRefundFieldAsTenderNeutralAmount() = runBlocking {
+        val sourceDatabase = newDatabase()
+        val targetDatabase = newDatabase()
+        val sourcePreferences = newPreferences("refund-v8-source")
+        val targetPreferences = newPreferences("refund-v8-target")
+        seedDatabase(sourceDatabase, "Refund compatibility")
+
+        val backupFile = newFile("refund-v8-compatibility")
+        val backupUri = Uri.fromFile(backupFile)
+        PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences)
+            .exportTo(backupUri)
+
+        val legacyPayload = JSONObject(backupFile.readText(Charsets.UTF_8)).apply {
+            put("schemaVersion", 8L)
+            val returnRow = getJSONArray("salesReturns").getJSONObject(0)
+            returnRow.put("refundCashRupiah", returnRow.getLong("refundAmountRupiah"))
+            returnRow.remove("refundAmountRupiah")
+        }
+        backupFile.writeText(legacyPayload.toString(), Charsets.UTF_8)
+
+        PosBackupService(targetDatabase, context.contentResolver, targetPreferences)
+            .restoreFrom(backupUri)
+
+        val restoredReturn = targetDatabase.posDao().getAllSalesReturnsForBackup().single()
+        assertEquals(100L, restoredReturn.refundAmountRupiah)
+    }
+
+
+    @Test
+    fun rejectsMissingQrisStatementCollectionsForSchemaVersionsEightAndNine() = runBlocking {
+        val sourceDatabase = newDatabase()
+        val targetDatabase = newDatabase()
+        val sourcePreferences = newPreferences("qris-schema-source")
+        val targetPreferences = newPreferences("qris-schema-target")
+        seedDatabase(sourceDatabase, "QRIS schema compatibility")
+
+        val backupFile = newFile("qris-schema-preflight")
+        val backupUri = Uri.fromFile(backupFile)
+        PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences)
+            .exportTo(backupUri)
+        val validPayload = JSONObject(backupFile.readText(Charsets.UTF_8))
+        val qrisKeys = listOf(
+            "qrisStatementBatches",
+            "qrisStatementEntries",
+            "qrisReconciliations"
+        )
+
+        for (schemaVersion in 8L..9L) {
+            for (key in qrisKeys) {
+                val missingCollection = JSONObject(validPayload.toString()).apply {
+                    put("schemaVersion", schemaVersion)
+                    remove(key)
+                }
+                backupFile.writeText(missingCollection.toString(), Charsets.UTF_8)
+                assertRestoreFails(backupUri, targetDatabase, targetPreferences)
+            }
         }
     }
 
@@ -427,7 +488,7 @@ class PosBackupRestorePreflightTest {
             createdAtEpochMillis = 1_600L,
             salesReversalRupiah = 100L,
             taxReversalRupiah = 0L,
-            refundCashRupiah = 100L,
+            refundAmountRupiah = 100L,
             costReversalRupiah = 0L,
             note = "Retur $label"
         )

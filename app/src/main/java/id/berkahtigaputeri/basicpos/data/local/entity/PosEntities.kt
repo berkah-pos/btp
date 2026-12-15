@@ -212,7 +212,8 @@ data class SalesReturnEntity(
     val createdAtEpochMillis: Long,
     val salesReversalRupiah: Long,
     val taxReversalRupiah: Long,
-    val refundCashRupiah: Long,
+    /** Calculated sales and tax reversal; this does not record payout tender or completion. */
+    @ColumnInfo(name = "refundCashRupiah") val refundAmountRupiah: Long,
     val costReversalRupiah: Long,
     val note: String? = null
 )

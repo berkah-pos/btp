@@ -8,6 +8,7 @@ import id.berkahtigaputeri.basicpos.data.local.entity.ProductEntity
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutLine
 import id.berkahtigaputeri.basicpos.domain.model.CheckoutRequest
 import id.berkahtigaputeri.basicpos.domain.model.OperatingExpense
+import id.berkahtigaputeri.basicpos.domain.model.PaymentMethod
 import id.berkahtigaputeri.basicpos.domain.model.ProfitLossPeriod
 import id.berkahtigaputeri.basicpos.domain.model.Product
 import id.berkahtigaputeri.basicpos.domain.model.PurchaseLineInput
@@ -121,6 +122,50 @@ class PosRepositoryFinanceTest {
         assertEquals(4_400L, summary.netProfitRupiah)
         assertEquals(0L, summary.unknownCostQuantity)
         assertTrue(summary.isCostComplete)
+    }
+
+
+    @Test
+    fun qrisReturnStoresTenderNeutralCalculatedRefundAmount() = runBlocking {
+        repository.saveProduct(
+            Product(
+                name = "Produk QRIS retur",
+                sku = "FIN-QRIS-RETUR",
+                priceRupiah = 10_000L,
+                stockQuantity = 1L,
+                inputAverageCostRupiah = 5_000L
+            )
+        )
+        val product = repository.observeProducts().first().single()
+        val receipt = repository.checkout(
+            CheckoutRequest(
+                lines = listOf(CheckoutLine(product.id, 1L)),
+                taxRupiah = 1_000L,
+                paidRupiah = 11_000L,
+                paymentMethod = PaymentMethod.QRIS_STATIC,
+                paymentReference = "QRIS-RETURN-001",
+                paymentConfirmedByCashier = true
+            )
+        )
+
+        repository.returnSaleItems(
+            SalesReturnRequest(
+                sourceTransactionId = receipt.sale.id,
+                lines = listOf(
+                    SalesReturnLineInput(
+                        sourceTransactionItemId = receipt.items.single().id,
+                        quantity = 1L,
+                        restock = false
+                    )
+                )
+            )
+        )
+
+        val recordedReturn = database.posDao().getAllSalesReturnsForBackup().single()
+        assertEquals(10_000L, recordedReturn.salesReversalRupiah)
+        assertEquals(1_000L, recordedReturn.taxReversalRupiah)
+        assertEquals(11_000L, recordedReturn.refundAmountRupiah)
+        assertEquals(PaymentMethod.QRIS_STATIC, receipt.sale.paymentMethod)
     }
 
     @Test

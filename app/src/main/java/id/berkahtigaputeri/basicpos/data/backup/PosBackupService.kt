@@ -217,11 +217,17 @@ class PosBackupService(
             .decode(MAX_TRANSACTIONS) { it.toSalesReturn() }
         val returnItems = root.backupArray("salesReturnItems", backupSchemaVersion, FIRST_FINANCE_LEDGER_SCHEMA_VERSION)
             .decode(MAX_ITEMS) { it.toSalesReturnItem() }
-        val qrisStatementBatches = root.backupArray("qrisStatementBatches", backupSchemaVersion)
+        val qrisStatementBatches = root.backupArray(
+            "qrisStatementBatches", backupSchemaVersion, FIRST_QRIS_RECONCILIATION_SCHEMA_VERSION
+        )
             .decode(MAX_TRANSACTIONS) { it.toQrisStatementBatch() }
-        val qrisStatementEntries = root.backupArray("qrisStatementEntries", backupSchemaVersion)
+        val qrisStatementEntries = root.backupArray(
+            "qrisStatementEntries", backupSchemaVersion, FIRST_QRIS_RECONCILIATION_SCHEMA_VERSION
+        )
             .decode(MAX_ITEMS) { it.toQrisStatementEntry() }
-        val qrisReconciliations = root.backupArray("qrisReconciliations", backupSchemaVersion)
+        val qrisReconciliations = root.backupArray(
+            "qrisReconciliations", backupSchemaVersion, FIRST_QRIS_RECONCILIATION_SCHEMA_VERSION
+        )
             .decode(MAX_TRANSACTIONS) { it.toQrisReconciliation() }
 
         PosBackupValidator.validate(
@@ -545,7 +551,7 @@ class PosBackupService(
         .put("id", id).put("returnNumber", returnNumber)
         .put("sourceTransactionId", sourceTransactionId).put("createdAtEpochMillis", createdAtEpochMillis)
         .put("salesReversalRupiah", salesReversalRupiah).put("taxReversalRupiah", taxReversalRupiah)
-        .put("refundCashRupiah", refundCashRupiah).put("costReversalRupiah", costReversalRupiah)
+        .put("refundAmountRupiah", refundAmountRupiah).put("costReversalRupiah", costReversalRupiah)
         .put("note", note ?: JSONObject.NULL)
 
     private fun SalesReturnItemEntity.toJson() = JSONObject()
@@ -600,16 +606,25 @@ class PosBackupService(
         note = optionalString("note"), createdAtEpochMillis = long("createdAtEpochMillis")
     )
 
-    private fun JSONObject.toSalesReturn() = SalesReturnEntity(
-        id = long("id"), returnNumber = getString("returnNumber"),
-        sourceTransactionId = long("sourceTransactionId"),
-        createdAtEpochMillis = long("createdAtEpochMillis"),
-        salesReversalRupiah = long("salesReversalRupiah"),
-        taxReversalRupiah = long("taxReversalRupiah"),
-        refundCashRupiah = long("refundCashRupiah"),
-        costReversalRupiah = long("costReversalRupiah"),
-        note = optionalString("note")
-    )
+    private fun JSONObject.toSalesReturn(): SalesReturnEntity {
+        // Schema v8 called this value "refundCashRupiah". It was always a calculated
+        // reversal amount, not evidence of a cash payout. Keep accepting that legacy key.
+        val refundAmountRupiah = when {
+            has("refundAmountRupiah") -> long("refundAmountRupiah")
+            has("refundCashRupiah") -> long("refundCashRupiah")
+            else -> throw IllegalArgumentException("Kolom nilai pengembalian tidak ditemukan.")
+        }
+        return SalesReturnEntity(
+            id = long("id"), returnNumber = getString("returnNumber"),
+            sourceTransactionId = long("sourceTransactionId"),
+            createdAtEpochMillis = long("createdAtEpochMillis"),
+            salesReversalRupiah = long("salesReversalRupiah"),
+            taxReversalRupiah = long("taxReversalRupiah"),
+            refundAmountRupiah = refundAmountRupiah,
+            costReversalRupiah = long("costReversalRupiah"),
+            note = optionalString("note")
+        )
+    }
 
     private fun JSONObject.toSalesReturnItem() = SalesReturnItemEntity(
         id = long("id"), returnId = long("returnId"),
@@ -669,10 +684,11 @@ class PosBackupService(
 
     companion object {
         private const val FORMAT_NAME = "BERKAH_POS_BACKUP"
-        private const val SCHEMA_VERSION = 8
+        private const val SCHEMA_VERSION = 9
         private const val FIRST_FINANCE_LEDGER_SCHEMA_VERSION = 5L
+        private const val FIRST_QRIS_RECONCILIATION_SCHEMA_VERSION = 8L
         // Versions 2-4 predate finance ledgers; v5 predates payment metadata, v6 predates
-        // Profit Intelligence costing-basis/audit fields, and v8 adds payment status and QRIS history.
+        // Profit Intelligence costing-basis/audit fields, v8 adds payment status and QRIS history, and v9 clarifies return amounts as tender-neutral.
         private val SUPPORTED_SCHEMA_VERSIONS = (2L..SCHEMA_VERSION.toLong()).toSet()
 
         private const val MAX_CATEGORIES = 5_000

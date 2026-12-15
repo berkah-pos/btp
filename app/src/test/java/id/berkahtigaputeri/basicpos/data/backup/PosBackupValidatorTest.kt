@@ -583,7 +583,7 @@ class PosBackupValidatorTest {
             createdAtEpochMillis = 500,
             salesReversalRupiah = 10_000,
             taxReversalRupiah = 600,
-            refundCashRupiah = 10_600,
+            refundAmountRupiah = 10_600,
             costReversalRupiah = 0
         )
         val returnItem = SalesReturnItemEntity(
