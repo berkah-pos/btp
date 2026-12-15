@@ -113,7 +113,10 @@ class ProductsScreenHppTest {
         composeRule.onNodeWithTag("products.add").performClick()
         composeRule.onNodeWithTag("product.price").performTextInput("3500")
         composeRule.onNodeWithTag("product.save").performClick()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("product.validation.message")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
 
         composeRule.onNodeWithTag("product.validation.message").performScrollTo().assertIsDisplayed()
         composeRule.waitForIdle()
