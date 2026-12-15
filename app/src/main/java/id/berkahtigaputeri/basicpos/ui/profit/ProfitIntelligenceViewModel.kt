@@ -132,12 +132,12 @@ class ProfitIntelligenceViewModel(
     val selectedPeriod: StateFlow<SalesPeriodType> = mutableSelectedPeriod.asStateFlow()
     private val observationRetryToken = MutableStateFlow(0)
 
-    val state: StateFlow<ProfitIntelligenceUiState> = combine(
-        mutableSelectedPeriod,
-        useCases.observeDataChanges(),
-        periodRefreshSignals,
-        observationRetryToken
-    ) { periodType, _, _, _ ->
+    val state: StateFlow<ProfitIntelligenceUiState> = observationRetryToken.flatMapLatest {
+        combine(
+            mutableSelectedPeriod,
+            useCases.observeDataChanges(),
+            periodRefreshSignals
+        ) { periodType, _, _ ->
         // Read the clock at the moment of either a Room invalidation or a midnight tick.
         periodType to nowProvider()
     }.flatMapLatest { (periodType, nowEpochMillis) ->
@@ -182,7 +182,13 @@ class ProfitIntelligenceViewModel(
                     )
                 )
             }
-    }
+        }.catch {
+            emit(
+                ProfitIntelligenceUiState.Error(
+                    "Profit Intelligence tidak dapat dimuat. Periksa penyimpanan lokal dan coba lagi."
+                )
+            )
+        }
         .onStart { emit(ProfitIntelligenceUiState.Loading) }
         .stateIn(
             scope = viewModelScope,
