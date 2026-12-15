@@ -34,6 +34,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosSectionHeader
+import id.berkahtigaputeri.basicpos.ui.components.ObservationErrorCard
 import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -72,6 +73,7 @@ fun DashboardScreen(
     onOpenProfitIntelligence: () -> Unit
 ) {
     val summary by viewModel.summary.collectAsStateWithLifecycle()
+    val observationError by viewModel.observationError.collectAsStateWithLifecycle()
     val growthState by viewModel.salesGrowth.collectAsStateWithLifecycle()
     val selectedSalesPeriod by viewModel.selectedSalesPeriod.collectAsStateWithLifecycle()
     val predictiveState by viewModel.predictiveIntelligence.collectAsStateWithLifecycle()
@@ -101,6 +103,9 @@ fun DashboardScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = BerkahDimens.screenVertical),
             verticalArrangement = Arrangement.spacedBy(BerkahDimens.sectionGap)
         ) {
+            item {
+                ObservationErrorCard(message = observationError, onRetry = viewModel::retrySummary)
+            }
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
