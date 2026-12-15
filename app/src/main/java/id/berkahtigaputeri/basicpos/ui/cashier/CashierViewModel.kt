@@ -75,6 +75,8 @@ class CashierViewModel(
 
     private val mutableCart = MutableStateFlow<List<CashierCartItem>>(emptyList())
     val cart: StateFlow<List<CashierCartItem>> = mutableCart.asStateFlow()
+    private val mutableCartDraftReady = MutableStateFlow(false)
+    val isCartDraftReady: StateFlow<Boolean> = mutableCartDraftReady.asStateFlow()
 
     private val mutableMessage = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = mutableMessage.asStateFlow()
@@ -143,6 +145,7 @@ class CashierViewModel(
                     }
                 }
                 persistCartDraft()
+                mutableCartDraftReady.value = true
             }
         }
     }
@@ -189,6 +192,10 @@ class CashierViewModel(
 
     fun addProduct(product: Product) {
         if (mutableSubmitting.value) return
+        if (!mutableCartDraftReady.value) {
+            mutableMessage.value = "Data keranjang sedang dipulihkan. Coba tambahkan produk kembali setelah katalog siap."
+            return
+        }
         val current = mutableCart.value
         val existing = current.firstOrNull { it.product.id == product.id }
         val nextQuantity = runCatching {
@@ -289,6 +296,10 @@ class CashierViewModel(
         expectedTotalRupiah: Long
     ) {
         if (mutableSubmitting.value) return
+        if (!mutableCartDraftReady.value) {
+            mutableMessage.value = "Keranjang belum siap. Periksa kembali produk sebelum checkout."
+            return
+        }
         if (!BuildConfig.PERSONAL_QRIS_TRANSFER_TEST_ENABLED) {
             mutableMessage.value = "QRIS Transfer Pribadi hanya tersedia pada build pengujian."
             return
@@ -372,6 +383,10 @@ class CashierViewModel(
         paymentStatus: PaymentStatus = PaymentStatus.PAID
     ) {
         if (mutableSubmitting.value) return
+        if (!mutableCartDraftReady.value) {
+            mutableMessage.value = "Keranjang belum siap. Periksa kembali produk sebelum checkout."
+            return
+        }
 
         if (paymentStatus == PaymentStatus.PENDING_VERIFICATION && paymentMethod != PaymentMethod.QRIS_STATIC) {
             mutableMessage.value = "Status menunggu verifikasi hanya berlaku untuk pembayaran QRIS Statis."
