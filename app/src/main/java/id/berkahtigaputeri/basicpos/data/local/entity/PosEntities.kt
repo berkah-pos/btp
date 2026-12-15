@@ -212,7 +212,7 @@ data class SalesReturnEntity(
     val createdAtEpochMillis: Long,
     val salesReversalRupiah: Long,
     val taxReversalRupiah: Long,
-    val refundCashRupiah: Long,
+    @ColumnInfo(name = "refundCashRupiah") val refundAmountRupiah: Long,
     val costReversalRupiah: Long,
     val note: String? = null
 )
