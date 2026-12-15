@@ -46,6 +46,7 @@ import id.berkahtigaputeri.basicpos.ui.components.BerkahPosSectionHeader
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosStatusIndicator
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosStatusTone
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
+import id.berkahtigaputeri.basicpos.ui.components.ObservationErrorCard
 import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -86,6 +87,7 @@ fun CashierScreen(
     viewModel: CashierViewModel
 ) {
     val products by viewModel.products.collectAsStateWithLifecycle()
+    val observationError by viewModel.observationError.collectAsStateWithLifecycle()
     val cart by viewModel.cart.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -234,6 +236,9 @@ fun CashierScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(BerkahDimens.sectionGap)
         ) {
+            item {
+                ObservationErrorCard(message = observationError, onRetry = viewModel::retryObservations)
+            }
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
