@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
@@ -52,13 +53,29 @@ class DashboardViewModel(
     repository: PosRepository,
     preferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
-    val summary: StateFlow<DashboardSummary?> = preferencesRepository.lowStockThreshold
+    private val summaryRetryToken = MutableStateFlow(0)
+    private val mutableSummaryError = MutableStateFlow<String?>(null)
+    val observationError: StateFlow<String?> = mutableSummaryError.asStateFlow()
+
+    val summary: StateFlow<DashboardSummary?> = combine(
+        preferencesRepository.lowStockThreshold,
+        summaryRetryToken
+    ) { threshold, _ -> threshold }
         .flatMapLatest(repository::observeDashboardSummary)
+        .catch { error ->
+            mutableSummaryError.value =
+                error.message ?: "Ringkasan usaha tidak dapat dimuat. Periksa penyimpanan lokal."
+        }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = null
         )
+
+    fun retrySummary() {
+        mutableSummaryError.value = null
+        summaryRetryToken.value += 1
+    }
 
     val predictiveIntelligence: StateFlow<PredictiveIntelligenceUiState> =
         repository.observePredictiveIntelligence()
