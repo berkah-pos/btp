@@ -703,7 +703,6 @@ private class RecordingProfitIntelligenceRepository(
     override fun observeProfitIntelligenceDataChanges(): Flow<Unit> = flow {
         changeObservationAttempts += 1
         if (failChanges) error("Room invalidation observer unavailable")
-        emit(Unit)
         changes.collect { emit(Unit) }
     }
 
