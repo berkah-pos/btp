@@ -61,10 +61,12 @@ class DashboardViewModel(
         preferencesRepository.lowStockThreshold,
         summaryRetryToken
     ) { threshold, _ -> threshold }
-        .flatMapLatest(repository::observeDashboardSummary)
-        .catch { error ->
-            mutableSummaryError.value =
-                error.message ?: "Ringkasan usaha tidak dapat dimuat. Periksa penyimpanan lokal."
+        .flatMapLatest { threshold ->
+            repository.observeDashboardSummary(threshold)
+                .catch { error ->
+                    mutableSummaryError.value =
+                        error.message ?: "Ringkasan usaha tidak dapat dimuat. Periksa penyimpanan lokal."
+                }
         }
         .stateIn(
             scope = viewModelScope,
