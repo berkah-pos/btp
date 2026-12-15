@@ -93,8 +93,11 @@ fun LocalQrisImage(
                 } catch (_: Exception) {
                     null
                 }
-                value = decoded?.let(LocalQrisImageState::Ready)
-                    ?: LocalQrisImageState.Invalid
+                value = if (decoded == null) {
+                    LocalQrisImageState.Invalid
+                } else {
+                    LocalQrisImageState.Ready(decoded)
+                }
             }
         }
 
