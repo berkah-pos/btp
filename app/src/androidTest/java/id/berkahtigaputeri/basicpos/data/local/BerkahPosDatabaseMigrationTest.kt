@@ -1009,7 +1009,7 @@ class BerkahPosDatabaseMigrationTest {
             sqlite.execSQL(
                 "INSERT INTO products " +
                     "(id, name, sku, barcode, priceRupiah, stockQuantity, categoryId, updatedAtEpochMillis, inventoryValueRupiah) " +
-                    "VALUES (900, 'Produk baseline', 'BASELINE-900', NULL, 1_000, 5, NULL, 1, 25_000)"
+                    "VALUES (900, 'Produk baseline', 'BASELINE-900', NULL, 1000, 5, NULL, 1, 25000)"
             )
 
             BerkahPosDatabase.MIGRATION_7_8.migrate(sqlite)
