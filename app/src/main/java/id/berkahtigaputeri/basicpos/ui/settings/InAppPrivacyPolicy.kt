@@ -9,7 +9,7 @@ package id.berkahtigaputeri.basicpos.ui.settings
  */
 internal fun inAppPrivacyPolicyParagraphs(supportPhone: String): List<String> = listOf(
     "Kebijakan Privasi BERKAH POS",
-    "Versi 1.7 — terakhir diperbarui 15 Desember 2026.",
+    "Versi 1.8 — terakhir diperbarui 16 Desember 2026.",
     "Pengelola aplikasi",
     "BERKAH POS dikelola oleh Berkah Tiga Puteri.",
     "Email dukungan dan privasi: admin@berkahtigaputeri.co.id.",
@@ -39,7 +39,7 @@ internal fun inAppPrivacyPolicyParagraphs(supportPhone: String): List<String> = 
     "Source manifest Android yang diperiksa tidak mendeklarasikan izin INTERNET dan audit source tidak menemukan alur otomatis untuk mengunggah data POS atau menyinkronkannya ke backend BERKAH POS. Pernyataan ini terbatas pada source yang diperiksa dan bukan jaminan mengenai aplikasi lain pada perangkat.",
     "Data Room/SQLite, Preferences DataStore, dan gambar QR merchant pada penyimpanan privat tidak menggunakan implementasi enkripsi app-layer BERKAH POS yang teridentifikasi pada source yang diperiksa. Perlindungan file backup terenkripsi tidak berarti database aktif atau seluruh penyimpanan lokal dienkripsi oleh aplikasi.",
     "Ekspor backup baru dilakukan melalui pemilih dokumen Android dan menggunakan file .btpbackup terenkripsi. JSON plaintext hanya didukung untuk pemulihan backup legacy versi 2–10; file legacy tersebut tidak dienkripsi oleh aplikasi.",
-    "Bila pengguna memilih berbagi struk atau PDF, konten diteruskan ke aplikasi penerima yang dipilih pengguna melalui Android Sharesheet dan tunduk pada kebijakan penyedia aplikasi tersebut. Aplikasi tidak mengirim konten itu ke server BERKAH POS secara otomatis.",
+    "Bila pengguna memilih berbagi struk atau PDF, konten diteruskan ke aplikasi penerima yang dipilih pengguna melalui Android Sharesheet dan tunduk pada kebijakan penyedia aplikasi tersebut. Aplikasi tidak memiliki alur otomatis untuk mengirim konten itu ke server BERKAH POS.",
     "Backup dan pemulihan",
     "Backup baru menggunakan file .btpbackup yang mengenkripsi payload JSON BERKAH_POS_BACKUP schema versi 10 (maksimum 25 MiB) dengan AES-256-GCM. Kunci diturunkan dari kata sandi pilihan pengguna melalui PBKDF2-HMAC-SHA256 600.000 iterasi. Kata sandi 12–128 karakter tidak disimpan oleh aplikasi dan tidak dapat dipulihkan.",
     "File .btpbackup baru dienkripsi dan integritasnya diverifikasi saat pemulihan. File JSON plaintext dari versi lama tetap dapat dipulihkan untuk kompatibilitas schema versi 2–10, tetapi tidak dienkripsi oleh aplikasi; siapa pun yang memperoleh file lama mungkin dapat membaca atau mengubah isinya. Simpan file backup dan kata sandi secara terpisah pada lokasi tepercaya.",
@@ -48,7 +48,7 @@ internal fun inAppPrivacyPolicyParagraphs(supportPhone: String): List<String> = 
     "Aplikasi mengekspor payload JSON schema versi 10 dan mendukung pemulihan versi 2 sampai 10, baik dari envelope .btpbackup terenkripsi maupun file JSON plaintext lama. Transaksi legacy yang tidak memiliki paymentStatus dipulihkan sebagai PAID. Restore memvalidasi format, ukuran, struktur, nominal, ID, dan hubungan antarcatatan sebelum mengganti data lokal.",
     "Pemulihan mengganti seluruh data POS lokal pada database runtime yang dipilih. Pengguna harus memastikan file berasal dari sumber yang dipercaya dan membuat cadangan terbaru sebelum melakukan pemulihan.",
     "Retensi dan penghapusan",
-    "Data POS tetap berada pada perangkat sampai diubah/dihapus, data aplikasi dihapus melalui pengaturan Android, atau aplikasi dihapus. File backup di lokasi pilihan pengguna tidak otomatis dihapus bersama aplikasi; pengguna harus menghapusnya secara terpisah bila tidak lagi diperlukan.",
+    "Data POS tetap berada pada perangkat sampai diubah/dihapus, data aplikasi dihapus melalui pengaturan Android, atau aplikasi dihapus. PDF Ringkasan sementara di cache/reports hanya dibersihkan saat startup aplikasi setelah berumur sedikitnya 30 hari dan hanya bila nama file cocok dengan pola laporan yang dibuat aplikasi. Cleanup tidak berjalan di background atau saat handoff Sharesheet. File backup di lokasi pilihan pengguna tidak otomatis dihapus bersama aplikasi; pengguna harus menghapusnya secara terpisah bila tidak lagi diperlukan.",
     "Hak dan kontak",
     "Untuk pertanyaan privasi atau permintaan terkait informasi yang secara sukarela dikirimkan kepada pengelola, hubungi admin@berkahtigaputeri.co.id. Pengelola tidak dapat melihat, mengubah, atau menghapus data POS lokal dari jarak jauh.",
     "Jangan mengirim file backup atau data pelanggan melalui email kecuali benar-benar diperlukan dan Anda memahami isi file tersebut."
