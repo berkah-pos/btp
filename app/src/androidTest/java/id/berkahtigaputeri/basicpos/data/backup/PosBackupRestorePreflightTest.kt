@@ -127,6 +127,7 @@ class PosBackupRestorePreflightTest {
             assertEquals(1, validDao.getAllPurchasesForBackup().size)
             assertEquals(1, validDao.getAllPurchaseItemsForBackup().size)
             assertEquals(1, validDao.getAllOperatingExpensesForBackup().size)
+            assertTrue(validDao.getAllOperatingExpensesForBackup().single().isVoided)
             assertEquals(1, validDao.getAllInventoryAdjustmentsForBackup().size)
             assertEquals(1, validDao.getAllSalesReturnsForBackup().size)
             assertEquals(1, validDao.getAllSalesReturnItemsForBackup().size)

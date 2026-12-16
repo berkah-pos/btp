@@ -99,6 +99,8 @@ Buat dan konfigurasi environment melalui Settings → Environments → android-r
 
 Keystore harus dibuat/dipegang pemilik aplikasi melalui proses aman. Jangan pernah commit keystore atau password. Workflow gagal secara eksplisit jika secret belum tersedia; tidak membuat atau mengklaim upload key secara otomatis. Jangan pernah mengirim secret ke workflow pull request atau fork.
 
+**Status verifikasi Environment:** keberadaan empat signing secrets, variabel `ANDROID_UPLOAD_CERT_SHA256`, pembatasan deployment branch, dan konfigurasi required reviewer pada Environment `android-release` tidak dapat dibaca dari source repository. Status semuanya **UNVERIFIED** sampai pemilik memeriksanya di Settings → Environments → android-release. Keberadaan deklarasi `environment: android-release` dalam YAML tidak membuktikan bahwa reviewer atau secret telah dikonfigurasi.
+
 ## Historical dependency verification review — Run #110 (prior source tree)
 
 The reviewed candidate described below is pinned to Android CI Run #110 on source commit `403fcf21a3b57037f6b24319431727ceda98e36a`. This is historical dependency-review evidence, not the current Android `main` source baseline or proof that a new release candidate has passed clean strict verification:
