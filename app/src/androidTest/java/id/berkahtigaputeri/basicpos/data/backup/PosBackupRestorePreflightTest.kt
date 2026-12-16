@@ -245,6 +245,42 @@ class PosBackupRestorePreflightTest {
 
 
     @Test
+    fun rejectsMissingPaymentStatusForSchemaVersionsEightThroughTenWithoutChangingActiveData() = runBlocking {
+        val sourceDatabase = newDatabase()
+        val activeDatabase = newDatabase()
+        val sourcePreferences = newPreferences("payment-status-source")
+        val activePreferences = newPreferences("payment-status-active")
+        seedDatabase(sourceDatabase, "Sumber status pembayaran")
+        seedDatabase(activeDatabase, "Aktif status pembayaran")
+        sourcePreferences.setLowStockThreshold(21L)
+        activePreferences.setLowStockThreshold(7L)
+
+        val backupFile = newFile("missing-payment-status")
+        val backupUri = Uri.fromFile(backupFile)
+        exportPlaintextJsonFixture(
+            PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences),
+            backupFile
+        )
+        val validPayload = JSONObject(backupFile.readText(Charsets.UTF_8))
+        val beforeActiveState = snapshotBackupState(activeDatabase, activePreferences)
+
+        for (schemaVersion in 8L..10L) {
+            val missingStatus = JSONObject(validPayload.toString()).apply {
+                put("schemaVersion", schemaVersion)
+                getJSONArray("transactions").getJSONObject(0).remove("paymentStatus")
+                if (schemaVersion == 8L) {
+                    val returnRow = getJSONArray("salesReturns").getJSONObject(0)
+                    returnRow.put("refundCashRupiah", returnRow.getLong("refundAmountRupiah"))
+                    returnRow.remove("refundAmountRupiah")
+                }
+            }
+            backupFile.writeText(missingStatus.toString(), Charsets.UTF_8)
+            assertRestoreFails(backupUri, activeDatabase, activePreferences)
+            assertEquals(beforeActiveState, snapshotBackupState(activeDatabase, activePreferences))
+        }
+    }
+
+    @Test
     fun rejectsMissingQrisStatementCollectionsForSchemaVersionsEightThroughTen() = runBlocking {
         val sourceDatabase = newDatabase()
         val targetDatabase = newDatabase()

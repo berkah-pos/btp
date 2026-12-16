@@ -469,8 +469,8 @@ class PosBackupService(
             get("paymentStatus") as? String
                 ?: throw IllegalArgumentException("Kolom paymentStatus harus berupa teks.")
         } else {
-            require(backupSchemaVersion < SCHEMA_VERSION.toLong()) {
-                "Kolom paymentStatus wajib ada pada backup versi 8."
+            require(backupSchemaVersion < FIRST_QRIS_RECONCILIATION_SCHEMA_VERSION) {
+                "Kolom paymentStatus wajib ada pada backup versi 8 atau lebih baru."
             }
             "PAID"
         }
