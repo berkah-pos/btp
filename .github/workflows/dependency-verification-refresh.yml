@@ -84,7 +84,16 @@ jobs:
               ["git", "status", "--porcelain", "--untracked-files=all"], text=True
           ).splitlines()
           paths = [line[3:].strip() for line in changed]
-          unexpected = [p for p in paths if p != "gradle/verification-metadata.xml"]
+          allowed = {
+              "gradle/verification-metadata.xml",
+              # These four files are bootstrapped into the runner by this workflow.
+              # The repository intentionally does not commit a Gradle wrapper.
+              "gradlew",
+              "gradlew.bat",
+              "gradle/wrapper/gradle-wrapper.jar",
+              "gradle/wrapper/gradle-wrapper.properties",
+          }
+          unexpected = [p for p in paths if p not in allowed]
           if unexpected:
               raise SystemExit("Unexpected source changes during refresh: " + ", ".join(unexpected))
           PY
