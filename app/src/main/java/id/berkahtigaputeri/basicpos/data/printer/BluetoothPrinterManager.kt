@@ -343,7 +343,6 @@ private class AndroidBluetoothPrinterPlatform(
     }
 
     @SuppressLint("MissingPermission")
-    @SuppressLint("MissingPermission")
     override fun createSocket(address: String): BluetoothPrinterSocket {
         requirePermission()
         val currentAdapter = adapter
