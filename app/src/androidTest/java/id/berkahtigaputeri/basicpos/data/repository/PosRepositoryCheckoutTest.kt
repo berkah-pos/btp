@@ -595,7 +595,7 @@ class PosRepositoryCheckoutTest {
 
         assertTrue(result.isFailure)
         assertEquals(5L, database.posDao().getProductById(product.id)?.stockQuantity)
-        assertEquals(0, database.posDao().observeTransactions("").first().size)
+        assertEquals(0, database.posDao().observeTransactions("", 50).first().size)
     }
 
     @Test
