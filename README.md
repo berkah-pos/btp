@@ -56,11 +56,11 @@ Application ID yang ditetapkan pemilik untuk build berikutnya: `id.co.berkahtiga
 
 Workflow memakai GitHub-hosted `ubuntu-24.04`, JDK 17, AGP 9.3.1, Kotlin/Compose Compiler 2.4.21, KSP 2.3.14, Android SDK API 37.1, Build Tools 36.0.0, dan Gradle 9.7.0.
 
-Toolchain CI yang terkonfigurasi menggunakan GitHub-hosted ubuntu-24.04, JDK 17, AGP 9.3.1, Kotlin/Compose Compiler 2.4.21, KSP 2.3.14, Android SDK API 37.1, Build Tools 36.0.0, dan Gradle 9.7.0. Run #870 memvalidasi build pada tree yang sama dengan main; Android CI #125 dan POS/Room #75 adalah bukti historis dari source head sebelumnya.
+Toolchain CI yang terkonfigurasi menggunakan GitHub-hosted ubuntu-24.04, JDK 17, AGP 9.3.1, Kotlin/Compose Compiler 2.4.21, KSP 2.3.14, Android SDK API 37.1, Build Tools 36.0.0, dan Gradle 9.7.0. Android CI #1101 memvalidasi debug/unit/lint pipeline pada snapshot main yang dipin di atas. Android CI #870/#125 serta POS/Room #687/#75 adalah bukti historis dari source head sebelumnya dan tidak membuktikan build atau tes pada source saat ini.
 
-Catatan lint tiga warning dan nol error berasal dari Run #125 dan merupakan bukti historis, bukan hasil lint terbaru.
+Catatan lint tiga warning dan nol error berasal dari Run #125 dan merupakan bukti historis, bukan hasil lint terbaru. Rincian build 16 KB, Bundletool unsigned AAB, dan dependency graph pada run lama tetap berada di laporan workflow masing-masing.
 
-Dependency verification: gradle/verification-metadata.xml sekarang berada dalam version control. Konfigurasinya verify-metadata=true dan verify-signatures=false; checksum pinning bukan autentikasi tanda tangan publisher. Android CI #870 berhasil menjalankan quality gates terhadap dependency hashes yang ditinjau. Job terpisah Clean strict dependency verification dilewati pada event pull request; status job tersebut belum terverifikasi.
+Dependency verification: gradle/verification-metadata.xml berada dalam version control. Konfigurasinya verify-metadata=true dan verify-signatures=false; checksum pinning bukan autentikasi tanda tangan publisher. Android CI #870 berhasil menjalankan quality gates terhadap dependency hashes yang ditinjau pada source terdahulu. Job terpisah Clean strict dependency verification dilewati pada event pull request tersebut; statusnya tetap belum diverifikasi untuk release build yang akan dipublikasikan.
 
 ## Konfigurasi promosi dan dukungan
 
