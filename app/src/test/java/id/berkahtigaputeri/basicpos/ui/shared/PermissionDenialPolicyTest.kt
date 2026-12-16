@@ -7,30 +7,30 @@ import org.junit.Test
 class PermissionDenialPolicyTest {
 
     @Test
-    fun firstRequestDoesNotOfferSettingsBeforeAnyDenial() {
+    fun firstDenialDoesNotImmediatelyTreatMissingRationaleAsPermanent() {
         assertFalse(
             shouldOpenApplicationSettings(
-                requestWasMade = false,
+                permissionDeniedBefore = false,
                 shouldShowRationale = false
             )
         )
     }
 
     @Test
-    fun rationalePathKeepsNormalPermissionRequestAvailable() {
+    fun previouslyDeniedPermissionCanStillBeRequestedWhenRationaleIsAvailable() {
         assertFalse(
             shouldOpenApplicationSettings(
-                requestWasMade = true,
+                permissionDeniedBefore = true,
                 shouldShowRationale = true
             )
         )
     }
 
     @Test
-    fun deniedPermissionWithoutFurtherPromptPathOffersApplicationSettings() {
+    fun repeatedDenialWithoutFurtherPromptPathOffersApplicationSettings() {
         assertTrue(
             shouldOpenApplicationSettings(
-                requestWasMade = true,
+                permissionDeniedBefore = true,
                 shouldShowRationale = false
             )
         )

@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,22 +58,25 @@ fun BluetoothPrinterSettingsSection(
     val context = LocalContext.current
     var showPrinterPicker by remember { mutableStateOf(false) }
     var showPermissionHelp by remember { mutableStateOf(false) }
-    var bluetoothPermissionRequestMade by rememberSaveable { mutableStateOf(false) }
+    var bluetoothPermissionDenialCount by rememberSaveable { mutableIntStateOf(0) }
     var bluetoothPermissionPermanentlyDenied by rememberSaveable { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        bluetoothPermissionPermanentlyDenied = !granted && shouldOpenApplicationSettings(
-            requestWasMade = bluetoothPermissionRequestMade,
+        val permanentlyDenied = !granted && shouldOpenApplicationSettings(
+            permissionDeniedBefore = bluetoothPermissionDenialCount > 0,
             shouldShowRationale = context.shouldShowPermissionRationale(
                 Manifest.permission.BLUETOOTH_CONNECT
             )
         )
         if (granted) {
+            bluetoothPermissionDenialCount = 0
             bluetoothPermissionPermanentlyDenied = false
             viewModel.refreshPairedPrinters()
         } else {
+            bluetoothPermissionDenialCount += 1
+            bluetoothPermissionPermanentlyDenied = permanentlyDenied
             viewModel.onBluetoothPermissionDenied()
         }
     }
@@ -80,6 +84,7 @@ fun BluetoothPrinterSettingsSection(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
         if (viewModel.hasBluetoothPermission()) {
+            bluetoothPermissionDenialCount = 0
             bluetoothPermissionPermanentlyDenied = false
             viewModel.refreshPairedPrinters()
         } else {
@@ -108,7 +113,6 @@ fun BluetoothPrinterSettingsSection(
         ) {
             viewModel.onBluetoothPermissionDenied()
             if (!bluetoothPermissionPermanentlyDenied) {
-                bluetoothPermissionRequestMade = true
                 permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
             }
         } else {
@@ -257,7 +261,6 @@ fun BluetoothPrinterSettingsSection(
                                 if (bluetoothPermissionPermanentlyDenied) {
                                     applicationSettingsLauncher.launch(context.applicationSettingsIntent())
                                 } else {
-                                    bluetoothPermissionRequestMade = true
                                     permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
                                 }
                             },

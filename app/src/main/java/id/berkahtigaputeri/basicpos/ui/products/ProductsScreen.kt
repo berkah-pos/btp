@@ -70,6 +70,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -96,6 +98,8 @@ fun ProductsScreen(
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     var editingProduct by remember { mutableStateOf<Product?>(null) }
+    var cameraPermissionDenialCount by rememberSaveable { mutableIntStateOf(0) }
+    var cameraPermissionPermanentlyDenied by rememberSaveable { mutableStateOf(false) }
     var showProductDialog by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var deletingProduct by remember { mutableStateOf<Product?>(null) }
@@ -302,6 +306,12 @@ fun ProductsScreen(
         ProductEditorDialog(
             product = editingProduct,
             categories = categories,
+            cameraPermissionDenialCount = cameraPermissionDenialCount,
+            cameraPermissionPermanentlyDenied = cameraPermissionPermanentlyDenied,
+            onCameraPermissionResult = { granted, permanentlyDenied ->
+                if (granted) cameraPermissionDenialCount = 0 else cameraPermissionDenialCount += 1
+                cameraPermissionPermanentlyDenied = permanentlyDenied
+            },
             onDismiss = { showProductDialog = false },
             onSave = {
                 viewModel.saveProduct(it)
@@ -575,6 +585,9 @@ private fun ProductCard(
 private fun ProductEditorDialog(
     product: Product?,
     categories: List<Category>,
+    cameraPermissionDenialCount: Int,
+    cameraPermissionPermanentlyDenied: Boolean,
+    onCameraPermissionResult: (granted: Boolean, permanentlyDenied: Boolean) -> Unit,
     onDismiss: () -> Unit,
     onSave: (Product) -> Unit
 ) {
@@ -1032,6 +1045,9 @@ private fun ProductEditorDialog(
 
     if (showBarcodeScanner) {
         BarcodeScannerDialog(
+            cameraPermissionDeniedCount = cameraPermissionDenialCount,
+            cameraPermissionPermanentlyDenied = cameraPermissionPermanentlyDenied,
+            onCameraPermissionResult = onCameraPermissionResult,
             onBarcodeDetected = { value ->
                 barcode = value
                 showBarcodeScanner = false

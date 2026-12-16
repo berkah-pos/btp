@@ -1,11 +1,11 @@
 package id.berkahtigaputeri.basicpos.ui.shared
 
 /**
- * Android can stop presenting a permission prompt after repeated denial or an explicit
- * "do not ask again" choice. Only offer the app-settings path after a request was attempted
- * and Android no longer recommends showing the in-app rationale.
+ * A denied permission may still be requested while Android recommends showing rationale.
+ * After a previous denial, a further denial with no rationale path indicates that the
+ * platform no longer offers the normal prompt.
  */
 internal fun shouldOpenApplicationSettings(
-    requestWasMade: Boolean,
+    permissionDeniedBefore: Boolean,
     shouldShowRationale: Boolean
-): Boolean = requestWasMade && !shouldShowRationale
+): Boolean = permissionDeniedBefore && !shouldShowRationale

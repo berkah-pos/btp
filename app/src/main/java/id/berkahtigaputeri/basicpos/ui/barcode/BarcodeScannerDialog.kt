@@ -24,7 +24,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -56,6 +55,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 @Composable
 fun BarcodeScannerDialog(
+    cameraPermissionDeniedCount: Int,
+    cameraPermissionPermanentlyDenied: Boolean,
+    onCameraPermissionResult: (granted: Boolean, permanentlyDenied: Boolean) -> Unit,
     onBarcodeDetected: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -68,19 +70,17 @@ fun BarcodeScannerDialog(
         )
     }
     var cameraError by remember { mutableStateOf<String?>(null) }
-    var cameraPermissionRequestMade by rememberSaveable { mutableStateOf(false) }
-    var cameraPermissionPermanentlyDenied by rememberSaveable { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
-        cameraPermissionPermanentlyDenied = !granted && shouldOpenApplicationSettings(
-            requestWasMade = cameraPermissionRequestMade,
+        val permanentlyDenied = !granted && shouldOpenApplicationSettings(
+            permissionDeniedBefore = cameraPermissionDeniedCount > 0,
             shouldShowRationale = context.shouldShowPermissionRationale(Manifest.permission.CAMERA)
         )
+        onCameraPermissionResult(granted, permanentlyDenied)
         if (granted) {
             cameraError = null
-            cameraPermissionPermanentlyDenied = false
         } else {
             cameraError = "Izin kamera diperlukan untuk memindai barcode."
         }
@@ -93,7 +93,7 @@ fun BarcodeScannerDialog(
             Manifest.permission.CAMERA
         ) == PackageManager.PERMISSION_GRANTED
         if (hasCameraPermission) {
-            cameraPermissionPermanentlyDenied = false
+            onCameraPermissionResult(true, false)
             cameraError = null
         }
     }
@@ -134,7 +134,6 @@ fun BarcodeScannerDialog(
                     if (cameraPermissionPermanentlyDenied) {
                         applicationSettingsLauncher.launch(context.applicationSettingsIntent())
                     } else {
-                        cameraPermissionRequestMade = true
                         permissionLauncher.launch(Manifest.permission.CAMERA)
                     }
                 }) {

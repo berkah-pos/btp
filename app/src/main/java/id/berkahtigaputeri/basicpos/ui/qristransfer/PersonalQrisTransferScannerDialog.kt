@@ -27,7 +27,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,6 +69,9 @@ fun PersonalQrisTransferScannerDialog(
     expectedAmountRupiah: Long,
     pendingTransactionId: Long?,
     sessionManager: PersonalQrisTransferSessionManager,
+    cameraPermissionDeniedCount: Int,
+    cameraPermissionPermanentlyDenied: Boolean,
+    onCameraPermissionResult: (granted: Boolean, permanentlyDenied: Boolean) -> Unit,
     onSessionActivated: (PersonalQrisTransferSession) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -113,18 +115,16 @@ fun PersonalQrisTransferScannerDialog(
         }
     }
 
-    var cameraPermissionRequestMade by rememberSaveable { mutableStateOf(false) }
-    var cameraPermissionPermanentlyDenied by rememberSaveable { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
-        cameraPermissionPermanentlyDenied = !granted && shouldOpenApplicationSettings(
-            requestWasMade = cameraPermissionRequestMade,
+        val permanentlyDenied = !granted && shouldOpenApplicationSettings(
+            permissionDeniedBefore = cameraPermissionDeniedCount > 0,
             shouldShowRationale = context.shouldShowPermissionRationale(Manifest.permission.CAMERA)
         )
+        onCameraPermissionResult(granted, permanentlyDenied)
         scannerMessage = if (granted) {
-            cameraPermissionPermanentlyDenied = false
             null
         } else {
             "Izin kamera diperlukan untuk memindai QRIS Transfer."
@@ -138,7 +138,7 @@ fun PersonalQrisTransferScannerDialog(
             Manifest.permission.CAMERA
         ) == PackageManager.PERMISSION_GRANTED
         if (hasCameraPermission) {
-            cameraPermissionPermanentlyDenied = false
+            onCameraPermissionResult(true, false)
             scannerMessage = null
         }
     }
@@ -245,7 +245,6 @@ fun PersonalQrisTransferScannerDialog(
                     if (cameraPermissionPermanentlyDenied) {
                         applicationSettingsLauncher.launch(context.applicationSettingsIntent())
                     } else {
-                        cameraPermissionRequestMade = true
                         permissionLauncher.launch(Manifest.permission.CAMERA)
                     }
                 }) {

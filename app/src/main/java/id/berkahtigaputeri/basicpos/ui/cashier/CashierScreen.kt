@@ -100,6 +100,10 @@ fun CashierScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var showBarcodeScanner by remember { mutableStateOf(false) }
+    var cameraPermissionDenialCount by rememberSaveable { mutableIntStateOf(0) }
+    var cameraPermissionPermanentlyDenied by rememberSaveable { mutableStateOf(false) }
+    var personalQrisCameraPermissionDenialCount by rememberSaveable { mutableIntStateOf(0) }
+    var personalQrisCameraPermissionPermanentlyDenied by rememberSaveable { mutableStateOf(false) }
     var showPersonalQrisScanner by remember { mutableStateOf(false) }
     var refreshPersonalQrisSale by remember { mutableStateOf<SaleSummary?>(null) }
 
@@ -914,6 +918,12 @@ fun CashierScreen(
 
     if (showBarcodeScanner) {
         BarcodeScannerDialog(
+            cameraPermissionDeniedCount = cameraPermissionDenialCount,
+            cameraPermissionPermanentlyDenied = cameraPermissionPermanentlyDenied,
+            onCameraPermissionResult = { granted, permanentlyDenied ->
+                if (granted) cameraPermissionDenialCount = 0 else cameraPermissionDenialCount += 1
+                cameraPermissionPermanentlyDenied = permanentlyDenied
+            },
             onBarcodeDetected = { value ->
                 viewModel.addProductByBarcode(value)
                 showBarcodeScanner = false
@@ -929,6 +939,16 @@ fun CashierScreen(
             expectedAmountRupiah = expectedAmount,
             pendingTransactionId = savedSale?.id,
             sessionManager = viewModel.personalQrisTransferSessionManager,
+            cameraPermissionDeniedCount = personalQrisCameraPermissionDenialCount,
+            cameraPermissionPermanentlyDenied = personalQrisCameraPermissionPermanentlyDenied,
+            onCameraPermissionResult = { granted, permanentlyDenied ->
+                if (granted) {
+                    personalQrisCameraPermissionDenialCount = 0
+                } else {
+                    personalQrisCameraPermissionDenialCount += 1
+                }
+                personalQrisCameraPermissionPermanentlyDenied = permanentlyDenied
+            },
             onSessionActivated = { showPersonalQrisScanner = false },
             onDismiss = { showPersonalQrisScanner = false }
         )
