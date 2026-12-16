@@ -166,16 +166,17 @@ Pohon di atas adalah snapshot struktur POS saat blueprint awal ditulis, bukan in
 - Backup: semua file dalam `data/backup/`
 - Pengujian POS/Profit Intelligence kini mencakup test domain, DAO/repository, migration Room, ViewModel, Compose UI, checkout, expense persistence, QRIS Static, dan navigasi; daftar serta hasil current-head dicatat pada laporan Tahap 7.
 
-## 6. Validasi yang teramati — source terkini
+## 6. Validasi yang teramati — snapshot source
 
-- Source main saat ini: commit `585f5ac86fd0e3e53089b6d0512098e39161cbb2`, tree `d594636a6c994ce2f690cbf5353539211450b126`.
-- Android CI [#871](https://github.com/berkah-pos/btp/actions/runs/48736491563) pada push ke main selesai **success**.
-- Android CI [#870](https://github.com/berkah-pos/btp/actions/runs/48735024073) selesai **success** pada commit PR `9c8aa253f70fbbb779c02840a6ff21ea3430456a`, dengan tree SHA yang sama persis dengan main. Quality gates terhadap dependency hashes yang ditinjau lulus, debug build/lint job sukses, merged release manifest dan runtime dependency inventory terkumpul, serta audit alignment 16 KB lulus.
-- Run #870 membangun kandidat AAB unsigned dan Bundletool memvalidasinya; konfigurasi `PAGE_ALIGNMENT_16K` hadir dan pemeriksaan native ELF 16 KB berhasil. SHA-256 kandidat: `ef8783448a8290ec255ebc4701d74bd54cfa13e800f4acf36e998b7962895916`. Upload AAB dan signing dilewati pada event pull request. Kandidat unsigned bukan release siap Play Console.
-- POS and Room Instrumentation [#687](https://github.com/berkah-pos/btp/actions/runs/48735024192) selesai **success** pada emulator API 36 dan tree SHA yang sama. Job pengujian berhasil serta mengunggah [laporan migrasi Room](https://github.com/berkah-pos/btp/actions/runs/48735024192/artifacts/16496722977) dan [screenshot emulator](https://github.com/berkah-pos/btp/actions/runs/48735024192/artifacts/16496787834).
-- Artefak Android CI: [debug APK, JUnit/lint reports dan audit](https://github.com/berkah-pos/btp/actions/runs/48735024073/artifacts/16496661405), [Play Store assets](https://github.com/berkah-pos/btp/actions/runs/48735024073/artifacts/16496681349), serta [Room v5 KSP schema](https://github.com/berkah-pos/btp/actions/runs/48735024073/artifacts/16497120093).
+- Snapshot Android `main` yang diperiksa pada 16 Desember 2026: commit [`638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6`](https://github.com/berkah-pos/btp/commit/638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6), tree `11a86a471a7517ed78011198e38a19667420e322`.
+- Android CI [#1101](https://github.com/berkah-pos/btp/actions/runs/49700398424) pada push ke snapshot tersebut selesai **success**.
+- POS/Room Instrumentation adalah workflow pull-request/manual. Run #687 dan laporan Room v5 merupakan bukti historis pada tree terdahulu, bukan validasi otomatis untuk setiap push `main`.
+- Room runtime pada snapshot ini menggunakan schema versi **8** dengan rantai migrasi `1 → 2 → 3 → 4 → 5 → 6 → 7 → 8`. Judul workflow instrumentation diperbarui agar menyebut rantai v1→v8.
+- Perubahan audit Prompt 48–51 berada pada branch remediasi terpisah. Status akhir perubahan hanya dapat dinyatakan setelah checks pada PR tersebut selesai.
+- Validasi CI tidak membuktikan signed release, instalasi perangkat fisik, atau status submission Play Console.
 
-Hasil historis Android CI #125 dan instrumentation #75 tetap merupakan bukti untuk source head lama, bukan validasi terbaru. CI pada tree saat ini tidak membuktikan signed release, instalasi perangkat fisik, atau status submission Play Console.
+Bukti Android CI #870/#871 dan POS/Room #687 tetap dipertahankan dalam riwayat GitHub sebagai validasi snapshot sebelumnya; hasil lama tidak dipresentasikan sebagai validasi atas commit 638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6.
+
 
 ## 7. Batch pekerjaan lanjutan
 
