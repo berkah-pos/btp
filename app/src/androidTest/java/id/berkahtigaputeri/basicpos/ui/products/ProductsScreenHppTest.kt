@@ -257,8 +257,10 @@ class ProductsScreenHppTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("product.card.EDITOR-NO-STOCK")
-            .performScrollTo()
+        composeRule.onNodeWithTag(
+            "product.card.EDITOR-NO-STOCK",
+            useUnmergedTree = true
+        ).performScrollTo()
         composeRule.onNodeWithText("Edit", substring = false).performClick()
 
         composeRule.onNodeWithTag("product.stock").assertIsNotEnabled()
