@@ -1,12 +1,14 @@
 # Kebijakan Privasi BERKAH POS
 
-**Versi:** 1.7  
-**Terakhir diperbarui:** 15 Desember 2026  
+**Versi:** 1.8  
+**Terakhir diperbarui:** 16 Desember 2026  
 **Pemilik dan pengelola:** Berkah Tiga Puteri  
 **Email dukungan dan privasi:** admin@berkahtigaputeri.co.id  
 **Telepon resmi:** +6288298980621  
 **Website:** https://berkahtigaputeri.co.id/  
 **URL kebijakan publik:** https://berkahtigaputeri.co.id/kebijakan-privasi/
+
+**Baseline source Android yang ditinjau:** `main` pada 16 Desember 2026, commit `638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6`, tree `11a86a471a7517ed78011198e38a19667420e322`. Referensi ini adalah snapshot historis saat review dimulai; perubahan pada branch remediasi harus lulus CI sebelum diperlakukan sebagai baseline rilis.
 
 ## 1. Pengelola dan cakupan
 
@@ -43,7 +45,7 @@ Pemindaian barcode/QR menggunakan izin kamera saat pengguna membuka pemindai. Fr
 
 Data Room/SQLite, Preferences DataStore, serta gambar QR merchant di penyimpanan privat tidak memiliki implementasi enkripsi app-layer BERKAH POS yang teridentifikasi pada source yang diperiksa. Enkripsi file backup baru tidak boleh ditafsirkan sebagai enkripsi database aktif atau seluruh data lokal.
 
-Aplikasi tidak mengunggah data POS lokal atau backup ke server Berkah Tiga Puteri dan source manifest aplikasi tidak mendeklarasikan izin Android `INTERNET`. Analitik POS dihitung secara deterministik di perangkat; fitur tersebut bukan model machine learning terlatih, bukan LLM, dan bukan layanan AI cloud.
+Source manifest Android yang ditinjau tidak mendeklarasikan izin Android `INTERNET`, dan source yang diperiksa tidak menunjukkan alur otomatis untuk mengunggah data POS, analitik, atau backup ke backend BERKAH POS. Pernyataan ini terbatas pada source yang ditinjau dan tidak meniadakan pemindahan data yang secara sengaja dimulai pengguna melalui Sharesheet, aplikasi penerima, atau lokasi dokumen yang dipilih. Analitik POS dihitung secara deterministik di perangkat; fitur tersebut bukan model machine learning terlatih, bukan LLM, dan bukan layanan AI cloud.
 
 ## 5. QRIS Statis dan rekonsiliasi
 
@@ -55,7 +57,7 @@ Byte atau salinan isi file CSV asli tidak disimpan oleh aplikasi. Batch dan entr
 
 ## 6. PDF, struk, dan pembagian data
 
-PDF Ringkasan dibuat pada cache lokal aplikasi, bukan sebagai catatan Room dan bukan bagian backup. Saat pengguna memilih Bagikan Ringkasan atau berbagi struk, konten diteruskan melalui Android Sharesheet/URI FileProvider ke aplikasi penerima yang dipilih pengguna. Pengguna menentukan apakah akan melanjutkan pengiriman di aplikasi tersebut. Aplikasi penerima dan penyedia layanannya tunduk pada kebijakan masing-masing. File cache dapat dibersihkan Android.
+PDF Ringkasan dibuat di direktori cache privat `cache/reports`, bukan sebagai catatan Room dan bukan bagian backup. Saat pengguna memilih Bagikan Ringkasan atau Bagikan struk, konten diteruskan melalui Android Sharesheet; PDF menggunakan URI FileProvider non-exported dengan izin baca sementara. Pengguna memilih aplikasi penerima dan menentukan apakah akan melanjutkan pengiriman di aplikasi tersebut. Aplikasi penerima/penyedia layanannya tunduk pada kebijakan masing-masing. Pada startup aplikasi, cleanup lokal hanya memeriksa PDF yang cocok dengan nama file laporan yang dibuat aplikasi dan telah berumur sedikitnya 30 hari. Cleanup tidak dijalankan sebagai pekerjaan background atau saat handoff Sharesheet berlangsung, dan tidak menyasar backup yang dipilih pengguna atau gambar QRIS.
 
 ## 7. Backup dan pemulihan
 
@@ -69,7 +71,7 @@ Restore memvalidasi struktur, batas ukuran, nominal, ID, serta hubungan antarcat
 
 ## 8. Retensi dan penghapusan
 
-Data POS tetap berada pada perangkat sampai diubah/dihapus pengguna, data aplikasi dihapus melalui pengaturan Android, atau aplikasi dihapus. File backup yang disimpan di lokasi pilihan pengguna tidak otomatis dihapus bersama aplikasi. Pengguna harus menghapus salinan file backup dan mengamankan atau menghapus kata sandinya secara terpisah.
+Data POS tetap berada pada perangkat sampai diubah/dihapus pengguna, data aplikasi dihapus melalui pengaturan Android, atau aplikasi dihapus. PDF Ringkasan sementara yang dibuat aplikasi hanya dibersihkan pada startup setelah melewati retensi 30 hari dan hanya bila nama file cocok dengan pola laporan yang dibuat aplikasi. File backup di lokasi pilihan pengguna tidak otomatis dihapus bersama aplikasi. Pengguna harus menghapus salinan file backup dan mengamankan atau menghapus kata sandinya secara terpisah.
 
 Pengelola tidak dapat melihat, mengubah, atau menghapus data POS lokal dari jarak jauh karena data POS tidak dikirimkan ke server Pengelola.
 
