@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: dependency-verification-refresh-${{ github.ref }}
+  group: dependency-verification-refresh-${{ github.ref }}-${{ github.event.pull_request.head.sha || github.run_id }}
   cancel-in-progress: false
 
 jobs:
