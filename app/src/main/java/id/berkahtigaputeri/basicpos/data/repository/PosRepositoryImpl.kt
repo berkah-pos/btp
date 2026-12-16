@@ -1368,7 +1368,7 @@ class PosRepositoryImpl(
                 ?: throw IllegalArgumentException("Transaksi asal tidak ditemukan.")
             val sourceItems = dao.getTransactionItems(request.sourceTransactionId)
             require(sale.paymentStatus == PaymentStatus.PAID.name) {
-                "Transaksi yang belum dibayar tidak dapat diproses melalui alur retur tunai."
+                "Transaksi yang belum dibayar tidak dapat diproses melalui alur retur."
             }
             require(sourceItems.isNotEmpty()) { "Rincian transaksi asal tidak tersedia." }
 
