@@ -1019,7 +1019,7 @@ jobs:
           }
           with open("release-metadata.json", "w", encoding="utf-8") as output:
               json.dump(metadata, output, indent=2)
-              output.write("\\n")
+              output.write("\n")
           PY
           mkdir -p android-release
           cp app/build/outputs/bundle/release/app-release.aab android-release/berkah-pos-release.aab
