@@ -14,9 +14,13 @@ import kotlinx.coroutines.flow.map
  * Stores app-wide appearance separately from merchant/demo settings so the selected theme
  * remains consistent when the user switches between the production and demo databases.
  */
-class AppearancePreferencesRepository(context: Context) {
+class AppearancePreferencesRepository(
+    context: Context,
+    dataStoreName: String = DEFAULT_DATASTORE_NAME
+) {
+    private val appContext = context.applicationContext
     private val dataStore: DataStore<Preferences> = PreferenceDataStoreFactory.create(
-        produceFile = { context.preferencesDataStoreFile(DATASTORE_NAME) }
+        produceFile = { appContext.preferencesDataStoreFile(dataStoreName) }
     )
 
     private val darkThemeKey = booleanPreferencesKey(KEY_DARK_THEME)
@@ -31,8 +35,11 @@ class AppearancePreferencesRepository(context: Context) {
         }
     }
 
+    companion object {
+        const val DEFAULT_DATASTORE_NAME = "berkah_pos_appearance"
+    }
+
     private companion object {
-        const val DATASTORE_NAME = "berkah_pos_appearance"
         const val KEY_DARK_THEME = "dark_theme_enabled"
     }
 }
