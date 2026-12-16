@@ -51,6 +51,6 @@ internal class GeneratedPdfReportCacheCleanup(
             DEFAULT_RETENTION_DAYS * 24L * 60L * 60L * 1000L
         private const val REPORT_DIRECTORY = "reports"
         private val GENERATED_REPORT_NAME =
-            Regex("""^berkah-pos-ringkasan-\\d{8}_\\d{6}_\\d{3}\\.pdf$""")
+            Regex("""^berkah-pos-ringkasan-\d{8}_\d{6}_\d{3}\.pdf$""")
     }
 }
