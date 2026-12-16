@@ -1,0 +1,114 @@
+name: Dependency Verification Metadata Refresh
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-verification-refresh-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Generate review-only SHA-256 metadata candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout selected ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: 15859902
+          packages: "platform-tools build-tools;36.0.0"
+
+      - name: Set up Gradle 9.7.0
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: "9.7.0"
+          cache-provider: basic
+          cache-read-only: true
+
+      - name: Bootstrap Gradle wrapper
+        run: |
+          set -euo pipefail
+          BOOTSTRAP_DIR="$RUNNER_TEMP/wrapper-bootstrap"
+          mkdir -p "$BOOTSTRAP_DIR"
+          : > "$BOOTSTRAP_DIR/settings.gradle"
+          : > "$BOOTSTRAP_DIR/build.gradle"
+          (
+            cd "$BOOTSTRAP_DIR"
+            gradle --no-daemon wrapper --gradle-version 9.7.0 --distribution-type bin \
+              --gradle-distribution-sha256-sum 84fbba45c7f4c64abc77460e1c00f541e9f960e3c7ed2538f1ede19eacd873ae
+          )
+          install -D "$BOOTSTRAP_DIR/gradlew" "$GITHUB_WORKSPACE/gradlew"
+          install -D "$BOOTSTRAP_DIR/gradlew.bat" "$GITHUB_WORKSPACE/gradlew.bat"
+          install -D "$BOOTSTRAP_DIR/gradle/wrapper/gradle-wrapper.jar" "$GITHUB_WORKSPACE/gradle/wrapper/gradle-wrapper.jar"
+          install -D "$BOOTSTRAP_DIR/gradle/wrapper/gradle-wrapper.properties" "$GITHUB_WORKSPACE/gradle/wrapper/gradle-wrapper.properties"
+          chmod +x gradlew
+          test -s gradle/wrapper/gradle-wrapper.jar
+          echo "7a9ce74cff467ca1bf60a4fcd9f05185acceda4d0f382434d393e17864262c5d  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --status
+
+      - name: Generate metadata candidate without publishing changes
+        run: |
+          set -euo pipefail
+          METADATA="gradle/verification-metadata.xml"
+          test -s "$METADATA" || {
+            echo "The selected ref must already contain reviewed dependency verification metadata."
+            exit 1
+          }
+          BEFORE_SHA256="$(sha256sum "$METADATA" | awk '{print $1}')"
+          OUT="$RUNNER_TEMP/dependency-verification-refresh"
+          mkdir -p "$OUT"
+          TASKS=(testDebugUnitTest compileDebugAndroidTestKotlin lintDebug assembleDebug assembleQa :app:bundleRelease)
+          ./gradlew --no-daemon --write-verification-metadata sha256 "${TASKS[@]}" --console=plain
+          git diff --check -- "$METADATA"
+          python3 - <<'PY'
+          import subprocess
+          changed = subprocess.check_output(
+              ["git", "status", "--porcelain", "--untracked-files=all"], text=True
+          ).splitlines()
+          paths = [line[3:].strip() for line in changed]
+          unexpected = [p for p in paths if p != "gradle/verification-metadata.xml"]
+          if unexpected:
+              raise SystemExit("Unexpected source changes during refresh: " + ", ".join(unexpected))
+          PY
+          git diff --binary -- "$METADATA" > "$OUT/verification-metadata.diff"
+          cp "$METADATA" "$OUT/verification-metadata.xml"
+          AFTER_SHA256="$(sha256sum "$METADATA" | awk '{print $1}')"
+          {
+            echo "Repository: $GITHUB_REPOSITORY"
+            echo "Ref: $GITHUB_REF"
+            echo "Source commit: $GITHUB_SHA"
+            echo "Before SHA-256: $BEFORE_SHA256"
+            echo "Candidate SHA-256: $AFTER_SHA256"
+            if [ "$BEFORE_SHA256" = "$AFTER_SHA256" ]; then
+              echo "Result: no dependency metadata changes."
+            else
+              echo "Result: metadata changed. Review the attached diff before adoption."
+            fi
+            echo "No commit, push, pull request update, or deployment was performed."
+            echo "verify-signatures remains governed by the committed file; checksum generation is not signature verification."
+          } > "$OUT/REFRESH_SUMMARY.txt"
+
+      - name: Upload review-only metadata candidate and diff
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependency-verification-refresh-${{ github.run_number }}
+          path: ${{ runner.temp }}/dependency-verification-refresh/
+          if-no-files-found: warn
+          retention-days: 7
