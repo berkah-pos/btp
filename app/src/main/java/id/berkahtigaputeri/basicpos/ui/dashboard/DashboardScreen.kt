@@ -325,7 +325,10 @@ fun DashboardScreen(
             }
 
             item {
-                PredictiveIntelligenceSection(state = predictiveState)
+                PredictiveIntelligenceSection(
+                    state = predictiveState,
+                    onRetry = viewModel::retryPredictiveIntelligence
+                )
             }
 
             item {

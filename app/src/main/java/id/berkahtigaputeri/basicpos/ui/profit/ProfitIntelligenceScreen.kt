@@ -85,7 +85,8 @@ fun ProfitIntelligenceRoute(
         state = state,
         selectedPeriod = selectedPeriod,
         onPeriodSelected = viewModel::selectPeriod,
-        onOpenFinance = onOpenFinance
+        onOpenFinance = onOpenFinance,
+        onRetryObservation = viewModel::retryObservation
     )
 }
 
@@ -94,7 +95,8 @@ fun ProfitIntelligenceScreen(
     state: ProfitIntelligenceUiState,
     selectedPeriod: SalesPeriodType,
     onPeriodSelected: (SalesPeriodType) -> Unit,
-    onOpenFinance: () -> Unit
+    onOpenFinance: () -> Unit,
+    onRetryObservation: (() -> Unit)? = null
 ) {
     androidx.compose.material3.Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -151,6 +153,14 @@ fun ProfitIntelligenceScreen(
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodyMedium
                         )
+                        onRetryObservation?.let { retry ->
+                            Button(
+                                onClick = retry,
+                                modifier = Modifier.testTag("profit.retry")
+                            ) {
+                                Text("Coba lagi")
+                            }
+                        }
                     }
                 }
 

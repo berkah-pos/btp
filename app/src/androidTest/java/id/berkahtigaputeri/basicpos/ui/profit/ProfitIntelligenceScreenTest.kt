@@ -214,6 +214,25 @@ class ProfitIntelligenceScreenTest {
     }
 
     @Test
+    fun observationErrorOffersRetryAction() {
+        var retried = false
+        composeRule.setContent {
+            MaterialTheme {
+                ProfitIntelligenceScreen(
+                    state = ProfitIntelligenceUiState.Error("Penyimpanan lokal tidak tersedia."),
+                    selectedPeriod = SalesPeriodType.MONTHLY,
+                    onPeriodSelected = {},
+                    onOpenFinance = {},
+                    onRetryObservation = { retried = true }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("profit.retry").performClick()
+        composeRule.runOnIdle { assertTrue(retried) }
+    }
+
+    @Test
     fun errorStateIsVisible() {
         composeRule.setContent {
             MaterialTheme {

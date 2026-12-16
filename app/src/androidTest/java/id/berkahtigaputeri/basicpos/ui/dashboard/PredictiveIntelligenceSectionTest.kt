@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import id.berkahtigaputeri.basicpos.core.money.Rupiah
 import id.berkahtigaputeri.basicpos.core.money.formatIdr
 import id.berkahtigaputeri.basicpos.domain.model.PredictiveCalendar
@@ -21,6 +22,7 @@ import id.berkahtigaputeri.basicpos.domain.model.SalesForecastStatus
 import java.math.BigDecimal
 import java.util.Calendar
 import java.util.TimeZone
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
@@ -59,6 +61,22 @@ class PredictiveIntelligenceSectionTest {
         }
         composeRule.onNodeWithTag("predictive.error").assertIsDisplayed()
         composeRule.onNodeWithText("Analisis gagal dimuat.").assertIsDisplayed()
+    }
+
+    @Test
+    fun errorStateExposesWorkingRetryAction() {
+        var retryCount = 0
+        composeRule.setContent {
+            MaterialTheme {
+                PredictiveIntelligenceSection(
+                    state = PredictiveIntelligenceUiState.Error("Analisis gagal dimuat."),
+                    onRetry = { retryCount += 1 }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("predictive.retry").performClick()
+        composeRule.runOnIdle { assertEquals(1, retryCount) }
     }
 
     @Test

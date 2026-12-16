@@ -57,6 +57,7 @@ class DashboardViewModel(
     private val summaryRetryToken = MutableStateFlow(0)
     private val mutableSummaryError = MutableStateFlow<String?>(null)
     val observationError: StateFlow<String?> = mutableSummaryError.asStateFlow()
+    private val predictiveRetryToken = MutableStateFlow(0)
 
     val summary: StateFlow<DashboardSummary?> = combine(
         preferencesRepository.lowStockThreshold,
@@ -82,23 +83,29 @@ class DashboardViewModel(
     }
 
     val predictiveIntelligence: StateFlow<PredictiveIntelligenceUiState> =
-        repository.observePredictiveIntelligence()
-            .map<PredictiveIntelligenceSummary, PredictiveIntelligenceUiState> {
-                PredictiveIntelligenceUiState.Available(it)
-            }
-            .onStart { emit(PredictiveIntelligenceUiState.Loading) }
-            .catch {
-                emit(
-                    PredictiveIntelligenceUiState.Error(
-                        "Analisis prediktif tidak dapat dimuat. Periksa penyimpanan lokal dan coba lagi."
+        predictiveRetryToken.flatMapLatest {
+            repository.observePredictiveIntelligence()
+                .map<PredictiveIntelligenceSummary, PredictiveIntelligenceUiState> {
+                    PredictiveIntelligenceUiState.Available(it)
+                }
+                .onStart { emit(PredictiveIntelligenceUiState.Loading) }
+                .catch {
+                    emit(
+                        PredictiveIntelligenceUiState.Error(
+                            "Analisis prediktif tidak dapat dimuat. Periksa penyimpanan lokal dan coba lagi."
+                        )
                     )
-                )
-            }
+                }
+        }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000),
                 initialValue = PredictiveIntelligenceUiState.Loading
             )
+
+    fun retryPredictiveIntelligence() {
+        predictiveRetryToken.value += 1
+    }
 
     private val selectedPeriod = MutableStateFlow(SalesPeriodType.DAILY)
     val selectedSalesPeriod: StateFlow<SalesPeriodType> = selectedPeriod

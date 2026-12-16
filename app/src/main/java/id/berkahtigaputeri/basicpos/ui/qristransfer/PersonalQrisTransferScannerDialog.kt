@@ -52,6 +52,7 @@ import com.google.zxing.common.HybridBinarizer
 import id.berkahtigaputeri.basicpos.data.qristransfer.EmvQrisTransferParser
 import id.berkahtigaputeri.basicpos.domain.model.PersonalQrisTransferSession
 import id.berkahtigaputeri.basicpos.ui.shared.rotateLuminance
+import id.berkahtigaputeri.basicpos.ui.shared.shutdownAfterReaderReset
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -260,10 +261,13 @@ private fun PersonalQrisTransferCameraPreview(
     ) {
         val analyzerExecutor = Executors.newSingleThreadExecutor()
         val disposed = AtomicBoolean(false)
+        val acceptingFrames = AtomicBoolean(true)
         val sessionDelivered = AtomicBoolean(false)
         val invalidQrReported = AtomicBoolean(false)
         val cameraErrorReported = AtomicBoolean(false)
         val readerLock = Any()
+        var luminanceBuffer: ByteArray? = null
+        var rotationBuffer: ByteArray? = null
         val reader = MultiFormatReader().apply {
             setHints(
                 mapOf(
@@ -295,20 +299,26 @@ private fun PersonalQrisTransferCameraPreview(
 
                     analysis.setAnalyzer(analyzerExecutor) { imageProxy ->
                         try {
-                            if (!disposed.get() && !sessionDelivered.get()) {
-                                val bitmap = imageProxy.toQrBinaryBitmap()
-                                if (bitmap != null) {
+                            if (acceptingFrames.get() && !disposed.get() && !sessionDelivered.get()) {
+                                val frame = imageProxy.toQrFrame(luminanceBuffer, rotationBuffer)
+                                if (frame != null) {
+                                    luminanceBuffer = frame.luminanceBuffer
+                                    rotationBuffer = frame.rotationBuffer
                                     val decodedPayload = synchronized(readerLock) {
-                                        try {
-                                            reader.decodeWithState(bitmap).text
-                                        } catch (_: NotFoundException) {
+                                        if (!acceptingFrames.get() || disposed.get()) {
                                             null
-                                        } catch (_: ChecksumException) {
-                                            null
-                                        } catch (_: FormatException) {
-                                            null
-                                        } finally {
-                                            reader.reset()
+                                        } else {
+                                            try {
+                                                reader.decodeWithState(frame.bitmap).text
+                                            } catch (_: NotFoundException) {
+                                                null
+                                            } catch (_: ChecksumException) {
+                                                null
+                                            } catch (_: FormatException) {
+                                                null
+                                            } finally {
+                                                reader.reset()
+                                            }
                                         }
                                     }
 
@@ -387,16 +397,16 @@ private fun PersonalQrisTransferCameraPreview(
 
         onDispose {
             disposed.set(true)
+            acceptingFrames.set(false)
             analysisUseCase?.clearAnalyzer()
             cameraProvider?.let { provider ->
                 // Release only the use cases owned by this dialog.
                 previewUseCase?.let { provider.unbind(it) }
                 analysisUseCase?.let { provider.unbind(it) }
             }
-            synchronized(readerLock) {
+            analyzerExecutor.shutdownAfterReaderReset(readerLock) {
                 reader.reset()
             }
-            analyzerExecutor.shutdownNow()
         }
     }
 
@@ -413,16 +423,32 @@ private fun PersonalQrisTransferCameraPreview(
  * Converts the Y luminance plane to a ZXing bitmap, respecting CameraX row/pixel strides
  * and the frame rotation. Only QR_CODE is enabled in the reader hints above.
  */
-private fun ImageProxy.toQrBinaryBitmap(): BinaryBitmap? {
+private data class QrScannerFrame(
+    val bitmap: BinaryBitmap,
+    val luminanceBuffer: ByteArray,
+    val rotationBuffer: ByteArray?
+)
+
+/**
+ * Copies the CameraX Y plane into a contiguous ZXing buffer. Buffers are confined to
+ * the single analyzer executor and are reused only after the previous decode completes.
+ */
+private fun ImageProxy.toQrFrame(
+    reusableLuminance: ByteArray?,
+    reusableRotation: ByteArray?
+): QrScannerFrame? {
     val plane = planes.firstOrNull() ?: return null
     val frameWidth = width
     val frameHeight = height
     if (frameWidth <= 0 || frameHeight <= 0) return null
 
+    val requiredSize = frameWidth * frameHeight
+    if (requiredSize <= 0) return null
     val buffer = plane.buffer.duplicate()
     val basePosition = buffer.position()
     val bufferLimit = buffer.limit()
-    val luminance = ByteArray(frameWidth * frameHeight)
+    val luminance = reusableLuminance?.takeIf { it.size == requiredSize }
+        ?: ByteArray(requiredSize)
 
     for (row in 0 until frameHeight) {
         val rowStart = basePosition + row * plane.rowStride
@@ -437,8 +463,14 @@ private fun ImageProxy.toQrBinaryBitmap(): BinaryBitmap? {
         data = luminance,
         width = frameWidth,
         height = frameHeight,
-        rotationDegrees = imageInfo.rotationDegrees
+        rotationDegrees = imageInfo.rotationDegrees,
+        reusableOutput = reusableRotation
     )
+    val retainedRotationBuffer = if (rotated.bytes === luminance) {
+        reusableRotation
+    } else {
+        rotated.bytes
+    }
     val source = PlanarYUVLuminanceSource(
         rotated.bytes,
         rotated.width,
@@ -449,6 +481,10 @@ private fun ImageProxy.toQrBinaryBitmap(): BinaryBitmap? {
         rotated.height,
         false
     )
-    return BinaryBitmap(HybridBinarizer(source))
+    return QrScannerFrame(
+        bitmap = BinaryBitmap(HybridBinarizer(source)),
+        luminanceBuffer = luminance,
+        rotationBuffer = retainedRotationBuffer
+    )
 }
 

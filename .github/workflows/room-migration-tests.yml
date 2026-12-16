@@ -177,7 +177,15 @@ jobs:
           max_attempts=5
           for attempt in $(seq 1 "$max_attempts"); do
             LOG_FILE="$RUNNER_TEMP/connected-debug-android-test-${attempt}.log"
-            if ./gradlew --no-daemon --refresh-dependencies connectedDebugAndroidTest --stacktrace --console=plain 2>&1 | tee "$LOG_FILE"; then
+            if [ "$attempt" -eq 1 ]; then
+              # Use the restored Gradle cache on the first attempt. Forcing a metadata refresh
+              # here can turn a valid cached plugin into a remote-only lookup during repository
+              # outages; refresh only after the cache-backed attempt has failed.
+              GRADLE_ARGS=(--no-daemon connectedDebugAndroidTest --stacktrace --console=plain)
+            else
+              GRADLE_ARGS=(--no-daemon --refresh-dependencies connectedDebugAndroidTest --stacktrace --console=plain)
+            fi
+            if ./gradlew "${GRADLE_ARGS[@]}" 2>&1 | tee "$LOG_FILE"; then
               exit 0
             fi
             if ! grep -Eiq "Could not resolve plugin artifact|Plugin \\[id: '(org\\.jetbrains\\.kotlin\\.plugin\\.compose|com\\.android\\.application)'" "$LOG_FILE"; then
