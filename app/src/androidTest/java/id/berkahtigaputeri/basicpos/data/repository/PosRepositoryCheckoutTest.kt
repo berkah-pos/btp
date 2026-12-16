@@ -341,6 +341,42 @@ class PosRepositoryCheckoutTest {
     }
 
     @Test
+    fun deletingZeroStockProductWithRemainingCarryingValueIsRejected() = runBlocking {
+        val productId = database.posDao().insertProductAndGetId(ProductEntity(
+            name = "Produk nilai tersisa", sku = "STOCK-DELETE-VALUE",
+            priceRupiah = 5_000L, stockQuantity = 0L, updatedAtEpochMillis = 1L,
+            inventoryValueRupiah = 250L))
+        val deletion = runCatching { repository.deleteProduct(productId) }
+        assertTrue(deletion.isFailure)
+        val retained = database.posDao().getProductById(productId)
+        assertNotNull(retained)
+        assertEquals(0L, retained?.stockQuantity)
+        assertEquals(250L, retained?.inventoryValueRupiah)
+    }
+
+    @Test
+    fun concurrentPurchaseAndDeleteCannotDiscardACommittedStockBalance() = runBlocking {
+        val product = insertProduct("Produk race hapus dan beli", "STOCK-DELETE-RACE", 3_000L, 0L)
+        val deleteAttempt = async(Dispatchers.IO) { runCatching { repository.deleteProduct(product.id) } }
+        val purchaseAttempt = async(Dispatchers.IO) {
+            runCatching {
+                repository.recordPurchase(PurchaseRequest(
+                    lines = listOf(PurchaseLineInput(product.id, 1L, 2_000L))))
+            }
+        }
+        val deleteResult = deleteAttempt.await()
+        val purchaseResult = purchaseAttempt.await()
+        val retained = database.posDao().getProductById(product.id)
+        if (retained == null) {
+            assertTrue(purchaseResult.isFailure)
+        } else {
+            assertTrue(deleteResult.isFailure)
+            assertEquals(1L, retained.stockQuantity)
+            assertEquals(2_000L, retained.inventoryValueRupiah)
+        }
+    }
+
+    @Test
     fun deletingProductPreservesHistoricalReceiptItemSnapshot() = runBlocking {
         val dao = database.posDao()
         val product = insertProduct("Produk historis", "HIST-01", 3_000, 2)

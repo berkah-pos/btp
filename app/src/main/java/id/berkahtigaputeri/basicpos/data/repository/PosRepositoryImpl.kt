@@ -517,7 +517,9 @@ class PosRepositoryImpl(
             ) {
                 "Produk masih memiliki stok atau nilai persediaan. Habiskan stok atau catat kehilangan persediaan sebelum menghapus produk."
             }
-            dao.deleteProduct(existing)
+            require(dao.deleteProductIfInventoryEmpty(productId) == 1) {
+                "Stok atau nilai persediaan berubah saat produk dihapus. Periksa kembali sebelum mencoba."
+            }
         }
     }
 
@@ -1355,12 +1357,18 @@ class PosRepositoryImpl(
         require(request.lines.map { it.sourceTransactionItemId }.toSet().size == request.lines.size) {
             "Item yang sama tidak boleh muncul dua kali dalam satu retur."
         }
+        require(request.returnNumber.isNotBlank()) {
+            "Nomor permintaan retur wajib diisi."
+        }
         database.withTransaction {
+            require(!dao.salesReturnNumberExists(request.returnNumber)) {
+                "Permintaan retur ini sudah pernah diproses."
+            }
             val sale = dao.getTransactionById(request.sourceTransactionId)
                 ?: throw IllegalArgumentException("Transaksi asal tidak ditemukan.")
             val sourceItems = dao.getTransactionItems(request.sourceTransactionId)
             require(sale.paymentStatus == PaymentStatus.PAID.name) {
-                "Transaksi yang belum dibayar tidak dapat diproses melalui alur retur tunai."
+                "Transaksi yang belum dibayar tidak dapat diproses melalui alur retur."
             }
             require(sourceItems.isNotEmpty()) { "Rincian transaksi asal tidak tersedia." }
 
@@ -1474,7 +1482,7 @@ class PosRepositoryImpl(
             val now = nowProvider()
             val returnId = dao.insertSalesReturn(
                 SalesReturnEntity(
-                    returnNumber = createReference("RET", now),
+                    returnNumber = request.returnNumber,
                     sourceTransactionId = sale.id,
                     createdAtEpochMillis = now,
                     salesReversalRupiah = salesTotal,

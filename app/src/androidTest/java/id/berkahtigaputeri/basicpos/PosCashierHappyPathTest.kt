@@ -422,7 +422,12 @@ class PosCashierHappyPathTest {
 
             dao.getAllProductsForBackup()
                 .filter { it.sku == sku }
-                .forEach { product -> dao.deleteProduct(product) }
+                .forEach { product ->
+                    database.openHelper.writableDatabase.execSQL(
+                        "DELETE FROM products WHERE id = ?",
+                        arrayOf(product.id)
+                    )
+                }
         }
         val qrisPreferences = testApplication.container.production.preferencesRepository
         qrisPreferences.removeStaticQris()

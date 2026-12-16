@@ -216,7 +216,10 @@ data class SalesReturnEntity(
     val createdAtEpochMillis: Long,
     val salesReversalRupiah: Long,
     val taxReversalRupiah: Long,
-    /** Calculated sales and tax reversal; this does not record payout tender or completion. */
+    /**
+     * Tender-neutral calculated sales/tax reversal. The legacy SQLite column name is retained
+     * for installed-database compatibility; it never represents payout tender or completion.
+     */
     @ColumnInfo(name = "refundCashRupiah") val refundAmountRupiah: Long,
     val costReversalRupiah: Long,
     val note: String? = null
