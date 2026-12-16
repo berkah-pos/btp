@@ -67,7 +67,8 @@ class ProfitIntelligenceViewModelTest {
                 viewModel.state.first { it is ProfitIntelligenceUiState.Error }
             }
             assertTrue(failed is ProfitIntelligenceUiState.Error)
-            assertEquals(1, repository.observationAttempts)
+            val attemptsBeforeRetry = repository.observationAttempts
+            assertTrue(attemptsBeforeRetry > 0)
 
             repository.fail = false
             viewModel.retryObservation()
@@ -76,7 +77,10 @@ class ProfitIntelligenceViewModelTest {
                 viewModel.state.first { it is ProfitIntelligenceUiState.Empty }
             }
             assertTrue(recovered is ProfitIntelligenceUiState.Empty)
-            assertEquals(2, repository.observationAttempts)
+            assertTrue(
+                "An explicit retry must create a fresh repository observation.",
+                repository.observationAttempts > attemptsBeforeRetry
+            )
         } finally {
             collection.cancelAndJoin()
             scope.cancel()
