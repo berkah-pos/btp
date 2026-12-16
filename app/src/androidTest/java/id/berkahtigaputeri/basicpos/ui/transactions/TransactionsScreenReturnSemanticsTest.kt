@@ -47,7 +47,8 @@ class TransactionsScreenReturnSemanticsTest {
         database.close()
     }
 
-    @Test fun qrisReturnDialogExplainsCalculationWithoutClaimingCashPayout() = runBlocking {
+    @Test fun qrisReturnDialogExplainsCalculationWithoutClaimingCashPayout() {
+        runBlocking<Unit> {
         repository.saveProduct(Product(name = "Produk QRIS retur UI", sku = "UI-QRIS-RETURN",
             priceRupiah = 10_000L, stockQuantity = 1L, inputAverageCostRupiah = 5_000L))
         val product = repository.observeProducts().first().single()
@@ -64,5 +65,6 @@ class TransactionsScreenReturnSemanticsTest {
         composeRule.onNodeWithText(
             "Metode dan konfirmasi pembayaran pengembalian tidak dicatat aplikasi.",
             substring = true).assertIsDisplayed()
+        }
     }
 }
