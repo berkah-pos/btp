@@ -29,7 +29,7 @@ Dokumen kanonis: [Standar Instalasi, Update, Signing, dan Preservasi Data APK QA
 - Android audit remediation PR [#137](https://github.com/berkah-pos/btp/pull/137) was opened against this baseline. Its changes are not part of `main` and must not be treated as verified release code until the PR checks pass and it is merged.
 - Android CI success does not prove a signed release AAB, Play Console submission, or owner-completed Data Safety/Ads declarations. Verify the actual release binary and Console state before publishing.
 
-## Historical CI checkpoint — 27 November 2026 (Android CI #125 / POS and Room #75)
+## Historical CI checkpoint — 28 November 2026 (Android CI #125 / POS and Room #75)
 
 **Android CI [run #125](https://github.com/berkah-pos/btp/actions/runs/46083906927)** completed successfully on source head `1eda0369eedb3d88cff9ba7c3a077cebb24ce8c5`:
 - `testDebugUnitTest`: **35 tests, 0 failures, 0 errors, 0 skipped**, verified from seven JUnit XML files.
@@ -62,7 +62,7 @@ The quality job runs `zipalign -c -P 16 -v 4` on the debug APK and checks `PT_LO
 
 Bundletool 1.18.3 is downloaded from the official Google release URL. The workflow now checks the JAR SHA-256 before execution: `a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29` (official GitHub release asset digest). Android CI #125 verified the downloaded JAR against this SHA-256 (the runner log reports `OK`), then Bundletool validation, `PAGE_ALIGNMENT_16K`, and all four packaged 64-bit native ELF checks passed.
 
-## Organization Play Console account — owner confirmation recorded 28 November 2026
+## Organization Play Console account — prior owner confirmation
 
 A prior owner confirmation recorded that the app would be submitted through a Google Play Organization developer account. This is historical project information, not live evidence of current Console verification or submission status. The owner must re-check the current Play Console account type, organization verification, required fields, Data Safety declarations, Ads declarations, and release status at submission time. Do not claim the Console form has been submitted based on this repository note.
 
