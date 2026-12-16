@@ -1,5 +1,8 @@
 package id.berkahtigaputeri.basicpos.domain.model
 
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 data class PurchaseLineInput(
@@ -47,8 +50,11 @@ data class SalesReturnLineInput(
     val restock: Boolean
 )
 
-fun newSalesReturnNumber(): String =
-    "RET-${UUID.randomUUID().toString().replace("-", "").uppercase()}"
+fun newSalesReturnNumber(): String {
+    val timestamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
+    val suffix = UUID.randomUUID().toString().take(8).uppercase(Locale.ROOT)
+    return "BTP-RET-$timestamp-$suffix"
+}
 
 data class SalesReturnRequest(
     val sourceTransactionId: Long,
