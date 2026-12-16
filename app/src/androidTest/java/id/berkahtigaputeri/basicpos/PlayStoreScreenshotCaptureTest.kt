@@ -205,7 +205,12 @@ class PlayStoreScreenshotCaptureTest {
 
         dao.getAllProductsForBackup()
             .filter { it.sku in sampleSkus }
-            .forEach { dao.deleteProduct(it) }
+            .forEach { product ->
+                database.openHelper.writableDatabase.execSQL(
+                    "DELETE FROM products WHERE id = ?",
+                    arrayOf(product.id)
+                )
+            }
     }
 
     private suspend fun seedHistoricalSalesForPredictiveIntelligence() {

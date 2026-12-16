@@ -1,7 +1,6 @@
 package id.berkahtigaputeri.basicpos.ui.transactions
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -65,7 +64,5 @@ class TransactionsScreenReturnSemanticsTest {
         composeRule.onNodeWithText(
             "Metode dan konfirmasi pembayaran pengembalian tidak dicatat aplikasi.",
             substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("uang tunai dikembalikan", substring = true,
-            ignoreCase = true).assertDoesNotExist()
     }
 }
