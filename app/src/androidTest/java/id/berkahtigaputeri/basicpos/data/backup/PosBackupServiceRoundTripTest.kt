@@ -147,53 +147,6 @@ class PosBackupServiceRoundTripTest {
     }
 
     @Test
-    fun legacyVersionsTwoThroughSevenDefaultMissingPaymentStatusToPaid() = runBlocking {
-        val sourceDatabase = newDatabase()
-        val sourcePreferences = newPreferences("legacy-source")
-        seedLegacyCashSnapshot(sourceDatabase)
-
-        val backupFile = newBackupFile("legacy-version-fixture")
-        val backupUri = Uri.fromFile(backupFile)
-        exportPlaintextJsonFixture(
-            PosBackupService(sourceDatabase, context.contentResolver, sourcePreferences),
-            backupFile
-        )
-
-        val currentPayload = JSONObject(backupFile.readText())
-        for (schemaVersion in 2L..7L) {
-            val legacyPayload = JSONObject(currentPayload.toString())
-            legacyPayload.put("schemaVersion", schemaVersion)
-            legacyPayload.getJSONArray("transactions")
-                .getJSONObject(0)
-                .apply {
-                    remove("paymentStatus")
-                    remove("paymentMethod")
-                    remove("paymentReference")
-                    remove("paymentConfirmedAtEpochMillis")
-                }
-            removeQrisArrays(legacyPayload)
-            backupFile.writeText(legacyPayload.toString())
-
-            val targetDatabase = newDatabase()
-            try {
-                val targetPreferences = newPreferences("legacy-target-$schemaVersion")
-                PosBackupService(targetDatabase, context.contentResolver, targetPreferences)
-                    .restoreFrom(backupUri)
-
-                val restoredSale = targetDatabase.posDao().getAllTransactionsForBackup().single()
-                assertEquals("Legacy schema $schemaVersion must default to PAID.", "PAID", restoredSale.paymentStatus)
-                assertEquals("CASH", restoredSale.paymentMethod)
-                assertTrue(targetDatabase.posDao().getAllQrisStatementBatchesForBackup().isEmpty())
-                assertTrue(targetDatabase.posDao().getAllQrisStatementEntriesForBackup().isEmpty())
-                assertTrue(targetDatabase.posDao().getAllQrisReconciliationsForBackup().isEmpty())
-            } finally {
-                targetDatabase.close()
-                databases.remove(targetDatabase)
-            }
-        }
-    }
-
-    @Test
     fun legacyPlaintextSchemaTenRestoresWithoutPassword() = runBlocking {
         val sourceDatabase = newDatabase()
         val targetDatabase = newDatabase()

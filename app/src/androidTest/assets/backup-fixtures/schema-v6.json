@@ -1,0 +1,80 @@
+{
+  "format": "BERKAH_POS_BACKUP",
+  "schemaVersion": 6,
+  "exportedAtEpochMillis": 1200,
+  "settings": {
+    "lowStockThreshold": 5
+  },
+  "storeProfile": {
+    "id": 1,
+    "storeName": "Toko Historis",
+    "ownerName": "Pemilik Historis",
+    "address": "Jalan Historis",
+    "phoneNumber": "081200000000",
+    "receiptFooter": "Terima kasih",
+    "updatedAtEpochMillis": 1000
+  },
+  "categories": [
+    {
+      "id": 1,
+      "name": "Kategori Historis",
+      "createdAtEpochMillis": 900
+    }
+  ],
+  "products": [
+    {
+      "id": 1,
+      "name": "Produk Historis",
+      "sku": "SKU-HISTORIS",
+      "barcode": null,
+      "priceRupiah": 1000,
+      "stockQuantity": 4,
+      "categoryId": 1,
+      "inventoryValueRupiah": 1200,
+      "updatedAtEpochMillis": 1000
+    }
+  ],
+  "transactions": [
+    {
+      "id": 1,
+      "transactionNumber": "TRANSAKSI-HISTORIS-6",
+      "createdAtEpochMillis": 1100,
+      "subtotalRupiah": 1000,
+      "discountRupiah": 0,
+      "taxRupiah": 0,
+      "totalRupiah": 1000,
+      "paidRupiah": 1000,
+      "changeRupiah": 0,
+      "storeNameSnapshot": "Toko Historis",
+      "storeOwnerSnapshot": "Pemilik Historis",
+      "storeAddressSnapshot": "Jalan Historis",
+      "storePhoneSnapshot": "081200000000",
+      "receiptFooterSnapshot": "Terima kasih",
+      "paymentMethod": "CASH",
+      "paymentReference": null,
+      "paymentConfirmedAtEpochMillis": null
+    }
+  ],
+  "transactionItems": [
+    {
+      "id": 1,
+      "transactionId": 1,
+      "productId": 1,
+      "productNameSnapshot": "Produk Historis",
+      "skuSnapshot": "SKU-HISTORIS",
+      "unitPriceRupiah": 1000,
+      "quantity": 1,
+      "lineTotalRupiah": 1000,
+      "lineCostRupiah": null,
+      "unitCostRupiah": null,
+      "lineDiscountRupiah": null,
+      "lineTaxRupiah": null
+    }
+  ],
+  "purchases": [],
+  "purchaseItems": [],
+  "operatingExpenses": [],
+  "inventoryAdjustments": [],
+  "salesReturns": [],
+  "salesReturnItems": []
+}

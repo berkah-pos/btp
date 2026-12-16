@@ -21,12 +21,12 @@ Dokumen kanonis: [Standar Instalasi, Update, Signing, dan Preservasi Data APK QA
 - APK QA tidak pernah menggantikan aplikasi produksi dan tidak menggunakan production upload key. Jangan memasukkan data transaksi nyata ke artifact.
 - Contoh validasi pertama yang selesai: [BERKAH POS QA APK Run #6](https://github.com/berkah-pos/btp/actions/runs/47068279632).
 
-## Current verified source baseline — 16 December 2026
+## Current source baseline for Prompt 21–25 remediation — 16 December 2026
 
-- Android `main` snapshot: commit [`638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6`](https://github.com/berkah-pos/btp/commit/638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6), tree `11a86a471a7517ed78011198e38a19667420e322`.
-- Android CI [run #1101](https://github.com/berkah-pos/btp/actions/runs/49700398424) completed successfully on that exact main commit/tree.
-- Room runtime is schema v8 with sequential migrations 1→8. POS/Room instrumentation is a separate workflow and is not implied by the Android CI result.
-- Android audit remediation PR [#137](https://github.com/berkah-pos/btp/pull/137) was opened against this baseline. Its changes are not part of `main` and must not be treated as verified release code until the PR checks pass and it is merged.
+- Android `main` at branch creation: commit [`c2f770c4afbd94ef00ad975b19508897ed9fac29`](https://github.com/berkah-pos/btp/commit/c2f770c4afbd94ef00ad975b19508897ed9fac29), tree `9b48bb56e7bcd0c87ce945578dc595df8d6c83f7`.
+- The previous `638ab9b9` / tree `11a86a47` snapshot and Android CI #1101 are historical evidence only; they do not validate this newer source head.
+- Room runtime is schema v8 with sequential migrations 1→8. POS/Room instrumentation is a separate workflow and is not implied by Android CI.
+- CI for the Prompt 21–25 remediation branch must pass before merge. Do not treat a branch build as a production release.
 - Android CI success does not prove a signed release AAB, Play Console submission, or owner-completed Data Safety/Ads declarations. Verify the actual release binary and Console state before publishing.
 
 ## Historical CI checkpoint — 28 November 2026 (Android CI #125 / POS and Room #75)
@@ -99,6 +99,8 @@ Buat dan konfigurasi environment melalui Settings → Environments → android-r
 
 Keystore harus dibuat/dipegang pemilik aplikasi melalui proses aman. Jangan pernah commit keystore atau password. Workflow gagal secara eksplisit jika secret belum tersedia; tidak membuat atau mengklaim upload key secara otomatis. Jangan pernah mengirim secret ke workflow pull request atau fork.
 
+**Status verifikasi Environment:** keberadaan empat signing secrets, variabel `ANDROID_UPLOAD_CERT_SHA256`, pembatasan deployment branch, dan konfigurasi required reviewer pada Environment `android-release` tidak dapat dibaca dari source repository. Status semuanya **UNVERIFIED** sampai pemilik memeriksanya di Settings → Environments → android-release. Keberadaan deklarasi `environment: android-release` dalam YAML tidak membuktikan bahwa reviewer atau secret telah dikonfigurasi.
+
 ## Historical dependency verification review — Run #110 (prior source tree)
 
 The reviewed candidate described below is pinned to Android CI Run #110 on source commit `403fcf21a3b57037f6b24319431727ceda98e36a`. This is historical dependency-review evidence, not the current Android `main` source baseline or proof that a new release candidate has passed clean strict verification:
@@ -128,6 +130,24 @@ Batas berikut mengikuti `retention-days` yang saat ini didefinisikan di `.github
 - AAB tidak dikomit ke source tree.
 - GitHub Actions menerapkan kuota penyimpanan dan kebijakan retensi sesuai plan serta konfigurasi repository; periksa Settings → Actions → General sebelum mengubah masa simpan.
 - GitHub Release pada repository public akan bersifat public. Jangan menyimpan artefak rahasia atau data pelanggan di Releases. Gunakan Actions Artifacts untuk distribusi build; setiap artefak release yang dibagikan dari repository ini harus dianggap dapat diakses publik.
+
+
+
+## Owner-gated signed production AAB — immutable source and version inputs
+
+The signed release job remains manual and requires approval of the GitHub Environment `android-release`. It does not publish to Google Play.
+
+1. Confirm the intended commit is on `main`. Copy its full 40-character commit SHA from GitHub.
+2. Open Actions → Android CI → Run workflow and select branch `main`.
+3. Set `build_release=true`.
+4. Set `approved_commit_sha` to the exact full SHA approved in step 1. The workflow checks out that SHA and fails unless it equals the workflow's triggering `main` SHA and checked-out HEAD.
+5. Check Google Play Console version history for the production application ID `id.co.berkahtigaputeri.btp`. Supply the next unused positive version code in `production_version_code`. Never use a guessed value or the CI run number for production.
+6. Submit the dispatch and complete the required reviewer approval for Environment `android-release`. The production signing secrets remain scoped to that Environment.
+7. After the run succeeds, download `berkah-pos-release-<run-number>`. Verify `SHA256SUMS`, the AAB signature, the `upload-certificate.txt` SHA-256 fingerprint, and `release-metadata.json`. Metadata is extracted from the built AAB manifest and the workflow fails if the package ID or version code differs from the owner-provided values.
+8. Confirm Bundletool validation, `PAGE_ALIGNMENT_16K`, native-library 16 KiB checks, and package/version metadata. Perform an authorised install/update smoke test on a test device and archive the AAB, checksum, metadata, build report, and test evidence in the owner's controlled release storage.
+9. The workflow does not upload or publish the AAB. Play Console upload and rollout remain separate owner actions.
+
+The Gradle property `btpVersionCode` is the single build input consumed by the Android artifact. Production release tasks fail if it is missing or invalid. Release metadata is read back from the AAB manifest and compared with the same input. Debug/QA defaults remain unchanged; CI unsigned candidates and QA APKs pass their own non-production version values explicitly.
 
 ## Signing dan Play App Signing
 Hanya signed release AAB yang dibuat pada manual release workflow menggunakan upload key di GitHub Environment Secrets; PR candidate AAB tetap unsigned. Google Play App Signing harus diaktifkan/diterima di Play Console. Verifikasi certificate fingerprint dari signed AAB dan cocokkan dengan upload certificate yang terdaftar di Play Console. Jangan mengklaim signing terverifikasi sebelum output pemeriksaan tersedia.

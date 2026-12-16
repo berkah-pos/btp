@@ -36,6 +36,16 @@ on:
         required: true
         type: boolean
         default: false
+      approved_commit_sha:
+        description: Exact 40-character main commit SHA approved for this release (required when build_release is true)
+        required: false
+        type: string
+        default: ''
+      production_version_code:
+        description: Positive version code confirmed by the release owner against Google Play Console history
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -107,6 +117,19 @@ jobs:
           test -s gradlew.bat
           echo "7a9ce74cff467ca1bf60a4fcd9f05185acceda4d0f382434d393e17864262c5d  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --status
 
+      - name: Verify production release fails without an explicit version code
+        run: |
+          set -euo pipefail
+          if ./gradlew --no-daemon :app:bundleRelease --dry-run --console=plain > "$RUNNER_TEMP/version-code-guard.log" 2>&1; then
+            echo "::error::A production release task succeeded without btpVersionCode."
+            exit 1
+          fi
+          grep -Fq "Production release requires an explicit -PbtpVersionCode" "$RUNNER_TEMP/version-code-guard.log" || {
+            echo "::error::Release version-code guard failed for an unexpected reason."
+            cat "$RUNNER_TEMP/version-code-guard.log"
+            exit 1
+          }
+
       - name: Verify committed dependency metadata and run strict quality gates
         run: |
           set -euo pipefail
@@ -117,7 +140,7 @@ jobs:
           }
           BEFORE_SHA256="$(sha256sum "$METADATA" | awk '{print $1}')"
           TASKS=(testDebugUnitTest compileDebugAndroidTestKotlin lintDebug assembleDebug assembleQa :app:bundleRelease)
-          ./gradlew --no-daemon --dependency-verification=strict "${TASKS[@]}" --console=plain
+          ./gradlew --no-daemon --dependency-verification=strict -PbtpVersionCode="$GITHUB_RUN_NUMBER" "${TASKS[@]}" --console=plain
           AFTER_SHA256="$(sha256sum "$METADATA" | awk '{print $1}')"
           test "$BEFORE_SHA256" = "$AFTER_SHA256" || {
             echo "Dependency verification metadata changed during normal CI."
@@ -227,6 +250,15 @@ jobs:
             --output "$RUNNER_TEMP/bundletool.jar"
           printf '%s  %s\n' "$BUNDLETOOL_SHA256" "$RUNNER_TEMP/bundletool.jar" | sha256sum --check
           java -jar "$RUNNER_TEMP/bundletool.jar" validate --bundle="$AAB"
+          java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle="$AAB" --module=base > "$RUNNER_TEMP/unsigned-release-manifest.xml"
+          python3 - "$RUNNER_TEMP/unsigned-release-manifest.xml" "$GITHUB_RUN_NUMBER" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          version_code = root.attrib.get("{http://schemas.android.com/apk/res/android}versionCode")
+          if version_code != sys.argv[2]:
+              raise SystemExit("Unsigned AAB versionCode does not match the explicit CI build property.")
+          PY
           java -jar "$RUNNER_TEMP/bundletool.jar" dump config --bundle="$AAB" > "$RUNNER_TEMP/bundle-config.txt"
           grep -q "PAGE_ALIGNMENT_16K" "$RUNNER_TEMP/bundle-config.txt" || {
             echo "Release AAB does not request 16 KB native-library ZIP alignment."
@@ -737,7 +769,7 @@ jobs:
       - name: Run full strict quality and release-runtime dependency gates
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon --dependency-verification=strict \
+          ./gradlew --no-daemon --dependency-verification=strict -PbtpVersionCode="$GITHUB_RUN_NUMBER" \
             testDebugUnitTest compileDebugAndroidTestKotlin lintDebug assembleDebug \
             :app:processReleaseMainManifest bundleRelease --console=plain
           ./gradlew --no-daemon --dependency-verification=strict \
@@ -772,10 +804,35 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Checkout
+      - name: Checkout exact owner-approved commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.approved_commit_sha || github.sha }}
           persist-credentials: false
+
+      - name: Validate immutable release inputs
+        env:
+          APPROVED_COMMIT_SHA: ${{ inputs.approved_commit_sha }}
+          BTP_VERSION_CODE: ${{ inputs.production_version_code }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main" || {
+            echo "::error::Signed production builds are permitted only from main."
+            exit 1
+          }
+          [[ "$APPROVED_COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "::error::Provide the exact approved 40-character main commit SHA."
+            exit 1
+          }
+          test "$APPROVED_COMMIT_SHA" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$APPROVED_COMMIT_SHA"
+          python3 - "$BTP_VERSION_CODE" <<'PY'
+          import re
+          import sys
+          value = sys.argv[1]
+          if not re.fullmatch(r"[1-9][0-9]{0,9}", value) or int(value) > 2_100_000_000:
+              raise SystemExit("production_version_code must be between 1 and 2,100,000,000.")
+          PY
 
       - name: Set up JDK 17
         uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
@@ -857,12 +914,14 @@ jobs:
           ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
           ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
           ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          BTP_VERSION_CODE: ${{ inputs.production_version_code }}
         run: |
           set -euo pipefail
           test -n "$ANDROID_UPLOAD_STORE_PASSWORD"
           test -n "$ANDROID_UPLOAD_KEY_ALIAS"
           test -n "$ANDROID_UPLOAD_KEY_PASSWORD"
-          ./gradlew --no-daemon --dependency-verification=strict bundleRelease
+          test -n "$BTP_VERSION_CODE"
+          ./gradlew --no-daemon --dependency-verification=strict -PbtpVersionCode="$BTP_VERSION_CODE" bundleRelease
 
       - name: Validate bundle signature and upload certificate identity
         env:
@@ -921,22 +980,47 @@ jobs:
           printf '%s\n' "$ACTUAL_CERT_SHA256" > "$RUNNER_TEMP/upload-certificate.txt"
           sha256sum "$AAB" > SHA256SUMS
 
-      - name: Prepare release metadata
+      - name: Prepare release metadata from the built AAB manifest
         env:
           BTP_APPLICATION_ID: ${{ vars.BTP_APPLICATION_ID }}
+          BTP_VERSION_CODE: ${{ inputs.production_version_code }}
+          APPROVED_COMMIT_SHA: ${{ inputs.approved_commit_sha }}
         run: |
           set -euo pipefail
-          cat > release-metadata.json <<EOF
-          {
-            "applicationId": "$BTP_APPLICATION_ID",
-            "versionName": "0.1.0",
-            "versionCode": 1,
-            "targetSdk": 36,
-            "minSdk": 24,
-            "commit": "$GITHUB_SHA",
-            "workflowRun": "$GITHUB_RUN_ID"
+          AAB="app/build/outputs/bundle/release/app-release.aab"
+          test -s "$AAB"
+          java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle="$AAB" --module=base > "$RUNNER_TEMP/release-manifest.xml"
+          python3 - "$RUNNER_TEMP/release-manifest.xml" <<'PY'
+          import json
+          import os
+          import sys
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse(sys.argv[1]).getroot()
+          android_ns = "{http://schemas.android.com/apk/res/android}"
+          application_id = root.attrib.get("package", "")
+          version_code = root.attrib.get(android_ns + "versionCode", "")
+          version_name = root.attrib.get(android_ns + "versionName", "")
+          if application_id != os.environ["BTP_APPLICATION_ID"]:
+              raise SystemExit("AAB package ID does not match the approved production application ID.")
+          if version_code != os.environ["BTP_VERSION_CODE"]:
+              raise SystemExit("AAB versionCode does not match production_version_code.")
+          if not version_name:
+              raise SystemExit("AAB manifest has no versionName.")
+          metadata = {
+              "applicationId": application_id,
+              "versionName": version_name,
+              "versionCode": int(version_code),
+              "targetSdk": 36,
+              "minSdk": 24,
+              "commit": os.environ["GITHUB_SHA"],
+              "approvedCommitSha": os.environ["APPROVED_COMMIT_SHA"],
+              "workflowRun": os.environ["GITHUB_RUN_ID"],
           }
-          EOF
+          with open("release-metadata.json", "w", encoding="utf-8") as output:
+              json.dump(metadata, output, indent=2)
+              output.write("\n")
+          PY
           mkdir -p android-release
           cp app/build/outputs/bundle/release/app-release.aab android-release/berkah-pos-release.aab
           cp release-metadata.json android-release/
