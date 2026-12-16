@@ -30,6 +30,9 @@ class PurchaseViewModel(
     private val mutableIsSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = mutableIsSaving.asStateFlow()
 
+    private val mutableIsRecordingLoss = MutableStateFlow(false)
+    val isRecordingLoss: StateFlow<Boolean> = mutableIsRecordingLoss.asStateFlow()
+
     fun dismissMessage() {
         mutableMessage.value = null
     }
@@ -55,15 +58,24 @@ class PurchaseViewModel(
         }
     }
 
-    fun recordLoss(request: StockLossRequest) {
+    fun recordLoss(request: StockLossRequest, onSaved: () -> Unit = {}) {
+        // Set the flag before launching so repeated confirmation taps cannot enqueue
+        // the same stock-loss operation while the Room transaction is still running.
+        if (mutableIsRecordingLoss.value) return
+        mutableIsRecordingLoss.value = true
+        mutableMessage.value = null
         viewModelScope.launch {
             try {
                 repository.recordStockLoss(request)
                 mutableMessage.value = "Kehilangan stok berhasil dicatat."
+                onSaved()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                // The dialog and draft remain available so the cashier can correct/retry.
                 mutableMessage.value = error.message ?: "Kehilangan stok tidak dapat dicatat."
+            } finally {
+                mutableIsRecordingLoss.value = false
             }
         }
     }

@@ -85,6 +85,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PosRepositoryImpl(
@@ -93,6 +94,13 @@ class PosRepositoryImpl(
     private val timeZoneProvider: () -> TimeZone = { TimeZone.getDefault() }
 ) : PosRepository {
     private val dao = database.posDao()
+    private data class StockLossSubmissionKey(
+        val productId: Long,
+        val quantity: Long,
+        val normalizedNote: String
+    )
+    private val activeStockLossSubmissions =
+        ConcurrentHashMap.newKeySet<StockLossSubmissionKey>()
 
     override fun observeProducts(query: String): Flow<List<Product>> =
         dao.observeProducts(query.trim()).map { rows -> rows.map(::toDomain) }
@@ -1244,37 +1252,57 @@ class PosRepositoryImpl(
         require(request.productId > 0L && request.quantity > 0L) {
             "Produk dan jumlah kehilangan stok tidak valid."
         }
-        require(request.note.isNotBlank()) { "Alasan kehilangan stok wajib diisi." }
-        database.withTransaction {
-            val product = dao.getProductById(request.productId)
-                ?: throw IllegalArgumentException("Produk tidak ditemukan.")
-            require(product.stockQuantity >= request.quantity) { "Jumlah kehilangan melebihi stok yang tersedia." }
-            val lossValue = InventoryCostingCalculator.costOfIssue(
-                product.inventoryValueRupiah, product.stockQuantity, request.quantity
-            )
-            val nextQuantity = Math.subtractExact(product.stockQuantity, request.quantity)
-            val nextValue = when {
-                lossValue != null -> Math.subtractExact(product.inventoryValueRupiah!!, lossValue)
-                nextQuantity == 0L -> 0L
-                else -> null
-            }
-            check(dao.reduceInventoryForLoss(product.id, request.quantity, nextValue) == 1) {
-                "Stok berubah saat kehilangan persediaan diproses."
-            }
-            dao.insertInventoryAdjustment(
-                InventoryAdjustmentEntity(
-                    productId = product.id,
-                    productNameSnapshot = product.name,
-                    adjustmentType = "LOSS",
-                    quantity = request.quantity,
-                    inventoryValueChangeRupiah = lossValue,
-                    financialLossRupiah = lossValue,
-                    note = request.note.trim(),
-                    createdAtEpochMillis = nowProvider(),
-                    previousInventoryValueRupiah = product.inventoryValueRupiah,
-                    nextInventoryValueRupiah = nextValue
+        val normalizedNote = request.note.trim()
+        require(normalizedNote.isNotEmpty()) { "Alasan kehilangan stok wajib diisi." }
+
+        // Suppress a duplicate request only while the matching operation is in flight.
+        // Removing the key in finally keeps a later, intentional loss with the same
+        // product/quantity/reason valid after the earlier transaction completes or fails.
+        val submissionKey = StockLossSubmissionKey(
+            productId = request.productId,
+            quantity = request.quantity,
+            normalizedNote = normalizedNote
+        )
+        check(activeStockLossSubmissions.add(submissionKey)) {
+            "Permintaan kehilangan stok yang sama sedang diproses."
+        }
+
+        try {
+            database.withTransaction {
+                val product = dao.getProductById(request.productId)
+                    ?: throw IllegalArgumentException("Produk tidak ditemukan.")
+                require(product.stockQuantity >= request.quantity) {
+                    "Jumlah kehilangan melebihi stok yang tersedia."
+                }
+                val lossValue = InventoryCostingCalculator.costOfIssue(
+                    product.inventoryValueRupiah, product.stockQuantity, request.quantity
                 )
-            )
+                val nextQuantity = Math.subtractExact(product.stockQuantity, request.quantity)
+                val nextValue = when {
+                    lossValue != null -> Math.subtractExact(product.inventoryValueRupiah!!, lossValue)
+                    nextQuantity == 0L -> 0L
+                    else -> null
+                }
+                check(dao.reduceInventoryForLoss(product.id, request.quantity, nextValue) == 1) {
+                    "Stok berubah saat kehilangan persediaan diproses."
+                }
+                dao.insertInventoryAdjustment(
+                    InventoryAdjustmentEntity(
+                        productId = product.id,
+                        productNameSnapshot = product.name,
+                        adjustmentType = "LOSS",
+                        quantity = request.quantity,
+                        inventoryValueChangeRupiah = lossValue,
+                        financialLossRupiah = lossValue,
+                        note = normalizedNote,
+                        createdAtEpochMillis = nowProvider(),
+                        previousInventoryValueRupiah = product.inventoryValueRupiah,
+                        nextInventoryValueRupiah = nextValue
+                    )
+                )
+            }
+        } finally {
+            activeStockLossSubmissions.remove(submissionKey)
         }
     }
 

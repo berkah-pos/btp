@@ -66,6 +66,7 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
     val purchases by viewModel.purchases.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
+    val isRecordingLoss by viewModel.isRecordingLoss.collectAsStateWithLifecycle()
 
     var supplier by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
@@ -448,7 +449,7 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                                 .heightIn(min = BerkahDimens.minimumTouchTarget)
                                 .testTag("inventory.loss.confirm"),
                             shape = MaterialTheme.shapes.medium,
-                            enabled = lossProduct != null &&
+                            enabled = !isRecordingLoss && lossProduct != null &&
                                 lossQuantity.toLongOrNull()?.let { it > 0 && it <= lossProduct!!.stockQuantity } == true &&
                                 lossReason.isNotBlank()
                         ) { Text("Catat kehilangan stok") }
@@ -532,7 +533,9 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
 
     if (showLossConfirmation) {
         AlertDialog(
-            onDismissRequest = { showLossConfirmation = false },
+            onDismissRequest = {
+                if (!isRecordingLoss) showLossConfirmation = false
+            },
             shape = MaterialTheme.shapes.extraLarge,
             containerColor = MaterialTheme.colorScheme.surface,
             title = {
@@ -543,28 +546,46 @@ fun PurchaseScreen(viewModel: PurchaseViewModel) {
                 )
             },
             text = {
-                Text(
-                    "${lossProduct?.name}: $lossQuantity unit. Nilai kerugian persediaan akan masuk ke laporan pada tanggal pencatatan."
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(BerkahDimens.compactGap)) {
+                    Text(
+                        "${lossProduct?.name}: $lossQuantity unit. Nilai kerugian persediaan akan masuk ke laporan pada tanggal pencatatan."
+                    )
+                    if (!isRecordingLoss && message != null) {
+                        Text(
+                            message.orEmpty(),
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag("inventory.loss.error")
+                        )
+                    }
+                }
             },
             confirmButton = {
-                Button(onClick = {
-                    val product = lossProduct
-                    val qty = lossQuantity.toLongOrNull()
-                    if (product != null && qty != null) {
-                        viewModel.recordLoss(StockLossRequest(product.id, qty, lossReason))
-                    }
-                    showLossConfirmation = false
-                    lossProduct = null
-                    lossQuantity = "1"
-                    lossReason = ""
-                },
-                    modifier = Modifier.heightIn(min = BerkahDimens.minimumTouchTarget),
+                Button(
+                    onClick = {
+                        val product = lossProduct
+                        val qty = lossQuantity.toLongOrNull()
+                        if (product != null && qty != null) {
+                            viewModel.recordLoss(StockLossRequest(product.id, qty, lossReason)) {
+                                showLossConfirmation = false
+                                lossProduct = null
+                                lossQuantity = "1"
+                                lossReason = ""
+                            }
+                        }
+                    },
+                    enabled = !isRecordingLoss,
+                    modifier = Modifier.heightIn(min = BerkahDimens.minimumTouchTarget)
+                        .testTag("inventory.loss.confirmation.submit"),
                     shape = MaterialTheme.shapes.medium
-                ) { Text("Konfirmasi") }
+                ) {
+                    Text(if (isRecordingLoss) "Mencatat…" else "Konfirmasi")
+                }
             },
             dismissButton = {
-                TextButton(onClick = { showLossConfirmation = false }) { Text("Batal") }
+                TextButton(
+                    onClick = { showLossConfirmation = false },
+                    enabled = !isRecordingLoss
+                ) { Text("Batal") }
             }
         )
     }
