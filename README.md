@@ -46,11 +46,11 @@ Application ID yang ditetapkan pemilik untuk build berikutnya: `id.co.berkahtiga
 ## Riwayat dan review
 
 - [PR #1 — Android foundation](https://github.com/berkah-pos/btp/pull/1), [PR #2 — koreksi dokumentasi pasca-merge](https://github.com/berkah-pos/btp/pull/2), dan [PR #3 — koreksi Android SDK/CI](https://github.com/berkah-pos/btp/pull/3) telah merged pada 27 November 2026.
-- [PR #4 — hardening fondasi, backup, Room migration, POS checkout, dan aksesibilitas](https://github.com/berkah-pos/btp/pull/4) tetap **open, draft, dan belum merged**.
+- [PR #4 — hardening fondasi, backup, Room migration, POS checkout, dan aksesibilitas](https://github.com/berkah-pos/btp/pull/4) telah merged pada 29 November 2026.
 - [PR #81 — fondasi data Offline QRIS Reconciliation](https://github.com/berkah-pos/btp/pull/81) dan [PR #80 — layar Compose serta route navigasi](https://github.com/berkah-pos/btp/pull/80) telah merged.
 - [PR #85 — Prompts 1–4: PDF Ringkasan, secure sharing, dan verifikasi](https://github.com/berkah-pos/btp/pull/85) telah merged; implementasi PDF saat ini berada di main. [PR #82](https://github.com/berkah-pos/btp/pull/82) dan [PR #83](https://github.com/berkah-pos/btp/pull/83) ditutup sebagai duplikat yang telah digantikan PR #85.
 - [PR #86 — status pembayaran pending QRIS di Ringkasan](https://github.com/berkah-pos/btp/pull/86) telah merged. Pada 16 Desember 2026, snapshot `main` commit 638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6 / tree 11a86a471a7517ed78011198e38a19667420e322 tervalidasi oleh Android CI #1101. Run POS/Room #687 berasal dari snapshot terdahulu dan dicatat sebagai bukti historis.
-- PR #4 tetap draft dan belum merged.
+- PR #4 merged pada 29 November 2026; status ini sudah tidak lagi draft atau open.
 
 ## Cloud build
 
