@@ -37,9 +37,6 @@ class AppearancePreferencesRepository(
 
     companion object {
         const val DEFAULT_DATASTORE_NAME = "berkah_pos_appearance"
-    }
-
-    private companion object {
-        const val KEY_DARK_THEME = "dark_theme_enabled"
+        private const val KEY_DARK_THEME = "dark_theme_enabled"
     }
 }
