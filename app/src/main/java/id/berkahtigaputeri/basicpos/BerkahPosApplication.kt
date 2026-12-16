@@ -5,6 +5,7 @@ import androidx.room.Room
 import id.berkahtigaputeri.basicpos.data.backup.PosBackupService
 import id.berkahtigaputeri.basicpos.data.demo.DemoDataSeeder
 import id.berkahtigaputeri.basicpos.data.demo.DemoModeController
+import id.berkahtigaputeri.basicpos.data.files.GeneratedPdfReportCacheCleanup
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.preferences.AppearancePreferencesRepository
 import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
@@ -14,10 +15,13 @@ import id.berkahtigaputeri.basicpos.domain.profit.usecase.ProfitIntelligenceUseC
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
 
 open class BerkahPosApplication : Application() {
-    protected open val databaseName: String = "berkah-pos.db"
+    protected open val databaseName: String = PRODUCTION_DATABASE_NAME
     protected open val preferencesName: String = UserPreferencesRepository.DEFAULT_DATASTORE_NAME
+    protected open val demoDatabaseName: String = DEMO_DATABASE_NAME
+    protected open val demoPreferencesName: String = DEMO_PREFERENCES_NAME
+    protected open val appearancePreferencesName: String = AppearancePreferencesRepository.DEFAULT_DATASTORE_NAME
     protected lateinit var database: BerkahPosDatabase
-    private lateinit var demoDatabase: BerkahPosDatabase
+    protected lateinit var demoDatabase: BerkahPosDatabase
 
     lateinit var container: AppContainer
         private set
@@ -27,7 +31,12 @@ open class BerkahPosApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        appearancePreferences = AppearancePreferencesRepository(applicationContext)
+        // Cache cleanup runs only at process start, away from an active Sharesheet handoff.
+        GeneratedPdfReportCacheCleanup(applicationContext.cacheDir).cleanExpiredReports()
+        appearancePreferences = AppearancePreferencesRepository(
+            applicationContext,
+            appearancePreferencesName
+        )
 
         database = Room.databaseBuilder(
             applicationContext,
@@ -50,7 +59,7 @@ open class BerkahPosApplication : Application() {
         demoDatabase = Room.databaseBuilder(
             applicationContext,
             BerkahPosDatabase::class.java,
-            DEMO_DATABASE_NAME
+            demoDatabaseName
         )
             .addMigrations(
                 BerkahPosDatabase.MIGRATION_1_2,
@@ -66,7 +75,7 @@ open class BerkahPosApplication : Application() {
         val productionPreferences = UserPreferencesRepository(applicationContext, preferencesName)
         val demoPreferences = UserPreferencesRepository(
             applicationContext,
-            DEMO_PREFERENCES_NAME
+            demoPreferencesName
         )
         val demoSeeder = DemoDataSeeder(demoDatabase)
 
@@ -100,6 +109,7 @@ open class BerkahPosApplication : Application() {
     }
 
     companion object {
+        const val PRODUCTION_DATABASE_NAME = "berkah-pos.db"
         const val DEMO_DATABASE_NAME = "berkah-pos-demo.db"
         const val DEMO_PREFERENCES_NAME = "berkah_pos_demo_settings"
     }
