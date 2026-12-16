@@ -68,6 +68,7 @@ import id.berkahtigaputeri.basicpos.domain.profit.calculator.OperatingExpenseVal
 import id.berkahtigaputeri.basicpos.domain.profit.model.ProfitOperatingExpenseInput
 import id.berkahtigaputeri.basicpos.domain.model.ProductVelocityInput
 import id.berkahtigaputeri.basicpos.domain.model.StoreProfile
+import id.berkahtigaputeri.basicpos.domain.repository.TransactionHistoryCounts
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -111,8 +112,17 @@ class PosRepositoryImpl(
     override fun observeRecentTransactions(limit: Int): Flow<List<SaleSummary>> =
         dao.observeRecentTransactions(limit.coerceIn(1, 100)).map { rows -> rows.map(::toDomain) }
 
-    override fun observeTransactions(query: String): Flow<List<SaleSummary>> =
-        dao.observeTransactions(query.trim()).map { rows -> rows.map(::toDomain) }
+    override fun observeTransactions(query: String, limit: Int): Flow<List<SaleSummary>> =
+        dao.observeTransactions(query.trim(), limit.coerceAtLeast(1)).map { rows -> rows.map(::toDomain) }
+
+    override fun observeTransactionHistoryCounts(query: String): Flow<TransactionHistoryCounts> =
+        dao.observeTransactionHistoryCounts(query.trim()).map { counts ->
+            TransactionHistoryCounts(
+                totalCount = counts.totalCount,
+                paidCount = counts.paidCount,
+                pendingCount = counts.pendingCount
+            )
+        }
 
     override fun observeLowStockProducts(threshold: Long, limit: Int): Flow<List<Product>> =
         dao.observeLowStockProducts(threshold.coerceAtLeast(0), limit.coerceIn(1, 100))
