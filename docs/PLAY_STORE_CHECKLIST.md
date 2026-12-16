@@ -1,8 +1,8 @@
 # Google Play release checklist
 
-Status: pre-release review remains **BLOCKED**. Latest source on main is commit `585f5ac86fd0e3e53089b6d0512098e39161cbb2` (tree `d594636a6c994ce2f690cbf5353539211450b126`). Android CI #871 completed successfully on this main commit. Android CI #870 and POS/Room instrumentation #687 also passed on a PR head with the exact same tree SHA. Submission remains planned for a **Google Play Organization developer account**.
+Status: pre-release checklist remains **BLOCKED pending owner/release verification**. Android `main` snapshot reviewed on 16 December 2026: commit `638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6` (tree `11a86a471a7517ed78011198e38a19667420e322`). Android CI #1101 completed successfully on that exact commit/tree. This does not verify Play Console declarations, an uploaded/signed AAB, or submission. Submission account type and organization eligibility still require owner verification.
 
-## Latest Android CI evidence — Run #870
+## Historical Android CI evidence — Run #870 (prior source tree)
 
 - [Android CI #870](https://github.com/berkah-pos/btp/actions/runs/48735024073): **success**. The unit tests/lint/debug-build job passed, strict quality gates against the reviewed dependency hashes passed, and merged release manifest plus runtime dependency inventory were captured.
 - Debug APK built and uploaded. APK 16 KB alignment and packaged native ELF checks completed successfully.
@@ -11,16 +11,16 @@ Status: pre-release review remains **BLOCKED**. Latest source on main is commit 
 - [Debug APK, JUnit/lint reports, Room schemas, and release audit](https://github.com/berkah-pos/btp/actions/runs/48735024073/artifacts/16496661405).
 - [Play Store listing assets](https://github.com/berkah-pos/btp/actions/runs/48735024073/artifacts/16496681349).
 
-## POS and Room instrumentation — Run #687
+## Historical POS and Room instrumentation — Run #687 (prior source tree)
 
 - [POS and Room Instrumentation #687](https://github.com/berkah-pos/btp/actions/runs/48735024192): **success** on the API 36 GitHub-hosted emulator. The POS checkout / Room migration instrumentation job passed.
 - [Authentic emulator screenshots](https://github.com/berkah-pos/btp/actions/runs/48735024192/artifacts/16496787834).
 - [Room migration report](https://github.com/berkah-pos/btp/actions/runs/48735024192/artifacts/16496722977).
 
-## Post-merge validation — Run #871
+## Current source evidence — Android CI #1101
 
-- [Android CI #871](https://github.com/berkah-pos/btp/actions/runs/48736491563) completed successfully on the current main commit.
-- #870/#687 validated the exact same source tree SHA as the current main commit, although those runs were triggered from the feature PR head.
+- [Android CI #1101](https://github.com/berkah-pos/btp/actions/runs/49700398424) completed successfully on commit `638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6` and tree `11a86a471a7517ed78011198e38a19667420e322`.
+- The POS/Room workflow is pull-request/manual; no Room instrumentation run was associated with this main push. Run #687 remains historical evidence for a previous tree and is not current-source acceptance evidence.
 
 
 ## Dependency verification review
@@ -36,7 +36,7 @@ Status: pre-release review remains **BLOCKED**. Latest source on main is commit 
 - [x] Syarat closed testing khusus akun Personal baru (12 tester/14 hari): **NOT APPLICABLE** untuk submission melalui akun Organization ini. Persyaratan resmi 12/14 hari dibatasi pada akun Personal yang dibuat setelah 13 November 2023. Lihat [persyaratan testing resmi Google Play](https://support.google.com/googleplay/android-developer/answer/14151465).
 - [x] `targetSdk=36`; memenuhi minimum API 36 yang berlaku pada tanggal pemeriksaan.
 - [x] Merged release manifest: `minSdk=24`, `targetSdk=36`; compile SDK 37.1 pada konfigurasi build.
-- [x] Jalankan POS/Room instrumentation pada API 36 cloud emulator; Run #687 selesai success dan mengunggah laporan migrasi Room.
+- [ ] Jalankan POS/Room instrumentation pada API 36 cloud emulator pada PR yang memuat perubahan terakhir; Run #687 adalah hasil historis dan tidak membuktikan branch saat ini.
 - [x] Capture 11 screenshot aktual dari aplikasi yang berjalan pada API 36 emulator, viewport 1080×1920, melalui Android UI screenshot capture API dan isolated Room instrumentation database: [PR #10](https://github.com/berkah-pos/btp/pull/10), [workflow run #167](https://github.com/berkah-pos/btp/actions/runs/46369799198), artifact `berkah-pos-phone-screenshots-167` (11 PNG, 1,263,042 bytes; tersedia sampai 28 Februari 2027).
 - [ ] Review dan kurasi maksimal 8 screenshot untuk listing phone Google Play; set 11 screenshot lengkap tetap menjadi bukti internal/marketing. Jangan menganggap seluruh 11 harus diunggah ke satu device listing.
 - [ ] Unduh dan arsipkan artifact screenshot di penyimpanan release internal sebelum masa retensi GitHub Actions berakhir; cek ulang dimensi, framing, teks, dan tidak ada data personal sebelum upload Play Console.
@@ -106,8 +106,8 @@ Google states that D-U-N-S registration is free and can take up to 30 days. Star
 - Identitas legal terdaftar dan alamat organisasi masih harus dicocokkan dengan dokumen legal serta profil D-U-N-S.
 - Source Privacy Policy telah disiapkan; ketersediaan HTTPS publik menunggu deployment website dan verifikasi langsung.
 - Upload key dan empat GitHub Environment secrets belum tersedia.
-- POS/Room instrumentation pada Run #687 **PASS** di emulator API 36; laporan migrasi Room dan screenshot emulator berhasil diunggah. Run #75 merupakan bukti historis dari source head lama.
-- Run #870 berhasil menjalankan quality gates terhadap dependency hashes yang ditinjau. Job terpisah Clean strict dependency verification dilewati pada event pull request; statusnya tetap belum diverifikasi melalui job tersebut.
+- POS/Room instrumentation Run #687 **PASS** pada snapshot historis sebelumnya. Perlu hasil baru untuk PR yang mengubah Room/repository/UI atau test storage.
+- Dependency quality gates pada Run #870 adalah bukti historis. Status clean strict dependency verification untuk release snapshot yang akan dikirim tetap harus diperiksa pada workflow rilis yang sesuai.
 - Signed release AAB, signature verification, upload-certificate fingerprint, dan signed-release SHA-256 belum tersedia. Kandidat unsigned Run #870 bukan release artifact dan tidak diunggah.
 - Belum ada bukti startup/device/UI test, Internal Testing, atau Pre-launch Report. Unit test JVM dan build CI tidak menggantikan pemeriksaan tersebut.
 - Data Safety, Ads, target audience, content rating, dan reviewer access declaration belum diselesaikan di Play Console.
