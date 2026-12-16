@@ -36,6 +36,7 @@ on:
         required: true
         type: boolean
         default: false
+      # The signed job below validates these owner-supplied values before accessing release secrets.
       approved_commit_sha:
         description: Exact 40-character main commit SHA approved for this release (required when build_release is true)
         required: false
