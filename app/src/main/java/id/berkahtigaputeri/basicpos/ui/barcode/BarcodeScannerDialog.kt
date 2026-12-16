@@ -41,6 +41,9 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.NotFoundException
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import id.berkahtigaputeri.basicpos.ui.shared.applicationSettingsIntent
+import id.berkahtigaputeri.basicpos.ui.shared.shouldOpenApplicationSettings
+import id.berkahtigaputeri.basicpos.ui.shared.shouldShowPermissionRationale
 import id.berkahtigaputeri.basicpos.ui.shared.rotateLuminance
 import id.berkahtigaputeri.basicpos.ui.shared.shutdownAfterReaderReset
 import java.util.concurrent.Executors
@@ -53,7 +56,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 @Composable
 fun BarcodeScannerDialog(
     onBarcodeDetected: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    cameraPermissionDeniedCount: Int = 0,
+    cameraPermissionPermanentlyDenied: Boolean = false,
+    onCameraPermissionResult: (granted: Boolean, permanentlyDenied: Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -68,7 +74,28 @@ fun BarcodeScannerDialog(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
-        if (!granted) cameraError = "Izin kamera diperlukan untuk memindai barcode."
+        val permanentlyDenied = !granted && shouldOpenApplicationSettings(
+            permissionDeniedBefore = cameraPermissionDeniedCount > 0,
+            shouldShowRationale = context.shouldShowPermissionRationale(Manifest.permission.CAMERA)
+        )
+        onCameraPermissionResult(granted, permanentlyDenied)
+        if (granted) {
+            cameraError = null
+        } else {
+            cameraError = "Izin kamera diperlukan untuk memindai barcode."
+        }
+    }
+    val applicationSettingsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        hasCameraPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasCameraPermission) {
+            onCameraPermissionResult(true, false)
+            cameraError = null
+        }
     }
 
     AlertDialog(
@@ -88,7 +115,11 @@ fun BarcodeScannerDialog(
                     )
                 } else {
                     Text(
-                        "Izinkan akses kamera untuk membaca barcode. Anda juga dapat memasukkan kode secara manual pada kolom Barcode.",
+                        if (cameraPermissionPermanentlyDenied) {
+                            "Izin kamera tidak dapat diminta lagi dari dialog ini. Buka Pengaturan aplikasi untuk mengaktifkannya, atau masukkan kode secara manual pada kolom Barcode."
+                        } else {
+                            "Izinkan akses kamera untuk membaca barcode. Anda juga dapat memasukkan kode secara manual pada kolom Barcode."
+                        },
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -100,8 +131,20 @@ fun BarcodeScannerDialog(
         confirmButton = {
             if (!hasCameraPermission) {
                 Button(onClick = {
-                    permissionLauncher.launch(Manifest.permission.CAMERA)
-                }) { Text("Izinkan kamera") }
+                    if (cameraPermissionPermanentlyDenied) {
+                        applicationSettingsLauncher.launch(context.applicationSettingsIntent())
+                    } else {
+                        permissionLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                }) {
+                    Text(
+                        if (cameraPermissionPermanentlyDenied) {
+                            "Buka Pengaturan aplikasi"
+                        } else {
+                            "Izinkan kamera"
+                        }
+                    )
+                }
             }
         },
         dismissButton = {

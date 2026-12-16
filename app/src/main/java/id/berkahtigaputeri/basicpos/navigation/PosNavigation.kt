@@ -65,18 +65,6 @@ import id.berkahtigaputeri.basicpos.ui.transactions.TransactionsNavigationEvent
 import id.berkahtigaputeri.basicpos.ui.transactions.TransactionsViewModel
 import kotlinx.coroutines.launch
 
-private object PosRoute {
-    const val DASHBOARD = "dashboard"
-    const val PRODUCTS = "products"
-    const val CASHIER = "cashier"
-    const val TRANSACTIONS = "transactions"
-    const val QRIS_RECONCILIATION = "qris-reconciliation"
-    const val SETTINGS = "settings"
-    const val PURCHASES = "purchases"
-    const val FINANCE = "finance"
-    const val PROFIT_INTELLIGENCE = "profit-intelligence"
-}
-
 private val destinations = listOf(
     BerkahPosNavigationItem(PosRoute.DASHBOARD, "Ringkasan", Icons.Filled.Home),
     BerkahPosNavigationItem(PosRoute.PRODUCTS, "Produk", Icons.Filled.Inventory2),
@@ -148,19 +136,22 @@ private fun PosNavigationContent(
             }
         },
         bottomBar = {
-            BerkahPosBottomNavigationBar(
-                destinations = destinations,
-                currentRoute = currentRoute,
-                onDestinationSelected = { route ->
-                    navController.navigate(route) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
+            val selectedPrimaryRoute = selectedPrimaryNavigationRoute(currentRoute)
+            if (selectedPrimaryRoute != null) {
+                BerkahPosBottomNavigationBar(
+                    destinations = destinations,
+                    currentRoute = selectedPrimaryRoute,
+                    onDestinationSelected = { route ->
+                        navController.navigate(route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
                         }
-                        launchSingleTop = true
-                        restoreState = true
                     }
-                }
-            )
+                )
+            }
         }
     ) { innerPadding ->
         NavHost(

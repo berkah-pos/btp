@@ -34,6 +34,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +43,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import id.berkahtigaputeri.basicpos.data.printer.BluetoothPrinterDevice
+import id.berkahtigaputeri.basicpos.domain.printer.BluetoothPrinterDevice
+import id.berkahtigaputeri.basicpos.ui.shared.applicationSettingsIntent
+import id.berkahtigaputeri.basicpos.ui.shared.shouldOpenApplicationSettings
+import id.berkahtigaputeri.basicpos.ui.shared.shouldShowPermissionRationale
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosSectionHeader
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -53,11 +58,34 @@ fun BluetoothPrinterSettingsSection(
     val context = LocalContext.current
     var showPrinterPicker by remember { mutableStateOf(false) }
     var showPermissionHelp by remember { mutableStateOf(false) }
+    var bluetoothPermissionDenialCount by rememberSaveable { mutableIntStateOf(0) }
+    var bluetoothPermissionPermanentlyDenied by rememberSaveable { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        val permanentlyDenied = !granted && shouldOpenApplicationSettings(
+            permissionDeniedBefore = bluetoothPermissionDenialCount > 0,
+            shouldShowRationale = context.shouldShowPermissionRationale(
+                Manifest.permission.BLUETOOTH_CONNECT
+            )
+        )
         if (granted) {
+            bluetoothPermissionDenialCount = 0
+            bluetoothPermissionPermanentlyDenied = false
+            viewModel.refreshPairedPrinters()
+        } else {
+            bluetoothPermissionDenialCount += 1
+            bluetoothPermissionPermanentlyDenied = permanentlyDenied
+            viewModel.onBluetoothPermissionDenied()
+        }
+    }
+    val applicationSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (viewModel.hasBluetoothPermission()) {
+            bluetoothPermissionDenialCount = 0
+            bluetoothPermissionPermanentlyDenied = false
             viewModel.refreshPairedPrinters()
         } else {
             viewModel.onBluetoothPermissionDenied()
@@ -83,7 +111,10 @@ fun BluetoothPrinterSettingsSection(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             !viewModel.hasBluetoothPermission()
         ) {
-            permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+            viewModel.onBluetoothPermissionDenied()
+            if (!bluetoothPermissionPermanentlyDenied) {
+                permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+            }
         } else {
             viewModel.refreshPairedPrinters()
         }
@@ -219,14 +250,30 @@ fun BluetoothPrinterSettingsSection(
                     }
                     uiState.permissionRequired -> {
                         Text(
-                            "Izin Bluetooth diperlukan untuk menampilkan printer yang sudah dipasangkan."
+                            if (bluetoothPermissionPermanentlyDenied) {
+                                "Izin Bluetooth tidak dapat diminta lagi dari dialog ini. Buka Pengaturan aplikasi > Izin untuk mengaktifkan akses perangkat Bluetooth."
+                            } else {
+                                "Izin Bluetooth diperlukan untuk menampilkan printer yang sudah dipasangkan."
+                            }
                         )
                         Button(
                             onClick = {
-                                permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                                if (bluetoothPermissionPermanentlyDenied) {
+                                    applicationSettingsLauncher.launch(context.applicationSettingsIntent())
+                                } else {
+                                    permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                                }
                             },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Izinkan Bluetooth") }
+                        ) {
+                            Text(
+                                if (bluetoothPermissionPermanentlyDenied) {
+                                    "Buka Pengaturan aplikasi"
+                                } else {
+                                    "Izinkan Bluetooth"
+                                }
+                            )
+                        }
                         OutlinedButton(
                             onClick = { showPrinterPicker = false },
                             modifier = Modifier.fillMaxWidth()

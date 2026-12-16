@@ -4,7 +4,8 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import id.berkahtigaputeri.basicpos.data.printer.BluetoothPrinterDevice
+import id.berkahtigaputeri.basicpos.domain.printer.BluetoothPrinterDevice
+import id.berkahtigaputeri.basicpos.domain.printer.BluetoothPrinterGateway
 import id.berkahtigaputeri.basicpos.data.printer.BluetoothPrinterManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,21 +29,21 @@ data class BluetoothPrinterUiState(
 )
 
 class BluetoothPrinterViewModel(
-    private val printerManager: BluetoothPrinterManager
+    private val printerGateway: BluetoothPrinterGateway
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(
         BluetoothPrinterUiState(
-            bluetoothSupported = printerManager.isSupported(),
-            selectedPrinter = printerManager.connectedPrinter(),
-            isConnected = printerManager.connectedPrinter() != null
+            bluetoothSupported = printerGateway.isSupported(),
+            selectedPrinter = printerGateway.connectedPrinter(),
+            isConnected = printerGateway.connectedPrinter() != null
         )
     )
     val uiState: StateFlow<BluetoothPrinterUiState> = mutableUiState.asStateFlow()
 
-    fun hasBluetoothPermission(): Boolean = printerManager.hasConnectPermission()
+    fun hasBluetoothPermission(): Boolean = printerGateway.hasConnectPermission()
 
     fun refreshPairedPrinters() {
-        if (!printerManager.isSupported()) {
+        if (!printerGateway.isSupported()) {
             mutableUiState.update {
                 it.copy(
                     bluetoothEnabled = null,
@@ -54,7 +55,7 @@ class BluetoothPrinterViewModel(
             }
             return
         }
-        if (!printerManager.hasConnectPermission()) {
+        if (!printerGateway.hasConnectPermission()) {
             onBluetoothPermissionDenied()
             return
         }
@@ -64,10 +65,10 @@ class BluetoothPrinterViewModel(
                 it.copy(isLoading = true, error = null, message = null, permissionRequired = false)
             }
             try {
-                val enabled = printerManager.isBluetoothEnabled()
-                val devices = if (enabled) printerManager.getPairedPrinters() else emptyList()
-                if (!enabled) printerManager.disconnect()
-                val connected = printerManager.connectedPrinter()
+                val enabled = printerGateway.isBluetoothEnabled()
+                val devices = if (enabled) printerGateway.getPairedPrinters() else emptyList()
+                if (!enabled) printerGateway.disconnect()
+                val connected = printerGateway.connectedPrinter()
                     ?.takeIf { active -> devices.any { it.address == active.address } }
                 mutableUiState.update {
                     it.copy(
@@ -82,7 +83,7 @@ class BluetoothPrinterViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                runCatching { printerManager.disconnect() }
+                runCatching { printerGateway.disconnect() }
                 mutableUiState.update {
                     it.copy(
                         selectedPrinter = null,
@@ -123,7 +124,7 @@ class BluetoothPrinterViewModel(
                 )
             }
             try {
-                val connected = printerManager.connect(device.address)
+                val connected = printerGateway.connect(device.address)
                 mutableUiState.update {
                     it.copy(
                         selectedPrinter = connected,
@@ -163,7 +164,7 @@ class BluetoothPrinterViewModel(
                 it.copy(isPrinting = true, message = null, error = null)
             }
             try {
-                printerManager.printTestReceipt()
+                printerGateway.printTestReceipt()
                 mutableUiState.update {
                     it.copy(
                         isPrinting = false,
@@ -173,7 +174,7 @@ class BluetoothPrinterViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                runCatching { printerManager.disconnect() }
+                runCatching { printerGateway.disconnect() }
                 mutableUiState.update {
                     it.copy(
                         selectedPrinter = null,
@@ -191,7 +192,7 @@ class BluetoothPrinterViewModel(
     }
 
     override fun onCleared() {
-        printerManager.close()
+        printerGateway.close()
         super.onCleared()
     }
 

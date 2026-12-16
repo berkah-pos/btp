@@ -51,6 +51,9 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import id.berkahtigaputeri.basicpos.data.qristransfer.EmvQrisTransferParser
 import id.berkahtigaputeri.basicpos.domain.model.PersonalQrisTransferSession
+import id.berkahtigaputeri.basicpos.ui.shared.applicationSettingsIntent
+import id.berkahtigaputeri.basicpos.ui.shared.shouldOpenApplicationSettings
+import id.berkahtigaputeri.basicpos.ui.shared.shouldShowPermissionRationale
 import id.berkahtigaputeri.basicpos.ui.shared.rotateLuminance
 import id.berkahtigaputeri.basicpos.ui.shared.shutdownAfterReaderReset
 import java.util.concurrent.Executors
@@ -67,7 +70,10 @@ fun PersonalQrisTransferScannerDialog(
     pendingTransactionId: Long?,
     sessionManager: PersonalQrisTransferSessionManager,
     onSessionActivated: (PersonalQrisTransferSession) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    cameraPermissionDeniedCount: Int = 0,
+    cameraPermissionPermanentlyDenied: Boolean = false,
+    onCameraPermissionResult: (granted: Boolean, permanentlyDenied: Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -113,10 +119,27 @@ fun PersonalQrisTransferScannerDialog(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
+        val permanentlyDenied = !granted && shouldOpenApplicationSettings(
+            permissionDeniedBefore = cameraPermissionDeniedCount > 0,
+            shouldShowRationale = context.shouldShowPermissionRationale(Manifest.permission.CAMERA)
+        )
+        onCameraPermissionResult(granted, permanentlyDenied)
         scannerMessage = if (granted) {
             null
         } else {
             "Izin kamera diperlukan untuk memindai QRIS Transfer."
+        }
+    }
+    val applicationSettingsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        hasCameraPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasCameraPermission) {
+            onCameraPermissionResult(true, false)
+            scannerMessage = null
         }
     }
 
@@ -176,6 +199,10 @@ fun PersonalQrisTransferScannerDialog(
                         "Sesi QR sebelumnya masih aktif atau belum dapat dibuka kembali. Tutup sesi aktif, lalu buka pemindai lagi.",
                         color = MaterialTheme.colorScheme.error
                     )
+                    !hasCameraPermission && cameraPermissionPermanentlyDenied -> Text(
+                        "Izin kamera tidak dapat diminta lagi dari dialog ini. Buka Pengaturan aplikasi > Izin untuk mengaktifkan kamera.",
+                        color = MaterialTheme.colorScheme.error
+                    )
                     hasCameraPermission -> {
                         PersonalQrisTransferCameraPreview(
                             lifecycleOwner = lifecycleOwner,
@@ -215,9 +242,19 @@ fun PersonalQrisTransferScannerDialog(
                 canStartCapture && !hasCameraPermission
             ) {
                 Button(onClick = {
-                    permissionLauncher.launch(Manifest.permission.CAMERA)
+                    if (cameraPermissionPermanentlyDenied) {
+                        applicationSettingsLauncher.launch(context.applicationSettingsIntent())
+                    } else {
+                        permissionLauncher.launch(Manifest.permission.CAMERA)
+                    }
                 }) {
-                    Text("Izinkan kamera")
+                    Text(
+                        if (cameraPermissionPermanentlyDenied) {
+                            "Buka Pengaturan aplikasi"
+                        } else {
+                            "Izinkan kamera"
+                        }
+                    )
                 }
             }
         },

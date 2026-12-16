@@ -80,7 +80,7 @@ fun QrisReconciliationScreen(
     var transactionDateText by rememberSaveable { mutableStateOf("") }
     var cashierLabel by rememberSaveable { mutableStateOf("") }
     var timeToleranceMinutes by rememberSaveable { mutableStateOf("60") }
-    var providerStatus by remember {
+    var providerStatus by rememberSaveable {
         mutableStateOf(QrisProviderTransactionStatus.SUCCESS)
     }
     var statusMenuExpanded by rememberSaveable { mutableStateOf(false) }

@@ -7,7 +7,6 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -22,6 +21,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -43,6 +43,7 @@ class ProductsScreenHppTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    private lateinit var restorationTester: StateRestorationTester
     private lateinit var database: BerkahPosDatabase
     private lateinit var repository: PosRepositoryImpl
     private lateinit var viewModel: ProductsViewModel
@@ -59,7 +60,8 @@ class ProductsScreenHppTest {
             viewModelStore,
             ProductsViewModel.Factory(repository)
         ).get(ProductsViewModel::class.java)
-        composeRule.setContent {
+        restorationTester = StateRestorationTester(composeRule)
+        restorationTester.setContent {
             MaterialTheme {
                 ProductsScreen(
                     viewModel = viewModel,
@@ -227,6 +229,88 @@ class ProductsScreenHppTest {
             hasTestTag("product.card.CATEGORY-FOOD")
         )
         composeRule.onNodeWithTag("product.card.CATEGORY-FOOD").assertIsDisplayed()
+    }
+
+    @Test
+    fun newProductDraftFieldsRestoreAcrossSavedInstanceStateRecreation() {
+        composeRule.onNodeWithTag("products.add").performClick()
+        composeRule.onNodeWithTag("product.name").performTextInput("Draft produk baru")
+        composeRule.onNodeWithTag("product.price").performTextInput("4500")
+        composeRule.onNodeWithTag("product.stock").performTextReplacement("4")
+        composeRule.onNodeWithTag("product.averageCost").performScrollTo().performTextInput("2200")
+
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("product.name").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.EditableText,
+                AnnotatedString("Draft produk baru")
+            )
+        )
+        composeRule.onNodeWithTag("product.price").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.EditableText,
+                AnnotatedString("4500")
+            )
+        )
+        composeRule.onNodeWithTag("product.stock").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.EditableText,
+                AnnotatedString("4")
+            )
+        )
+        composeRule.onNodeWithTag("product.averageCost").performScrollTo().assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.EditableText,
+                AnnotatedString("2200")
+            )
+        )
+        composeRule.onNodeWithTag("product.save").performClick()
+
+        composeRule.onNodeWithText("Produk berhasil disimpan.").assertIsDisplayed()
+        val saved = kotlinx.coroutines.runBlocking {
+            repository.observeProducts().first().single()
+        }
+        assertEquals("Draft produk baru", saved.name)
+        assertEquals(4L, saved.stockQuantity)
+        assertEquals(2_200L, saved.currentUnitCostRupiah)
+    }
+
+    @Test
+    fun selectedProductEditDraftRestoresByIdWithoutSavingProductEntityInUiState() {
+        kotlinx.coroutines.runBlocking {
+            repository.saveProduct(
+                Product(
+                    name = "Produk sebelum edit",
+                    sku = "RESTORE-EDIT-001",
+                    priceRupiah = 6_000L,
+                    stockQuantity = 5L
+                )
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("product.card.RESTORE-EDIT-001", useUnmergedTree = true)
+            .performScrollTo()
+        composeRule.onNodeWithText("Edit", substring = false).performClick()
+        composeRule.onNodeWithTag("product.name").performTextReplacement("Draft hasil edit")
+
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("product.name").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.EditableText,
+                AnnotatedString("Draft hasil edit")
+            )
+        )
+        composeRule.onNodeWithTag("product.save").performClick()
+        composeRule.onNodeWithText("Produk berhasil disimpan.").assertIsDisplayed()
+
+        val saved = kotlinx.coroutines.runBlocking {
+            repository.observeProducts().first().single { it.sku == "RESTORE-EDIT-001" }
+        }
+        assertEquals("Draft hasil edit", saved.name)
     }
 
     @Test
