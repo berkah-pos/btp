@@ -69,6 +69,8 @@ fun TransactionsScreen(
 ) {
     val context = LocalContext.current
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
+    val historyCounts by viewModel.historyCounts.collectAsStateWithLifecycle()
+    val hasMoreTransactions by viewModel.hasMoreTransactions.collectAsStateWithLifecycle()
     val observationError by viewModel.observationError.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
     val receipt by viewModel.receipt.collectAsStateWithLifecycle()
@@ -140,7 +142,7 @@ fun TransactionsScreen(
                         TransactionSummaryMetric(
                             modifier = Modifier.weight(1f),
                             label = "Hasil",
-                            value = transactions.size.toString(),
+                            value = historyCounts.totalCount.toString(),
                             tag = "transactions.metric.total",
                             tone = MaterialTheme.colorScheme.primaryContainer,
                             contentTone = MaterialTheme.colorScheme.onPrimaryContainer
@@ -148,7 +150,7 @@ fun TransactionsScreen(
                         TransactionSummaryMetric(
                             modifier = Modifier.weight(1f),
                             label = "PAID",
-                            value = transactions.count { it.paymentStatus == PaymentStatus.PAID }.toString(),
+                            value = historyCounts.paidCount.toString(),
                             tag = "transactions.metric.paid",
                             tone = MaterialTheme.colorScheme.surfaceVariant,
                             contentTone = MaterialTheme.colorScheme.onSurface
@@ -156,9 +158,7 @@ fun TransactionsScreen(
                         TransactionSummaryMetric(
                             modifier = Modifier.weight(1f),
                             label = "Pending",
-                            value = transactions.count {
-                                it.paymentStatus == PaymentStatus.PENDING_VERIFICATION
-                            }.toString(),
+                            value = historyCounts.pendingCount.toString(),
                             tag = "transactions.metric.pending",
                             tone = MaterialTheme.colorScheme.secondaryContainer,
                             contentTone = MaterialTheme.colorScheme.onSecondaryContainer
@@ -227,7 +227,7 @@ fun TransactionsScreen(
                 Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     BerkahPosSectionHeader(
                         title = "Daftar transaksi",
-                        supportingText = "${transactions.size} hasil pada pencarian saat ini."
+                        supportingText = "${transactions.size} dari ${historyCounts.totalCount} hasil pada pencarian saat ini."
                     )
                     Spacer(Modifier.height(8.dp))
                     LazyColumn(
@@ -310,6 +310,19 @@ fun TransactionsScreen(
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 }
+                            }
+                        }
+                    }
+                    if (hasMoreTransactions) {
+                        item(key = "transactions.load-more") {
+                            Button(
+                                onClick = viewModel::loadMoreTransactions,
+                                modifier = Modifier.fillMaxWidth()
+                                    .heightIn(min = BerkahDimens.minimumTouchTarget)
+                                    .testTag("transactions.load-more"),
+                                shape = MaterialTheme.shapes.medium
+                            ) {
+                                Text("Muat lebih banyak transaksi")
                             }
                         }
                     }
