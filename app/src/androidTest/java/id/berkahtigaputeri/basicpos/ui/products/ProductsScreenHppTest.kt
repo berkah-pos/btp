@@ -7,7 +7,6 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -243,10 +242,30 @@ class ProductsScreenHppTest {
         restorationTester.emulateSavedInstanceStateRestore()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("product.name").assertTextEquals("Draft produk baru")
-        composeRule.onNodeWithTag("product.price").assertTextEquals("4500")
-        composeRule.onNodeWithTag("product.stock").assertTextEquals("4")
-        composeRule.onNodeWithTag("product.averageCost").performScrollTo().assertTextEquals("2200")
+        composeRule.onNodeWithTag("product.name").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.EditableText,
+                AnnotatedString("Draft produk baru")
+            )
+        )
+        composeRule.onNodeWithTag("product.price").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.EditableText,
+                AnnotatedString("4500")
+            )
+        )
+        composeRule.onNodeWithTag("product.stock").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.EditableText,
+                AnnotatedString("4")
+            )
+        )
+        composeRule.onNodeWithTag("product.averageCost").performScrollTo().assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.EditableText,
+                AnnotatedString("2200")
+            )
+        )
         composeRule.onNodeWithTag("product.save").performClick()
 
         composeRule.onNodeWithText("Produk berhasil disimpan.").assertIsDisplayed()
@@ -279,7 +298,12 @@ class ProductsScreenHppTest {
         restorationTester.emulateSavedInstanceStateRestore()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("product.name").assertTextEquals("Draft hasil edit")
+        composeRule.onNodeWithTag("product.name").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.EditableText,
+                AnnotatedString("Draft hasil edit")
+            )
+        )
         composeRule.onNodeWithTag("product.save").performClick()
         composeRule.onNodeWithText("Produk berhasil disimpan.").assertIsDisplayed()
 
