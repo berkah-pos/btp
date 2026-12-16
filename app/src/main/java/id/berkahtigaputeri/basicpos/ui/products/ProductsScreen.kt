@@ -97,11 +97,12 @@ fun ProductsScreen(
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
-    var editingProduct by remember { mutableStateOf<Product?>(null) }
+    var editingProductId by rememberSaveable { mutableStateOf<Long?>(null) }
     var cameraPermissionDenialCount by rememberSaveable { mutableIntStateOf(0) }
     var cameraPermissionPermanentlyDenied by rememberSaveable { mutableStateOf(false) }
-    var showProductDialog by remember { mutableStateOf(false) }
-    var showCategoryDialog by remember { mutableStateOf(false) }
+    var showProductDialog by rememberSaveable { mutableStateOf(false) }
+    var showCategoryDialog by rememberSaveable { mutableStateOf(false) }
+    val editingProduct = products.firstOrNull { it.id == editingProductId }
     var deletingProduct by remember { mutableStateOf<Product?>(null) }
     var showSampleConfirmation by remember { mutableStateOf(false) }
     var selectedCategoryId by remember { mutableStateOf<Long?>(null) }
@@ -131,7 +132,7 @@ fun ProductsScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
-                    editingProduct = null
+                    editingProductId = null
                     showProductDialog = true
                 },
                 modifier = Modifier
@@ -291,7 +292,7 @@ fun ProductsScreen(
                             product = product,
                             category = categories.firstOrNull { it.id == product.categoryId },
                             onEdit = {
-                                editingProduct = product
+                                editingProductId = product.id
                                 showProductDialog = true
                             },
                             onDelete = { deletingProduct = product }
@@ -302,7 +303,7 @@ fun ProductsScreen(
         }
     }
 
-    if (showProductDialog) {
+    if (showProductDialog && (editingProductId == null || editingProduct != null)) {
         ProductEditorDialog(
             product = editingProduct,
             categories = categories,
@@ -312,10 +313,14 @@ fun ProductsScreen(
                 if (granted) cameraPermissionDenialCount = 0 else cameraPermissionDenialCount += 1
                 cameraPermissionPermanentlyDenied = permanentlyDenied
             },
-            onDismiss = { showProductDialog = false },
+            onDismiss = {
+                showProductDialog = false
+                editingProductId = null
+            },
             onSave = {
                 viewModel.saveProduct(it)
                 showProductDialog = false
+                editingProductId = null
             }
         )
     }
@@ -591,25 +596,25 @@ private fun ProductEditorDialog(
     onDismiss: () -> Unit,
     onSave: (Product) -> Unit
 ) {
-    var name by remember(product?.id) { mutableStateOf(product?.name.orEmpty()) }
-    var sku by remember(product?.id) { mutableStateOf(product?.sku.orEmpty()) }
-    var barcode by remember(product?.id) { mutableStateOf(product?.barcode.orEmpty()) }
+    var name by rememberSaveable(product?.id) { mutableStateOf(product?.name.orEmpty()) }
+    var sku by rememberSaveable(product?.id) { mutableStateOf(product?.sku.orEmpty()) }
+    var barcode by rememberSaveable(product?.id) { mutableStateOf(product?.barcode.orEmpty()) }
     var showBarcodeScanner by remember(product?.id) { mutableStateOf(false) }
-    var price by remember(product?.id) {
+    var price by rememberSaveable(product?.id) {
         mutableStateOf(product?.priceRupiah?.toString().orEmpty())
     }
-    var averageCost by remember(product?.id) {
+    var averageCost by rememberSaveable(product?.id) {
         mutableStateOf(product?.currentUnitCostRupiah?.toString().orEmpty())
     }
-    var hppChanged by remember(product?.id) { mutableStateOf(false) }
-    var stock by remember(product?.id) {
+    var hppChanged by rememberSaveable(product?.id) { mutableStateOf(false) }
+    var stock by rememberSaveable(product?.id) {
         mutableStateOf(product?.stockQuantity?.toString() ?: "0")
     }
     val hppApplicable = stock.toLongOrNull()?.let { it > 0L } == true
-    var categoryId by remember(product?.id) { mutableStateOf(product?.categoryId) }
-    var categoryMenuExpanded by remember { mutableStateOf(false) }
-    var validationMessage by remember { mutableStateOf<String?>(null) }
-    var invalidField by remember { mutableStateOf<String?>(null) }
+    var categoryId by rememberSaveable(product?.id) { mutableStateOf(product?.categoryId) }
+    var categoryMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    var validationMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var invalidField by rememberSaveable { mutableStateOf<String?>(null) }
 
     val nameFocusRequester = remember(product?.id) { FocusRequester() }
     val skuFocusRequester = remember(product?.id) { FocusRequester() }
@@ -1119,7 +1124,7 @@ private fun CategoryEditorDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.extraLarge,
