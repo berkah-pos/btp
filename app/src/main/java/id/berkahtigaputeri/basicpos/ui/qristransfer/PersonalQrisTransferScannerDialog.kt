@@ -69,11 +69,11 @@ fun PersonalQrisTransferScannerDialog(
     expectedAmountRupiah: Long,
     pendingTransactionId: Long?,
     sessionManager: PersonalQrisTransferSessionManager,
-    cameraPermissionDeniedCount: Int,
-    cameraPermissionPermanentlyDenied: Boolean,
-    onCameraPermissionResult: (granted: Boolean, permanentlyDenied: Boolean) -> Unit,
     onSessionActivated: (PersonalQrisTransferSession) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    cameraPermissionDeniedCount: Int = 0,
+    cameraPermissionPermanentlyDenied: Boolean = false,
+    onCameraPermissionResult: (granted: Boolean, permanentlyDenied: Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
