@@ -14,11 +14,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.UUID
-
-data class BluetoothPrinterDevice(
-    val name: String,
-    val address: String
-)
+import id.berkahtigaputeri.basicpos.domain.printer.BluetoothPrinterDevice
+import id.berkahtigaputeri.basicpos.domain.printer.BluetoothPrinterGateway
 
 /**
  * Local Bluetooth Classic SPP transport for paired ESC/POS receipt printers.
@@ -26,7 +23,7 @@ data class BluetoothPrinterDevice(
  * Pairing and discovery are handled by Android Settings. The manager only reads
  * the paired-device list, opens an RFCOMM connection, and sends ESC/POS bytes.
  */
-class BluetoothPrinterManager(context: Context) {
+class BluetoothPrinterManager(context: Context) : BluetoothPrinterGateway {
     private val appContext = context.applicationContext
     private val connectionMutex = Mutex()
 
@@ -39,26 +36,26 @@ class BluetoothPrinterManager(context: Context) {
     private val adapter: BluetoothAdapter?
         get() = appContext.getSystemService(BluetoothManager::class.java)?.adapter
 
-    fun isSupported(): Boolean = adapter != null
+    override fun isSupported(): Boolean = adapter != null
 
-    fun hasConnectPermission(): Boolean =
+    override fun hasConnectPermission(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             ContextCompat.checkSelfPermission(
                 appContext,
                 Manifest.permission.BLUETOOTH_CONNECT
             ) == PackageManager.PERMISSION_GRANTED
 
-    fun connectedPrinter(): BluetoothPrinterDevice? =
+    override fun connectedPrinter(): BluetoothPrinterDevice? =
         activeDevice.takeIf { activeSocket?.isConnected == true }
 
     @SuppressLint("MissingPermission")
-    fun isBluetoothEnabled(): Boolean {
+    override fun isBluetoothEnabled(): Boolean {
         requireConnectPermission()
         return adapter?.isEnabled == true
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun getPairedPrinters(): List<BluetoothPrinterDevice> =
+    override suspend fun getPairedPrinters(): List<BluetoothPrinterDevice> =
         withContext(Dispatchers.IO) {
             requireConnectPermission()
             val currentAdapter = adapter
@@ -75,7 +72,7 @@ class BluetoothPrinterManager(context: Context) {
         }
 
     @SuppressLint("MissingPermission")
-    suspend fun connect(address: String): BluetoothPrinterDevice =
+    override suspend fun connect(address: String): BluetoothPrinterDevice =
         withContext(Dispatchers.IO) {
             requireConnectPermission()
             val currentAdapter = adapter
@@ -105,11 +102,11 @@ class BluetoothPrinterManager(context: Context) {
             }
         }
 
-    suspend fun disconnect() = withContext(Dispatchers.IO) {
+    override suspend fun disconnect() = withContext(Dispatchers.IO) {
         connectionMutex.withLock { closeActiveSocket() }
     }
 
-    suspend fun printTestReceipt() = withContext(Dispatchers.IO) {
+    override suspend fun printTestReceipt() = withContext(Dispatchers.IO) {
         connectionMutex.withLock {
             val socket = activeSocket
                 ?: error("Printer belum tersambung. Sambungkan printer terlebih dahulu.")
@@ -123,7 +120,7 @@ class BluetoothPrinterManager(context: Context) {
     }
 
     /** Called when the owning ViewModel is cleared. */
-    fun close() {
+    override fun close() {
         closeActiveSocket()
     }
 

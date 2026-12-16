@@ -24,6 +24,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -41,6 +42,9 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.NotFoundException
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import id.berkahtigaputeri.basicpos.ui.shared.applicationSettingsIntent
+import id.berkahtigaputeri.basicpos.ui.shared.shouldOpenApplicationSettings
+import id.berkahtigaputeri.basicpos.ui.shared.shouldShowPermissionRationale
 import id.berkahtigaputeri.basicpos.ui.shared.rotateLuminance
 import id.berkahtigaputeri.basicpos.ui.shared.shutdownAfterReaderReset
 import java.util.concurrent.Executors
@@ -64,11 +68,34 @@ fun BarcodeScannerDialog(
         )
     }
     var cameraError by remember { mutableStateOf<String?>(null) }
+    var cameraPermissionRequestMade by rememberSaveable { mutableStateOf(false) }
+    var cameraPermissionPermanentlyDenied by rememberSaveable { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
-        if (!granted) cameraError = "Izin kamera diperlukan untuk memindai barcode."
+        cameraPermissionPermanentlyDenied = !granted && shouldOpenApplicationSettings(
+            requestWasMade = cameraPermissionRequestMade,
+            shouldShowRationale = context.shouldShowPermissionRationale(Manifest.permission.CAMERA)
+        )
+        if (granted) {
+            cameraError = null
+            cameraPermissionPermanentlyDenied = false
+        } else {
+            cameraError = "Izin kamera diperlukan untuk memindai barcode."
+        }
+    }
+    val applicationSettingsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        hasCameraPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasCameraPermission) {
+            cameraPermissionPermanentlyDenied = false
+            cameraError = null
+        }
     }
 
     AlertDialog(
@@ -88,7 +115,11 @@ fun BarcodeScannerDialog(
                     )
                 } else {
                     Text(
-                        "Izinkan akses kamera untuk membaca barcode. Anda juga dapat memasukkan kode secara manual pada kolom Barcode.",
+                        if (cameraPermissionPermanentlyDenied) {
+                            "Izin kamera tidak dapat diminta lagi dari dialog ini. Buka Pengaturan aplikasi untuk mengaktifkannya, atau masukkan kode secara manual pada kolom Barcode."
+                        } else {
+                            "Izinkan akses kamera untuk membaca barcode. Anda juga dapat memasukkan kode secara manual pada kolom Barcode."
+                        },
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -100,8 +131,21 @@ fun BarcodeScannerDialog(
         confirmButton = {
             if (!hasCameraPermission) {
                 Button(onClick = {
-                    permissionLauncher.launch(Manifest.permission.CAMERA)
-                }) { Text("Izinkan kamera") }
+                    if (cameraPermissionPermanentlyDenied) {
+                        applicationSettingsLauncher.launch(context.applicationSettingsIntent())
+                    } else {
+                        cameraPermissionRequestMade = true
+                        permissionLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                }) {
+                    Text(
+                        if (cameraPermissionPermanentlyDenied) {
+                            "Buka Pengaturan aplikasi"
+                        } else {
+                            "Izinkan kamera"
+                        }
+                    )
+                }
             }
         },
         dismissButton = {
