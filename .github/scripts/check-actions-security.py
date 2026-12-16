@@ -239,8 +239,10 @@ def check_android_dependency_verification(
 def check_dependency_refresh_workflow(path: Path, errors: list[str]) -> None:
     """Ensure dependency metadata refresh is manual and review-only."""
     source = path.read_text(encoding="utf-8")
-    if not re.search(r"^on:\n  workflow_dispatch:\s*$", source, re.MULTILINE):
-        fail(errors, path, "metadata refresh must be an explicit workflow_dispatch")
+    if not re.search(r"^on:\n  workflow_dispatch:\n  pull_request:\s*$", source, re.MULTILINE):
+        fail(errors, path, "metadata refresh must be available through manual dispatch and the maintenance PR event")
+    if "github.head_ref == 'maintenance/dependency-verification-refresh'" not in source:
+        fail(errors, path, "pull_request refresh execution must be limited to the dedicated maintenance branch")
     if not re.search(r"^permissions:\n  contents: read\s*$", source, re.MULTILINE):
         fail(errors, path, "metadata refresh must keep repository contents read-only")
     if "git push" in source or re.search(r"\bgit commit\b", source):
