@@ -9,6 +9,7 @@ import id.berkahtigaputeri.basicpos.domain.model.SaleReceipt
 import id.berkahtigaputeri.basicpos.domain.model.SaleSummary
 import id.berkahtigaputeri.basicpos.domain.model.SalesReturnRequest
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
+import id.berkahtigaputeri.basicpos.domain.repository.TransactionHistoryCounts
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -25,6 +26,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+private const val DEFAULT_HISTORY_PAGE_SIZE = 50
+
 /** One-shot navigation requests emitted by the transaction-history ViewModel. */
 sealed interface TransactionsNavigationEvent {
     data object OpenQrisReconciliation : TransactionsNavigationEvent
@@ -36,10 +39,12 @@ class TransactionsViewModel(
 ) : ViewModel() {
     private val query = MutableStateFlow("")
     val searchQuery: StateFlow<String> = query.asStateFlow()
+    private val visibleTransactionLimit = MutableStateFlow(DEFAULT_HISTORY_PAGE_SIZE)
 
     /**
-     * Includes every transaction returned by the repository, including pending QRIS sales.
-     * Each SaleSummary exposes its persisted paymentStatus to the presentation layer.
+     * History is fetched as a bounded, deterministically ordered prefix. Loading another page
+     * extends the limit from the beginning, so inserts at the newest edge cannot shift OFFSET
+     * boundaries and create duplicates or skipped rows while the screen is open.
      */
     private val observationRetryToken = MutableStateFlow(0)
     private val mutableObservationError = MutableStateFlow<String?>(null)
@@ -47,17 +52,45 @@ class TransactionsViewModel(
 
     val transactions: StateFlow<List<SaleSummary>> = combine(
         query,
+        visibleTransactionLimit,
+        observationRetryToken
+    ) { currentQuery, limit, _ -> currentQuery to limit }
+        .flatMapLatest { (currentQuery, limit) ->
+            repository.observeTransactions(currentQuery, limit)
+                .onEach { mutableObservationError.value = null }
+                .catch { error ->
+                    mutableObservationError.value =
+                        error.message ?: "Riwayat transaksi tidak dapat dimuat. Periksa penyimpanan lokal."
+                }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val historyCounts: StateFlow<TransactionHistoryCounts> = combine(
+        query,
         observationRetryToken
     ) { currentQuery, _ -> currentQuery }
         .flatMapLatest { currentQuery ->
-            repository.observeTransactions(currentQuery)
-                .onEach { mutableObservationError.value = null }
+            repository.observeTransactionHistoryCounts(currentQuery)
                 .catch { error ->
-                mutableObservationError.value =
-                    error.message ?: "Riwayat transaksi tidak dapat dimuat. Periksa penyimpanan lokal."
-            }
+                    mutableObservationError.value =
+                        error.message ?: "Ringkasan riwayat transaksi tidak dapat dimuat."
+                    emit(TransactionHistoryCounts())
+                }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TransactionHistoryCounts())
+
+    val hasMoreTransactions: StateFlow<Boolean> = combine(
+        transactions,
+        historyCounts
+    ) { loaded, counts -> loaded.size.toLong() < counts.totalCount }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun loadMoreTransactions() {
+        if (!hasMoreTransactions.value) return
+        val current = visibleTransactionLimit.value
+        visibleTransactionLimit.value =
+            (current.toLong() + DEFAULT_HISTORY_PAGE_SIZE).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
 
     fun retryTransactions() {
         mutableObservationError.value = null
@@ -88,6 +121,7 @@ class TransactionsViewModel(
 
     fun updateQuery(value: String) {
         query.value = value
+        visibleTransactionLimit.value = DEFAULT_HISTORY_PAGE_SIZE
     }
 
     fun dismissMessage() {

@@ -2,6 +2,8 @@
 
 ## Ruang lingkup
 
+**Source baseline diperiksa pada 16 Desember 2026:** Android `main` commit `638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6`, tree `11a86a471a7517ed78011198e38a19667420e322`. Kode pada PR yang belum merged tidak menjadi bagian dari baseline ini.
+
 BERKAH POS Android menggunakan QRIS MPM Statis milik merchant. Aplikasi menyimpan dan menampilkan gambar QRIS resmi secara lokal. Aplikasi tidak menggunakan API bank/PJP, backend pembayaran, kredensial merchant, callback, atau gateway untuk memverifikasi pembayaran.
 
 QRIS Statis memiliki dua jalur pencatatan di Kasir:

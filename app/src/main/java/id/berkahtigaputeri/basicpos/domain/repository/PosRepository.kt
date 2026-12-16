@@ -28,6 +28,12 @@ import id.berkahtigaputeri.basicpos.domain.model.QrisStatementBatch
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementEntry
 import kotlinx.coroutines.flow.Flow
 
+data class TransactionHistoryCounts(
+    val totalCount: Long = 0L,
+    val paidCount: Long = 0L,
+    val pendingCount: Long = 0L
+)
+
 interface PosRepository {
     fun observeDashboardSummary(lowStockThreshold: Long = 5L): Flow<DashboardSummary>
     fun observeSalesGrowth(periodType: SalesPeriodType): Flow<SalesGrowthSummary>
@@ -37,7 +43,8 @@ interface PosRepository {
     fun observeCategories(): Flow<List<Category>>
     fun observeStoreProfile(): Flow<StoreProfile?>
     fun observeRecentTransactions(limit: Int = 20): Flow<List<SaleSummary>>
-    fun observeTransactions(query: String = ""): Flow<List<SaleSummary>>
+    fun observeTransactions(query: String = "", limit: Int = 50): Flow<List<SaleSummary>>
+    fun observeTransactionHistoryCounts(query: String = ""): Flow<TransactionHistoryCounts>
     fun observeLowStockProducts(threshold: Long = 5, limit: Int = 20): Flow<List<Product>>
 
     suspend fun saveProduct(product: Product)

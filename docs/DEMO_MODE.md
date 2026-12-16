@@ -35,12 +35,15 @@ The mode selection is persisted locally. On app launch, the UI waits for the per
 |---|---|---|
 | Room file | berkah-pos.db | berkah-pos-demo.db |
 | Preferences DataStore | berkah_pos_settings | berkah_pos_demo_settings |
+| Appearance DataStore | Shared app-wide appearance preference | Shared app-wide appearance preference |
 | Repository | Merchant Room instance | Demo Room instance |
 | Backup service | Merchant Room instance | Demo Room instance |
 
-Demo seeding and reset execute in a Room transaction against the demo database only. Exiting demo mode does not copy, merge or delete records in the merchant database. The demo database remains available locally for the next demonstration and can be reset.
+Demo seeding and reset execute in a Room transaction against the demo database only. Exiting demo mode does not copy, merge or delete records in the merchant database. The demo database remains available locally for the next demonstration and can be reset. Theme selection is stored in a separate app-wide appearance DataStore and intentionally remains consistent when switching between merchant and demo modes.
 
-Backup and restore actions operate on the currently selected runtime. A backup made while the demo banner is visible contains demo data only. A merchant backup made after exiting demo mode contains merchant data only. Backup JSON files are not encrypted by the application and must be stored securely.
+Instrumentation uses a distinct application package/runtime setup and does not open or clear the ordinary merchant/demo stores. Its production-like Room database is `berkah-pos-instrumentation.db`; its demo Room database is `berkah-pos-instrumentation-demo.db`; its merchant-like, demo and appearance DataStores use the `*_instrumentation` names defined in `BerkahPosTestRunner.kt`. Test setup deletes only these dedicated instrumentation names before each run. This does not change normal merchant or demo storage names.
+
+Backup and restore actions operate on the currently selected runtime. A backup made while the demo banner is visible contains demo data only. A merchant backup made after exiting demo mode contains merchant data only. New exports use the encrypted `.btpbackup` envelope with AES-256-GCM; the encryption key is derived using PBKDF2-HMAC-SHA256 (600,000 iterations) from the user-selected 12–128 character password. The application does not store or recover that password. Restore continues to support legacy plaintext JSON backup schemas v2–v10 for compatibility; legacy files are not encrypted retroactively and must be stored securely.
 
 ## Predictive readiness and interpretation
 

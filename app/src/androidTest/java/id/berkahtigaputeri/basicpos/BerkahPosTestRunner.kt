@@ -25,13 +25,31 @@ class BerkahPosTestRunner : AndroidJUnitRunner() {
 class BerkahPosTestApplication : BerkahPosApplication() {
     override val databaseName: String = "berkah-pos-instrumentation.db"
     override val preferencesName: String = "berkah_pos_settings_instrumentation"
+    override val demoDatabaseName: String = "berkah-pos-instrumentation-demo.db"
+    override val demoPreferencesName: String = "berkah_pos_demo_settings_instrumentation"
+    override val appearancePreferencesName: String = "berkah_pos_appearance_instrumentation"
 
     val instrumentationDatabase: BerkahPosDatabase
         get() = database
+    val instrumentationDemoDatabase: BerkahPosDatabase
+        get() = demoDatabase
+    val instrumentationStorageNames: Set<String>
+        get() = setOf(
+            databaseName,
+            preferencesName,
+            demoDatabaseName,
+            demoPreferencesName,
+            appearancePreferencesName
+        )
 
     override fun onCreate() {
+        // These names are unique to the instrumentation application. Never delete the
+        // production or normal demo database/preferences as part of test setup.
         deleteDatabase(databaseName)
-        File(File(filesDir, "datastore"), "$preferencesName.preferences_pb").delete()
+        deleteDatabase(demoDatabaseName)
+        listOf(preferencesName, demoPreferencesName, appearancePreferencesName).forEach { name ->
+            File(File(filesDir, "datastore"), "$name.preferences_pb").delete()
+        }
         super.onCreate()
     }
 }

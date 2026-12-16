@@ -59,7 +59,7 @@ This record documents the Product Owner's explicit approval of the QRIS architec
 
 This record does not claim that source-code changes have already been implemented, tested, merged, released, or deployed. Those outcomes require their own execution evidence and repository records.
 
-This ADR is included in the canonical BERKAH POS Android repository's default branch, `main`, at the current Prompt 04 baseline commit `8cc5f12ee06abd4644c363bd588d4c94b4a59a9a`. Its presence on `main` records the approved architecture decision; it is not, by itself, evidence that runtime code is implemented, tested, released, or deployed. Those outcomes must be established independently from source, tests, CI, and release records.
+This ADR was recorded in the canonical BERKAH POS Android repository's default branch, `main`, at the historical Prompt 04 baseline commit `8cc5f12ee06abd4644c363bd588d4c94b4a59a9a`. That hash records the repository snapshot associated with the original decision; it is not a current-head pin. The Android `main` snapshot verified on 16 December 2026 was commit `638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6` / tree `11a86a471a7517ed78011198e38a19667420e322`. The ADR's presence records the approved architecture decision; it is not, by itself, evidence that runtime code is implemented, tested, released, or deployed. Those outcomes must be established independently from source, tests, CI, and release records.
 
 ## 8. Change control
 

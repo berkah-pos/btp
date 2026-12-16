@@ -21,7 +21,15 @@ Dokumen kanonis: [Standar Instalasi, Update, Signing, dan Preservasi Data APK QA
 - APK QA tidak pernah menggantikan aplikasi produksi dan tidak menggunakan production upload key. Jangan memasukkan data transaksi nyata ke artifact.
 - Contoh validasi pertama yang selesai: [BERKAH POS QA APK Run #6](https://github.com/berkah-pos/btp/actions/runs/47068279632).
 
-## Latest audit checkpoint — 28 November 2026
+## Current verified source baseline — 16 December 2026
+
+- Android `main` snapshot: commit [`638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6`](https://github.com/berkah-pos/btp/commit/638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6), tree `11a86a471a7517ed78011198e38a19667420e322`.
+- Android CI [run #1101](https://github.com/berkah-pos/btp/actions/runs/49700398424) completed successfully on that exact main commit/tree.
+- Room runtime is schema v8 with sequential migrations 1→8. POS/Room instrumentation is a separate workflow and is not implied by the Android CI result.
+- Android audit remediation PR [#137](https://github.com/berkah-pos/btp/pull/137) was opened against this baseline. Its changes are not part of `main` and must not be treated as verified release code until the PR checks pass and it is merged.
+- Android CI success does not prove a signed release AAB, Play Console submission, or owner-completed Data Safety/Ads declarations. Verify the actual release binary and Console state before publishing.
+
+## Historical CI checkpoint — 28 November 2026 (Android CI #125 / POS and Room #75)
 
 **Android CI [run #125](https://github.com/berkah-pos/btp/actions/runs/46083906927)** completed successfully on source head `1eda0369eedb3d88cff9ba7c3a077cebb24ce8c5`:
 - `testDebugUnitTest`: **35 tests, 0 failures, 0 errors, 0 skipped**, verified from seven JUnit XML files.
@@ -54,9 +62,9 @@ The quality job runs `zipalign -c -P 16 -v 4` on the debug APK and checks `PT_LO
 
 Bundletool 1.18.3 is downloaded from the official Google release URL. The workflow now checks the JAR SHA-256 before execution: `a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29` (official GitHub release asset digest). Android CI #125 verified the downloaded JAR against this SHA-256 (the runner log reports `OK`), then Bundletool validation, `PAGE_ALIGNMENT_16K`, and all four packaged 64-bit native ELF checks passed.
 
-## Organization Play Console account
+## Organization Play Console account — prior owner confirmation
 
-The owner confirmed that the app will be submitted through a Google Play Organization developer account. The personal-account-only closed-testing gate (12 opted-in testers for 14 continuous days for new Personal accounts created after 13 November 2023) is not an Organization-account submission requirement. Internal testing and the Pre-launch Report remain recommended quality checks.
+A prior owner confirmation recorded that the app would be submitted through a Google Play Organization developer account. This is historical project information, not live evidence of current Console verification or submission status. The owner must re-check the current Play Console account type, organization verification, required fields, Data Safety declarations, Ads declarations, and release status at submission time. Do not claim the Console form has been submitted based on this repository note.
 
 Before release, complete organization verification in Play Console:
 - D-U-N-S number and matching legal organization name/address in the linked Google payments profile.
@@ -91,23 +99,35 @@ Buat dan konfigurasi environment melalui Settings → Environments → android-r
 
 Keystore harus dibuat/dipegang pemilik aplikasi melalui proses aman. Jangan pernah commit keystore atau password. Workflow gagal secara eksplisit jika secret belum tersedia; tidak membuat atau mengklaim upload key secara otomatis. Jangan pernah mengirim secret ke workflow pull request atau fork.
 
-## Dependency verification
+## Historical dependency verification review — Run #110 (prior source tree)
 
-The reviewed candidate is pinned to Android CI Run #110 on source commit `403fcf21a3b57037f6b24319431727ceda98e36a`:
+The reviewed candidate described below is pinned to Android CI Run #110 on source commit `403fcf21a3b57037f6b24319431727ceda98e36a`. This is historical dependency-review evidence, not the current Android `main` source baseline or proof that a new release candidate has passed clean strict verification:
 - Source run: [Android CI #110](https://github.com/berkah-pos/btp/actions/runs/46064751388), workflow ID `432452966`, run ID `46064751388`, branch `feat/basic-pos-mvp`; quality job `140727247533` succeeded.
 - Source artifact: `berkah-pos-debug-110`, artifact ID `15230362895`, archive SHA-256 `93c62c7389f631186775b8c2fcc9345015cbd066fe1bdc990d3b6632c36238fb`.
 - The archive digest was independently checked after download. Its `gradle/verification-metadata.xml` SHA-256 is `6d0c1f37295c615c9621fda3b6ea3a32ab0da463c117766ba6b6fe06795a08f3`, with **578 components / 960 unique SHA-256 artifact entries**. Android CI #111, #112, and #125 produced the same metadata hash and inventory.
 - Structural validation found no duplicate component/artifact coordinates, malformed SHA-256 values, or unexpected checksum origins. `verify-metadata=true`; `verify-signatures=false`.
 - Compared with Run #106 (AGP 9.5.3, 462/758), Run #110 (AGP 9.3.1, 578/960) adds 175 components, removes 59, and adds one artifact hash to a shared component. Most changes are build/AGP and Android Test Platform dependency graph changes. The separate release runtime inventory does not show added app runtime SDKs.
-- The workflow guard is pinned to Run #110, its source commit, quality job, archive digest, metadata SHA, and 578/960 inventory. The baseline is not committed and `--dependency-verification=strict` has **not passed**.
+- The historical workflow guard was pinned to Run #110, its source commit, quality job, archive digest, metadata SHA, and 578/960 inventory. The baseline was not committed in that historical review and `--dependency-verification=strict` had **not passed** at that point. Check the current workflow/release candidate for fresh evidence.
 - SHA-256 pinning is not publisher-signature authentication; signature verification remains disabled.
 
-## Output dan retensi
-- Debug APK, hasil test, lint, dan laporan: artifact dengan retensi 14 hari.
-- Unsigned PR AAB candidate: artifact dengan retensi 30 hari. Signed release AAB, SHA256SUMS, metadata, upload certificate, signature check, dan build report: artifact dengan retensi 90 hari.
+## Output dan retensi — workflow saat ini
+Batas berikut mengikuti `retention-days` yang saat ini didefinisikan di `.github/workflows/android-ci.yml`, `room-migration-tests.yml`, dan `qa-apk.yml`. Ubah dokumen ini bila konfigurasi workflow berubah.
+
+| Artifact | Retensi |
+|---|---:|
+| Room v1/v5 KSP schema artifacts | 7 hari |
+| Unsigned PR AAB candidate dan Play Store graphics | 7 hari |
+| Signed release AAB + metadata/checksum | 7 hari |
+| Android CI debug APK dan laporan | 3 hari |
+| Clean strict dependency verification reports | 3 hari |
+| QA Preview APK terverifikasi | 7 hari |
+| QA install/update failure diagnostics | 1 hari |
+| POS/Room instrumentation screenshots | 7 hari |
+| POS/Room instrumentation reports dan emulator diagnostics | 1 hari |
+
 - AAB tidak dikomit ke source tree.
-- GitHub Free artifact storage repository: 500 MB; retensi maksimum public repository: 90 hari. Pantau pemakaian dan hapus artifact kedaluwarsa bila dibutuhkan.
-- GitHub Release pada repository public akan bersifat public. Jangan menyimpan artefak rahasia atau data pelanggan di Releases. Gunakan Actions Artifacts sebagai distribusi build; setiap artefak release yang dibagikan dari repository ini harus dianggap dapat diakses publik.
+- GitHub Actions menerapkan kuota penyimpanan dan kebijakan retensi sesuai plan serta konfigurasi repository; periksa Settings → Actions → General sebelum mengubah masa simpan.
+- GitHub Release pada repository public akan bersifat public. Jangan menyimpan artefak rahasia atau data pelanggan di Releases. Gunakan Actions Artifacts untuk distribusi build; setiap artefak release yang dibagikan dari repository ini harus dianggap dapat diakses publik.
 
 ## Signing dan Play App Signing
 Hanya signed release AAB yang dibuat pada manual release workflow menggunakan upload key di GitHub Environment Secrets; PR candidate AAB tetap unsigned. Google Play App Signing harus diaktifkan/diterima di Play Console. Verifikasi certificate fingerprint dari signed AAB dan cocokkan dengan upload certificate yang terdaftar di Play Console. Jangan mengklaim signing terverifikasi sebelum output pemeriksaan tersedia.

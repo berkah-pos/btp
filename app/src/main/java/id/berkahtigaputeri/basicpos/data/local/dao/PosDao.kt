@@ -38,6 +38,13 @@ data class DailyPredictiveSalesProjection(
     val transactionCount: Long
 )
 
+/** Transaction-history totals for a search query, independent of the currently loaded page. */
+data class TransactionHistoryCountsProjection(
+    val totalCount: Long,
+    val paidCount: Long,
+    val pendingCount: Long
+)
+
 /** Count and bill total for all QRIS payments still awaiting verification, across dates. */
 data class PendingQrisSummaryProjection(
     val transactionCount: Long,
@@ -344,8 +351,19 @@ interface PosDao {
 
     @Query("""SELECT * FROM sales_transactions
         WHERE :query = '' OR transactionNumber LIKE '%' || :query || '%' COLLATE NOCASE
-        ORDER BY createdAtEpochMillis DESC""")
-    fun observeTransactions(query: String): Flow<List<SalesTransactionEntity>>
+        ORDER BY createdAtEpochMillis DESC, id DESC
+        LIMIT :limit""")
+    fun observeTransactions(query: String, limit: Int): Flow<List<SalesTransactionEntity>>
+
+    @Query("""
+        SELECT
+            COUNT(*) AS totalCount,
+            COALESCE(SUM(CASE WHEN paymentStatus = 'PAID' THEN 1 ELSE 0 END), 0) AS paidCount,
+            COALESCE(SUM(CASE WHEN paymentStatus = 'PENDING_VERIFICATION' THEN 1 ELSE 0 END), 0) AS pendingCount
+        FROM sales_transactions
+        WHERE :query = '' OR transactionNumber LIKE '%' || :query || '%' COLLATE NOCASE
+        """)
+    fun observeTransactionHistoryCounts(query: String): Flow<TransactionHistoryCountsProjection>
 
     @Query("SELECT * FROM sales_transactions WHERE id = :transactionId LIMIT 1")
     suspend fun getTransactionById(transactionId: Long): SalesTransactionEntity?

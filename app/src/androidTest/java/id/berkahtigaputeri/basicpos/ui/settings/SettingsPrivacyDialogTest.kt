@@ -123,7 +123,7 @@ class SettingsPrivacyDialogTest {
             .performClick()
 
         composeRule.onNodeWithText(
-            "Versi 1.7 — terakhir diperbarui 15 Desember 2026.",
+            "Versi 1.8 — terakhir diperbarui 16 Desember 2026.",
             substring = true
         ).assertIsDisplayed()
 

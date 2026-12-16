@@ -595,7 +595,7 @@ class PosRepositoryCheckoutTest {
 
         assertTrue(result.isFailure)
         assertEquals(5L, database.posDao().getProductById(product.id)?.stockQuantity)
-        assertEquals(0, database.posDao().observeTransactions("").first().size)
+        assertEquals(0, database.posDao().observeTransactions("", 50).first().size)
     }
 
     @Test
@@ -632,7 +632,7 @@ class PosRepositoryCheckoutTest {
 
         assertTrue(outcome.isFailure)
         assertEquals(4L, dao.getProductById(product.id)?.stockQuantity)
-        assertEquals(0, dao.observeTransactions("").first().size)
+        assertEquals(0, dao.observeTransactions("", limit = 50).first().size)
     }
 
     private suspend fun insertProduct(

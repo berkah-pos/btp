@@ -1,12 +1,13 @@
 # Google Play Data Safety — source and build review
 
-Status: **NOT SUBMITTED / NOT FINAL**. Dokumen ini adalah inventaris teknis berbasis source dan bukti build; dokumen ini bukan pengisian atau pengiriman formulir Google Play Console.
+Status: **OWNER VERIFICATION REQUIRED**. Dokumen ini adalah inventaris teknis berbasis source dan bukti build. Repository tidak dapat membuktikan apakah formulir Data Safety telah disimpan atau dikirim di Google Play Console; status Console harus diperiksa langsung oleh pemilik.
 
 ## Baseline source dan CI
 
 - Repository: [berkah-pos/btp](https://github.com/berkah-pos/btp), branch `main`.
-- Commit yang diperiksa: [`6a2589b3a11980ae6cbbfc7727adc248bb63d3dd`](https://github.com/berkah-pos/btp/commit/6a2589b3a11980ae6cbbfc7727adc248bb63d3dd).
-- CI pada commit tersebut: [Android CI run #49551091510](https://github.com/berkah-pos/btp/actions/runs/49551091510) — selesai dengan status sukses.
+- Snapshot `main` yang diperiksa pada 16 Desember 2026: commit [`638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6`](https://github.com/berkah-pos/btp/commit/638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6), tree `11a86a471a7517ed78011198e38a19667420e322`.
+- Android CI [run #1101](https://github.com/berkah-pos/btp/actions/runs/49700398424) selesai **success** pada commit dan tree tersebut. Run ini adalah bukti CI untuk snapshot awal audit, bukan hasil CI untuk perubahan pada branch remediasi ini.
+- POS/Room workflow tidak memiliki run yang terkait dengan push main tersebut. Hasil instrumentation lama tidak boleh diperlakukan sebagai bukti untuk branch atau source tree ini; PR remediasi harus menjalankan workflow instrumentation.
 - Source review ini tidak menyatakan bahwa AAB rilis bertanda tangan telah dibuat, diunggah, atau diuji pada perangkat fisik. Status rilis dan listing Play Console harus diperiksa terpisah.
 
 ## Inventaris teknis yang didukung source
@@ -31,7 +32,7 @@ Manifest mendeklarasikan `BLUETOOTH`, `BLUETOOTH_ADMIN` (hingga API 30), dan `BL
 
 Manifest yang diperiksa tidak mendeklarasikan izin Android `INTERNET`; source audit tidak menemukan alur otomatis untuk mengunggah data POS lokal atau backup ke backend BERKAH POS. Ini adalah batas kesimpulan pada source/manifest yang diperiksa, bukan pernyataan bahwa tidak ada aplikasi eksternal pada perangkat yang menggunakan jaringan.
 
-Berbagi struk/PDF dimulai oleh pengguna melalui Android Sharesheet dan URI FileProvider non-exported dengan izin baca sementara. Konten diserahkan ke aplikasi penerima yang dipilih pengguna; penyedia aplikasi tersebut dapat memproses atau mengirimkan konten sesuai tindakan pengguna dan kebijakannya. Backup export/restore dimulai pengguna melalui Android Storage Access Framework dan lokasi dokumen yang dipilih pengguna. Aplikasi tidak otomatis mengunggah file backup ke server BERKAH POS.
+Berbagi struk/PDF dimulai oleh pengguna melalui Android Sharesheet dan URI FileProvider non-exported dengan izin baca sementara. Konten diserahkan ke aplikasi penerima yang dipilih pengguna; penyedia aplikasi tersebut dapat memproses atau mengirimkan konten sesuai tindakan pengguna dan kebijakannya. PDF sementara berada di `cache/reports`; cleanup pada startup hanya menghapus pola nama PDF laporan yang dibuat aplikasi setelah retensi 30 hari, tidak berjalan di background, dan tidak dipanggil saat handoff Sharesheet. Backup export/restore dimulai pengguna melalui Android Storage Access Framework dan lokasi dokumen yang dipilih pengguna. Tidak ada alur otomatis pada source yang ditinjau untuk mengunggah file backup ke server BERKAH POS.
 
 ### QRIS
 

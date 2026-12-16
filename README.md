@@ -23,21 +23,19 @@ Fondasi MVP POS tersedia pada `main` melalui [PR #1](https://github.com/berkah-p
 
 ## Validasi cloud terkini
 
-- **Source main:** commit [585f5ac86fd0e3e53089b6d0512098e39161cbb2](https://github.com/berkah-pos/btp/commit/585f5ac86fd0e3e53089b6d0512098e39161cbb2), tree `d594636a6c994ce2f690cbf5353539211450b126`.
-- **Android CI #871** pada push ke main: **success** — [workflow](https://github.com/berkah-pos/btp/actions/runs/48736491563).
-- **Android CI #870**: **success** — [workflow](https://github.com/berkah-pos/btp/actions/runs/48735024073). Head PR yang diuji berbeda, tetapi tree SHA sama persis dengan tree main saat ini (`d594636a6c994ce2f690cbf5353539211450b126`). Quality gates terhadap dependency hashes yang ditinjau lulus; merged release manifest dan runtime dependency inventory berhasil dikumpulkan; debug build serta audit alignment 16 KB berhasil.
-- Run #870 membangun dan memvalidasi kandidat release AAB unsigned dengan Bundletool; `PAGE_ALIGNMENT_16K` dan audit native ELF 16 KB lulus. SHA-256 kandidat: `ef8783448a8290ec255ebc4701d74bd54cfa13e800f4acf36e998b7962895916`. **Upload kandidat AAB dan signing dilewati pada event pull request**; file tersebut bukan artefak release bertanda tangan atau siap Play Console.
-- **POS and Room Instrumentation #687**: **success** pada emulator API 36 — [workflow](https://github.com/berkah-pos/btp/actions/runs/48735024192). Job POS/Room lulus dan mengunggah laporan migrasi Room serta screenshot emulator.
-- Artefak #870: [debug APK, JUnit/lint reports dan audit](https://github.com/berkah-pos/btp/actions/runs/48735024073/artifacts/16496661405), [Play Store assets](https://github.com/berkah-pos/btp/actions/runs/48735024073/artifacts/16496681349), dan [Room v5 KSP schema](https://github.com/berkah-pos/btp/actions/runs/48735024073/artifacts/16497120093).
-- Artefak #687: [screenshot emulator](https://github.com/berkah-pos/btp/actions/runs/48735024192/artifacts/16496787834) dan [laporan Room migration](https://github.com/berkah-pos/btp/actions/runs/48735024192/artifacts/16496722977).
+- **Snapshot Android `main` pada 16 Desember 2026:** commit [`638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6`](https://github.com/berkah-pos/btp/commit/638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6), tree `11a86a471a7517ed78011198e38a19667420e322`.
+- **Android CI #1101** pada push ke commit/tree tersebut: **success** — [workflow run](https://github.com/berkah-pos/btp/actions/runs/49700398424).
+- POS/Room Instrumentation berjalan pada pull request atau workflow dispatch, bukan pada setiap push ke main. Run #687 dan hasil Room v5 dari run #870 adalah bukti historis untuk snapshot sebelumnya; keduanya tidak membuktikan hasil pada source tree `11a86a471a7517ed78011198e38a19667420e322`.
+- Run #1101 dan status workflow tersebut memvalidasi snapshot sumber awal audit. Build CI bukan pengganti signing, uji perangkat fisik, atau pemeriksaan/submit Play Console. Perubahan Prompt 48–51 berada pada branch remediasi dan harus lulus workflow PR-nya sebelum digabung.
 
-Validasi ini membuktikan workflow pada tree source yang sama dengan main; validasi CI bukan pengganti signing, pemeriksaan perangkat fisik, atau pengajuan Play Console.
 
 ## Keputusan teknis
 
 - Room memakai schema versi 8 dengan migrasi berantai `1 → 2 → 3 → 4 → 5 → 6 → 7 → 8`. Migrasi 7 → 8 menambahkan `previousInventoryValueRupiah` dan `nextInventoryValueRupiah`, mempertahankan HPP historis yang tidak diketahui sebagai `NULL`, dan membuat `STOCK_BASELINE` satu kali untuk stok positif yang belum mempunyai catatan `OPENING`. Penghapusan produk ditolak selama kuantitas atau nilai persediaan masih tersisa.
 - Checkout menyimpan header transaksi, item snapshot, pengurangan stok, dan snapshot profil toko dalam satu transaksi Room.
 - Backup JSON versi 10 mengekspor status pembayaran, batch/entri statement QRIS, catatan rekonsiliasi, dan nilai carrying persediaan sebelum/sesudah. Restore menerima format versi 2–10; backup legacy tanpa `paymentStatus` dipulihkan sebagai `PAID`. Field carrying baru opsional pada backup v2–v9. Validator memeriksa relasi, nominal, duplikasi ID/SKU/barcode/nomor transaksi, dan overflow sebelum restore.
+- Riwayat transaksi memakai query terbatas 50 baris per tahap tampilan; tindakan **Muat lebih banyak transaksi** memperluas hasil tanpa menghapus histori. Urutan menggunakan waktu transaksi menurun dengan ID sebagai tie-breaker; jumlah seluruh hasil/status tetap dihitung terpisah dari jumlah baris yang sedang dimuat.
+- PDF Ringkasan di `cache/reports` dibersihkan pada startup bila file cocok dengan pola nama laporan dan telah berumur sedikitnya 30 hari. Cleanup tidak dijadwalkan di background, tidak berjalan saat Sharesheet handoff, serta tidak menyentuh backup pilihan pengguna atau gambar QRIS.
 - Room dan Preferences DataStore tidak berbagi satu transaksi ACID. Restore memakai kompensasi preference dan satu operation gate aplikasi untuk menyerialkan backup/restore dengan mutasi profil dan ambang stok.
 - Backup baru `.btpbackup` memakai AES-256-GCM dengan kunci PBKDF2-HMAC-SHA256 600.000 iterasi dan kata sandi 12–128 karakter. Kata sandi tidak disimpan dan tidak dapat dipulihkan. JSON legacy versi 2–10 tetap dapat dipulihkan tetapi tidak dienkripsi.
 
@@ -48,21 +46,21 @@ Application ID yang ditetapkan pemilik untuk build berikutnya: `id.co.berkahtiga
 ## Riwayat dan review
 
 - [PR #1 — Android foundation](https://github.com/berkah-pos/btp/pull/1), [PR #2 — koreksi dokumentasi pasca-merge](https://github.com/berkah-pos/btp/pull/2), dan [PR #3 — koreksi Android SDK/CI](https://github.com/berkah-pos/btp/pull/3) telah merged pada 27 November 2026.
-- [PR #4 — hardening fondasi, backup, Room migration, POS checkout, dan aksesibilitas](https://github.com/berkah-pos/btp/pull/4) tetap **open, draft, dan belum merged**.
+- [PR #4 — hardening fondasi, backup, Room migration, POS checkout, dan aksesibilitas](https://github.com/berkah-pos/btp/pull/4) telah merged pada 29 November 2026.
 - [PR #81 — fondasi data Offline QRIS Reconciliation](https://github.com/berkah-pos/btp/pull/81) dan [PR #80 — layar Compose serta route navigasi](https://github.com/berkah-pos/btp/pull/80) telah merged.
 - [PR #85 — Prompts 1–4: PDF Ringkasan, secure sharing, dan verifikasi](https://github.com/berkah-pos/btp/pull/85) telah merged; implementasi PDF saat ini berada di main. [PR #82](https://github.com/berkah-pos/btp/pull/82) dan [PR #83](https://github.com/berkah-pos/btp/pull/83) ditutup sebagai duplikat yang telah digantikan PR #85.
-- [PR #86 — status pembayaran pending QRIS di Ringkasan](https://github.com/berkah-pos/btp/pull/86) telah merged. Tree main saat ini tervalidasi oleh Android CI #871 serta #870 dan POS/Room #687 pada tree SHA yang sama.
-- PR #4 tetap draft dan belum merged.
+- [PR #86 — status pembayaran pending QRIS di Ringkasan](https://github.com/berkah-pos/btp/pull/86) telah merged. Pada 16 Desember 2026, snapshot `main` commit 638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6 / tree 11a86a471a7517ed78011198e38a19667420e322 tervalidasi oleh Android CI #1101. Run POS/Room #687 berasal dari snapshot terdahulu dan dicatat sebagai bukti historis.
+- PR #4 merged pada 29 November 2026; status ini sudah tidak lagi draft atau open.
 
 ## Cloud build
 
 Workflow memakai GitHub-hosted `ubuntu-24.04`, JDK 17, AGP 9.3.1, Kotlin/Compose Compiler 2.4.21, KSP 2.3.14, Android SDK API 37.1, Build Tools 36.0.0, dan Gradle 9.7.0.
 
-Toolchain CI yang terkonfigurasi menggunakan GitHub-hosted ubuntu-24.04, JDK 17, AGP 9.3.1, Kotlin/Compose Compiler 2.4.21, KSP 2.3.14, Android SDK API 37.1, Build Tools 36.0.0, dan Gradle 9.7.0. Run #870 memvalidasi build pada tree yang sama dengan main; Android CI #125 dan POS/Room #75 adalah bukti historis dari source head sebelumnya.
+Toolchain CI yang terkonfigurasi menggunakan GitHub-hosted ubuntu-24.04, JDK 17, AGP 9.3.1, Kotlin/Compose Compiler 2.4.21, KSP 2.3.14, Android SDK API 37.1, Build Tools 36.0.0, dan Gradle 9.7.0. Android CI #1101 memvalidasi debug/unit/lint pipeline pada snapshot main yang dipin di atas. Android CI #870/#125 serta POS/Room #687/#75 adalah bukti historis dari source head sebelumnya dan tidak membuktikan build atau tes pada source saat ini.
 
-Catatan lint tiga warning dan nol error berasal dari Run #125 dan merupakan bukti historis, bukan hasil lint terbaru.
+Catatan lint tiga warning dan nol error berasal dari Run #125 dan merupakan bukti historis, bukan hasil lint terbaru. Rincian build 16 KB, Bundletool unsigned AAB, dan dependency graph pada run lama tetap berada di laporan workflow masing-masing.
 
-Dependency verification: gradle/verification-metadata.xml sekarang berada dalam version control. Konfigurasinya verify-metadata=true dan verify-signatures=false; checksum pinning bukan autentikasi tanda tangan publisher. Android CI #870 berhasil menjalankan quality gates terhadap dependency hashes yang ditinjau. Job terpisah Clean strict dependency verification dilewati pada event pull request; status job tersebut belum terverifikasi.
+Dependency verification: gradle/verification-metadata.xml berada dalam version control. Konfigurasinya verify-metadata=true dan verify-signatures=false; checksum pinning bukan autentikasi tanda tangan publisher. Android CI #870 berhasil menjalankan quality gates terhadap dependency hashes yang ditinjau pada source terdahulu. Job terpisah Clean strict dependency verification dilewati pada event pull request tersebut; statusnya tetap belum diverifikasi untuk release build yang akan dipublikasikan.
 
 ## Konfigurasi promosi dan dukungan
 
