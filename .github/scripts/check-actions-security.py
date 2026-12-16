@@ -14,7 +14,6 @@ SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 EXPECTED_JOB_WRITES = {
     ".github/workflows/android-ci.yml": {
         "commit-barcode-dependency-baseline": {"actions": "write", "contents": "write"},
-        "dependency-baseline": {"contents": "write"},
     },
     ".github/workflows/cleanup-historical-artifacts.yml": {
         "cleanup": {"actions": "write"},
@@ -26,7 +25,6 @@ EXPECTED_JOB_WRITES = {
 CHECKOUT_PERSISTENCE_EXCEPTIONS = {
     ".github/workflows/android-ci.yml": {
         "commit-barcode-dependency-baseline",
-        "dependency-baseline",
     },
 }
 
@@ -211,6 +209,47 @@ def check_workflow(path: Path, allowed_actions: set[str], errors: list[str]) -> 
     print(f"Checked {relative}: {len(jobs)} jobs, {action_count} pinned Action references")
 
 
+
+def check_android_dependency_verification(
+    path: Path, job_texts: dict[str, str], errors: list[str]
+) -> None:
+    """Keep normal Android CI verification independent from metadata generation."""
+    quality = job_texts.get("quality", "")
+    strict = job_texts.get("strict-quality", "")
+    release = job_texts.get("release", "")
+    room_schema = job_texts.get("commit-barcode-dependency-baseline", "")
+
+    if not quality or not strict:
+        fail(errors, path, "must define both quality and strict-quality jobs")
+        return
+    if "--write-verification-metadata" in quality or "--write-verification-metadata" in strict:
+        fail(errors, path, "normal quality and strict-quality jobs must not generate dependency metadata")
+    if "--dependency-verification=strict" not in quality:
+        fail(errors, path, "normal quality job must run Gradle dependency verification in strict mode")
+    if not re.search(r"^    needs: quality\s*$", strict, re.MULTILINE):
+        fail(errors, path, "strict-quality must be a normal dependent of the quality job")
+    if not re.search(r"^    needs: \[quality, strict-quality\]\s*$", release, re.MULTILINE):
+        fail(errors, path, "signed release must require both quality and strict-quality")
+    if room_schema and not re.search(
+        r"^    needs: \[quality, strict-quality\]\s*$", room_schema, re.MULTILINE
+    ):
+        fail(errors, path, "Room schema baseline automation must require strict-quality")
+
+
+def check_dependency_refresh_workflow(path: Path, errors: list[str]) -> None:
+    """Ensure dependency metadata refresh is manual and review-only."""
+    source = path.read_text(encoding="utf-8")
+    if not re.search(r"^on:\n  workflow_dispatch:\s*$", source, re.MULTILINE):
+        fail(errors, path, "metadata refresh must be an explicit workflow_dispatch")
+    if not re.search(r"^permissions:\n  contents: read\s*$", source, re.MULTILINE):
+        fail(errors, path, "metadata refresh must keep repository contents read-only")
+    if "git push" in source or re.search(r"\bgit commit\b", source):
+        fail(errors, path, "metadata refresh must not commit or push")
+    for marker in ("--write-verification-metadata sha256", "verification-metadata.diff", "actions/upload-artifact@"):
+        if marker not in source:
+            fail(errors, path, f"review-only refresh output is missing: {marker}")
+
+
 def main() -> int:
     errors: list[str] = []
     if not ALLOWLIST_FILE.is_file():
@@ -232,6 +271,16 @@ def main() -> int:
         return 1
     for workflow in workflow_files:
         check_workflow(workflow, allowed_actions, errors)
+        relative = workflow.relative_to(ROOT).as_posix()
+        if relative == ".github/workflows/android-ci.yml":
+            lines = workflow.read_text(encoding="utf-8").splitlines()
+            job_texts = {
+                job_id: "\n".join(lines[start:end])
+                for job_id, start, end in get_jobs(lines)
+            }
+            check_android_dependency_verification(workflow, job_texts, errors)
+        elif relative == ".github/workflows/dependency-verification-refresh.yml":
+            check_dependency_refresh_workflow(workflow, errors)
     if errors:
         print("\nGitHub Actions security policy FAILED:", file=sys.stderr)
         for error in errors:
