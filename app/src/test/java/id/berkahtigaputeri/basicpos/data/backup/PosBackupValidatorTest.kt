@@ -356,6 +356,23 @@ class PosBackupValidatorTest {
     }
 
     @Test
+    fun acceptsQrisReconciliationTimestampEqualToSaleCreationTimestamp() {
+        val sale = paidQrisSale().copy(
+            paymentConfirmedAtEpochMillis = transaction.createdAtEpochMillis
+        )
+        val reconciliation = qrisReconciliation(
+            reconciledAtEpochMillis = transaction.createdAtEpochMillis
+        )
+
+        validateQrisSnapshot(
+            sales = listOf(sale),
+            batches = listOf(qrisBatch()),
+            entries = listOf(qrisEntry()),
+            reconciliations = listOf(reconciliation)
+        )
+    }
+
+    @Test
     fun acceptsBackupWithCompleteQrisStatementAndReconciliationLinks() {
         val batch = QrisStatementBatchEntity(
             id = 10,

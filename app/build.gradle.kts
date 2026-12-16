@@ -62,10 +62,21 @@ val hasAnyQaSigningValue = qaSigningValues.any { !it.isNullOrBlank() }
 val hasCompleteQaSigningValues = qaSigningValues.all { !it.isNullOrBlank() }
 val requirePersistentQaSigning =
     providers.gradleProperty("btpRequirePersistentQaSigning").orNull == "true"
-val configuredVersionCode = providers.gradleProperty("btpVersionCode")
-    .orNull
-    ?.toIntOrNull()
-    ?: 1
+val configuredVersionCodeValue = providers.gradleProperty("btpVersionCode").orNull
+val configuredVersionCode = configuredVersionCodeValue?.toIntOrNull()
+val productionReleaseTaskRequested = gradle.startParameter.taskNames.any { taskName ->
+    taskName.substringAfterLast(':') in setOf("bundleRelease", "assembleRelease")
+}
+
+if (configuredVersionCodeValue != null && configuredVersionCode == null) {
+    throw GradleException("btpVersionCode must be a positive integer supplied by the build workflow.")
+}
+if (productionReleaseTaskRequested && configuredVersionCode == null) {
+    throw GradleException(
+        "Production release requires an explicit -PbtpVersionCode value verified against Google Play Console history."
+    )
+}
+val resolvedVersionCode = configuredVersionCode ?: 1
 
 if (hasAnyQaSigningValue && !hasCompleteQaSigningValues) {
     throw GradleException("QA signing is partially configured. Supply all four ANDROID_QA_* environment variables.")
@@ -73,7 +84,7 @@ if (hasAnyQaSigningValue && !hasCompleteQaSigningValues) {
 if (requirePersistentQaSigning && !hasCompleteQaSigningValues) {
     throw GradleException("Persistent QA signing is required. Configure the android-qa Environment secrets before building the distributable QA APK.")
 }
-require(configuredVersionCode in 1..2_100_000_000) {
+require(resolvedVersionCode in 1..2_100_000_000) {
     "btpVersionCode must be between 1 and 2,100,000,000."
 }
 
@@ -90,7 +101,7 @@ android {
         applicationId = applicationIdValue
         minSdk = 24
         targetSdk = 36
-        versionCode = configuredVersionCode
+        versionCode = resolvedVersionCode
         versionName = "0.1.0"
         testInstrumentationRunner = "id.berkahtigaputeri.basicpos.BerkahPosTestRunner"
         buildConfigField("String", "SAAS_URL", saasUrl.asBuildConfigLiteral())

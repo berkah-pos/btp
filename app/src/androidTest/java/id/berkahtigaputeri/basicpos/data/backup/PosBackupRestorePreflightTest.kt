@@ -95,7 +95,7 @@ class PosBackupRestorePreflightTest {
     }
 
     @Test
-    fun rejectsMissingAndNonArrayFinanceCollectionsForSchemaVersionsFiveThroughNine() = runBlocking {
+    fun rejectsMissingAndNonArrayFinanceCollectionsForSchemaVersionsFiveThroughTen() = runBlocking {
         val sourceDatabase = newDatabase()
         val activeDatabase = newDatabase()
         val sourcePreferences = newPreferences("finance-source")
@@ -272,6 +272,44 @@ class PosBackupRestorePreflightTest {
                 }
                 backupFile.writeText(missingCollection.toString(), Charsets.UTF_8)
                 assertRestoreFails(backupUri, targetDatabase, targetPreferences)
+            }
+        }
+    }
+
+    @Test
+    fun restoresFrozenSchemaFaithfulFinanceFixturesForVersionsFiveThroughSeven() = runBlocking {
+        val testAssets = InstrumentationRegistry.getInstrumentation().context.assets
+        for (schemaVersion in 5L..7L) {
+            val fixtureText = testAssets.open("backup-fixtures/schema-v$schemaVersion.json")
+                .bufferedReader(Charsets.UTF_8)
+                .use { it.readText() }
+            assertEquals(schemaVersion, JSONObject(fixtureText).getLong("schemaVersion"))
+
+            val backupFile = newFile("historical-schema-$schemaVersion")
+            backupFile.writeText(fixtureText, Charsets.UTF_8)
+            val targetDatabase = newDatabase()
+            try {
+                val targetPreferences = newPreferences("historical-schema-$schemaVersion")
+                val summary = PosBackupService(
+                    targetDatabase, context.contentResolver, targetPreferences
+                ).restoreFrom(Uri.fromFile(backupFile))
+                assertEquals(1, summary.categoryCount)
+                assertEquals(1, summary.productCount)
+                assertEquals(1, summary.transactionCount)
+                assertEquals(1, summary.transactionItemCount)
+                val dao = targetDatabase.posDao()
+                val sale = dao.getAllTransactionsForBackup().single()
+                assertEquals("PAID", sale.paymentStatus)
+                assertEquals("CASH", sale.paymentMethod)
+                assertTrue(dao.getAllPurchasesForBackup().isEmpty())
+                assertTrue(dao.getAllPurchaseItemsForBackup().isEmpty())
+                assertTrue(dao.getAllOperatingExpensesForBackup().isEmpty())
+                assertTrue(dao.getAllInventoryAdjustmentsForBackup().isEmpty())
+                assertTrue(dao.getAllSalesReturnsForBackup().isEmpty())
+                assertTrue(dao.getAllSalesReturnItemsForBackup().isEmpty())
+            } finally {
+                targetDatabase.close()
+                databases.remove(targetDatabase)
             }
         }
     }
