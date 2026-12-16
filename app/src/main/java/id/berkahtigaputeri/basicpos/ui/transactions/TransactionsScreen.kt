@@ -58,6 +58,7 @@ import id.berkahtigaputeri.basicpos.domain.model.PaymentStatus
 import id.berkahtigaputeri.basicpos.domain.model.SaleReceipt
 import id.berkahtigaputeri.basicpos.domain.model.SalesReturnLineInput
 import id.berkahtigaputeri.basicpos.domain.model.SalesReturnRequest
+import id.berkahtigaputeri.basicpos.domain.model.newSalesReturnNumber
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -83,6 +84,9 @@ fun TransactionsScreen(
         androidx.compose.runtime.mutableStateOf<Set<Int>>(emptySet())
     }
     var returningReceipt by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<SaleReceipt?>(null) }
+    var returnRequestNumber by androidx.compose.runtime.remember(returningReceipt?.sale?.id) {
+        androidx.compose.runtime.mutableStateOf(newSalesReturnNumber())
+    }
     var returnQuantities by androidx.compose.runtime.remember(returningReceipt?.sale?.id) {
         androidx.compose.runtime.mutableStateOf<Map<Long, String>>(emptyMap())
     }
@@ -569,7 +573,8 @@ fun TransactionsScreen(
                             "Retur direkam pada tanggal sekarang; pajak dicatat sebagai pengembalian pajak, bukan pendapatan. " +
                             "Nominal pengembalian adalah hasil perhitungan, bukan bukti dana telah dibayarkan. " +
                             "Metode dan konfirmasi pembayaran pengembalian tidak dicatat aplikasi.",
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("transactions.return.explanation")
                     )
                     returnReceipt.items.forEach { item ->
                         val remaining = item.quantity - item.returnedQuantity
@@ -632,7 +637,8 @@ fun TransactionsScreen(
                             SalesReturnRequest(
                                 sourceTransactionId = returnReceipt.sale.id,
                                 lines = lines,
-                                note = "Retur melalui riwayat transaksi"
+                                note = "Retur melalui riwayat transaksi",
+                                returnNumber = returnRequestNumber
                             )
                         )
                         returningReceipt = null

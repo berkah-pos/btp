@@ -134,6 +134,7 @@ class PosBackupAllCollectionsRoundTripTest {
         assertEquals(sourceDao.getAllOperatingExpensesForBackup(), restoredDao.getAllOperatingExpensesForBackup())
         assertEquals(sourceDao.getAllInventoryAdjustmentsForBackup(), restoredDao.getAllInventoryAdjustmentsForBackup())
         assertEquals(sourceDao.getAllSalesReturnsForBackup(), restoredDao.getAllSalesReturnsForBackup())
+        assertEquals(110L, restoredDao.getAllSalesReturnsForBackup().single().refundAmountRupiah)
         assertEquals(sourceDao.getAllSalesReturnItemsForBackup(), restoredDao.getAllSalesReturnItemsForBackup())
         assertEquals(sourceDao.getAllQrisStatementBatchesForBackup(), restoredDao.getAllQrisStatementBatchesForBackup())
         assertEquals(sourceDao.getAllQrisStatementEntriesForBackup(), restoredDao.getAllQrisStatementEntriesForBackup())

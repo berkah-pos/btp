@@ -1,7 +1,6 @@
 package id.berkahtigaputeri.basicpos.data.local.dao
 
 import androidx.room.Dao
-import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -343,8 +342,13 @@ interface PosDao {
         }
     }
 
-    @Delete
-    suspend fun deleteProduct(product: ProductEntity)
+    @Query("""
+        DELETE FROM products
+        WHERE id = :productId
+          AND stockQuantity = 0
+          AND (inventoryValueRupiah IS NULL OR inventoryValueRupiah = 0)
+    """)
+    suspend fun deleteProductIfInventoryEmpty(productId: Long): Int
 
     @Query("SELECT * FROM sales_transactions ORDER BY createdAtEpochMillis DESC LIMIT :limit")
     fun observeRecentTransactions(limit: Int): Flow<List<SalesTransactionEntity>>
@@ -954,6 +958,9 @@ interface PosDao {
         quantity: Long,
         inventoryValueRupiah: Long?
     ): Int
+
+    @Query("SELECT EXISTS(SELECT 1 FROM sales_returns WHERE returnNumber = :returnNumber)")
+    suspend fun salesReturnNumberExists(returnNumber: String): Boolean
 
     // Sales return uses original item snapshots and cumulative partial-return allocation.
     @Query("SELECT COALESCE(SUM(quantity), 0) FROM sales_return_items WHERE sourceTransactionItemId = :itemId")

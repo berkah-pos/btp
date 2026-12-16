@@ -1,5 +1,7 @@
 package id.berkahtigaputeri.basicpos.domain.model
 
+import java.util.UUID
+
 data class PurchaseLineInput(
     val productId: Long,
     val quantity: Long,
@@ -45,10 +47,15 @@ data class SalesReturnLineInput(
     val restock: Boolean
 )
 
+fun newSalesReturnNumber(): String =
+    "RET-${UUID.randomUUID().toString().replace("-", "").uppercase()}"
+
 data class SalesReturnRequest(
     val sourceTransactionId: Long,
     val lines: List<SalesReturnLineInput>,
-    val note: String? = null
+    val note: String? = null,
+    /** Stable across retries of this same operation; persisted in the existing unique returnNumber. */
+    val returnNumber: String = newSalesReturnNumber()
 )
 
 data class ProfitLossPeriod(
