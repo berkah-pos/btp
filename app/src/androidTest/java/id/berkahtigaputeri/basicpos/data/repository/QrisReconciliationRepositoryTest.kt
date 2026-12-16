@@ -18,6 +18,9 @@ import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransaction
 import id.berkahtigaputeri.basicpos.domain.model.QrisVerificationMethods
 import id.berkahtigaputeri.basicpos.domain.model.QrisProviderTransactionStatus
 import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationViolation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -270,6 +273,60 @@ class QrisReconciliationRepositoryTest {
         assertEquals(0L, stored?.changeRupiah)
         assertNull(stored?.paymentConfirmedAtEpochMillis)
         assertNull(stored?.paymentReference)
+    }
+
+    @Test
+    fun repositoryAndDaoAcceptReconciliationAtExactSaleCreationTimestamp() = runBlocking {
+        val sale = createPendingSale(
+            "RECONCILIATION-TIMESTAMP-EQUAL",
+            28_000L
+        )
+        val entry = manualEntry(
+            reference = "PROVIDER-RECONCILIATION-TIMESTAMP-EQUAL",
+            amountRupiah = sale.sale.totalRupiah,
+            transactionAtEpochMillis = sale.sale.createdAtEpochMillis
+        )
+
+        val result = confirm(
+            saleId = sale.sale.id,
+            entryId = entry.id,
+            reconciledAt = sale.sale.createdAtEpochMillis
+        )
+
+        assertTrue(result.message, result.success)
+        val stored = database.posDao().getTransactionById(sale.sale.id)
+        assertEquals("PAID", stored?.paymentStatus)
+        assertEquals(sale.sale.createdAtEpochMillis, stored?.paymentConfirmedAtEpochMillis)
+        assertEquals(1, repository.observeQrisReconciliationHistory().first().size)
+    }
+
+    @Test
+    fun concurrentConfirmationOfSameSaleAndStatementEntryCreatesOnlyOnePairing() = runBlocking {
+        val sale = createPendingSale("RECONCILIATION-CONCURRENT", 29_000L)
+        val entry = manualEntry(
+            reference = "PROVIDER-RECONCILIATION-CONCURRENT",
+            amountRupiah = sale.sale.totalRupiah,
+            transactionAtEpochMillis = sale.sale.createdAtEpochMillis
+        )
+        val reconciledAt = sale.sale.createdAtEpochMillis + 1_000L
+
+        val attempts = listOf(
+            async(Dispatchers.IO) {
+                confirm(sale.sale.id, entry.id, reconciledAt = reconciledAt)
+            },
+            async(Dispatchers.IO) {
+                confirm(sale.sale.id, entry.id, reconciledAt = reconciledAt)
+            }
+        ).awaitAll()
+
+        assertEquals(1, attempts.count { it.success })
+        assertEquals(1, attempts.count { !it.success })
+        assertEquals(1, repository.observeQrisReconciliationHistory().first().size)
+        assertEquals(1, database.posDao().getQrisReconciliationHistory().size)
+        val storedSale = database.posDao().getTransactionById(sale.sale.id)
+        assertEquals("PAID", storedSale?.paymentStatus)
+        assertEquals(entry.providerTransactionReference, storedSale?.paymentReference)
+        assertTrue(repository.observeUnmatchedQrisStatementEntries().first().isEmpty())
     }
 
     @Test
