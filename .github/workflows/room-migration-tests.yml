@@ -1,4 +1,4 @@
-name: POS and Room Instrumentation Tests
+name: POS and Room v1 to v8 Instrumentation Tests
 
 on:
   pull_request:
@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   room-migration:
-    name: POS checkout and Room v1 to v2 instrumentation tests
+    name: POS checkout and Room v1 to v8 instrumentation tests
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
