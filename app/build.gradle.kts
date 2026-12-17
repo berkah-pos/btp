@@ -53,19 +53,29 @@ if (hasAnySigningValue && !hasCompleteSigningValues) {
     throw GradleException("Release signing is partially configured. Supply all four ANDROID_UPLOAD_* environment variables.")
 }
 
-val qaKeystorePath = providers.environmentVariable("ANDROID_QA_KEYSTORE_PATH").orNull
-val qaStorePassword = providers.environmentVariable("ANDROID_QA_STORE_PASSWORD").orNull
-val qaKeyAlias = providers.environmentVariable("ANDROID_QA_KEY_ALIAS").orNull
-val qaKeyPassword = providers.environmentVariable("ANDROID_QA_KEY_PASSWORD").orNull
-val qaSigningValues = listOf(qaKeystorePath, qaStorePassword, qaKeyAlias, qaKeyPassword)
-val hasAnyQaSigningValue = qaSigningValues.any { !it.isNullOrBlank() }
-val hasCompleteQaSigningValues = qaSigningValues.all { !it.isNullOrBlank() }
-val requirePersistentQaSigning =
-    providers.gradleProperty("btpRequirePersistentQaSigning").orNull == "true"
 val configuredVersionCodeValue = providers.gradleProperty("btpVersionCode").orNull
 val configuredVersionCode = configuredVersionCodeValue?.toIntOrNull()
-val productionReleaseTaskRequested = gradle.startParameter.taskNames.any { taskName ->
-    taskName.substringAfterLast(':') in setOf("bundleRelease", "assembleRelease")
+val requestedTaskNames = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
+val productionReleaseTaskRequested = requestedTaskNames.any {
+    it in setOf("bundleRelease", "assembleRelease")
+}
+val productionApkTaskRequested = requestedTaskNames.any {
+    it in setOf("assembleRelease", "packageRelease", "installRelease")
+}
+val qaApkTaskRequested = requestedTaskNames.any {
+    it in setOf("assembleQa", "packageQa", "installQa")
+}
+val debugApkTaskRequested = requestedTaskNames.any {
+    it in setOf(
+        "assemble",
+        "build",
+        "assembleDebug",
+        "packageDebug",
+        "installDebug",
+        "assembleDebugAndroidTest",
+        "packageDebugAndroidTest",
+        "installDebugAndroidTest"
+    )
 }
 
 if (configuredVersionCodeValue != null && configuredVersionCode == null) {
@@ -76,17 +86,28 @@ if (productionReleaseTaskRequested && configuredVersionCode == null) {
         "Production release requires an explicit -PbtpVersionCode value verified against Google Play Console history."
     )
 }
+if (debugApkTaskRequested) {
+    throw GradleException(
+        "DEBUG APK generation is disabled. Use the approved QA Preview or Production Signed APK workflow."
+    )
+}
+if (qaApkTaskRequested && configuredVersionCode == null) {
+    throw GradleException("QA Preview requires the owner-approved production -PbtpVersionCode.")
+}
+if (qaApkTaskRequested && !hasCompleteSigningValues) {
+    throw GradleException(
+        "QA Preview must use the established production APK signing certificate through ANDROID_UPLOAD_*."
+    )
+}
+if (productionApkTaskRequested && !hasCompleteSigningValues) {
+    throw GradleException("Production APK assembly requires the established production ANDROID_UPLOAD_* signing identity.")
+}
 val resolvedVersionCode = configuredVersionCode ?: 1
 
-if (hasAnyQaSigningValue && !hasCompleteQaSigningValues) {
-    throw GradleException("QA signing is partially configured. Supply all four ANDROID_QA_* environment variables.")
-}
-if (requirePersistentQaSigning && !hasCompleteQaSigningValues) {
-    throw GradleException("Persistent QA signing is required. Configure the android-qa Environment secrets before building the distributable QA APK.")
-}
 require(resolvedVersionCode in 1..2_100_000_000) {
     "btpVersionCode must be between 1 and 2,100,000,000."
 }
+
 
 android {
     namespace = "id.berkahtigaputeri.basicpos"
@@ -133,20 +154,10 @@ android {
                 keyPassword = uploadKeyPassword
             }
         }
-        if (hasCompleteQaSigningValues) {
-            create("qa") {
-                storeType = "JKS"
-                storeFile = file(qaKeystorePath!!)
-                storePassword = qaStorePassword
-                keyAlias = qaKeyAlias
-                keyPassword = qaKeyPassword
-            }
-        }
     }
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
             buildConfigField("boolean", "PERSONAL_QRIS_TRANSFER_TEST_ENABLED", "true")
         }
@@ -162,24 +173,19 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
-        // QA is a side-by-side install with its own persistent signing identity.
-        // Local developers may build with the normal debug signer, but CI distribution
-        // requires btpRequirePersistentQaSigning=true and the dedicated android-qa key.
+        // QA Preview shares the production package and production APK certificate.
+        // It replaces/updates that same installation; it is not a second app identity.
         create("qa") {
             initWith(getByName("debug"))
-            // Use a fresh application ID so this persistent-signed preview can coexist
-            // with any earlier QA package already installed on a tester device.
-            applicationIdSuffix = ".qa.preview"
+            applicationIdSuffix = null
             versionNameSuffix = "-qa-preview"
             matchingFallbacks += listOf("debug")
             isDebuggable = true
             buildConfigField("boolean", "PERSONAL_QRIS_TRANSFER_TEST_ENABLED", "true")
             isMinifyEnabled = false
             isShrinkResources = false
-            signingConfig = if (hasCompleteQaSigningValues) {
-                signingConfigs.getByName("qa")
-            } else {
-                signingConfigs.getByName("debug")
+            if (hasCompleteSigningValues) {
+                signingConfig = signingConfigs.getByName("release")
             }
         }
     }
@@ -233,6 +239,7 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.bouncycastle.provider)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
 

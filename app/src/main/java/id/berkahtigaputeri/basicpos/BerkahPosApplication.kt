@@ -10,11 +10,25 @@ import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.preferences.AppearancePreferencesRepository
 import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
+import id.berkahtigaputeri.basicpos.data.repository.LicenseEnforcingPosRepository
+import id.berkahtigaputeri.basicpos.data.licensing.AndroidHwidSource
+import id.berkahtigaputeri.basicpos.data.licensing.AndroidKeystoreEncryptedClockStore
+import id.berkahtigaputeri.basicpos.data.licensing.Ed25519LicenseSignatureVerifier
+import id.berkahtigaputeri.basicpos.data.licensing.HwidProvider
+import id.berkahtigaputeri.basicpos.data.licensing.LicenseDataStore
+import id.berkahtigaputeri.basicpos.data.licensing.LicenseManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import id.berkahtigaputeri.basicpos.data.repository.ProfitIntelligenceRepositoryImpl
 import id.berkahtigaputeri.basicpos.domain.profit.usecase.ProfitIntelligenceUseCases
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
+import id.berkahtigaputeri.basicpos.domain.licensing.LicenseRepository
 
 open class BerkahPosApplication : Application() {
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     protected open val databaseName: String = PRODUCTION_DATABASE_NAME
     protected open val preferencesName: String = UserPreferencesRepository.DEFAULT_DATASTORE_NAME
     protected open val demoDatabaseName: String = DEMO_DATABASE_NAME
@@ -29,6 +43,23 @@ open class BerkahPosApplication : Application() {
     lateinit var appearancePreferences: AppearancePreferencesRepository
         private set
 
+    lateinit var licenseManager: LicenseRepository
+        private set
+
+    /**
+     * Production always uses the signed, device-bound licence manager.
+     * Instrumentation can supply an isolated test entitlement without weakening production gates.
+     */
+    protected open fun createLicenseRepository(): LicenseRepository {
+        val licenseDataStore = LicenseDataStore(applicationContext)
+        return LicenseManager(
+            hwidProvider = HwidProvider(AndroidHwidSource(applicationContext)),
+            signatureVerifier = Ed25519LicenseSignatureVerifier(),
+            persistence = licenseDataStore,
+            clockStore = AndroidKeystoreEncryptedClockStore(licenseDataStore)
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
         // Cache cleanup runs only at process start, away from an active Sharesheet handoff.
@@ -37,6 +68,11 @@ open class BerkahPosApplication : Application() {
             applicationContext,
             appearancePreferencesName
         )
+
+        // Production uses the signed, device-bound licence manager. Test builds may inject
+        // an isolated in-memory entitlement from their instrumentation Application subclass.
+        licenseManager = createLicenseRepository()
+        applicationScope.launch { licenseManager.refresh() }
 
         database = Room.databaseBuilder(
             applicationContext,
@@ -81,7 +117,7 @@ open class BerkahPosApplication : Application() {
 
         container = AppContainer(
             production = PosRuntime(
-                posRepository = PosRepositoryImpl(database),
+                posRepository = LicenseEnforcingPosRepository(PosRepositoryImpl(database), licenseManager),
                 profitIntelligence = ProfitIntelligenceUseCases(
                     ProfitIntelligenceRepositoryImpl(database)
                 ),
@@ -93,7 +129,7 @@ open class BerkahPosApplication : Application() {
                 )
             ),
             demo = PosRuntime(
-                posRepository = PosRepositoryImpl(demoDatabase),
+                posRepository = LicenseEnforcingPosRepository(PosRepositoryImpl(demoDatabase), licenseManager),
                 profitIntelligence = ProfitIntelligenceUseCases(
                     ProfitIntelligenceRepositoryImpl(demoDatabase)
                 ),
@@ -104,7 +140,8 @@ open class BerkahPosApplication : Application() {
                     preferencesRepository = demoPreferences
                 )
             ),
-            demoModeController = DemoModeController(applicationContext, demoSeeder)
+            demoModeController = DemoModeController(applicationContext, demoSeeder),
+            licenseManager = licenseManager
         )
     }
 
@@ -125,7 +162,8 @@ class PosRuntime(
 class AppContainer(
     val production: PosRuntime,
     val demo: PosRuntime,
-    val demoModeController: DemoModeController
+    val demoModeController: DemoModeController,
+    val licenseManager: LicenseRepository
 ) {
     fun runtime(isDemoMode: Boolean): PosRuntime = if (isDemoMode) demo else production
 }
