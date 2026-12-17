@@ -7,7 +7,7 @@ BERKAH POS
 Child Prompt 3 — Cloudflare Licensing Worker and D1
 
 ## Phase Status
-Child 1 is COMPLETE and merged. Child 2 is COMPLETE and merged. Child 3 website Worker/D1 implementation is IN PROGRESS on website PR #67; its initial website CI and Worker test suite passed. Child 3 production deployment, production secret provisioning, email delivery, and cross-platform Android verification remain BLOCKED or NOT RUN as detailed below. Child 4–7 have not started.
+Child 1 is COMPLETE and merged. Child 2 is COMPLETE and merged. Child 3 website Worker/D1 implementation is IN PROGRESS on website PR #67; the initial website commit passed CI, and a follow-up hardening commit is awaiting a fresh CI run. Child 3 production deployment, production secret provisioning, email delivery, and cross-platform Android verification remain BLOCKED or NOT RUN as detailed below. Child 4–7 have not started.
 
 ## Repository
 berkah-pos/btp
@@ -251,9 +251,10 @@ Child Prompt 3 — Licensing Worker and API. Start only after Child 2 is accepte
 ### Website implementation
 - Website repository: `berkah-pos/Berkahtigaputeri`.
 - Feature branch: `feat/licensing-child-3-worker-d1`.
-- Commit: `3ebc5aa5c5b002b0c3ca4fca251d55c9b1283835`.
+- Initial commit: `3ebc5aa5c5b002b0c3ca4fca251d55c9b1283835`.
+- Latest follow-up commit: `d32f0a5b429090145de378c6ac72fcffbfd3cd40` (email input validation, unbiased 8-digit code generation, token-form CSRF nonce verification, active-licence resend queue).
 - Draft PR: [#67](https://github.com/berkah-pos/Berkahtigaputeri/pull/67). Not merged.
-- PR CI run [#50082845716](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50082845716): PASS. This run completed the Actions security policy check, Node version check, npm ci, npm audit, Astro build, static site checks, existing acceptance tests, Worker date/signature/schema tests.
+- PR CI run [#50082845716](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50082845716) for the initial commit: PASS. It completed the Actions security policy check, Node version check, npm ci, npm audit, Astro build, static site checks, existing acceptance tests, Worker date/signature/schema tests. The follow-up commit is not yet covered by a completed CI run.
 - Added one Worker entry point, Ed25519 and date helpers, one initial D1 migration, Wrangler config, Node tests, API/backup docs, TEST-only restore helper, and weekly encrypted backup workflow.
 - The existing Astro 7.4.14 static Pages architecture and Pages Git integration remain unchanged. No second Worker, Pages Function, payment integration, admin API, POS data model, or public signing endpoint was added.
 - Worker implements the Child 3 order, trial request, read-only verification GET, explicit verification POST, status check, resend acknowledgement, and the two identical version-manifest paths. Child 4 and Child 6 route pairs remain absent and return 404.
