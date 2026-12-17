@@ -11,6 +11,7 @@ internal object PosRoute {
     const val TRANSACTIONS = "transactions"
     const val QRIS_RECONCILIATION = "qris-reconciliation"
     const val SETTINGS = "settings"
+    const val LICENSING = "licensing"
     const val PURCHASES = "purchases"
     const val FINANCE = "finance"
     const val PROFIT_INTELLIGENCE = "profit-intelligence"

@@ -3,4 +3,7 @@
     <cache-path
         name="ringkasan_reports"
         path="reports/" />
+    <files-path
+        name="production_updates"
+        path="updates/" />
 </paths>

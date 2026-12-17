@@ -4,19 +4,20 @@
 BERKAH POS
 
 ## Current Phase
-Child Prompt 1 — Android Licensing Engine
+Child Prompt 2 — Android Activation and Update UI
 
 ## Phase Status
-IN PROGRESS — Android licensing source and the single Production/QA APK identity are committed to the feature branch. The first PR CI run exposed one incorrect unit-test assertion and missing test-only licence entitlement; both have been corrected in the feature branch. Revalidation is pending.
+Child 1 is COMPLETE and merged. Child 2 Android activation/update implementation is IN PROGRESS on `feat/licensing-child-2`; it is based on the latest merged `main`. No Child 3–7 work has started.
 
 ## Repository
 berkah-pos/btp
 
 ## Branch
-feat/licensing-child-1
+feat/licensing-child-2
 
 ## Baseline
-- Main commit before this work: `527efec43c6459695ecd89b78a627cf6554b6b45`.
+- Child 1 historical baseline: `527efec43c6459695ecd89b78a627cf6554b6b45`.
+- Current `main` after Child 1 PR #143 merge: `18efe93ca303826b94a5ad59cb8ddea636651daa`.
 - Kotlin namespace remains `id.berkahtigaputeri.basicpos`.
 - Configured Application ID remains `id.co.berkahtigaputeri.btp`.
 - Room schema remains version 8. No Room entity, migration, or backup schema was changed.
@@ -87,14 +88,57 @@ feat/licensing-child-1
 - `app/src/androidTest/java/id/berkahtigaputeri/basicpos/data/licensing/AndroidKeystoreEncryptedClockStoreTest.kt`
 - `docs/LICENCE_MISSION_STATE.md`
 
+## Child 2 Files Changed — in progress
+
+- `app/src/main/java/id/berkahtigaputeri/basicpos/data/licensing/LicenseActivationApi.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/data/licensing/LicenseContentReader.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/domain/licensing/LicenseReminderPolicy.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/data/update/AppUpdateManager.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/data/update/UpdateIntegrity.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/ui/licensing/ActivationViewModel.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/ui/licensing/ActivationScreen.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/ui/licensing/LicenseStatusPresentation.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/BerkahPosApplication.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/navigation/PosNavigation.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/navigation/PosNavigationSelection.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/ui/settings/SettingsScreen.kt`
+- `app/src/main/java/id/berkahtigaputeri/basicpos/ui/settings/InAppPrivacyPolicy.kt`
+- `app/src/main/AndroidManifest.xml`
+- `app/src/main/res/xml/file_paths.xml`
+- `app/src/test/java/id/berkahtigaputeri/basicpos/licensing/LicenseReminderPolicyTest.kt`
+- `app/src/test/java/id/berkahtigaputeri/basicpos/licensing/LicensePurchaseLinkBuilderTest.kt`
+- `app/src/test/java/id/berkahtigaputeri/basicpos/licensing/LicenseServiceStatusTest.kt`
+- `app/src/test/java/id/berkahtigaputeri/basicpos/licensing/LicenseFileNamePolicyTest.kt`
+- `app/src/test/java/id/berkahtigaputeri/basicpos/licensing/VersionManifestValidatorTest.kt`
+- `app/src/test/java/id/berkahtigaputeri/basicpos/licensing/LicenseStatusPresentationTest.kt`
+- `app/src/test/java/id/berkahtigaputeri/basicpos/licensing/UpdateIntegrityTest.kt`
+- `app/src/test/java/id/berkahtigaputeri/basicpos/ui/settings/InAppPrivacyPolicyTest.kt`
+- `app/src/androidTest/java/id/berkahtigaputeri/basicpos/ui/settings/SettingsPrivacyDialogTest.kt`
+- `app/src/androidTest/java/id/berkahtigaputeri/basicpos/ui/settings/SettingsBackupDisclosureTest.kt`
+- `docs/PRIVACY_POLICY.md`
+- `docs/TERMS_OF_SERVICE.md`
+- `docs/LICENCE_MISSION_STATE.md`
+
 ## Verification Results
-- Android CI run #1131: the first cloud run completed 328 unit tests with 1 failure. `LicenseFileParserTest.acceptsExactlyTwoCanonicalSegments` incorrectly expected two dot characters instead of two dot-separated segments; the parser itself returned a valid result. The assertion has been corrected; rerun pending.
-- The strict-quality Gradle task stopped at the failed unit-test task, so the complete lint/release-bundle gate has not yet been accepted; rerun pending.
-- POS/Room instrumentation run #887: 245 tests completed, with 8 failures. The instrumentation Application had no active entitlement, so the production write gate correctly blocked test data setup and the cashier route. A test-only in-memory ACTIVE entitlement is now injected solely by `BerkahPosTestApplication`; production still uses `LicenseManager`. Rerun pending.
-- Physical-device HWID compatibility: NOT RUN.
-- APK build/signing: NOT RUN by design. No APK was produced; no third DEBUG APK was created.
-- Pull request #143: OPEN, DRAFT. Base is current `main` at `527efec43c6459695ecd89b78a627cf6554b6b45`; feature head at PR creation is `004586d9e49e1344e9d703d11161cdfd3e3739b2`. The PR is mergeable but not merged. At the last status read, no PR workflow run/check result had appeared yet.
-- Static review: Application ID, Kotlin namespace, Room version 8, manifest permission set, and existing financial implementation were left unchanged. Final CI is still required.
+
+### Child 1 — merged and verified
+- PR #143 was merged on 17 December 2026. Merge commit: `18efe93ca303826b94a5ad59cb8ddea636651daa`.
+- Android CI #1132: PASS — [run](https://github.com/berkah-pos/btp/actions/runs/49989370453).
+- Clean strict dependency verification: PASS within Android CI #1132.
+- POS/Room v1–v8 instrumentation #888: PASS — [run](https://github.com/berkah-pos/btp/actions/runs/49989370437).
+- CI Admission #422: PASS — [run](https://github.com/berkah-pos/btp/actions/runs/49989370407).
+- Post-merge Android CI #1133 on `main`: PASS — [run](https://github.com/berkah-pos/btp/actions/runs/49995583404).
+
+### Child 2 — pending CI acceptance
+- `testDebugUnitTest`: NOT RUN for the Child 2 branch yet; the new PR workflow is the authoritative test environment.
+- `lintDebug`: NOT RUN for the Child 2 branch yet.
+- Android instrumentation/Compose verification of the Child 2 activation and privacy UI: NOT RUN yet.
+- Production release bundle and dependency verification for the Child 2 branch: NOT RUN yet.
+- Live trial request, one-time email/code verification, email delivery, and server-issued `.btplic` import: BLOCKED pending the Child 3 Worker routes and production email provider.
+- Live `/version.json` and `/api/version` response identity and live Production APK delivery: NOT VERIFIED. The Android checker fails closed unless both routes return byte-identical valid manifests.
+- Physical-device HWID and package-installer flow: NOT RUN.
+- APK build/signing: NOT RUN. No APK was generated. No DEBUG APK or additional build variant was created.
+- Source-level review only: no new Room migration, backup schema, checkout calculation, inventory logic, payment reconciliation logic, or signing identity was changed.
 
 ## Compatibility Findings
 - Min SDK remains 24. HWID uses Android APIs already available on the supported range. Actual Android ID/model/manufacturer availability depends on the device and signing/user scope described in the contract.
@@ -104,14 +148,15 @@ feat/licensing-child-1
 - Clock rollback checks are a local signal, not absolute hardware-backed anti-tampering.
 
 ## Outstanding Dependencies and Blockers
-- Worker-side private-key secret provisioning and signed licence issuance are not implemented in Child 1. The encrypted private key must be stored only in the protected Worker secret store before real signing.
-- Server-side one-time trial issuance and email verification remain Child 3.
-- Activation/import UI remains Child 2.
-- Payment infrastructure remains Child 4.
-- No Cloudflare Worker deployment or external secret-store mutation was attempted. The available connected GitHub interface does not expose repository/Environment secrets, and Cloudflare secret provisioning is outside Child 1.
-- The Android CI workflow runs unit tests, lint and unsigned release-bundle checks without assembling or uploading a DEBUG APK. Its evidence artifact contains reports and metadata only. The first PR runs exposed the test issues recorded in the Verification Results section; the branch now contains the minimal test corrections, and fresh workflow results are required before acceptance.
-- The 17 December source update removes the separate `.qa.preview` and `.debug` application ID suffixes, removes the separate QA signing configuration, and routes QA Preview through the existing Production APK signing identity. Production and QA now share application ID `id.co.berkahtigaputeri.btp` and the same protected `android-release` signing values. QA Preview updates/replaces the same app installation and shares its local data; it is not side-by-side. The existing `android-qa` Environment secrets were not deleted because the connected GitHub API does not expose secret/environment administration.
-- The production public key is now configured in Android; the prior planned Child 3 public-key configuration step is superseded by the owner's explicit key-generation instruction in this task.
+
+- Child 3 is required to implement and deploy the single licensing Worker and its D1-backed trial/verification/check APIs, email delivery, one-trial-per-HWID enforcement, protected signing-key use, and owner controls. Child 2 does not add or deploy a Worker.
+- Child 2 calls only the specified Android client routes: `POST /api/license/trial-request`, `POST /api/license/verify`, and read-only `GET /api/license/check`. A server success response never activates the device; a signed `.btplic` must still pass the existing Child 1 `LicenseRepository.activate` validation locally.
+- The public updater requires `/version.json` and `/api/version` to be routed to the same Worker handler and return byte-identical JSON. That external routing and a real signed Production APK URL/hash have not been verified. No fake manifest or static Pages copy was created.
+- Child 4 remains responsible for payment checkout/webhook and settlement accounting. Child 2 does not implement payment processing or claim that orders can currently be paid.
+- The public website repository and its published privacy-policy page were not modified, as required by Child 2 scope. The Android repository privacy policy and in-app disclosure are updated; the public website privacy text still needs a coordinated future update before public activation/update services are enabled.
+- Android `INTERNET` is declared for user-triggered activation/status/update actions only. `REQUEST_INSTALL_PACKAGES` is used to open Android's user-confirmed installer for Production APK updates. No POS repository, Room DAO, checkout, inventory, report, backup, or restore code gained network access.
+- No GitHub secrets, Worker secrets, payment credentials, release signing keys, Environment settings, Cloudflare routes, or deployments were changed.
+- Child 1's production APK identity remains `id.co.berkahtigaputeri.btp`; Production Signed APK and QA Preview still use the same established production signing certificate. The updater is enabled only for the release build and rejects QA/DEBUG/unknown signing identities.
 
 ## Specification Notes
 - Licence validity is exclusive of `exp`: restricted writes are locked on the first UTC date `exp`.
@@ -120,24 +165,30 @@ feat/licensing-child-1
 - Existing customer business data is never deleted or hidden because of expiry. Backup and restore remain available.
 
 ## Implementation Commit
+
+### Child 1
 - Initial source implementation: `c4da7360e7dba28a871d0e08672b9dbdf26f145d`.
 - Keystore instrumentation-test isolation hardening: `d04886291505d7097768d889b3688da9a5624c0e`.
 - Source-review/import cleanup: `eea1655c1c1b3194d307880b335d2c6a5b02ef99`.
-- APK identity alignment commit: `004586d9e49e1344e9d703d11161cdfd3e3739b2`.
-- Repository branch: `feat/licensing-child-1`.
-- Branch is pushed. Draft PR #143 is open against current `main`. No merge to `main` has occurred; the `main` branch remains unchanged.
+- APK identity alignment: `004586d9e49e1344e9d703d11161cdfd3e3739b2`.
+- PR #143 merged to `main` at `18efe93ca303826b94a5ad59cb8ddea636651daa`.
+
+### Child 2
+- Feature branch: `feat/licensing-child-2`, created from `main` at `18efe93ca303826b94a5ad59cb8ddea636651daa`.
+- Child 2 implementation is being submitted through a pull request; no direct commit to `main` and no merge have occurred.
+- No Worker, payment, website, or deployment changes are included.
+
 
 ## Next Phase
-Child Prompt 2 — Activation and Update UI. Do not start it as part of Child Prompt 1.
+Child Prompt 3 — Licensing Worker and API. Start only after Child 2 is accepted and merged. Do not start it automatically.
 
 ## Current Integration Status — 17 December 2026
 
-- Latest main baseline checked: `527efec43c6459695ecd89b78a627cf6554b6b45`.
-- Latest feature head at draft PR creation: `004586d9e49e1344e9d703d11161cdfd3e3739b2`.
-- Pull request: [#143 — feat(android): implement licensing with one APK identity](https://github.com/berkah-pos/btp/pull/143), draft and not merged.
-- The branch was 6 commits ahead and 0 commits behind main at the last comparison.
-- The first Android CI #1131 and POS/Room #887 runs failed on test configuration/assertions, not on Gradle bootstrap or emulator provisioning. Corrections have been committed to the feature branch; do not claim acceptance until the reruns actually pass.
-- APK generation and signing were not run during this work. Only the two intended APK outputs are configured: Production Signed APK and QA Preview APK.
+- Current `main` baseline for Child 2: `18efe93ca303826b94a5ad59cb8ddea636651daa`.
+- Child 1 PR #143 is MERGED. Its corrected Android CI #1132, POS/Room #888, CI Admission #422 and post-merge Android CI #1133 checks all passed.
+- Child 2 branch: `feat/licensing-child-2`, based directly on the merged main commit.
+- Child 2 changes are not yet merged. Do not report Child 2 acceptance until its PR checks pass and the PR is merged.
+- The two permitted distributable APK types remain Production Signed APK and QA Preview APK only. No APK was produced for Child 2 implementation.
 
 ## APK Identity Alignment — 17 December 2026
 
@@ -158,3 +209,38 @@ Child Prompt 2 — Activation and Update UI. Do not start it as part of Child Pr
 - The instrumentation Application now injects an in-memory `ACTIVE` `LicenseRepository` for tests only. The production Application factory still creates the real `LicenseManager`; production feature enforcement, signed licence validation, HWID binding, and no-licence write lock remain unchanged.
 - The instrumentation database and DataStore remain isolated test-only files. No production database or real licence state is used by this test entitlement.
 - Re-runs of Android CI and POS/Room instrumentation are pending. No APK was built or distributed as part of this correction; the only allowed distributable APKs remain Production Signed APK and QA Preview APK.
+
+## Child 2 Implementation Summary — 17 December 2026
+
+### Activation and licence import
+- Added the Compose activation screen and Settings/cashier-lock navigation entry using the existing manual `AppContainer`.
+- The screen displays the actual Child 1 entitlement status, plan, `Aktif sampai = exp - 1 UTC day`, remaining days, UTC/WIB boundary note, HWID v2 or explicit `HWID_UNAVAILABLE`, and a copy action.
+- Paste and Storage Access Framework import accept only a `.btplic` filename, read through the provider stream without a public copy, enforce the 64 KiB limit and strict UTF-8, and call the existing `LicenseRepository.activate`. The Child 1 manager remains the only licence signature/HWID/date/payload validator.
+- Trial request and code verification are explicit POST actions; status check is read-only. There is no local trial generation. The initial trial request remains pending and does not start the seven-day term.
+- Renewal and purchase links use the fixed `/beli` URL with URL-encoded email and HWID v2 only. The displayed product is BERKAH POS COMPLETE; monthly Rp99.900/30 days, annual Rp999.000/365 days; prepaid, customer-initiated, no recurring debit.
+
+### Reminder and update checker
+- Added deterministic UTC H-7/H-3/H-1/H+0 reminder logic; seven-day trial skips H-7 and the H+0 reminder states clearly that restricted writes are already locked.
+- The Production updater is release-build-only. It checks `/version.json` and `/api/version` for byte-identical content, accepts exactly the five manifest fields, and does not follow redirects or accept an unapproved HTTPS host.
+- Download is explicit, private to app files, bounded to 150 MiB, SHA-256 checked, and validates the APK application ID, version, non-debug state, and exact signer certificate continuity with the installed Production package. A partial or interrupted download is deleted. Android's package installer still requires user confirmation. QA Preview does not use the Production manifest.
+
+### Network and privacy
+- Added only the INTERNET permission for user-triggered licence and update requests, plus REQUEST_INSTALL_PACKAGES for the user-confirmed update installer flow. No broad storage permission was added.
+- Network APIs are isolated in the activation and updater data sources. No network call was introduced into POS repositories, Room DAOs, cashier/checkout, inventory, reporting, financial calculations, backup or restore.
+- Updated Android in-app privacy disclosure, Android `docs/PRIVACY_POLICY.md`, and Android in-app/repository terms. The separate website repository and public privacy page were not changed.
+
+### Child 2 tests added
+- Licence status presentation for all Child 1 states.
+- Paid/trial H-7/H-3/H-1/H+0 boundaries and UTC date boundary.
+- Plus-address email and HWID URL encoding.
+- Trial service status parsing.
+- `.btplic` filename acceptance/rejection.
+- Strict five-field manifest validation, version comparison, Production host/build checks, and identical manifest route responses.
+- Streamed SHA-256, maximum-size and partial-download cleanup.
+- In-app privacy disclosure includes explicit licence/update network use and confirms that POS operational data is not sent.
+
+### Child 2 external dependencies
+- The Worker trial/verification/check endpoints, D1 trial uniqueness, production email delivery, signed trial issuance, and public version manifest are Child 3 work and are not implemented here.
+- Child 4 payment processing/webhook/settlement remains unimplemented.
+- Live service integration and physical-device installer/HWID checks remain blocked/not run until the corresponding external services/device are available.
+- No Child 3–7 implementation has started.

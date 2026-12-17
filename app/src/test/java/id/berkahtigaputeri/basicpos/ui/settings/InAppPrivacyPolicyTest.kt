@@ -49,6 +49,17 @@ class InAppPrivacyPolicyTest {
     }
 
     @Test
+    fun disclosesExplicitLicenceAndProductionUpdateNetworkUseWithoutPosUpload() {
+        assertTrue(disclosure.contains("izin INTERNET"))
+        assertTrue(disclosure.contains("email dan HWID v2 berupa hash SHA-256"))
+        assertTrue(disclosure.contains("POST"))
+        assertTrue(disclosure.contains("/version.json dan /api/version"))
+        assertTrue(disclosure.contains("SHA-256"))
+        assertTrue(disclosure.contains("sertifikat penandatangan"))
+        assertTrue(disclosure.contains("data operasional POS tidak dikirim"))
+    }
+
+    @Test
     fun preservesSupportedLegacyRestoreDisclosure() {
         assertTrue(disclosure.contains("versi 2 sampai 10"))
         assertTrue(disclosure.contains("dipulihkan sebagai PAID"))

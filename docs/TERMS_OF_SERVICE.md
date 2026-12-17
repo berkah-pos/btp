@@ -1,8 +1,8 @@
 # Syarat dan Ketentuan BERKAH POS
 
 **Pengelola:** Berkah Tiga Puteri  
-**Versi:** 1.2  
-**Tanggal berlaku:** 15 Desember 2026  
+**Versi:** 1.3  
+**Tanggal berlaku:** 17 Desember 2026  
 **Website resmi:** https://berkahtigaputeri.co.id/
 
 Harap membaca ketentuan ini sebelum menggunakan aplikasi BERKAH POS. Dengan menggunakan aplikasi, Anda menyatakan telah membaca dan memahami ketentuan yang berlaku. Apabila Anda tidak menyetujuinya, hentikan penggunaan aplikasi.
@@ -11,7 +11,13 @@ Harap membaca ketentuan ini sebelum menggunakan aplikasi BERKAH POS. Dengan meng
 
 BERKAH POS dikelola oleh Berkah Tiga Puteri (“Pengelola”). Ketentuan ini berlaku untuk versi Android yang saat ini menyediakan fungsi Point of Sale lokal, termasuk pengelolaan produk dan stok, pencatatan transaksi, pembayaran, struk, dan analisis penjualan pada perangkat.
 
-Versi aplikasi saat ini dapat digunakan tanpa akun dan tanpa layanan backend. Ketentuan ini tidak membentuk perjanjian langganan atau pembelian layanan. Informasi mengenai layanan SaaS atau layanan online di masa mendatang bersifat informatif dan tidak mengaktifkan langganan, pembayaran, sinkronisasi, atau pemrosesan data pada server. Ketentuan khusus akan disediakan sebelum layanan tersebut digunakan.
+Fungsi POS harian—produk, stok, penjualan, transaksi, pembayaran, struk, analitik, backup, dan restore—tetap disimpan serta diproses secara lokal di perangkat dan tidak memerlukan akun/login kasir. Aktivasi lisensi merupakan alur terpisah yang memerlukan koneksi internet hanya ketika diminta pengguna.
+
+Produk yang ditawarkan hanya BERKAH POS COMPLETE dengan modul COMPLETE. Harga bulanan adalah Rp99.900 untuk 30 hari dan harga tahunan Rp999.000 untuk 365 hari. Trial gratis berlangsung tujuh hari, satu kali per HWID v2, dan hanya diterbitkan server setelah email diverifikasi melalui konfirmasi eksplisit. Aplikasi tidak membuat trial lokal.
+
+Pembelian dan perpanjangan bersifat prabayar serta dimulai oleh pelanggan. Tidak ada debit berulang atau perpanjangan otomatis. Tanggal `exp` adalah hari UTC pertama ketika operasi penulisan dikunci; label pelanggan `Aktif sampai` adalah satu hari UTC sebelumnya. Grace tiga hari hanya untuk informasi penanganan perpanjangan dan tidak mengizinkan operasi kasir/penulisan setelah tanggal `exp`. Tanggal UTC berganti pukul 07:00 WIB.
+
+Aktivasi mengirim email dan hash HWID v2 melalui HTTPS saat pengguna meminta trial, mengirim kode verifikasi, atau memeriksa status. Aplikasi tidak mengirim data POS. File lisensi harus diverifikasi lokal sebelum entitlement disimpan. Pembaruan Production hanya diperiksa/diunduh setelah tindakan pengguna dan pemasangannya tetap memerlukan konfirmasi Android. QA Preview tidak memakai manifest pembaruan Production.
 
 ## 2. Tanggung jawab pengguna
 

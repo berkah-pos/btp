@@ -21,9 +21,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.key
@@ -39,6 +42,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import id.berkahtigaputeri.basicpos.BerkahPosApplication
+import id.berkahtigaputeri.basicpos.BuildConfig
 import id.berkahtigaputeri.basicpos.domain.model.QrisMerchantInformation
 import id.berkahtigaputeri.basicpos.domain.model.StaticQrisConfiguration
 import id.berkahtigaputeri.basicpos.domain.licensing.LicenseEntitlement
@@ -66,6 +70,9 @@ import id.berkahtigaputeri.basicpos.ui.settings.BluetoothPrinterViewModel
 import id.berkahtigaputeri.basicpos.ui.transactions.TransactionsScreen
 import id.berkahtigaputeri.basicpos.ui.transactions.TransactionsNavigationEvent
 import id.berkahtigaputeri.basicpos.ui.transactions.TransactionsViewModel
+import id.berkahtigaputeri.basicpos.ui.licensing.ActivationScreen
+import id.berkahtigaputeri.basicpos.ui.licensing.ActivationViewModel
+import id.berkahtigaputeri.basicpos.ui.licensing.LicenseReminderBanner
 import kotlinx.coroutines.launch
 
 private val destinations = listOf(
@@ -105,37 +112,64 @@ private fun PosNavigationContent(
     isDemoMode: Boolean
 ) {
     val runtime = application.container.runtime(isDemoMode)
-    val isDarkTheme by application.appearancePreferences.isDarkTheme.collectAsStateWithLifecycle(initialValue = false, lifecycle = LocalLifecycleOwner.current.lifecycle)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val isDarkTheme by application.appearancePreferences.isDarkTheme.collectAsStateWithLifecycle(
+        initialValue = false,
+        lifecycle = lifecycle
+    )
     val coroutineScope = rememberCoroutineScope()
     val navController = rememberNavController()
+    val licenseEntitlement by application.container.licenseManager.entitlement
+        .collectAsStateWithLifecycle(
+            initialValue = LicenseEntitlement(LicenseStatus.NOT_ACTIVATED),
+            lifecycle = lifecycle
+        )
+
+    DisposableEffect(application, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                coroutineScope.launch { application.container.licenseManager.refresh() }
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
     Scaffold(
         topBar = {
-            if (isDemoMode) {
-                Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "MODE DEMO • DATA SINTETIS",
-                            modifier = Modifier.padding(vertical = 9.dp),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
-                        TextButton(
-                            onClick = {
-                                coroutineScope.launch {
-                                    application.container.demoModeController.exitDemoMode()
-                                }
-                            }
+            Column {
+                if (isDemoMode) {
+                    Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Keluar demo")
+                            Text(
+                                text = "MODE DEMO • DATA SINTETIS",
+                                modifier = Modifier.padding(vertical = 9.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                            TextButton(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        application.container.demoModeController.exitDemoMode()
+                                    }
+                                }
+                            ) {
+                                Text("Keluar demo")
+                            }
                         }
                     }
                 }
+                LicenseReminderBanner(
+                    entitlement = licenseEntitlement,
+                    onOpenLicensing = {
+                        navController.navigate(PosRoute.LICENSING) { launchSingleTop = true }
+                    }
+                )
             }
         },
         bottomBar = {
@@ -234,6 +268,15 @@ private fun PosNavigationContent(
                             )
                             TextButton(
                                 onClick = {
+                                    navController.navigate(PosRoute.LICENSING) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                            ) {
+                                Text("Buka aktivasi lisensi")
+                            }
+                            TextButton(
+                                onClick = {
                                     navController.navigate(PosRoute.TRANSACTIONS) {
                                         launchSingleTop = true
                                     }
@@ -304,6 +347,22 @@ private fun PosNavigationContent(
                 )
                 FinanceScreen(viewModel = financeViewModel)
             }
+            composable(PosRoute.LICENSING) {
+                val activationViewModel: ActivationViewModel = viewModel(
+                    key = "license-activation",
+                    factory = ActivationViewModel.Factory(
+                        context = application.applicationContext,
+                        licenseRepository = application.container.licenseManager,
+                        hwidProvider = application.hwidProvider,
+                        networkActivationAllowed = BuildConfig.BUILD_TYPE == "release" ||
+                            BuildConfig.BUILD_TYPE == "qa"
+                    )
+                )
+                ActivationScreen(
+                    viewModel = activationViewModel,
+                    onBack = { navController.popBackStack() }
+                )
+            }
             composable(PosRoute.SETTINGS) {
                 val bluetoothPrinterViewModel: BluetoothPrinterViewModel = viewModel(
                     factory = BluetoothPrinterViewModel.Factory(application)
@@ -339,6 +398,9 @@ private fun PosNavigationContent(
                         coroutineScope.launch {
                             application.container.demoModeController.exitDemoMode()
                         }
+                    },
+                    onOpenLicensing = {
+                        navController.navigate(PosRoute.LICENSING) { launchSingleTop = true }
                     }
                 )
             }
