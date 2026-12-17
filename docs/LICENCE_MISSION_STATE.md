@@ -93,7 +93,7 @@ feat/licensing-child-1
 - Android instrumentation/Keystore test: NOT RUN.
 - Physical-device HWID compatibility: NOT RUN.
 - APK build/signing: NOT RUN by design. No APK was produced; no third DEBUG APK was created.
-- Pull request/remote CI: NOT STARTED. The current Android PR workflow runs `assembleDebug` and uploads a DEBUG APK artifact; triggering it would conflict with the two-APK-only requirement and Child 1's no-`assembleDebug` instruction. No workflow was disabled or altered.
+- Pull request #143: OPEN, DRAFT. Base is current `main` at `527efec43c6459695ecd89b78a627cf6554b6b45`; feature head at PR creation is `004586d9e49e1344e9d703d11161cdfd3e3739b2`. The PR is mergeable but not merged. At the last status read, no PR workflow run/check result had appeared yet.
 - Static review: Application ID, Kotlin namespace, Room version 8, manifest permission set, and existing financial implementation were left unchanged. Final CI is still required.
 
 ## Compatibility Findings
@@ -109,7 +109,7 @@ feat/licensing-child-1
 - Activation/import UI remains Child 2.
 - Payment infrastructure remains Child 4.
 - No Cloudflare Worker deployment or external secret-store mutation was attempted. The available connected GitHub interface does not expose repository/Environment secrets, and Cloudflare secret provisioning is outside Child 1.
-- The Android CI workflow was updated to run unit tests, lint and unsigned release-bundle checks without assembling or uploading a DEBUG APK. Its evidence artifact no longer contains an APK. PR CI has not yet run on this update.
+- The Android CI workflow was updated to run unit tests, lint and unsigned release-bundle checks without assembling or uploading a DEBUG APK. Its evidence artifact no longer contains an APK. Draft PR #143 has been opened to trigger these checks; check results remain pending until GitHub Actions reports a run.
 - The 17 December source update removes the separate `.qa.preview` and `.debug` application ID suffixes, removes the separate QA signing configuration, and routes QA Preview through the existing Production APK signing identity. Production and QA now share application ID `id.co.berkahtigaputeri.btp` and the same protected `android-release` signing values. QA Preview updates/replaces the same app installation and shares its local data; it is not side-by-side. The existing `android-qa` Environment secrets were not deleted because the connected GitHub API does not expose secret/environment administration.
 - The production public key is now configured in Android; the prior planned Child 3 public-key configuration step is superseded by the owner's explicit key-generation instruction in this task.
 
@@ -123,13 +123,21 @@ feat/licensing-child-1
 - Initial source implementation: `c4da7360e7dba28a871d0e08672b9dbdf26f145d`.
 - Keystore instrumentation-test isolation hardening: `d04886291505d7097768d889b3688da9a5624c0e`.
 - Source-review/import cleanup: `eea1655c1c1b3194d307880b335d2c6a5b02ef99`.
-- Current branch head before this mission-state update: `eea1655c1c1b3194d307880b335d2c6a5b02ef99`.
+- APK identity alignment commit: `004586d9e49e1344e9d703d11161cdfd3e3739b2`.
 - Repository branch: `feat/licensing-child-1`.
-- Branch is pushed. No pull request has been opened and no merge to `main` has occurred.
+- Branch is pushed. Draft PR #143 is open against current `main`. No merge to `main` has occurred; the `main` branch remains unchanged.
 
 ## Next Phase
 Child Prompt 2 — Activation and Update UI. Do not start it as part of Child Prompt 1.
 
+## Current Integration Status — 17 December 2026
+
+- Latest main baseline checked: `527efec43c6459695ecd89b78a627cf6554b6b45`.
+- Latest feature head at draft PR creation: `004586d9e49e1344e9d703d11161cdfd3e3739b2`.
+- Pull request: [#143 — feat(android): implement licensing with one APK identity](https://github.com/berkah-pos/btp/pull/143), draft and not merged.
+- The branch was 6 commits ahead and 0 commits behind main at the last comparison.
+- Android CI PR checks had not appeared at the time this file was updated. Do not claim test or lint success until actual workflow results are available.
+- APK generation and signing were not run during this work. Only the two intended APK outputs are configured: Production Signed APK and QA Preview APK.
 
 ## APK Identity Alignment — 17 December 2026
 
