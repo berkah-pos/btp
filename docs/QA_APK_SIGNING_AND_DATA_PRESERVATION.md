@@ -1,204 +1,87 @@
-# Standar Permanen Instalasi, Update, Signing, dan Preservasi Data APK QA
+# BERKAH POS QA Preview APK — Single Application Identity
 
-Status: **standar repository BERKAH POS**. Dokumen ini adalah sumber rujukan kanonis untuk setiap build QA Preview Android. Perubahan terhadap package ID, signing identity, versioning, atau cara instalasi harus melalui review perubahan standar ini.
+Status: **repository standard**. This document defines the only permitted QA Preview identity and installation method.
 
-## 1. Tujuan dan ruang lingkup
+## 1. One application identity
 
-Standar ini memastikan APK QA BERKAH POS dapat diinstal berdampingan dengan aplikasi produksi dan diperbarui berulang kali tanpa menghapus data milik instalasi QA sebelumnya.
+BERKAH POS has one Android application identity:
 
-Standar ini hanya berlaku untuk **QA Preview APK**. APK QA bukan binary produksi, bukan AAB Google Play, dan tidak boleh ditandatangani menggunakan production upload key.
+- Application ID: **id.co.berkahtigaputeri.btp**
+- Kotlin namespace: **id.berkahtigaputeri.basicpos**
+- APK signer: the established **Production APK signing certificate**
 
-## 2. Identitas aplikasi yang wajib dipertahankan
+Both permitted APK outputs use that exact application ID and signing certificate:
 
-| Varian | Application ID | Fungsi |
-|---|---|---|
-| Production | **id.co.berkahtigaputeri.btp** | Aplikasi usaha yang digunakan pengguna |
-| Debug lokal | **id.co.berkahtigaputeri.btp.debug** | Build debug lokal |
-| QA Preview | **id.co.berkahtigaputeri.btp.qa.preview** | Instalasi QA berdampingan dan dapat diperbarui |
+1. **Production Signed APK** — customer distribution.
+2. **QA Preview APK** — controlled internal testing only.
 
-QA Preview wajib memakai application ID persis **id.co.berkahtigaputeri.btp.qa.preview**. Jangan mengganti suffix menjadi **.qa**, **.debug**, atau ID produksi. Package ID yang berbeda memiliki sandbox, Room database, DataStore, serta berkas privat masing-masing.
+QA Preview is a build type, not a second application. There is no `.qa.preview` or `.debug` application ID and no separate QA signing certificate. QA Preview uses the production signing configuration; the build must fail if the production signing values are not supplied.
 
-Instalasi pertama QA Preview membuat database QA baru. Data transaksi produksi **tidak disalin, dibuka, dimigrasikan, atau diubah** oleh aplikasi QA.
+## 2. Installation and data consequences
 
-## 3. Signing identity permanen
+Production and QA Preview cannot be installed side by side. They share the same Android package identity and app-private sandbox, including Room databases, DataStore and private files.
 
-Build QA yang didistribusikan wajib memakai satu JKS khusus QA dari GitHub Actions Environment **android-qa**. Keystore debug milik runner tidak boleh digunakan untuk artifact distribusi karena identitas signing debug dapat berbeda antar-runner.
+Installing QA Preview over Production updates/replaces that same installation. Installing Production over QA Preview does the reverse. With the same signing certificate and an accepted version code, Android preserves the existing app data during an in-place update. QA Preview is not an isolated or empty database.
 
-GitHub Environment **android-qa** wajib memiliki Secrets berikut:
+Use a dedicated, controlled test device and synthetic data. Do not replace a live business installation with QA Preview unless the owner explicitly intends to test against that exact local data. Back up important POS data before testing. Never uninstall or clear data as a routine update step.
 
-- **ANDROID_QA_KEYSTORE_BASE64**
-- **ANDROID_QA_STORE_PASSWORD**
-- **ANDROID_QA_KEY_ALIAS**
-- **ANDROID_QA_KEY_PASSWORD**
+## 3. Production signing identity
 
-Environment Variable wajib:
+The only APK signing identity is the already-established production APK release identity. Do not generate, rotate, or replace it as part of QA work.
 
-- **ANDROID_QA_CERT_SHA256**
+The QA workflow obtains the same protected values from GitHub Environment **android-release**:
 
-Fingerprint sertifikat yang telah diverifikasi pada QA Preview Run #6 adalah:
+- `ANDROID_UPLOAD_KEYSTORE_BASE64`
+- `ANDROID_UPLOAD_STORE_PASSWORD`
+- `ANDROID_UPLOAD_KEY_ALIAS`
+- `ANDROID_UPLOAD_KEY_PASSWORD`
 
-**2f96530e84c559d14d20fe5ab2ba24a64bc7735d82fda3247da4383bad2d3664**
+It verifies the resulting APK fingerprint against the Environment variable:
 
-Fingerprint tersebut adalah identitas publik sertifikat, bukan password atau isi keystore. Build harus gagal jika signing tidak lengkap atau fingerprint hasil APK tidak sama dengan variable yang dipatok. Jangan pernah melakukan fallback diam-diam ke debug signer pada build distribusi.
+- `ANDROID_UPLOAD_CERT_SHA256`
 
-**Aturan permanen:**
-- Jangan membuat ulang, mengganti, atau merotasi QA JKS setelah APK pertama terpasang pada perangkat penguji.
-- Simpan cadangan JKS dan password di penyimpanan privat yang aman.
-- Jangan commit JKS, Base64 keystore, alias/password, atau secret apa pun ke repository.
-- Bila rotasi benar-benar diperlukan, perlakukan sebagai perubahan identitas instalasi yang membutuhkan rencana migrasi dan persetujuan eksplisit; jangan mengubahnya diam-diam.
+The workflow does not read `ANDROID_QA_*` secrets or use the old `android-qa` signing identity. The old Environment values are not used by source-controlled workflows; removing those settings from GitHub must be done by an owner with Environment administration access.
 
-## 4. Sumber build dan alur GitHub Actions
+Never commit a keystore, Base64 keystore, alias, password or secret. Do not send signing secrets to pull-request or fork workflows.
 
-Workflow QA mandiri adalah **.github/workflows/qa-apk.yml**. Workflow ini terpisah dari Android CI utama. QA signing tetap terisolasi dari production signing.
+## 4. Version policy
 
-Workflow QA:
-1. Dijalankan melalui **workflow_dispatch** atau push marker ke branch **qa-build** pada file **.github/qa-build-trigger.txt**.
-2. Checkout source aplikasi dari branch **main** secara eksplisit.
-3. Memeriksa dependency verification baseline.
-4. Membuka signing JKS dari Environment **android-qa**.
-5. Membangun dua APK bertanda tangan sama: version code sebelumnya (**GITHUB_RUN_NUMBER - 1**) untuk simulasi instalasi awal, dan version code sekarang (**GITHUB_RUN_NUMBER**) sebagai APK yang akan dibagikan.
-6. Memverifikasi package ID, version code, debuggable state, 16 KB alignment, dan fingerprint sertifikat untuk kedua APK.
-7. Memastikan system image Android 10 memiliki file `devices.xml` yang valid. Jika image resmi tidak menyertakannya, workflow membuat manifest kosong yang valid dengan namespace Android SDK devices/7 sebelum memanggil `avdmanager`; ini mencegah kegagalan pembacaan profil perangkat pada command-line tools runner.
-8. Membuat AVD `pixel_2`, mengambil lokasi aktualnya dari output `avdmanager list avd`, lalu memvalidasi `config.ini` pada lokasi tersebut. Workflow tidak mengasumsikan AVD selalu berada di `$HOME/.android/avd`, karena Android command-line tools dapat memakai direktori konfigurasi XDG seperti `$HOME/.config/.android/avd`.
-9. Menjalankan uji instalasi pada Android 10/API 29 emulator: clean install versi sebelumnya, membuka aplikasi, menulis marker di private app storage, memasang APK versi baru dengan **adb install -r**, memastikan version code naik, memastikan marker tetap ada, lalu membuka aplikasi yang sudah diperbarui.
-10. Mengunggah APK hanya setelah seluruh validasi dan uji instalasi/update berhasil.
+The QA workflow requires the owner to enter the exact production-candidate `versionCode` through `workflow_dispatch`. It does not use the GitHub run number as an application version.
 
-Kontrak build:
-~~~bash
-PREVIOUS_VERSION_CODE=$((GITHUB_RUN_NUMBER - 1))
+For the same release candidate, QA Preview and Production use the same `versionCode`; QA Preview only adds the `-qa-preview` version-name suffix. The workflow builds a temporary previous version (`versionCode - 1`) for its emulator install/update test, then uploads only the current QA Preview APK.
 
-gradle --no-daemon --dependency-verification=strict \
-  -PbtpRequirePersistentQaSigning=true \
-  -PbtpVersionCode="$PREVIOUS_VERSION_CODE" \
-  assembleQa --console=plain
+Never issue a QA Preview with a version code higher than the next intended Production release. The Gradle configuration requires an explicit version code and production signing for QA APK packaging.
 
-gradle --no-daemon --dependency-verification=strict \
-  -PbtpRequirePersistentQaSigning=true \
-  -PbtpVersionCode="$GITHUB_RUN_NUMBER" \
-  assembleQa --console=plain
-~~~
+## 5. Build and validation
 
-Version code QA menggunakan nomor run GitHub Actions yang meningkat. APK yang dibagikan wajib mempunyai version code sama dengan nomor run dan lebih tinggi daripada APK pembanding. Jangan memakai version code lama, menurunkannya, atau mengubahnya secara manual. Source commit yang digunakan wajib dicatat dalam BUILD-METADATA.txt.
+The QA workflow is `.github/workflows/qa-apk.yml` and is manually dispatched from **main**. It checks out the current `main` source and uses the protected `android-release` Environment. The workflow:
 
-## 5. Kriteria validasi wajib sebelum artifact dibagikan
+1. Requires an owner-supplied production-candidate version code.
+2. Builds two same-identity QA versions for emulator installation/update validation.
+3. Verifies the exact production application ID, debuggable QA state, version codes, APK alignment and production signing-certificate SHA-256 fingerprint.
+4. Tests clean install, launch, in-place update and app-private data preservation on an Android 10 emulator.
+5. Uploads only the current QA Preview APK with metadata, checksum and installation guide.
 
-Workflow hanya boleh mengunggah APK setelah semua pemeriksaan berikut sukses:
+The normal Android CI workflow runs unit tests, lint and unsigned release-bundle checks. It does not assemble or upload a DEBUG APK and does not produce a separate QA APK.
 
-- APK pembanding dan APK yang akan dibagikan tersedia dan tidak kosong.
-- Package ID kedua APK persis **id.co.berkahtigaputeri.btp.qa.preview**.
-- Kedua APK berstatus debuggable karena ini adalah build QA, bukan build produksi.
-- Version code APK pembanding sama dengan **GITHUB_RUN_NUMBER - 1**; version code APK yang dibagikan sama dengan **GITHUB_RUN_NUMBER** dan lebih tinggi.
-- Kedua APK lolos **zipalign -c -P 16 -v 4**.
-- Kedua APK lolos pemeriksaan **apksigner verify**.
-- SHA-256 certificate fingerprint kedua APK sama persis dengan **ANDROID_QA_CERT_SHA256**.
-- System image Android 10 memiliki device manifest XML yang lolos parsing dan `avdmanager` dapat membuat AVD `pixel_2` dengan image Android 10/API 29 yang benar.
-- Workflow mengambil lokasi AVD aktual dari `avdmanager list avd` dan memvalidasi `config.ini` tanpa mengasumsikan satu direktori home tertentu.
-- Uji emulator Android 10/API 29 berhasil melakukan clean install APK pembanding.
-- Aplikasi berhasil dibuka dan prosesnya tetap hidup setelah peluncuran awal.
-- Update ke APK baru berhasil tanpa uninstall dan tanpa clear data.
-- Marker di private app storage tetap ada setelah update; ini memverifikasi sandbox aplikasi dipertahankan oleh mekanisme update.
-- Aplikasi hasil update berhasil dibuka dan tidak menghasilkan **AndroidRuntime FATAL EXCEPTION** selama smoke test.
-- SHA-256 APK yang dibagikan dibuat dan diverifikasi kembali sebelum upload.
-- BUILD-METADATA.txt, SHA256SUMS, INSTALL-GUIDE.txt, dan INSTALL-TEST-RESULT.txt tersedia.
+## 6. Installation rules
 
-Artifact standar bernama **berkah-pos-qa-<run-number>**, retensi **7 hari**, dan berisi:
+Before installing:
 
-- **BERKAH-POS-QA.apk**
-- **BUILD-METADATA.txt**
-- **SHA256SUMS**
-- **INSTALL-GUIDE.txt**
-- **INSTALL-TEST-RESULT.txt**
+- Confirm the artifact came from a successful QA workflow run.
+- Check `BUILD-METADATA.txt` for application ID `id.co.berkahtigaputeri.btp`, version code and production certificate fingerprint.
+- Verify `SHA256SUMS`.
+- Confirm the selected tester device contains only the intended test data.
 
-Diagnostik emulator, AVD manager, system image, dan logcat diunggah ketika uji gagal dan memiliki retensi **1 hari**. File diagnostik lingkungan dibuat meskipun emulator belum berhasil dibuat, sehingga kegagalan sebelum boot tetap menyisakan bukti. Artifact gagal tidak boleh diperlakukan sebagai APK yang lolos instalasi.
+To install/update QA Preview, open `BERKAH-POS-QA.apk` from the device's Downloads folder and use Android's Install/Update action. Do not uninstall the existing BERKAH POS package or clear its data.
 
-## 6. Prosedur instalasi pertama pada perangkat Android
+To return to Production, install the Production Signed APK with the same certificate and an equal or higher version code. It updates the same application installation.
 
-Lakukan prosedur ini pada file hasil artifact dari workflow QA yang berstatus **success**.
+If Android reports `App not installed`, signature mismatch or version downgrade, cancel. Do not clear data or uninstall the app to bypass the failure; investigate the certificate, package ID, version code and checksum.
 
-1. Unduh artifact **berkah-pos-qa-<run-number>** dalam format ZIP dari GitHub Actions.
-2. Ekstrak ZIP **satu kali** menggunakan File Manager Android. Jangan membuka atau memasang APK langsung dari dalam ZIP.
-3. Pastikan file berikut berada dalam folder hasil ekstraksi: BERKAH-POS-QA.apk, BUILD-METADATA.txt, SHA256SUMS, INSTALL-GUIDE.txt, dan INSTALL-TEST-RESULT.txt.
-4. Baca BUILD-METADATA.txt. Pastikan application ID persis **id.co.berkahtigaputeri.btp.qa.preview** dan version code sesuai nomor build yang diunduh.
-5. Verifikasi checksum sebelum instalasi. Pada Termux/Linux/macOS jalankan:
-~~~bash
-sha256sum -c SHA256SUMS
-~~~
-   Pada Windows PowerShell:
-~~~powershell
-$expected = (Get-Content .\SHA256SUMS).Split(' ', [System.StringSplitOptions]::RemoveEmptyEntries)[0]
-$actual = (Get-FileHash .\BERKAH-POS-QA.apk -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($actual -ne $expected) { throw "APK checksum mismatch" }
-"APK checksum verified"
-~~~
-6. Salin BERKAH-POS-QA.apk ke folder Downloads perangkat jika file berada di lokasi lain.
-7. Buka BERKAH-POS-QA.apk dari File Manager dan tekan **Install**.
-8. Jika Android meminta izin **Install unknown apps**, izinkan hanya File Manager yang sedang digunakan. Kembali ke installer dan selesaikan pemasangan. Setelah selesai, izin tersebut dapat dimatikan kembali.
-9. Buka **BERKAH POS QA Preview** dari app drawer. Instalasi pertama memiliki database QA sendiri yang kosong; data produksi tidak disalin.
+## 7. Data and privacy
 
-QA Preview adalah aplikasi terpisah dari production. Jangan memilih aplikasi production sebagai target penggantian dan jangan uninstall production.
-
-## 7. Prosedur update QA berikutnya — preservasi data
-
-Untuk memperbarui QA Preview yang sudah terpasang:
-
-1. Unduh artifact QA terbaru yang workflow-nya berstatus **success**.
-2. Ekstrak ZIP satu kali dan pastikan checksum cocok.
-3. Pastikan metadata menunjukkan package ID **id.co.berkahtigaputeri.btp.qa.preview**, fingerprint QA yang sama, dan version code lebih tinggi daripada aplikasi yang sedang terpasang.
-4. Buka BERKAH-POS-QA.apk yang baru dan tekan **Update/Install** pada package QA Preview yang sudah ada.
-5. Tunggu hingga Android menyatakan instalasi berhasil. Jangan uninstall QA Preview terlebih dahulu.
-6. Buka aplikasi hasil update dan periksa data QA yang sebelumnya dibuat.
-
-Workflow otomatis menguji jalur update ini di emulator Android 10/API 29: memasang versi pembanding, membuat marker di private app storage, melakukan in-place update ke version code baru, lalu memastikan marker tetap ada dan aplikasi dapat dibuka kembali. Hasilnya dicatat di INSTALL-TEST-RESULT.txt.
-
-Android mempertahankan sandbox aplikasi ketika update mempunyai package ID dan signing certificate yang sama serta version code yang valid. Pengujian marker membuktikan preservasi direktori private aplikasi pada uji update, sedangkan kompatibilitas database Room tetap diverifikasi oleh migration tests terpisah.
-
-**Dilarang sebagai langkah update rutin:**
-- Uninstall QA Preview sebelum memasang versi berikutnya.
-- Menekan Clear storage/Clear data.
-- Menghapus berkas database atau DataStore secara manual.
-- Mengubah package ID atau mengganti QA keystore.
-- Menggunakan version code yang lebih rendah atau sama.
-
-Jika Android menampilkan **App not installed**, batalkan dan jangan menghapus aplikasi/data. Catat pesan persisnya. Penyebab yang harus diperiksa meliputi:
-- **Signature mismatch**: APK baru ditandatangani dengan sertifikat berbeda dari aplikasi terpasang.
-- **Version downgrade**: version code APK baru tidak lebih tinggi dari yang terpasang.
-- **Package conflict**: APK berasal dari varian atau application ID berbeda.
-- **Checksum mismatch/unduhan tidak lengkap**: file berubah atau tidak utuh.
-- **Storage tidak cukup**: ruang kosong perangkat tidak memadai.
-
-Jangan menebak penyebab dari pesan umum Android. Bila masih gagal, kirim screenshot pesan lengkap beserta merek/model perangkat, versi Android, dan apakah ini instalasi pertama atau update.
-
-## 8. Standar database dan data uji
-
-- Database produksi tidak boleh digunakan sebagai fixture QA.
-- Jangan menyalin transaksi pelanggan/usaha nyata ke QA.
-- Perubahan schema Room wajib memakai migration forward yang eksplisit.
-- Migration wajib memiliki instrumentation test yang membuktikan data historis tetap terpelihara.
-- Jangan menambahkan destructive migration fallback, auto-clear database, atau startup code yang menghapus data untuk mengatasi kegagalan migration.
-- Pengujian QRIS harus menggunakan konfigurasi/QR uji yang disetujui; jangan memasukkan kredensial atau data pembayaran sensitif ke artifact/log.
-
-## 9. Batas antara QA dan production release
-
-QA Preview:
-- Package: **id.co.berkahtigaputeri.btp.qa.preview**
-- JKS: GitHub Environment **android-qa**
-- Artifact: APK debuggable untuk instalasi QA
-- Tujuan: validasi fitur dan update berulang
-
-Production:
-- Package: **id.co.berkahtigaputeri.btp**
-- Signing: production upload key dari Environment **android-release**
-- Artifact: signed AAB melalui release workflow di branch **main**
-- Tujuan: distribusi melalui Google Play
-
-QA signing key tidak boleh dipakai untuk AAB produksi. APK QA tidak boleh dipublikasikan sebagai release Google Play.
-
-Karena repository BERKAH POS bersifat public, jangan memasukkan data toko, transaksi pelanggan, backup nyata, keystore, password, atau secret ke source, commit, log, maupun artifact.
-
-## 10. Perubahan standar
-
-Setiap perubahan pada application ID, QA keystore/fingerprint, version code policy, workflow trigger, validation gates, artifact structure, atau install/update steps harus:
-1. Didokumentasikan pada file ini.
-2. Direview melalui pull request.
-3. Divalidasi dengan workflow QA.
-4. Tidak di-merge bila mengurangi perlindungan data atau memungkinkan QA signing fallback yang tidak terverifikasi.
+- Use synthetic/test data in QA.
+- Never place customer transactions, merchant data, production backups, credentials or signing material in an Actions artifact or log.
+- QA and Production share the same local data location because they share one application identity.
+- No POS data is sent to the licensing service or included in the APK signing process.

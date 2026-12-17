@@ -5,7 +5,7 @@
 - Repository ini sengaja public. Standard runners public repository tidak dikenakan biaya per menit, tetapi artifact storage tetap berkuota.
 - Pull request menuju `main` menjalankan unit test, lint, dan debug build. Push langsung ke `main` juga menjalankan quality workflow; branch feature yang memiliki PR tidak menjalankan build push duplikat.
 - Quality bootstrap retries known transient Compose Compiler and Android Gradle Plugin marker repository-resolution failures up to five attempts with bounded backoff (15/30/60/90 seconds); all other build failures fail immediately.
-- Quality job juga memproses merged release manifest dan mengekspor `releaseRuntimeClasspath` dependency inventory ke `release-audit/` dalam debug artifact. Ini memungkinkan review permission dan SDK tanpa membuka signing secrets.
+- Quality job juga memproses merged release manifest dan mengekspor `releaseRuntimeClasspath` dependency inventory ke `release-audit/` dalam Android CI evidence artifact. Ini memungkinkan review permission dan SDK tanpa membuka signing secrets.
 - **Signed** release AAB hanya melalui `workflow_dispatch` di branch `main` dengan input `build_release=true`. Pull-request quality workflow juga membangun kandidat AAB **unsigned** untuk validasi Bundletool dan 16 KiB; kandidat tersebut tidak ditandatangani dan tidak dipublikasikan.
 - Workflow dibatasi permission `contents: read`; secret hanya tersedia di job release melalui Environment.
 - Build tidak pernah memublikasikan otomatis ke Google Play.
@@ -15,10 +15,10 @@
 Dokumen kanonis: [Standar Instalasi, Update, Signing, dan Preservasi Data APK QA](QA_APK_SIGNING_AND_DATA_PRESERVATION.md).
 
 - Build QA menggunakan workflow mandiri `.github/workflows/qa-apk.yml`, terpisah dari Android CI utama. Workflow selalu mengambil source aplikasi terbaru dari `main`.
-- QA Preview wajib memakai application ID `id.co.berkahtigaputeri.btp.qa.preview`, JKS persisten dari Environment `android-qa`, dan version code yang meningkat berdasarkan nomor run.
+- QA Preview memakai application ID `id.co.berkahtigaputeri.btp` dan sertifikat APK Production yang sama dari Environment `android-release`. `versionCode` harus diberikan eksplisit oleh owner dan sama dengan kandidat Production yang diuji.
 - Artifact `berkah-pos-qa-<run-number>` hanya boleh diunggah setelah package ID, version, signature fingerprint, dan 16 KB alignment tervalidasi. Artifact memuat APK, metadata, checksum, dan panduan instalasi.
-- Instalasi pertama membuat sandbox QA terpisah. Update berikutnya harus dipasang di atas aplikasi QA Preview yang sama; jangan uninstall atau Clear Data untuk melakukan update.
-- APK QA tidak pernah menggantikan aplikasi produksi dan tidak menggunakan production upload key. Jangan memasukkan data transaksi nyata ke artifact.
+- QA Preview bukan aplikasi atau sandbox terpisah. Instalasi QA mengganti/memperbarui package Production yang sama dan berbagi Room, DataStore, serta data lokal. Gunakan perangkat QA khusus dengan data sintetis.
+- APK QA ditandatangani dengan production APK key yang sama dan dapat menggantikan build Production pada package yang sama. Jangan memasukkan data transaksi nyata ke artifact.
 - Contoh validasi pertama yang selesai: [BERKAH POS QA APK Run #6](https://github.com/berkah-pos/btp/actions/runs/47068279632).
 
 ## Current source baseline for Prompt 21–25 remediation — 16 December 2026
@@ -120,7 +120,7 @@ Batas berikut mengikuti `retention-days` yang saat ini didefinisikan di `.github
 | Room v1/v5 KSP schema artifacts | 7 hari |
 | Unsigned PR AAB candidate dan Play Store graphics | 7 hari |
 | Signed release AAB + metadata/checksum | 7 hari |
-| Android CI debug APK dan laporan | 3 hari |
+| Android CI evidence (laporan; tanpa DEBUG APK) | 3 hari |
 | Clean strict dependency verification reports | 3 hari |
 | QA Preview APK terverifikasi | 7 hari |
 | QA install/update failure diagnostics | 1 hari |
@@ -147,13 +147,13 @@ The signed release job remains manual and requires approval of the GitHub Enviro
 8. Confirm Bundletool validation, `PAGE_ALIGNMENT_16K`, native-library 16 KiB checks, and package/version metadata. Perform an authorised install/update smoke test on a test device and archive the AAB, checksum, metadata, build report, and test evidence in the owner's controlled release storage.
 9. The workflow does not upload or publish the AAB. Play Console upload and rollout remain separate owner actions.
 
-The Gradle property `btpVersionCode` is the single build input consumed by the Android artifact. Production release tasks fail if it is missing or invalid. Release metadata is read back from the AAB manifest and compared with the same input. Debug/QA defaults remain unchanged; CI unsigned candidates and QA APKs pass their own non-production version values explicitly.
+The Gradle property `btpVersionCode` is the single build input consumed by the Android artifact. Production release tasks fail if it is missing or invalid. Release metadata is read back from the AAB manifest and compared with the same input. QA Preview uses the owner-approved production candidate versionCode; the normal CI unsigned AAB candidate continues to use its own CI-only version value.
 
 ## Signing dan Play App Signing
 Hanya signed release AAB yang dibuat pada manual release workflow menggunakan upload key di GitHub Environment Secrets; PR candidate AAB tetap unsigned. Google Play App Signing harus diaktifkan/diterima di Play Console. Verifikasi certificate fingerprint dari signed AAB dan cocokkan dengan upload certificate yang terdaftar di Play Console. Jangan mengklaim signing terverifikasi sebelum output pemeriksaan tersedia.
 
 ## Gradle Wrapper
-Workflow menginstal Gradle 9.7.0 secara eksplisit pada GitHub-hosted runner, lalu membangkitkan wrapper dan menjalankan `./gradlew`. Wrapper distribution URL dipatok pada `gradle/wrapper/gradle-wrapper.properties`. Wrapper scripts/JAR hasil bootstrap disertakan dalam debug artifact untuk inspeksi, tidak disimpan sebagai hasil build ke source tree.
+Workflow menginstal Gradle 9.7.0 secara eksplisit pada GitHub-hosted runner, lalu membangkitkan wrapper dan menjalankan `./gradlew`. Wrapper distribution URL dipatok pada `gradle/wrapper/gradle-wrapper.properties`. Wrapper scripts/JAR hasil bootstrap disertakan dalam Android CI evidence artifact untuk inspeksi, tidak disimpan sebagai hasil build ke source tree.
 
 ## Dependency verification baseline
 

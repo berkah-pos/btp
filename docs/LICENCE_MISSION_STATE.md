@@ -7,7 +7,7 @@ BERKAH POS
 Child Prompt 1 — Android Licensing Engine
 
 ## Phase Status
-IN PROGRESS — source implementation is committed to the feature branch. Unit tests and lint are not verified; release readiness is blocked.
+IN PROGRESS — Android licensing source and the single Production/QA APK identity are committed to the feature branch. Unit tests, lint and PR CI are still pending.
 
 ## Repository
 berkah-pos/btp
@@ -109,8 +109,8 @@ feat/licensing-child-1
 - Activation/import UI remains Child 2.
 - Payment infrastructure remains Child 4.
 - No Cloudflare Worker deployment or external secret-store mutation was attempted. The available connected GitHub interface does not expose repository/Environment secrets, and Cloudflare secret provisioning is outside Child 1.
-- No pull request has been opened because the current PR-triggered Android CI would build and upload the disallowed DEBUG APK. A non-DEBUG verification path is required before a PR can safely be opened without changing the existing workflow.
-- Existing build configuration still gives QA Preview a separate `.qa.preview` application ID and a QA signing configuration. The Child 1 cross-child contract calls for the same package and production signing certificate; this project configuration was deliberately left untouched to avoid changing the established QA/production installation identity without a separate migration decision. This remains a release acceptance blocker.
+- The Android CI workflow was updated to run unit tests, lint and unsigned release-bundle checks without assembling or uploading a DEBUG APK. Its evidence artifact no longer contains an APK. PR CI has not yet run on this update.
+- The 17 December source update removes the separate `.qa.preview` and `.debug` application ID suffixes, removes the separate QA signing configuration, and routes QA Preview through the existing Production APK signing identity. Production and QA now share application ID `id.co.berkahtigaputeri.btp` and the same protected `android-release` signing values. QA Preview updates/replaces the same app installation and shares its local data; it is not side-by-side. The existing `android-qa` Environment secrets were not deleted because the connected GitHub API does not expose secret/environment administration.
 - The production public key is now configured in Android; the prior planned Child 3 public-key configuration step is superseded by the owner's explicit key-generation instruction in this task.
 
 ## Specification Notes
@@ -129,3 +129,15 @@ feat/licensing-child-1
 
 ## Next Phase
 Child Prompt 2 — Activation and Update UI. Do not start it as part of Child Prompt 1.
+
+
+## APK Identity Alignment — 17 December 2026
+
+- The sole application ID remains `id.co.berkahtigaputeri.btp`; the Kotlin namespace remains `id.berkahtigaputeri.basicpos`.
+- The `.debug` and `.qa.preview` application ID suffixes have been removed from build configuration.
+- QA Preview uses the existing Production APK release signing configuration and the protected `android-release` values. There is no separate QA signing configuration in Gradle or workflow YAML.
+- The QA workflow requires an explicit owner-selected Production candidate versionCode, not a GitHub run number. QA Preview adds only the `-qa-preview` version-name suffix.
+- Android CI no longer runs `assembleDebug` or `assembleQa` and no longer uploads a DEBUG APK. Its evidence artifact contains reports and metadata only.
+- The QA and Production builds are one Android installation identity. They cannot coexist; they share the local database and app-private data. QA must be used on a controlled test device with synthetic data.
+- GitHub Environment `android-qa` secret values remain unmodified and unused. The current connected GitHub interface does not permit deleting Environment secrets. The actual `android-release` signing secrets and fingerprint remain owner-controlled and cannot be verified from source code.
+- The Ed25519 licence-signing key remains separate from Android APK signing. It is not an APK identity and does not block Android compilation, tests, or APK signing.
