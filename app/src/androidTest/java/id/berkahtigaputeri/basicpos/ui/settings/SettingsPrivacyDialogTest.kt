@@ -8,7 +8,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelProvider
@@ -131,8 +130,9 @@ class SettingsPrivacyDialogTest {
 
         val privacyContent = composeRule.onNodeWithTag("settings.privacy.content")
         privacyContent.assertIsDisplayed()
-        privacyContent.performScrollToNode(hasText("izin INTERNET", substring = true))
-        composeRule.onAllNodesWithText("izin INTERNET", substring = true).onFirst().assertIsDisplayed()
+        val internetDisclosure = "Aplikasi mendeklarasikan izin INTERNET hanya untuk alur lisensi dan pembaruan aplikasi yang dipicu pengguna."
+        privacyContent.performScrollToNode(hasText(internetDisclosure, substring = true))
+        composeRule.onNodeWithText(internetDisclosure, substring = true).assertIsDisplayed()
         privacyContent.performScrollToNode(hasText("Hak dan kontak"))
         composeRule.onNodeWithText("Hak dan kontak").assertIsDisplayed()
         privacyContent.performScrollToNode(
