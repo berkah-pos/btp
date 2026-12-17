@@ -45,7 +45,7 @@ Pemindaian barcode/QR menggunakan izin kamera saat pengguna membuka pemindai. Fr
 
 Data Room/SQLite, Preferences DataStore, serta gambar QR merchant di penyimpanan privat tidak memiliki implementasi enkripsi app-layer BERKAH POS yang teridentifikasi pada source yang diperiksa. Enkripsi file backup baru tidak boleh ditafsirkan sebagai enkripsi database aktif atau seluruh data lokal.
 
-Source Android sekarang mendeklarasikan izin `INTERNET` untuk alur aktivasi lisensi dan pembaruan aplikasi yang dimulai secara eksplisit oleh pengguna. Saat meminta trial atau mengirim kode verifikasi, aplikasi mengirim alamat email dan HWID v2 berupa hash SHA-256 ke layanan lisensi melalui HTTPS. Aplikasi tidak mengirim Android ID mentah, model, manufacturer, produk, stok, transaksi, aktivitas kasir, laporan, analitik, atau data keuangan.
+Source Android sekarang mendeklarasikan izin `INTERNET` untuk alur aktivasi lisensi dan pembaruan aplikasi yang dimulai secara eksplisit oleh pengguna. Saat meminta trial, mengirim kode verifikasi, atau memeriksa status lisensi, aplikasi mengirim alamat email dan HWID v2 berupa hash SHA-256 ke layanan lisensi melalui HTTPS. Aplikasi tidak mengirim Android ID mentah, model, manufacturer, produk, stok, transaksi, aktivitas kasir, laporan, analitik, atau data keuangan.
 
 Permintaan trial hanya membuat status menunggu verifikasi. Trial tujuh hari diterbitkan oleh server setelah konfirmasi eksplisit melalui POST; membuka tautan GET verifikasi tidak mengaktifkan trial. Status lisensi diperiksa dengan permintaan read-only. File lisensi `.btplic` yang diterima melalui email harus diimpor dan lolos verifikasi tanda tangan Ed25519, HWID, tanggal, dan payload secara lokal sebelum disimpan.
 

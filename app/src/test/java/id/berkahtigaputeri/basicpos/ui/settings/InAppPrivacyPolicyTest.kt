@@ -53,6 +53,7 @@ class InAppPrivacyPolicyTest {
         assertTrue(disclosure.contains("izin INTERNET"))
         assertTrue(disclosure.contains("email dan HWID v2 berupa hash SHA-256"))
         assertTrue(disclosure.contains("POST"))
+        assertTrue(disclosure.contains("memeriksa status lisensi"))
         assertTrue(disclosure.contains("/version.json dan /api/version"))
         assertTrue(disclosure.contains("SHA-256"))
         assertTrue(disclosure.contains("sertifikat penandatangan"))

@@ -146,10 +146,10 @@ class HttpLicenseActivationApi(
                 json.optString("code", json.optString("error", "UNKNOWN_ERROR"))
             )
             val status = parseLicenseServiceStatus(rawStatus, responseCode)
-            val message = safeMessage(
-                json.optString("message", ""),
-                defaultMessage(status, responseCode)
-            )
+            val message = json.optString("message", "")
+                .takeIf { it.isNotBlank() }
+                ?.take(240)
+                ?: defaultMessage(status, responseCode)
             LicenseServiceResponse(status, message, retryAfter)
         } catch (error: Exception) {
             LicenseServiceResponse(
