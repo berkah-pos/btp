@@ -115,8 +115,13 @@ object VersionManifestValidator {
         )
     }
 
+    fun areManifestResponsesByteIdentical(
+        versionJson: ByteArray,
+        apiVersionJson: ByteArray
+    ): Boolean = versionJson.contentEquals(apiVersionJson)
+
     fun parseMatchingManifests(versionJson: ByteArray, apiVersionJson: ByteArray): VersionManifest {
-        require(versionJson.contentEquals(apiVersionJson)) {
+        require(areManifestResponsesByteIdentical(versionJson, apiVersionJson)) {
             "/version.json dan /api/version tidak mengembalikan manifest byte-identik."
         }
         val text = versionJson.toString(Charsets.UTF_8)

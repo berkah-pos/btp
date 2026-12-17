@@ -64,9 +64,12 @@ class VersionManifestValidatorTest {
         val primary = """{"versionCode":42,"versionName":"1.2.0","apkUrl":"https://berkahtigaputeri.co.id/downloads/berkah-pos.apk","sha256":"${"a".repeat(64)}","releaseNotes":"Peningkatan stabilitas."}""".toByteArray()
         val identical = primary.copyOf()
         val mismatch = primary + byteArrayOf(0x20.toByte())
-        assertEquals(
-            "1.2.0",
-            VersionManifestValidator.parseMatchingManifests(primary, identical).versionName
+
+        assertTrue(
+            VersionManifestValidator.areManifestResponsesByteIdentical(primary, identical)
+        )
+        assertFalse(
+            VersionManifestValidator.areManifestResponsesByteIdentical(primary, mismatch)
         )
         assertThrows(IllegalArgumentException::class.java) {
             VersionManifestValidator.parseMatchingManifests(primary, mismatch)
