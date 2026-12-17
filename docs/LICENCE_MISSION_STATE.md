@@ -253,9 +253,10 @@ Child Prompt 3 — Licensing Worker and API. Start only after Child 2 is accepte
 - Feature branch: `feat/licensing-child-3-worker-d1`.
 - Initial commit: `3ebc5aa5c5b002b0c3ca4fca251d55c9b1283835`.
 - Follow-up commit: `d32f0a5b429090145de378c6ac72fcffbfd3cd40` (email input validation, unbiased 8-digit code generation, token-form CSRF nonce verification, active-licence resend queue).
-- Latest commit: `9ac1c7e54ebe04afb38c793a585bd20f24a97ff7` (provider-neutral encrypted outbox dispatcher and tests).
+- Outbox commit: `9ac1c7e54ebe04afb38c793a585bd20f24a97ff7` (provider-neutral encrypted outbox dispatcher and tests).
+- Latest commit: `9e4db312b6b9c36d65d44a56b33f10d1588172b0` (hard-locks signing to the Android production public-key fingerprint and requires a 32-byte verification pepper).
 - Draft PR: [#67](https://github.com/berkah-pos/Berkahtigaputeri/pull/67). Not merged.
-- PR CI run [#50083945301](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50083945301) for latest commit `9ac1c7e`: PASS. Actions security policy, Node version, npm ci, npm audit, Astro build, static output, existing acceptance tests, and Worker tests all passed. Worker suite: 9 passed, 0 failed. Cloudflare Pages preview check also passed.
+- PR CI run [#50084451703](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50084451703) for latest commit `9e4db31`: PASS. Actions security policy, Node version, npm ci, npm audit, Astro build, static output, existing acceptance tests, and Worker tests all passed. Worker suite includes 9 tests (dates, Ed25519/canonical format/key mismatch, D1 migration, and outbox state); all passed. Cloudflare Pages preview check also passed.
 - Added one Worker entry point, Ed25519/date helpers, provider-neutral encrypted outbox dispatcher, one initial D1 migration, Wrangler config, Node tests, API/backup docs, TEST-only restore helper, and weekly encrypted backup workflow.
 - The existing Astro 7.4.14 static Pages architecture and Pages Git integration remain unchanged. No second Worker, Pages Function, payment integration, admin API, POS data model, or public signing endpoint was added.
 - Worker implements the Child 3 order, trial request, read-only verification GET, explicit verification POST, status check, resend acknowledgement, and the two identical version-manifest paths. Child 4 and Child 6 route pairs remain absent and return 404.
