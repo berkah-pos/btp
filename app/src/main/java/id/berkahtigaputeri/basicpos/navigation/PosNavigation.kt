@@ -2,6 +2,7 @@ package id.berkahtigaputeri.basicpos.navigation
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,6 +41,8 @@ import androidx.navigation.compose.rememberNavController
 import id.berkahtigaputeri.basicpos.BerkahPosApplication
 import id.berkahtigaputeri.basicpos.domain.model.QrisMerchantInformation
 import id.berkahtigaputeri.basicpos.domain.model.StaticQrisConfiguration
+import id.berkahtigaputeri.basicpos.domain.licensing.LicenseEntitlement
+import id.berkahtigaputeri.basicpos.domain.licensing.LicenseStatus
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosBottomNavigationBar
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosNavigationItem
@@ -193,10 +196,54 @@ private fun PosNavigationContent(
                 )
             }
             composable(PosRoute.CASHIER) {
-                val cashierViewModel: CashierViewModel = viewModel(
-                    factory = CashierViewModel.Factory(runtime.posRepository, runtime.preferencesRepository)
-                )
-                CashierScreen(viewModel = cashierViewModel)
+                val licenseEntitlement by application.container.licenseManager.entitlement
+                    .collectAsStateWithLifecycle(
+                        initialValue = LicenseEntitlement(LicenseStatus.NOT_ACTIVATED),
+                        lifecycle = LocalLifecycleOwner.current.lifecycle
+                    )
+                if (
+                    licenseEntitlement.status == LicenseStatus.ACTIVE ||
+                    licenseEntitlement.status == LicenseStatus.TRIAL_ACTIVE
+                ) {
+                    val cashierViewModel: CashierViewModel = viewModel(
+                        factory = CashierViewModel.Factory(
+                            runtime.posRepository,
+                            runtime.preferencesRepository
+                        )
+                    )
+                    CashierScreen(viewModel = cashierViewModel)
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxSize().padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = "Kasir terkunci",
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                            Text(
+                                text = licenseEntitlement.message,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                text = "Riwayat transaksi, laporan, ekspor, backup, dan restore tetap tersedia."
+                            )
+                            TextButton(
+                                onClick = {
+                                    navController.navigate(PosRoute.TRANSACTIONS) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                            ) {
+                                Text("Buka riwayat transaksi")
+                            }
+                        }
+                    }
+                }
             }
             composable(PosRoute.TRANSACTIONS) {
                 val transactionsViewModel: TransactionsViewModel = viewModel(
