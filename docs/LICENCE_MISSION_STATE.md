@@ -7,13 +7,13 @@ BERKAH POS
 Child Prompt 3 — Cloudflare Licensing Worker and D1
 
 ## Phase Status
-Child 1 is COMPLETE and merged. Child 2 is COMPLETE and merged. Child 3 website Worker/D1 implementation is IN PROGRESS on website PR #67; the latest website commit and all nine Worker tests passed CI. Child 3 production deployment, production secret provisioning, email delivery, and cross-platform Android verification remain BLOCKED or NOT RUN as detailed below. Child 4–7 have not started.
+Child 1 and Child 2 are COMPLETE and merged. Child 3 Worker/D1 source changes are merged into website main: PR #67 merged at `a5ced7bb21edee92bc1bb1ffd7ebeb46ed715115`, and acceptance-hardening PR #68 merged at `51d5299f314109a263966b818c17c091d0da06d0`. Website PR validation #276 and #277 passed; post-merge Website CI #234 passed. Android mission-state PR #145 and documentation-only PR #146 are merged. Child 3 implementation is merged, but production acceptance remains IN PROGRESS until the remaining cross-platform, owner-provisioning, deployment, and backup/restore criteria are evidenced. Child 4–7 have not started.
 
 ## Repository
 berkah-pos/btp
 
 ## Branch
-feat/licensing-child-3-public-key-mission
+main (current Android mission-state baseline; Child 3 source changes are submitted via reviewed PRs)
 
 ## Baseline
 - Child 1 historical baseline: `527efec43c6459695ecd89b78a627cf6554b6b45`.
@@ -43,7 +43,7 @@ feat/licensing-child-3-public-key-mission
 - The matching private key is held outside GitHub as an encrypted PKCS#8 PEM handoff with its passphrase separated. It is not in Git, Gradle, app assets, APK assets, D1, Pages content, or CI logs.
 - Repository searches of the accessible Android and website default-branch source did not find an existing Ed25519 licence key to revoke or delete. This does not establish whether an external Cloudflare secret exists; that secret store was not accessible through the connected tools.
 - The Android APK release-signing keystore/certificate is a different identity and was not changed.
-- The matching Worker private-key secret has not been provisioned. The website Worker is implemented on feature branch PR #67, but no Cloudflare secrets API or account provisioning access is available. Do not issue real customer licences until the matching key is installed as a protected Worker Secret and production D1/routes are deployed.
+- Website PR #67 and acceptance-hardening PR #68 are merged. The repository continues to require the matching private key as a protected Worker Secret, not in source. The available GitHub source and checks do not prove that Cloudflare secrets, Production D1, or route bindings have been provisioned; do not treat production signing/issuance as accepted without owner-side evidence.
 
 ### Persistence and clock protection
 - Signed licence content and encrypted clock ciphertext are stored in a dedicated Preferences DataStore file, separate from POS DataStore and Room.
@@ -255,12 +255,14 @@ Child Prompt 3 — Licensing Worker and API. Start only after Child 2 is accepte
 - Follow-up commit: `d32f0a5b429090145de378c6ac72fcffbfd3cd40` (email input validation, unbiased 8-digit code generation, token-form CSRF nonce verification, active-licence resend queue).
 - Outbox commit: `9ac1c7e54ebe04afb38c793a585bd20f24a97ff7` (provider-neutral encrypted outbox dispatcher and tests).
 - Latest commit: `9e4db312b6b9c36d65d44a56b33f10d1588172b0` (hard-locks signing to the Android production public-key fingerprint and requires a 32-byte verification pepper).
-- Draft PR: [#67](https://github.com/berkah-pos/Berkahtigaputeri/pull/67). Not merged.
-- PR CI run [#50084451703](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50084451703) for latest commit `9e4db31`: PASS. Actions security policy, Node version, npm ci, npm audit, Astro build, static output, existing acceptance tests, and Worker tests all passed. Worker suite includes 9 tests (dates, Ed25519/canonical format/key mismatch, D1 migration, and outbox state); all passed. Cloudflare Pages preview check also passed.
+- Website PR [#67](https://github.com/berkah-pos/Berkahtigaputeri/pull/67) merged on 18 December 2026 at `a5ced7bb21edee92bc1bb1ffd7ebeb46ed715115`.
+- Acceptance-hardening PR [#68](https://github.com/berkah-pos/Berkahtigaputeri/pull/68) merged at `51d5299f314109a263966b818c17c091d0da06d0`. Its validation runs [#276](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50131697977) and [#277](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50134225800) passed. Run #276 executed 17 Worker tests, 17 passed and 0 failed; run #277 passed the website build/static-output validation.
+- Post-merge Website CI [#234](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50134466617) passed after PR #68 merged.
+- Android PR [#145](https://github.com/berkah-pos/btp/pull/145) merged at `530c568c537956353991f0ebfa69d5aa65e71e7a`. Android PR [#146](https://github.com/berkah-pos/btp/pull/146) also merged at `927fc666a2a34fdf0aee940d1666a5036c4ceb18`; it was documentation-only. Its dependency-verification metadata workflow was skipped, not failed, and no Android source or APK changed.
 - Added one Worker entry point, Ed25519/date helpers, provider-neutral encrypted outbox dispatcher, one initial D1 migration, Wrangler config, Node tests, API/backup docs, TEST-only restore helper, and weekly encrypted backup workflow.
 - The existing Astro 7.4.14 static Pages architecture and Pages Git integration remain unchanged. No second Worker, Pages Function, payment integration, admin API, POS data model, or public signing endpoint was added.
 - Worker implements the Child 3 order, trial request, read-only verification GET, explicit verification POST, status check, resend acknowledgement, and the two identical version-manifest paths. Child 4 and Child 6 route pairs remain absent and return 404.
-- D1 schema contains customers, orders, licenses, hwid_claims, trial_verifications, email_outbox, and reminders. Unique HWID claim and order constraints protect one-time trial and order issuance. No POS operational data tables are present.
+- D1 schema contains customers, orders, licenses, hwid_claims, trial_verifications, email_outbox, reminders, and `request_rate_limit_events`. The acceptance-hardening schema adds a unique verification `consumption_id`, a partial unique trial-per-customer index, and hashed rolling-window rate-limit event keys. Unique HWID claim and order constraints protect one-time trial and order issuance. No POS operational data tables are present.
 - Trial link token and code are stored only as hashes/HMAC; outbox delivery payloads use AES-256-GCM with a separate secret, unique nonce, and idempotency key as AAD. No production email provider has been selected; queued messages remain pending and API responses do not expose tokens or codes.
 - Worker signs the existing seven-field canonical payload with Ed25519 WebCrypto. It checks that the configured private key matches the existing Android SPKI before returning a signed file. The Android public SPKI and fingerprint were already configured in Child 1; no replacement key or APK signing identity was created.
 
@@ -279,5 +281,7 @@ Child Prompt 3 — Licensing Worker and API. Start only after Child 2 is accepte
 - Existing Android public key is SPKI Base64 with SHA-256 fingerprint `1faa9a01f45de48972aefe62a58a772cbc7e9517101858a09b43a7bcbacbf51f`; it matches the public key configured in the Worker source.
 - Worker tests generate an ephemeral Ed25519 keypair, check exact seven-field canonical ordering and .btplic two-segment encoding, and verify the signature with the corresponding SPKI key. A direct Android Bouncy Castle verification of a Worker-generated shared test vector has NOT RUN; do not mark cross-platform acceptance complete.
 - No Android financial logic, Room schema v8, checkout, inventory, backup format, package ID, APK signing key, or APK artifact was changed in Child 3.
-- Website PR #67 remains draft and unmerged. Child 3 is not complete until source review, any CI fixes, Android cross-verification, owner provisioning, and production deployment/backup blockers are resolved.
-- Child 4 must not start until Child 3 is accepted and the payment provider scope is separately authorized.
+- Website PR #67 and follow-up PR #68 are MERGED. Android PR #145 and documentation-only PR #146 are MERGED. The merged website source is green in PR validation and post-merge Website CI.
+- Child 3 production acceptance is not yet established by GitHub merge/CI alone. The Child 3 acceptance checklist still requires direct Android Bouncy Castle verification of a Worker-generated `.btplic` vector; owner-controlled Production D1, Worker secrets and email-provider configuration; actual route binding and deployment; a separate TEST D1 restore; and a compliant 90-day private backup destination. The committed Actions workflow currently documents seven-day artifact retention due to the repository policy, so the 90-day criterion remains unmet unless an approved alternative is provisioned.
+- No evidence in this repository state proves a Production Worker deployment, remote Production D1 migration, actual production secret provisioning, successful email delivery, or quarterly TEST restore. Keep those statuses BLOCKED/NOT RUN until verified; do not claim Production-ready issuance.
+- Child 4 must not start until Child 3 is accepted and the payment-provider scope is separately authorized.
