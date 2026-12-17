@@ -7,7 +7,7 @@ BERKAH POS
 Child Prompt 1 — Android Licensing Engine
 
 ## Phase Status
-IN PROGRESS — implementation is committed to the feature branch for CI verification. Do not treat this phase as release-ready until all checks and remaining owner-controlled dependencies are closed.
+IN PROGRESS — source implementation is committed to the feature branch. Unit tests and lint are not verified; release readiness is blocked.
 
 ## Repository
 berkah-pos/btp
@@ -88,11 +88,12 @@ feat/licensing-child-1
 - `docs/LICENCE_MISSION_STATE.md`
 
 ## Verification Results
-- `testDebugUnitTest`: NOT RUN — awaiting the feature-branch Android CI result.
-- `lintDebug`: NOT RUN — awaiting the feature-branch Android CI result.
+- `testDebugUnitTest`: NOT RUN — no Gradle executable or Android SDK is available in the execution environment.
+- `lintDebug`: NOT RUN — no Gradle executable or Android SDK is available in the execution environment.
 - Android instrumentation/Keystore test: NOT RUN.
 - Physical-device HWID compatibility: NOT RUN.
 - APK build/signing: NOT RUN by design. No APK was produced; no third DEBUG APK was created.
+- Pull request/remote CI: NOT STARTED. The current Android PR workflow runs `assembleDebug` and uploads a DEBUG APK artifact; triggering it would conflict with the two-APK-only requirement and Child 1's no-`assembleDebug` instruction. No workflow was disabled or altered.
 - Static review: Application ID, Kotlin namespace, Room version 8, manifest permission set, and existing financial implementation were left unchanged. Final CI is still required.
 
 ## Compatibility Findings
@@ -107,7 +108,8 @@ feat/licensing-child-1
 - Server-side one-time trial issuance and email verification remain Child 3.
 - Activation/import UI remains Child 2.
 - Payment infrastructure remains Child 4.
-- No Cloudflare Worker deployment or external secret-store mutation was attempted.
+- No Cloudflare Worker deployment or external secret-store mutation was attempted. The available connected GitHub interface does not expose repository/Environment secrets, and Cloudflare secret provisioning is outside Child 1.
+- No pull request has been opened because the current PR-triggered Android CI would build and upload the disallowed DEBUG APK. A non-DEBUG verification path is required before a PR can safely be opened without changing the existing workflow.
 - Existing build configuration still gives QA Preview a separate `.qa.preview` application ID and a QA signing configuration. The Child 1 cross-child contract calls for the same package and production signing certificate; this project configuration was deliberately left untouched to avoid changing the established QA/production installation identity without a separate migration decision. This remains a release acceptance blocker.
 - The production public key is now configured in Android; the prior planned Child 3 public-key configuration step is superseded by the owner's explicit key-generation instruction in this task.
 
@@ -118,7 +120,12 @@ feat/licensing-child-1
 - Existing customer business data is never deleted or hidden because of expiry. Backup and restore remain available.
 
 ## Implementation Commit
-Pending GitHub commit creation and verification. This document will be reconciled with the resulting commit before final status is reported.
+- Initial source implementation: `c4da7360e7dba28a871d0e08672b9dbdf26f145d`.
+- Keystore instrumentation-test isolation hardening: `d04886291505d7097768d889b3688da9a5624c0e`.
+- Source-review/import cleanup: `eea1655c1c1b3194d307880b335d2c6a5b02ef99`.
+- Current branch head before this mission-state update: `eea1655c1c1b3194d307880b335d2c6a5b02ef99`.
+- Repository branch: `feat/licensing-child-1`.
+- Branch is pushed. No pull request has been opened and no merge to `main` has occurred.
 
 ## Next Phase
 Child Prompt 2 — Activation and Update UI. Do not start it as part of Child Prompt 1.
