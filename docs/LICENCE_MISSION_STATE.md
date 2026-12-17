@@ -4,20 +4,20 @@
 BERKAH POS
 
 ## Current Phase
-Child Prompt 2 — Android Activation and Update UI
+Child Prompt 3 — Cloudflare Licensing Worker and D1
 
 ## Phase Status
-Child 1 is COMPLETE and merged. Child 2 Android activation/update implementation is IN PROGRESS on `feat/licensing-child-2`; it is based on the latest merged `main`. No Child 3–7 work has started.
+Child 1 is COMPLETE and merged. Child 2 is COMPLETE and merged. Child 3 website Worker/D1 implementation is IN PROGRESS on website PR #67; the latest website commit and all nine Worker tests passed CI. Child 3 production deployment, production secret provisioning, email delivery, and cross-platform Android verification remain BLOCKED or NOT RUN as detailed below. Child 4–7 have not started.
 
 ## Repository
 berkah-pos/btp
 
 ## Branch
-feat/licensing-child-2
+feat/licensing-child-3-public-key-mission
 
 ## Baseline
 - Child 1 historical baseline: `527efec43c6459695ecd89b78a627cf6554b6b45`.
-- Current `main` after Child 1 PR #143 merge: `18efe93ca303826b94a5ad59cb8ddea636651daa`.
+- Current Android `main` baseline at Child 3 start: `f7b72f16205f6142809a8f3595c358a2d8f962c0`.
 - Kotlin namespace remains `id.berkahtigaputeri.basicpos`.
 - Configured Application ID remains `id.co.berkahtigaputeri.btp`.
 - Room schema remains version 8. No Room entity, migration, or backup schema was changed.
@@ -43,7 +43,7 @@ feat/licensing-child-2
 - The matching private key is held outside GitHub as an encrypted PKCS#8 PEM handoff with its passphrase separated. It is not in Git, Gradle, app assets, APK assets, D1, Pages content, or CI logs.
 - Repository searches of the accessible Android and website default-branch source did not find an existing Ed25519 licence key to revoke or delete. This does not establish whether an external Cloudflare secret exists; that secret store was not accessible through the connected tools.
 - The Android APK release-signing keystore/certificate is a different identity and was not changed.
-- The Worker private-key secret has not been provisioned. Child 1 contains no Worker, and the connected GitHub interface does not expose secrets APIs. Do not issue real customer licences until the private key has been placed in the protected Worker secret store and the server-side issuer is implemented.
+- The matching Worker private-key secret has not been provisioned. The website Worker is implemented on feature branch PR #67, but no Cloudflare secrets API or account provisioning access is available. Do not issue real customer licences until the matching key is installed as a protected Worker Secret and production D1/routes are deployed.
 
 ### Persistence and clock protection
 - Signed licence content and encrypted clock ciphertext are stored in a dedicated Preferences DataStore file, separate from POS DataStore and Room.
@@ -243,4 +243,41 @@ Child Prompt 3 — Licensing Worker and API. Start only after Child 2 is accepte
 - The Worker trial/verification/check endpoints, D1 trial uniqueness, production email delivery, signed trial issuance, and public version manifest are Child 3 work and are not implemented here.
 - Child 4 payment processing/webhook/settlement remains unimplemented.
 - Live service integration and physical-device installer/HWID checks remain blocked/not run until the corresponding external services/device are available.
-- No Child 3–7 implementation has started.
+- Child 3 Worker/D1 implementation is tracked in the appended Child 3 status section. Child 4–7 have not started.
+
+
+## Child 3 — Cloudflare Licensing Worker and D1 — 17 December 2026
+
+### Website implementation
+- Website repository: `berkah-pos/Berkahtigaputeri`.
+- Feature branch: `feat/licensing-child-3-worker-d1`.
+- Initial commit: `3ebc5aa5c5b002b0c3ca4fca251d55c9b1283835`.
+- Follow-up commit: `d32f0a5b429090145de378c6ac72fcffbfd3cd40` (email input validation, unbiased 8-digit code generation, token-form CSRF nonce verification, active-licence resend queue).
+- Outbox commit: `9ac1c7e54ebe04afb38c793a585bd20f24a97ff7` (provider-neutral encrypted outbox dispatcher and tests).
+- Latest commit: `9e4db312b6b9c36d65d44a56b33f10d1588172b0` (hard-locks signing to the Android production public-key fingerprint and requires a 32-byte verification pepper).
+- Draft PR: [#67](https://github.com/berkah-pos/Berkahtigaputeri/pull/67). Not merged.
+- PR CI run [#50084451703](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50084451703) for latest commit `9e4db31`: PASS. Actions security policy, Node version, npm ci, npm audit, Astro build, static output, existing acceptance tests, and Worker tests all passed. Worker suite includes 9 tests (dates, Ed25519/canonical format/key mismatch, D1 migration, and outbox state); all passed. Cloudflare Pages preview check also passed.
+- Added one Worker entry point, Ed25519/date helpers, provider-neutral encrypted outbox dispatcher, one initial D1 migration, Wrangler config, Node tests, API/backup docs, TEST-only restore helper, and weekly encrypted backup workflow.
+- The existing Astro 7.4.14 static Pages architecture and Pages Git integration remain unchanged. No second Worker, Pages Function, payment integration, admin API, POS data model, or public signing endpoint was added.
+- Worker implements the Child 3 order, trial request, read-only verification GET, explicit verification POST, status check, resend acknowledgement, and the two identical version-manifest paths. Child 4 and Child 6 route pairs remain absent and return 404.
+- D1 schema contains customers, orders, licenses, hwid_claims, trial_verifications, email_outbox, and reminders. Unique HWID claim and order constraints protect one-time trial and order issuance. No POS operational data tables are present.
+- Trial link token and code are stored only as hashes/HMAC; outbox delivery payloads use AES-256-GCM with a separate secret, unique nonce, and idempotency key as AAD. No production email provider has been selected; queued messages remain pending and API responses do not expose tokens or codes.
+- Worker signs the existing seven-field canonical payload with Ed25519 WebCrypto. It checks that the configured private key matches the existing Android SPKI before returning a signed file. The Android public SPKI and fingerprint were already configured in Child 1; no replacement key or APK signing identity was created.
+
+### D1, deployment and secrets
+- Wrangler configuration intentionally contains a zero-UUID D1 placeholder. It is not deployable until the owner provisions exactly one Production D1 and supplies its real ID.
+- Production Worker Secrets required: LICENSE_PRIVATE_KEY_PKCS8_BASE64, EMAIL_VERIFICATION_PEPPER, EMAIL_OUTBOX_ENCRYPTION_KEY. None has been provisioned by this change.
+- Production version variables remain unset because no verified Production Signed APK URL/checksum was supplied. Both version paths fail closed until real metadata is configured.
+- No Cloudflare account token, Production D1 ID, Worker secret, route binding, or deployment access was available. No remote D1 migration or Worker deployment was performed.
+
+### Backup and restore
+- Weekly Sunday 01:00 UTC backup workflow and TEST-only restore helper are committed on the website feature branch.
+- The Child 3 prompt requests 90-day retention, but the repository's permanent AGENTS.md policy limits workflow artifacts to seven days unless the owner approves an exception. The workflow therefore retains encrypted artifacts for seven days and explicitly does not claim the 90-day requirement is met.
+- No approved private 90-day destination, Cloudflare backup credentials, age recipient/identity, or separate TEST D1 exists in the available configuration. No backup or restore was run. RPO/RTO remain unverified targets.
+
+### Android compatibility and remaining verification
+- Existing Android public key is SPKI Base64 with SHA-256 fingerprint `1faa9a01f45de48972aefe62a58a772cbc7e9517101858a09b43a7bcbacbf51f`; it matches the public key configured in the Worker source.
+- Worker tests generate an ephemeral Ed25519 keypair, check exact seven-field canonical ordering and .btplic two-segment encoding, and verify the signature with the corresponding SPKI key. A direct Android Bouncy Castle verification of a Worker-generated shared test vector has NOT RUN; do not mark cross-platform acceptance complete.
+- No Android financial logic, Room schema v8, checkout, inventory, backup format, package ID, APK signing key, or APK artifact was changed in Child 3.
+- Website PR #67 remains draft and unmerged. Child 3 is not complete until source review, any CI fixes, Android cross-verification, owner provisioning, and production deployment/backup blockers are resolved.
+- Child 4 must not start until Child 3 is accepted and the payment provider scope is separately authorized.
