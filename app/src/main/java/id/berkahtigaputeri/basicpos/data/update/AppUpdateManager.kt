@@ -185,8 +185,8 @@ class AndroidAppUpdateManager(
                     "Folder pembaruan internal tidak dapat dibuat."
                 )
             }
-            val outputFile = File(directory, "berkah-pos-update-\${manifest.versionCode}.apk")
-            val temporaryFile = File(directory, "berkah-pos-update-\${manifest.versionCode}.apk.download")
+            val outputFile = File(directory, "berkah-pos-update-${manifest.versionCode}.apk")
+            val temporaryFile = File(directory, "berkah-pos-update-${manifest.versionCode}.apk.download")
             var connection: HttpURLConnection? = null
             try {
                 connection = (URL(manifest.apkUrl).openConnection() as HttpsURLConnection).apply {
@@ -268,7 +268,7 @@ class AndroidAppUpdateManager(
         ) {
             val settingsIntent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:\${appContext.packageName}")
+                Uri.parse("package:${appContext.packageName}")
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             appContext.startActivity(settingsIntent)
             return InstallerLaunchResult.UNKNOWN_SOURCES_PERMISSION_REQUIRED
@@ -276,7 +276,7 @@ class AndroidAppUpdateManager(
 
         val contentUri = FileProvider.getUriForFile(
             appContext,
-            "\${appContext.packageName}.fileprovider",
+            "${appContext.packageName}.fileprovider",
             file
         )
         val installIntent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {

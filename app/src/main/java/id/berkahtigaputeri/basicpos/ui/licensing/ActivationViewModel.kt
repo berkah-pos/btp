@@ -405,7 +405,7 @@ class ActivationViewModel(
                     networkActivationAllowed = networkActivationAllowed
                 ) as T
             }
-            throw IllegalArgumentException("Unknown ViewModel class: \${modelClass.name}")
+            throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }
 }

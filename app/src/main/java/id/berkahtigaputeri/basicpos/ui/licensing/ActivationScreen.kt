@@ -276,8 +276,8 @@ private fun LicenseStatusCard(entitlement: LicenseEntitlement, todayUtc: String)
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             entitlement.payload?.let { payload ->
-                Text("Paket: \${payload.plan}")
-                Text("Aktif sampai: \${entitlement.activeUntilUtc ?: "tidak tersedia"}")
+                Text("Paket: ${payload.plan}")
+                Text("Aktif sampai: ${entitlement.activeUntilUtc ?: "tidak tersedia"}")
                 val days = LicenseUtcDate.daysBetween(todayUtc, payload.exp)
                 if (days != null) {
                     Text(
@@ -323,7 +323,7 @@ private fun ActivationHwidCard(
                     }
                 }
                 is HwidResult.Unavailable -> {
-                    Text("HWID_UNAVAILABLE • \${result.component}", color = MaterialTheme.colorScheme.error)
+                    Text("HWID_UNAVAILABLE • ${result.component}", color = MaterialTheme.colorScheme.error)
                     Text(result.reason, style = MaterialTheme.typography.bodySmall)
                     Text(
                         "Aplikasi tidak membuat atau mengganti HWID dengan nilai lain.",
@@ -546,7 +546,7 @@ private fun ProductionUpdateCard(
             ) { Text("Periksa Pembaruan Production") }
             message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             availableUpdate?.let { manifest ->
-                Text("Versi tersedia: \${manifest.versionName}", fontWeight = FontWeight.SemiBold)
+                Text("Versi tersedia: ${manifest.versionName}", fontWeight = FontWeight.SemiBold)
                 Text(manifest.releaseNotes, style = MaterialTheme.typography.bodySmall)
                 Button(
                     onClick = onDownload,

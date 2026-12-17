@@ -68,7 +68,7 @@ class HttpLicenseActivationApi(
         email: String,
         hwid: String
     ): LicenseServiceResponse {
-        val query = "hwid=\${encodeQuery(hwid)}&email=\${encodeQuery(email)}"
+        val query = "hwid=${encodeQuery(hwid)}&email=${encodeQuery(email)}"
         return execute("GET", "/api/license/check?$query", null)
     }
 
