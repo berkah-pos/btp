@@ -1,14 +1,14 @@
 # Kebijakan Privasi BERKAH POS
 
-**Versi:** 1.8  
-**Terakhir diperbarui:** 16 Desember 2026  
+**Versi:** 1.9  
+**Terakhir diperbarui:** 17 Desember 2026  
 **Pemilik dan pengelola:** Berkah Tiga Puteri  
 **Email dukungan dan privasi:** admin@berkahtigaputeri.co.id  
 **Telepon resmi:** +6288298980621  
 **Website:** https://berkahtigaputeri.co.id/  
 **URL kebijakan publik:** https://berkahtigaputeri.co.id/kebijakan-privasi/
 
-**Baseline source Android yang ditinjau:** `main` pada 16 Desember 2026, commit `638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6`, tree `11a86a471a7517ed78011198e38a19667420e322`. Referensi ini adalah snapshot historis saat review dimulai; perubahan pada branch remediasi harus lulus CI sebelum diperlakukan sebagai baseline rilis.
+**Baseline source Android yang ditinjau:** `main` pada 17 Desember 2026, commit `18efe93ca303826b94a5ad59cb8ddea636651daa`. Aktivasi lisensi dan pemeriksaan pembaruan merupakan perubahan Child 2 pada branch Android terpisah dan harus lulus CI sebelum diperlakukan sebagai baseline rilis.
 
 ## 1. Pengelola dan cakupan
 
@@ -45,7 +45,13 @@ Pemindaian barcode/QR menggunakan izin kamera saat pengguna membuka pemindai. Fr
 
 Data Room/SQLite, Preferences DataStore, serta gambar QR merchant di penyimpanan privat tidak memiliki implementasi enkripsi app-layer BERKAH POS yang teridentifikasi pada source yang diperiksa. Enkripsi file backup baru tidak boleh ditafsirkan sebagai enkripsi database aktif atau seluruh data lokal.
 
-Source manifest Android yang ditinjau tidak mendeklarasikan izin Android `INTERNET`, dan source yang diperiksa tidak menunjukkan alur otomatis untuk mengunggah data POS, analitik, atau backup ke backend BERKAH POS. Pernyataan ini terbatas pada source yang ditinjau dan tidak meniadakan pemindahan data yang secara sengaja dimulai pengguna melalui Sharesheet, aplikasi penerima, atau lokasi dokumen yang dipilih. Analitik POS dihitung secara deterministik di perangkat; fitur tersebut bukan model machine learning terlatih, bukan LLM, dan bukan layanan AI cloud.
+Source Android sekarang mendeklarasikan izin `INTERNET` untuk alur aktivasi lisensi dan pembaruan aplikasi yang dimulai secara eksplisit oleh pengguna. Saat meminta trial, mengirim kode verifikasi, atau memeriksa status lisensi, aplikasi mengirim alamat email dan HWID v2 berupa hash SHA-256 ke layanan lisensi melalui HTTPS. Aplikasi tidak mengirim Android ID mentah, model, manufacturer, produk, stok, transaksi, aktivitas kasir, laporan, analitik, atau data keuangan.
+
+Permintaan trial hanya membuat status menunggu verifikasi. Trial tujuh hari diterbitkan oleh server setelah konfirmasi eksplisit melalui POST; membuka tautan GET verifikasi tidak mengaktifkan trial. Status lisensi diperiksa dengan permintaan read-only. File lisensi `.btplic` yang diterima melalui email harus diimpor dan lolos verifikasi tanda tangan Ed25519, HWID, tanggal, dan payload secara lokal sebelum disimpan.
+
+Pemeriksaan pembaruan hanya terjadi setelah pengguna menekan tombol pemeriksaan pada Production Signed APK. Aplikasi membandingkan `/version.json` dan `/api/version`, yang wajib mengembalikan byte manifest yang identik. Bila cocok, aplikasi dapat mengunduh hanya Production Signed APK ke direktori privat, memeriksa SHA-256, application ID, version code/name dan kesinambungan sertifikat penandatangan, kemudian membuka installer Android yang tetap meminta konfirmasi pengguna. Izin `REQUEST_INSTALL_PACKAGES` digunakan hanya untuk memulai alur pemasangan yang dikonfirmasi pengguna. QA Preview tidak memakai manifest Production. Tidak ada pemeriksaan atau unduhan saat transaksi POS berlangsung.
+
+Permintaan lisensi dan pembaruan dapat diproses oleh server, hosting, dan penyedia email yang diperlukan. Penyedia jaringan/hosting dapat memproses metadata teknis seperti alamat IP dan waktu permintaan sesuai kebijakan mereka. Catatan layanan lisensi dibatasi pada kontak, hash HWID, referensi/status komersial, verifikasi, pengingat, audit, dan informasi versi. Izin INTERNET tidak digunakan untuk mengunggah data POS. Analitik POS tetap dihitung secara deterministik di perangkat; fitur tersebut bukan model machine learning terlatih, bukan LLM, dan bukan layanan AI cloud.
 
 ## 5. QRIS Statis dan rekonsiliasi
 

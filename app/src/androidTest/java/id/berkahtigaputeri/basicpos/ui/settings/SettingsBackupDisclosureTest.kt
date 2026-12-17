@@ -82,7 +82,8 @@ class SettingsBackupDisclosureTest {
                         onDarkThemeChange = {},
                         onEnterDemoMode = {},
                         onResetDemoMode = {},
-                        onExitDemoMode = {}
+                        onExitDemoMode = {},
+                        onOpenLicensing = {}
                     )
                 }
             }
@@ -141,7 +142,8 @@ class SettingsBackupDisclosureTest {
                         onDarkThemeChange = {},
                         onEnterDemoMode = {},
                         onResetDemoMode = {},
-                        onExitDemoMode = {}
+                        onExitDemoMode = {},
+                        onOpenLicensing = {}
                     )
                 }
             }

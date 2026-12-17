@@ -107,7 +107,8 @@ class SettingsPrivacyDialogTest {
                     onDarkThemeChange = { darkThemeChangeCount += 1 },
                     onEnterDemoMode = {},
                     onResetDemoMode = {},
-                    onExitDemoMode = {}
+                    onExitDemoMode = {},
+                    onOpenLicensing = {}
                 )
             }
         }
@@ -123,12 +124,15 @@ class SettingsPrivacyDialogTest {
             .performClick()
 
         composeRule.onNodeWithText(
-            "Versi 1.8 — terakhir diperbarui 16 Desember 2026.",
+            "Versi 1.9 — terakhir diperbarui 17 Desember 2026.",
             substring = true
         ).assertIsDisplayed()
 
         val privacyContent = composeRule.onNodeWithTag("settings.privacy.content")
         privacyContent.assertIsDisplayed()
+        val internetDisclosure = "Aplikasi mendeklarasikan izin INTERNET hanya untuk alur lisensi dan pembaruan aplikasi yang dipicu pengguna."
+        privacyContent.performScrollToNode(hasText(internetDisclosure, substring = true))
+        composeRule.onNodeWithText(internetDisclosure, substring = true).assertIsDisplayed()
         privacyContent.performScrollToNode(hasText("Hak dan kontak"))
         composeRule.onNodeWithText("Hak dan kontak").assertIsDisplayed()
         privacyContent.performScrollToNode(

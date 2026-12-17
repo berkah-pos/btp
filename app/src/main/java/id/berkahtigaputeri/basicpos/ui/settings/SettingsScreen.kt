@@ -67,7 +67,8 @@ fun SettingsScreen(
     onDarkThemeChange: (Boolean) -> Unit,
     onEnterDemoMode: () -> Unit,
     onResetDemoMode: () -> Unit,
-    onExitDemoMode: () -> Unit
+    onExitDemoMode: () -> Unit,
+    onOpenLicensing: () -> Unit
 ) {
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -165,6 +166,29 @@ fun SettingsScreen(
                 .testTag("settings.list"),
             verticalArrangement = Arrangement.spacedBy(BerkahDimens.sectionGap)
         ) {
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("settings.section.license"),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(BerkahDimens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
+                ) {
+                    BerkahPosSectionHeader(
+                        title = "Lisensi dan aktivasi",
+                        supportingText = "Periksa status BERKAH POS COMPLETE, aktivasi trial terverifikasi, impor lisensi, perpanjangan, dan pembaruan Production."
+                    )
+                    OutlinedButton(
+                        onClick = onOpenLicensing,
+                        modifier = Modifier.fillMaxWidth().testTag("settings.open-licensing")
+                    ) {
+                        Text("Lisensi & Aktivasi")
+                    }
+                }
+            }
+
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("settings.section.appearance"),
                 shape = MaterialTheme.shapes.large,
@@ -497,7 +521,7 @@ fun SettingsScreen(
                     BerkahPosSectionHeader(title = "Tentang BERKAH POS")
                     Text("BERKAH TIGA PUTERI", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "Pemilik dan pengelola aplikasi BERKAH POS. Fungsi POS pada versi Android saat ini berjalan secara lokal di perangkat dan tidak memerlukan akun.",
+                        "Pemilik dan pengelola aplikasi BERKAH POS. Fungsi POS harian berjalan lokal tanpa akun kasir. Aktivasi lisensi dan pembaruan Production adalah alur online terpisah yang hanya memakai koneksi saat diminta pengguna; data POS tetap lokal.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -701,7 +725,7 @@ fun SettingsScreen(
         )
         LegalDocument.TERMS -> AlertDialog(
             onDismissRequest = { legalDocument = null },
-            title = { Text("Syarat dan Ketentuan — Versi 1.2") },
+            title = { Text("Syarat dan Ketentuan — Versi 1.3") },
             text = {
                 Column(
                     modifier = Modifier
@@ -711,14 +735,20 @@ fun SettingsScreen(
                 ) {
                     Text(
                         """BERKAH POS — Syarat dan Ketentuan
-Versi 1.2 — berlaku 15 Desember 2026.
+Versi 1.3 — berlaku 17 Desember 2026.
 Pengelola: Berkah Tiga Puteri.
 Website resmi: https://berkahtigaputeri.co.id/.
 
 Harap membaca ketentuan ini sebelum menggunakan aplikasi. Jika Anda tidak menyetujuinya, hentikan penggunaan aplikasi.
 
 1. Pengelola dan ruang lingkup
-BERKAH POS dikelola oleh Berkah Tiga Puteri. Ketentuan ini berlaku untuk versi Android yang menyediakan fungsi Point of Sale lokal, termasuk pengelolaan produk dan stok, pencatatan transaksi, pembayaran, struk, dan analisis penjualan pada perangkat. Aplikasi saat ini dapat digunakan tanpa akun atau backend. Ketentuan ini tidak membentuk perjanjian langganan atau pembelian layanan. Layanan online atau SaaS di masa mendatang memerlukan ketentuan khusus sebelum digunakan.
+BERKAH POS dikelola oleh Berkah Tiga Puteri. Fungsi Point of Sale harian—produk, stok, penjualan, transaksi, pembayaran, struk, analitik, backup, dan restore—tetap disimpan serta diproses secara lokal di perangkat dan tidak memerlukan akun/login kasir. Aktivasi lisensi merupakan alur terpisah yang memerlukan koneksi internet hanya ketika diminta pengguna.
+
+Produk yang ditawarkan hanya BERKAH POS COMPLETE dengan modul COMPLETE. Harga bulanan adalah Rp99.900 untuk 30 hari dan harga tahunan Rp999.000 untuk 365 hari. Trial gratis berlangsung tujuh hari, satu kali per HWID v2, dan hanya diterbitkan server setelah email diverifikasi melalui konfirmasi eksplisit. Aplikasi tidak membuat trial lokal.
+
+Pembelian dan perpanjangan bersifat prabayar serta dimulai oleh pelanggan. Tidak ada debit berulang atau perpanjangan otomatis. Tanggal exp adalah hari UTC pertama ketika operasi penulisan dikunci; label pelanggan Aktif sampai adalah satu hari UTC sebelumnya. Grace tiga hari hanya untuk informasi perpanjangan dan tidak mengizinkan operasi kasir/penulisan setelah tanggal exp. Tanggal UTC berganti pukul 07:00 WIB.
+
+Aktivasi mengirim email dan hash HWID v2 melalui HTTPS saat pengguna meminta trial, mengirim kode verifikasi, atau memeriksa status. Aplikasi tidak mengirim data POS. File lisensi harus diverifikasi lokal sebelum entitlement disimpan. Pembaruan Production hanya diperiksa/diunduh setelah tindakan pengguna dan pemasangannya tetap memerlukan konfirmasi Android. Izin REQUEST_INSTALL_PACKAGES hanya digunakan untuk membuka alur pemasangan yang dikonfirmasi pengguna. QA Preview tidak memakai manifest pembaruan Production.
 
 2. Tanggung jawab pengguna
 Pengguna bertanggung jawab atas kebenaran data produk, SKU, harga, stok, pajak, diskon, jumlah barang, pembayaran, profil toko, dan transaksi. Periksa transaksi sebelum menyelesaikan pembayaran. Pengguna tetap bertanggung jawab atas pembukuan, pajak, kewajiban kepada konsumen, dan kepatuhan usaha. BERKAH POS bukan pengganti penasihat hukum, konsultan pajak, atau akuntan. Pengguna hanya boleh memproses data pribadi jika memiliki dasar dan kewenangan yang diperlukan serta memenuhi kewajiban pemberitahuan dan pemrosesan menurut hukum.

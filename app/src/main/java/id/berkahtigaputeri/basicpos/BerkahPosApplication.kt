@@ -46,6 +46,12 @@ open class BerkahPosApplication : Application() {
     lateinit var licenseManager: LicenseRepository
         private set
 
+    lateinit var hwidProvider: HwidProvider
+        private set
+
+    protected open fun createHwidProvider(): HwidProvider =
+        HwidProvider(AndroidHwidSource(applicationContext))
+
     /**
      * Production always uses the signed, device-bound licence manager.
      * Instrumentation can supply an isolated test entitlement without weakening production gates.
@@ -53,7 +59,7 @@ open class BerkahPosApplication : Application() {
     protected open fun createLicenseRepository(): LicenseRepository {
         val licenseDataStore = LicenseDataStore(applicationContext)
         return LicenseManager(
-            hwidProvider = HwidProvider(AndroidHwidSource(applicationContext)),
+            hwidProvider = hwidProvider,
             signatureVerifier = Ed25519LicenseSignatureVerifier(),
             persistence = licenseDataStore,
             clockStore = AndroidKeystoreEncryptedClockStore(licenseDataStore)
@@ -71,6 +77,7 @@ open class BerkahPosApplication : Application() {
 
         // Production uses the signed, device-bound licence manager. Test builds may inject
         // an isolated in-memory entitlement from their instrumentation Application subclass.
+        hwidProvider = createHwidProvider()
         licenseManager = createLicenseRepository()
         applicationScope.launch { licenseManager.refresh() }
 
