@@ -89,6 +89,13 @@ class HttpLicenseActivationApi(
             require(url.host.equals(APPROVED_HOST, ignoreCase = true)) {
                 "Host layanan lisensi tidak diizinkan."
             }
+            require((url.port == -1 || url.port == 443) &&
+                url.userInfo == null &&
+                url.ref == null &&
+                (url.path.isNullOrBlank() || url.path == "/")
+            ) {
+                "URL dasar layanan lisensi mengandung komponen yang tidak diizinkan."
+            }
             connection = (url.openConnection() as HttpsURLConnection).apply {
                 requestMethod = method
                 connectTimeout = CONNECT_TIMEOUT_MS
