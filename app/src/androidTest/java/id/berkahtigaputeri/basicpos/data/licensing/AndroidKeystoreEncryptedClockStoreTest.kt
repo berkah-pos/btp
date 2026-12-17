@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.domain.licensing.LicenseClockStatus
 import kotlinx.coroutines.runBlocking
 import java.util.UUID
+import java.security.KeyStore
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertEquals
@@ -19,8 +20,9 @@ class AndroidKeystoreEncryptedClockStoreTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dataStoreName = "license-clock-test-${UUID.randomUUID()}"
         val persistence = LicenseDataStore(context, dataStoreName)
+        val testKeyAlias = "berkah_pos_license_clock_test_${UUID.randomUUID()}"
         try {
-            val clockStore = AndroidKeystoreEncryptedClockStore(persistence)
+            val clockStore = AndroidKeystoreEncryptedClockStore(persistence, testKeyAlias)
             assertEquals(
                 LicenseClockStatus.INITIALIZED,
                 clockStore.checkAndAdvance("2026-12-20").status
@@ -40,6 +42,10 @@ class AndroidKeystoreEncryptedClockStoreTest {
             )
         } finally {
             context.preferencesDataStoreFile(dataStoreName).delete()
+            KeyStore.getInstance("AndroidKeyStore").apply {
+                load(null)
+                deleteEntry(testKeyAlias)
+            }
         }
     }
 }

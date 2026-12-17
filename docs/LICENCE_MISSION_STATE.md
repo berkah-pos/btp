@@ -7,7 +7,7 @@ BERKAH POS
 Child Prompt 1 — Android Licensing Engine
 
 ## Phase Status
-IN PROGRESS — source implementation is committed to the feature branch. Unit tests and lint are not verified; release readiness is blocked.
+IN PROGRESS — implementation is committed to the feature branch for CI verification. Do not treat this phase as release-ready until all checks and remaining owner-controlled dependencies are closed.
 
 ## Repository
 berkah-pos/btp
@@ -43,7 +43,6 @@ feat/licensing-child-1
 - Repository searches of the accessible Android and website default-branch source did not find an existing Ed25519 licence key to revoke or delete. This does not establish whether an external Cloudflare secret exists; that secret store was not accessible through the connected tools.
 - The Android APK release-signing keystore/certificate is a different identity and was not changed.
 - The Worker private-key secret has not been provisioned. Child 1 contains no Worker, and the connected GitHub interface does not expose secrets APIs. Do not issue real customer licences until the private key has been placed in the protected Worker secret store and the server-side issuer is implemented.
-- Remote verification remains blocked by the current Android CI workflow's DEBUG APK artifact behavior; a non-DEBUG verification path is needed before opening the required PR.
 
 ### Persistence and clock protection
 - Signed licence content and encrypted clock ciphertext are stored in a dedicated Preferences DataStore file, separate from POS DataStore and Room.
@@ -119,9 +118,7 @@ feat/licensing-child-1
 - Existing customer business data is never deleted or hidden because of expiry. Backup and restore remain available.
 
 ## Implementation Commit
-- Source implementation commit: \`c4da7360e7dba28a871d0e08672b9dbdf26f145d\`.
-- Repository branch: \`feat/licensing-child-1\`.
-- Branch is pushed. No pull request has been opened and no merge to main has occurred. This document will be reconciled with the resulting commit before final status is reported.
+Pending GitHub commit creation and verification. This document will be reconciled with the resulting commit before final status is reported.
 
 ## Next Phase
 Child Prompt 2 — Activation and Update UI. Do not start it as part of Child Prompt 1.

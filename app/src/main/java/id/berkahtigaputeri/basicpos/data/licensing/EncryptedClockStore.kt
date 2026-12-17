@@ -27,7 +27,8 @@ interface LicenseClockStore {
  * The AES key is non-exportable and owned by Android Keystore.
  */
 class AndroidKeystoreEncryptedClockStore(
-    private val persistence: LicensePersistence
+    private val persistence: LicensePersistence,
+    private val keyAlias: String = DEFAULT_KEY_ALIAS
 ) : LicenseClockStore {
     private val mutex = Mutex()
 
@@ -87,7 +88,7 @@ class AndroidKeystoreEncryptedClockStore(
 
     private fun getOrCreateKey(createIfMissing: Boolean): SecretKey? {
         val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
-        val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        val existing = keyStore.getKey(keyAlias, null) as? SecretKey
         if (existing != null) return existing
         if (!createIfMissing) return null
 
@@ -97,7 +98,7 @@ class AndroidKeystoreEncryptedClockStore(
         )
         generator.init(
             KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
+                keyAlias,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -144,7 +145,7 @@ class AndroidKeystoreEncryptedClockStore(
 
     private companion object {
         const val ANDROID_KEY_STORE = "AndroidKeyStore"
-        const val KEY_ALIAS = "berkah_pos_license_clock_v1"
+        const val DEFAULT_KEY_ALIAS = "berkah_pos_license_clock_v1"
         const val IV_BYTES = 12
         const val TAG_BITS = 128
         const val TAG_BYTES = TAG_BITS / 8
