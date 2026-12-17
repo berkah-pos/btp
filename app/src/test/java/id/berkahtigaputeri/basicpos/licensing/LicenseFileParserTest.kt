@@ -16,7 +16,7 @@ class LicenseFileParserTest {
     fun acceptsExactlyTwoCanonicalSegments() {
         val parsed = LicenseFileParser.parse(validContent())
         assertTrue(parsed is LicenseFileParseResult.Valid)
-        assertEquals(2, validContent().count { it == '.' })
+        assertEquals(2, validContent().split('.').size)
     }
 
     @Test

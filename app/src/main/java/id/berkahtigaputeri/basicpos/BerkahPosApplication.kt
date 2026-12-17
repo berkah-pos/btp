@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import id.berkahtigaputeri.basicpos.data.repository.ProfitIntelligenceRepositoryImpl
 import id.berkahtigaputeri.basicpos.domain.profit.usecase.ProfitIntelligenceUseCases
 import id.berkahtigaputeri.basicpos.domain.repository.PosRepository
+import id.berkahtigaputeri.basicpos.domain.licensing.LicenseRepository
 
 open class BerkahPosApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -42,8 +43,22 @@ open class BerkahPosApplication : Application() {
     lateinit var appearancePreferences: AppearancePreferencesRepository
         private set
 
-    lateinit var licenseManager: LicenseManager
+    lateinit var licenseManager: LicenseRepository
         private set
+
+    /**
+     * Production always uses the signed, device-bound licence manager.
+     * Instrumentation can supply an isolated test entitlement without weakening production gates.
+     */
+    protected open fun createLicenseRepository(): LicenseRepository {
+        val licenseDataStore = LicenseDataStore(applicationContext)
+        return LicenseManager(
+            hwidProvider = HwidProvider(AndroidHwidSource(applicationContext)),
+            signatureVerifier = Ed25519LicenseSignatureVerifier(),
+            persistence = licenseDataStore,
+            clockStore = AndroidKeystoreEncryptedClockStore(licenseDataStore)
+        )
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -54,15 +69,9 @@ open class BerkahPosApplication : Application() {
             appearancePreferencesName
         )
 
-        // Licensing is device-local. The Worker receives only the derived HWID during
-        // later activation; POS transactions, inventory and financial data stay in Room.
-        val licenseDataStore = LicenseDataStore(applicationContext)
-        licenseManager = LicenseManager(
-            hwidProvider = HwidProvider(AndroidHwidSource(applicationContext)),
-            signatureVerifier = Ed25519LicenseSignatureVerifier(),
-            persistence = licenseDataStore,
-            clockStore = AndroidKeystoreEncryptedClockStore(licenseDataStore)
-        )
+        // Production uses the signed, device-bound licence manager. Test builds may inject
+        // an isolated in-memory entitlement from their instrumentation Application subclass.
+        licenseManager = createLicenseRepository()
         applicationScope.launch { licenseManager.refresh() }
 
         database = Room.databaseBuilder(
@@ -154,7 +163,7 @@ class AppContainer(
     val production: PosRuntime,
     val demo: PosRuntime,
     val demoModeController: DemoModeController,
-    val licenseManager: LicenseManager
+    val licenseManager: LicenseRepository
 ) {
     fun runtime(isDemoMode: Boolean): PosRuntime = if (isDemoMode) demo else production
 }

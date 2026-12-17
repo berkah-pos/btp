@@ -7,7 +7,7 @@ BERKAH POS
 Child Prompt 1 — Android Licensing Engine
 
 ## Phase Status
-IN PROGRESS — Android licensing source and the single Production/QA APK identity are committed to the feature branch. Unit tests, lint and PR CI are still pending.
+IN PROGRESS — Android licensing source and the single Production/QA APK identity are committed to the feature branch. The first PR CI run exposed one incorrect unit-test assertion and missing test-only licence entitlement; both have been corrected in the feature branch. Revalidation is pending.
 
 ## Repository
 berkah-pos/btp
@@ -88,9 +88,9 @@ feat/licensing-child-1
 - `docs/LICENCE_MISSION_STATE.md`
 
 ## Verification Results
-- `testDebugUnitTest`: NOT RUN — no Gradle executable or Android SDK is available in the execution environment.
-- `lintDebug`: NOT RUN — no Gradle executable or Android SDK is available in the execution environment.
-- Android instrumentation/Keystore test: NOT RUN.
+- Android CI run #1131: the first cloud run completed 328 unit tests with 1 failure. `LicenseFileParserTest.acceptsExactlyTwoCanonicalSegments` incorrectly expected two dot characters instead of two dot-separated segments; the parser itself returned a valid result. The assertion has been corrected; rerun pending.
+- The strict-quality Gradle task stopped at the failed unit-test task, so the complete lint/release-bundle gate has not yet been accepted; rerun pending.
+- POS/Room instrumentation run #887: 245 tests completed, with 8 failures. The instrumentation Application had no active entitlement, so the production write gate correctly blocked test data setup and the cashier route. A test-only in-memory ACTIVE entitlement is now injected solely by `BerkahPosTestApplication`; production still uses `LicenseManager`. Rerun pending.
 - Physical-device HWID compatibility: NOT RUN.
 - APK build/signing: NOT RUN by design. No APK was produced; no third DEBUG APK was created.
 - Pull request #143: OPEN, DRAFT. Base is current `main` at `527efec43c6459695ecd89b78a627cf6554b6b45`; feature head at PR creation is `004586d9e49e1344e9d703d11161cdfd3e3739b2`. The PR is mergeable but not merged. At the last status read, no PR workflow run/check result had appeared yet.
@@ -109,7 +109,7 @@ feat/licensing-child-1
 - Activation/import UI remains Child 2.
 - Payment infrastructure remains Child 4.
 - No Cloudflare Worker deployment or external secret-store mutation was attempted. The available connected GitHub interface does not expose repository/Environment secrets, and Cloudflare secret provisioning is outside Child 1.
-- The Android CI workflow was updated to run unit tests, lint and unsigned release-bundle checks without assembling or uploading a DEBUG APK. Its evidence artifact no longer contains an APK. Draft PR #143 has been opened to trigger these checks; check results remain pending until GitHub Actions reports a run.
+- The Android CI workflow runs unit tests, lint and unsigned release-bundle checks without assembling or uploading a DEBUG APK. Its evidence artifact contains reports and metadata only. The first PR runs exposed the test issues recorded in the Verification Results section; the branch now contains the minimal test corrections, and fresh workflow results are required before acceptance.
 - The 17 December source update removes the separate `.qa.preview` and `.debug` application ID suffixes, removes the separate QA signing configuration, and routes QA Preview through the existing Production APK signing identity. Production and QA now share application ID `id.co.berkahtigaputeri.btp` and the same protected `android-release` signing values. QA Preview updates/replaces the same app installation and shares its local data; it is not side-by-side. The existing `android-qa` Environment secrets were not deleted because the connected GitHub API does not expose secret/environment administration.
 - The production public key is now configured in Android; the prior planned Child 3 public-key configuration step is superseded by the owner's explicit key-generation instruction in this task.
 
@@ -136,7 +136,7 @@ Child Prompt 2 — Activation and Update UI. Do not start it as part of Child Pr
 - Latest feature head at draft PR creation: `004586d9e49e1344e9d703d11161cdfd3e3739b2`.
 - Pull request: [#143 — feat(android): implement licensing with one APK identity](https://github.com/berkah-pos/btp/pull/143), draft and not merged.
 - The branch was 6 commits ahead and 0 commits behind main at the last comparison.
-- Android CI PR checks had not appeared at the time this file was updated. Do not claim test or lint success until actual workflow results are available.
+- The first Android CI #1131 and POS/Room #887 runs failed on test configuration/assertions, not on Gradle bootstrap or emulator provisioning. Corrections have been committed to the feature branch; do not claim acceptance until the reruns actually pass.
 - APK generation and signing were not run during this work. Only the two intended APK outputs are configured: Production Signed APK and QA Preview APK.
 
 ## APK Identity Alignment — 17 December 2026
@@ -149,3 +149,12 @@ Child Prompt 2 — Activation and Update UI. Do not start it as part of Child Pr
 - The QA and Production builds are one Android installation identity. They cannot coexist; they share the local database and app-private data. QA must be used on a controlled test device with synthetic data.
 - GitHub Environment `android-qa` secret values remain unmodified and unused. The current connected GitHub interface does not permit deleting Environment secrets. The actual `android-release` signing secrets and fingerprint remain owner-controlled and cannot be verified from source code.
 - The Ed25519 licence-signing key remains separate from Android APK signing. It is not an APK identity and does not block Android compilation, tests, or APK signing.
+
+
+## CI Failure Review and Test Isolation Correction — 17 December 2026
+
+- Android CI run #1131 failed one assertion in `LicenseFileParserTest`: the test expected two literal dot characters even though the canonical licence format has two segments separated by one dot. The parser returned `Valid`; the test now checks that splitting on the single delimiter produces two segments. The parser implementation and licence format were not changed.
+- POS/Room instrumentation run #887 completed emulator startup and all 245 tests, with 8 failures caused by the instrumentation app starting in `NOT_ACTIVATED`. The central production feature gate correctly denied product writes and kept the cashier route locked, so tests that seed products or exercise checkout could not proceed.
+- The instrumentation Application now injects an in-memory `ACTIVE` `LicenseRepository` for tests only. The production Application factory still creates the real `LicenseManager`; production feature enforcement, signed licence validation, HWID binding, and no-licence write lock remain unchanged.
+- The instrumentation database and DataStore remain isolated test-only files. No production database or real licence state is used by this test entitlement.
+- Re-runs of Android CI and POS/Room instrumentation are pending. No APK was built or distributed as part of this correction; the only allowed distributable APKs remain Production Signed APK and QA Preview APK.
