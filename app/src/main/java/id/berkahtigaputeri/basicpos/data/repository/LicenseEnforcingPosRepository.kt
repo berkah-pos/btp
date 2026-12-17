@@ -8,10 +8,8 @@ import id.berkahtigaputeri.basicpos.domain.model.OperatingExpense
 import id.berkahtigaputeri.basicpos.domain.model.Product
 import id.berkahtigaputeri.basicpos.domain.model.PurchaseRecord
 import id.berkahtigaputeri.basicpos.domain.model.PurchaseRequest
-import id.berkahtigaputeri.basicpos.domain.model.QrisCandidateMatchResult
 import id.berkahtigaputeri.basicpos.domain.model.QrisManualStatementEntryRequest
 import id.berkahtigaputeri.basicpos.domain.model.QrisMerchantInformation
-import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliation
 import id.berkahtigaputeri.basicpos.domain.model.QrisReconciliationResult
 import id.berkahtigaputeri.basicpos.domain.model.QrisStatementEntry
 import id.berkahtigaputeri.basicpos.domain.model.SaleReceipt

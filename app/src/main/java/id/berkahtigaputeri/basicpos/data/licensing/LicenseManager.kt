@@ -9,7 +9,6 @@ import id.berkahtigaputeri.basicpos.domain.licensing.LicenseClockStatus
 import id.berkahtigaputeri.basicpos.domain.licensing.LicenseEntitlement
 import id.berkahtigaputeri.basicpos.domain.licensing.LicenseFeature
 import id.berkahtigaputeri.basicpos.domain.licensing.LicenseFeatureGate
-import id.berkahtigaputeri.basicpos.domain.licensing.LicensePayload
 import id.berkahtigaputeri.basicpos.domain.licensing.LicenseRepository
 import id.berkahtigaputeri.basicpos.domain.licensing.LicenseStatus
 import id.berkahtigaputeri.basicpos.domain.licensing.LicenseUtcDate
