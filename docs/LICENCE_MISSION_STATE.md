@@ -356,10 +356,10 @@ The owner-reported database overview showed zero tables at the time of the scree
 
 ### Backup and TEST restore safety hardening
 
-- Website PR #74, "Harden licensing D1 backup and TEST restore isolation", is open and its PR validation run #284 passed. It is not merged as of this record.
+- Website PR #74, "Harden licensing D1 backup and TEST restore isolation", remains open and unmerged. The latest head is `f46b2769274f0598e21a3261c52a6a9e6c6ff2c4`; PR validation run #288 passed. Earlier run #284 passed before the final Production migration helper and regression-test refinements.
 - PR #74 changes the scheduled encrypted backup to export only the eight licensing application tables as data-only SQL, leaving schema and the `d1_migrations` bookkeeping table under Wrangler migration control.
-- It adds a TEST-only migration helper with fixed Production/TEST UUID guards, and hardens the TEST restore helper to preserve TEST migration history, clear only TEST application rows in foreign-key-safe order, and require the explicit `CONFIRM_TEST_D1_OVERWRITE=YES` guard.
-- Do not treat PR #74 as part of `main` until it is reviewed and merged. No remote migration, backup, or restore was executed by that PR or its CI.
+- It adds separate Production and TEST migration helpers with fixed database name/UUID guards. The Production helper confirms that the public Worker config contains exactly one D1 binding and rejects the TEST and QRIS IDs. The TEST restore helper preserves TEST migration history, clears only TEST application rows in foreign-key-safe order, and requires the explicit `CONFIRM_TEST_D1_OVERWRITE=YES` guard.
+- Do not treat PR #74 as part of `main` until it is reviewed and merged. Its successful CI validates repository source only; no remote migration, backup, or restore was executed by that PR or its CI.
 
 ### Current production-acceptance status
 
