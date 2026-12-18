@@ -333,3 +333,45 @@ Child Prompt 3 — Licensing Worker and API. Start only after Child 2 is accepte
 - TEST restore: after a valid retained backup exists, run the committed restore helper against only berkah-pos-licensing-test; retain output of FK/count/vector/status checks and the measured elapsed time. No restore has yet been executed against a real remote TEST D1.
 - Email boundary: Child 3 implements the provider-neutral outbox contract and fake sender. Child 4 must select one production provider and supply the real adapter/credentials; Child 3 does not select Resend/Brevo or store provider credentials.
 - No Cloudflare account token, Production/TEST D1 IDs, Worker secrets, R2 bucket/token, age recipient/identity, route deployment, production APK manifest, real backup, or real restore has been provided or verified. Production acceptance remains BLOCKED, not COMPLETED.
+
+
+## Child 3 Owner D1 Provisioning Update — 18 December 2026
+
+### Cloudflare D1 resources identified
+
+Owner screenshots confirm that the following three databases exist in the Cloudflare account:
+
+- Production licensing D1: `berkah-pos-licensing-prod`, UUID `bb2eb170-a0e0-4efa-b29f-3b1ed61f029c`.
+- TEST licensing D1: `berkah-pos-licensing-test`, UUID `c482177c-fcbf-4082-abcc-f8e868a4347b`.
+- Existing QRIS D1: `berkah-pos-qris`; it remains outside Child 3 licensing operations and must remain untouched.
+
+The owner-reported database overview showed zero tables at the time of the screenshots. This is consistent with the initial migration not yet having been applied; it is not evidence that the licensing schema is present.
+
+### Production binding source change
+
+- Website PR #73, "Configure the Production licensing D1 database ID", merged on 18 December 2026 at `f1be4ec13ce63c0b85e4e25a6e76b0a282a20486`.
+- `worker/wrangler.toml` now binds the single Production Worker D1 binding `DB` to `berkah-pos-licensing-prod` and its verified UUID.
+- PR validation run #283 passed; post-merge Website CI run #239 passed.
+- The TEST database is not bound to the public Worker. The existing `berkah-pos-qris` database was not modified.
+
+### Backup and TEST restore safety hardening
+
+- Website PR #74, "Harden licensing D1 backup and TEST restore isolation", is open and its PR validation run #284 passed. It is not merged as of this record.
+- PR #74 changes the scheduled encrypted backup to export only the eight licensing application tables as data-only SQL, leaving schema and the `d1_migrations` bookkeeping table under Wrangler migration control.
+- It adds a TEST-only migration helper with fixed Production/TEST UUID guards, and hardens the TEST restore helper to preserve TEST migration history, clear only TEST application rows in foreign-key-safe order, and require the explicit `CONFIRM_TEST_D1_OVERWRITE=YES` guard.
+- Do not treat PR #74 as part of `main` until it is reviewed and merged. No remote migration, backup, or restore was executed by that PR or its CI.
+
+### Current production-acceptance status
+
+Child 3 source implementation and shared Worker/Android Ed25519 verification remain merged and CI-verified. Cloudflare production acceptance is still **BLOCKED / NOT COMPLETE** until all of the following are verified with owner-controlled Cloudflare resources:
+
+1. Apply `worker/migrations/0001_initial.sql` remotely to Production D1 using the Production Wrangler configuration; separately apply and verify it on TEST D1 using the TEST-only configuration/helper.
+2. Verify all eight licensing tables, constraints, migration state, and foreign-key integrity on both databases.
+3. Provision the three Production Worker Secrets outside Git: `LICENSE_PRIVATE_KEY_PKCS8_BASE64`, `EMAIL_VERIFICATION_PEPPER`, and `EMAIL_OUTBOX_ENCRYPTION_KEY`. The private key must match the existing Android production SPKI fingerprint `1faa9a01f45de48972aefe62a58a772cbc7e9517101858a09b43a7bcbacbf51f`; the two 32-byte Base64 secrets must be independent.
+4. Deploy the single licensing Worker and verify only the documented `/api/*` and `/version.json` routes. Verify parity between `/api/version` and `/version.json`. No second Worker or Pages Function is permitted.
+5. Configure the private R2 bucket, enabled 90-day bucket-lock rule for `licensing/`, bucket-scoped credentials, and protected GitHub Environment `licensing-d1-backup`. Run the first encrypted Production backup, verify R2 read-back/checksum, and independently decrypt it with the offline age identity.
+6. Restore a retained backup only into the separate TEST D1. Verify all eight table counts, foreign keys, shared `.btplic` signature vector, read-only status endpoint, and measured restore duration.
+
+Production version-manifest variables remain unset until a genuine Production Signed APK has been signed and published with a verified HTTPS URL and exact SHA-256. Production email delivery remains a Child 4 dependency; Child 3 provides only the provider-neutral encrypted outbox and fake-sender tests. Child 4–7 remain unstarted.
+
+No Cloudflare secrets, R2 credentials, age private identity, live Worker deployment, public route verification, first backup/read-back, or TEST restore has been evidenced. GitHub merge and CI success alone do not establish Production acceptance.
