@@ -375,3 +375,37 @@ Child 3 source implementation and shared Worker/Android Ed25519 verification rem
 Production version-manifest variables remain unset until a genuine Production Signed APK has been signed and published with a verified HTTPS URL and exact SHA-256. Production email delivery remains a Child 4 dependency; Child 3 provides only the provider-neutral encrypted outbox and fake-sender tests. Child 4–7 remain unstarted.
 
 No Cloudflare secrets, R2 credentials, age private identity, live Worker deployment, public route verification, first backup/read-back, or TEST restore has been evidenced. GitHub merge and CI success alone do not establish Production acceptance.
+
+
+## Child 3 Final Implementation and Operations Record — 19 December 2026
+
+This record supersedes earlier Child 3 notes that stated the Production and TEST migrations had not yet been applied. The historical notes above are retained as a chronology.
+
+### Confirmed source changes and validation
+- Website repository: `berkah-pos/Berkahtigaputeri`, single Worker `berkah-pos-licensing`, entry point `worker/src/index.ts`.
+- Production D1 is pinned in `worker/wrangler.toml` to `berkah-pos-licensing-prod` (`bb2eb170-a0e0-4efa-b29f-3b1ed61f029c`). The public Worker has exactly one D1 binding. The TEST D1 is separate and is not bound to the public Worker; the existing QRIS D1 remains untouched.
+- Production migration Actions run [#50277013451](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50277013451) completed successfully on 18 December 2026. Wrangler applied `0001_initial.sql` to the remote Production D1. The helper verified all eight licensing tables, recorded migration history, and zero foreign-key violations.
+- TEST migration Actions run [#50267227333](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50267227333) completed successfully on 18 December 2026 against `berkah-pos-licensing-test`. It verified all eight licensing tables and zero foreign-key violations.
+- Worker bundle dry-run [#50412458795](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50412458795) passed on 19 December 2026. It validated the exact Production route patterns, one D1 binding and successful Wrangler bundle compilation. This run did not deploy the Worker.
+- Website CI [#50411984100](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50411984100) passed: Astro build generated 10 pages; acceptance tests 3 passed/0 failed; Worker tests 24 passed/0 failed.
+- Follow-up Child 3 hardening restricts `POST /api/order` to the five specified fields (`storeName`, `email`, `whatsapp`, `hwid`, `term`). Client-supplied prices and all unknown fields are rejected. New automated regressions cover monthly/annual server prices, pending-only order creation, five incorrect verification-code attempts locking a pending generation, and the absence of a public `/api/license/generate` route. Final CI for these added tests is recorded after it completes.
+
+### D1 schema and API boundaries
+- The migration creates only commercial/licensing records: `customers`, `orders`, `licenses`, `hwid_claims`, `trial_verifications`, `email_outbox`, `reminders`, and `request_rate_limit_events`. It contains no POS products, inventory, stock, cashier, transaction, sales, reports, or financial-operation tables.
+- Trial requests remain pending until explicit verification POST. The encrypted outbox holds delivery-only secrets; token/code hashes are stored in verification records. The trial confirmation batch consumes the verification, claims the HWID, inserts one seven-day trial, and enqueues exactly one welcome/licence email event and linked reminder.
+- Trial issuance uses the permanent unique HWID claim, unique verification consumption ID, and one-trial-per-customer-row constraint. Repeated and concurrent confirmations cannot issue a second trial.
+- The Worker exposes the Child 3 pending order, trial request, read-only verification GET, explicit verification POST, status check, non-enumerating resend, and the shared Worker version-manifest handler. No public signing/generation route exists. Child 4 payment endpoints and Child 6 admin endpoints remain out of scope.
+- Signed licence payload remains the exact seven-field canonical Child 1 format. Ed25519 uses Cloudflare Workers Web Crypto; Cloudflare's [official Web Crypto support table](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/) lists Ed25519 key import, sign and verify support. The Worker does not rely on Node-only crypto APIs.
+- Worker/Android shared test vector was already verified by Android Bouncy Castle; modified payload bytes and a different public key are rejected. Test vectors use ephemeral test-only keys, not the Production private key.
+- Order creation derives Rp99.900/30 days or Rp999.000/365 days server-side, creates only a PENDING order, and cannot issue a licence.
+
+### Production acceptance still blocked
+- Worker deployment and live routing: NOT VERIFIED. The latest successful run was a Wrangler dry-run only; it explicitly did not deploy. Live parity of `/api/version` and `/version.json` is not established.
+- Worker Secrets `LICENSE_PRIVATE_KEY_PKCS8_BASE64`, `EMAIL_VERIFICATION_PEPPER`, and `EMAIL_OUTBOX_ENCRYPTION_KEY`: provisioning is NOT VERIFIED by available evidence. Preserve the existing Production Ed25519 identity; do not generate or rotate keys.
+- Production version-manifest values remain unset pending a genuine Production Signed APK URL and SHA-256.
+- The weekly encrypted D1 backup workflow is committed, but no successful Production export, private R2 upload/read-back, independent decryption, or 90-day object-lock verification is recorded.
+- The TEST-only restore helper is committed and guarded, but a real restore has not been run because no retained encrypted Production backup has yet been evidenced. Record foreign-key/table-count/signature/API checks and elapsed time after that restore.
+- The outbox and fake sender are Child 3 complete; selecting a real production email provider and supplying its adapter/credentials is Child 4 scope.
+
+### Child 3 decision
+Child 3 source implementation, database migrations, fixed price/entitlement rules, one-time HWID trial logic, provider-neutral encrypted outbox, API tests, version handler, and shared Worker-to-Android Ed25519 test compatibility are implemented. Production acceptance remains BLOCKED pending the owner-operated deployment, secret, backup and restore evidence above. Child 4 must not start until these Child 3 production acceptance requirements are accepted.
