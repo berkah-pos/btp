@@ -46,25 +46,25 @@ class HttpLicenseActivationApi(
 ) : LicenseActivationApi {
     override suspend fun requestTrial(email: String, hwid: String): LicenseServiceResponse =
         post(
-            "/api/license/trial-request",
+            TRIAL_REQUEST_PATH,
             JSONObject().put("email", email).put("hwid", hwid)
         )
 
     override suspend fun resendVerification(email: String, hwid: String): LicenseServiceResponse =
         post(
-            "/api/license/verification/resend",
+            VERIFICATION_RESEND_PATH,
             JSONObject().put("email", email).put("hwid", hwid)
         )
 
     override suspend fun resendLicense(email: String, hwid: String): LicenseServiceResponse =
         post(
-            "/api/license/resend",
+            LICENSE_RESEND_PATH,
             JSONObject().put("email", email).put("hwid", hwid)
         )
 
     override suspend fun checkStatus(email: String, hwid: String): LicenseServiceResponse =
         post(
-            "/api/license/check",
+            LICENSE_CHECK_PATH,
             JSONObject().put("email", email).put("hwid", hwid)
         )
 
@@ -144,6 +144,10 @@ class HttpLicenseActivationApi(
     companion object {
         const val BASE_URL = "https://berkahtigaputeri.co.id"
         const val APPROVED_HOST = "berkahtigaputeri.co.id"
+        const val TRIAL_REQUEST_PATH = "/api/license/trial-request"
+        const val VERIFICATION_RESEND_PATH = "/api/license/verification/resend"
+        const val LICENSE_RESEND_PATH = "/api/license/resend"
+        const val LICENSE_CHECK_PATH = "/api/license/check"
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 10_000
         private const val MAX_RESPONSE_BYTES = 16 * 1024
