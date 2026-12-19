@@ -259,6 +259,12 @@ class HttpLicenseActivationApi(
             "Lisensi telah kedaluwarsa. Perpanjang melalui website."
         LicenseServiceStatus.NOT_FOUND ->
             "Tidak ditemukan permintaan lisensi untuk email dan perangkat ini."
+        LicenseServiceStatus.INVALID_SIGNATURE ->
+            "Tanda tangan lisensi tidak valid."
+        LicenseServiceStatus.HWID_MISMATCH ->
+            "Lisensi diterbitkan untuk perangkat lain."
+        LicenseServiceStatus.INVALID_FORMAT ->
+            "Format lisensi yang dikirim server tidak valid."
         LicenseServiceStatus.UNKNOWN_ERROR ->
             "Layanan lisensi mengembalikan respons yang tidak dikenal (HTTP $httpCode)."
     }
@@ -282,6 +288,9 @@ class HttpLicenseActivationApi(
                 "TRIAL_ACTIVE" -> LicenseServiceStatus.TRIAL_ACTIVE
                 "EXPIRED" -> LicenseServiceStatus.EXPIRED
                 "NOT_FOUND" -> LicenseServiceStatus.NOT_FOUND
+                "INVALID_SIGNATURE" -> LicenseServiceStatus.INVALID_SIGNATURE
+                "HWID_MISMATCH" -> LicenseServiceStatus.HWID_MISMATCH
+                "INVALID_FORMAT" -> LicenseServiceStatus.INVALID_FORMAT
                 else -> LicenseServiceStatus.UNKNOWN_ERROR
             }
         }
