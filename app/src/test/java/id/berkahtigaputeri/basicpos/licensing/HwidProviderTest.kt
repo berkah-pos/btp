@@ -60,6 +60,6 @@ class HwidProviderTest {
         val hwid = (result as HwidResult.Available).hwid
         assertEquals(64, hwid.length)
         assertTrue(hwid.matches(Regex("[0-9a-f]{64}")))
-        assertEquals("ef1e****ef1", HwidV2.mask(hwid))
+        assertEquals("ef1e****0ef1", HwidV2.mask(hwid))
     }
 }
