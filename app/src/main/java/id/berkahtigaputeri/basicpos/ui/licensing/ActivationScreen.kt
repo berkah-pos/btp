@@ -269,7 +269,7 @@ private fun LicenseStatusCard(entitlement: LicenseEntitlement, todayUtc: String)
                 title = "Status lisensi",
                 supportingText = "BERKAH POS COMPLETE"
             )
-            Text(LicenseStatusPresentation.label(entitlement.status), style = MaterialTheme.typography.titleMedium)
+            Text(LicenseStatusPresentation.label(entitlement), style = MaterialTheme.typography.titleMedium)
             Text(
                 entitlement.message,
                 style = MaterialTheme.typography.bodyMedium,
