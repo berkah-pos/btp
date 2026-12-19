@@ -22,8 +22,12 @@ class LicenseFeatureGateTest {
         listOf(
             LicenseStatus.EXPIRED_GRACE,
             LicenseStatus.EXPIRED,
+            LicenseStatus.CLOCK_TAMPERED,
+            LicenseStatus.CLOCK_TAMPERED,
             LicenseStatus.CLOCK_ROLLBACK,
             LicenseStatus.CLOCK_STATE_UNAVAILABLE,
+            LicenseStatus.INVALID,
+            LicenseStatus.NOT_FOUND,
             LicenseStatus.HWID_MISMATCH,
             LicenseStatus.HWID_UNAVAILABLE,
             LicenseStatus.SIGNATURE_INVALID,
@@ -37,6 +41,7 @@ class LicenseFeatureGateTest {
     @Test
     fun historicalReadExportBackupAndRestoreRemainAvailable() {
         listOf(
+            LicenseStatus.NOT_FOUND,
             LicenseStatus.NOT_ACTIVATED,
             LicenseStatus.EXPIRED_GRACE,
             LicenseStatus.EXPIRED,
