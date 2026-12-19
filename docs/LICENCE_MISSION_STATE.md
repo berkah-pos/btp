@@ -462,3 +462,18 @@ This addendum supersedes any earlier statement in this mission log that the Chil
 
 ### Current Child 3 completion decision
 Child 3 source-code implementation and automated source CI are complete and merged. The original remote `0001` migrations were verified, but the newly committed `0002` metadata migration remains pending in both remote databases. Worker deployment/secrets, first encrypted backup and TEST restore also remain owner-operated production acceptance tasks. Therefore **Child 03 is not yet fully production-accepted**. Do not begin Child 04 until the pending migrations and the required operational acceptance evidence are closed.
+
+
+## Production D1 migration 0002 confirmed — 19 December 2026
+
+Production migration Actions run [#50491701569](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50491701569) completed successfully on 19 December 2026. The job log specifically confirms:
+- `0002_email_outbox_delivery_metadata.sql` was applied remotely to the pinned Production D1.
+- All eight licensing tables exist.
+- The `trial_verification_id` and `template_variables_json` outbox columns exist.
+- The `trial_verification_id` foreign key references `trial_verifications`.
+- Production D1 foreign-key check: zero violations.
+- Both `0001_initial.sql` and `0002_email_outbox_delivery_metadata.sql` appear in Production migration history.
+
+The remaining TEST D1 application of migration 0002 is pending. The Cloudflare API token must be added separately as an Environment Secret to GitHub Environment `licensing-d1-test-migration`; Production environment secrets are not automatically shared. Then run the guarded TEST workflow on `main` with input `APPLY_TEST_MIGRATION`.
+
+Production D1 schema is now current against Child 3 source. This does not deploy the Worker. After TEST migration, run the Worker dry-run; actual Worker deployment/live routes, production secret verification, first encrypted backup/read-back, 90-day R2 retention and a TEST restore remain outstanding. Child 3 is still not fully Production-accepted until those operational requirements are demonstrated.
