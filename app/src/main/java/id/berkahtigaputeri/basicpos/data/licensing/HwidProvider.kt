@@ -44,14 +44,14 @@ object HwidV2 {
         val normalizedAndroidId = normalizeAndroidId(androidId)
             ?: return HwidResult.Unavailable(
                 "ANDROID_ID",
-                "Android ID kosong, UNKNOWN, bukan hexadecimal, atau melebihi 16 karakter."
+                "ANDROID_ID kosong, UNKNOWN, atau bukan tepat 16 karakter hexadecimal."
             )
         val normalizedModel = normalizeDeviceComponent(model)
-            ?: return HwidResult.Unavailable("MODEL", "Build.MODEL kosong, UNKNOWN, atau tidak valid.")
+            ?: return HwidResult.Unavailable("MODEL", "Build.MODEL kosong atau UNKNOWN.")
         val normalizedManufacturer = normalizeDeviceComponent(manufacturer)
             ?: return HwidResult.Unavailable(
                 "MANUFACTURER",
-                "Build.MANUFACTURER kosong, UNKNOWN, atau tidak valid."
+                "Build.MANUFACTURER kosong atau UNKNOWN."
             )
 
         val input = PREFIX + normalizedAndroidId + "|" + normalizedModel + "|" + normalizedManufacturer
@@ -62,15 +62,15 @@ object HwidV2 {
     }
 
     private fun normalizeAndroidId(value: String?): String? {
-        val trimmed = value?.unicodeTrim() ?: return null
+        val trimmed = value?.trim() ?: return null
         if (trimmed.isEmpty() || trimmed.equals("unknown", ignoreCase = true)) return null
-        if (!trimmed.matches(Regex("[0-9A-Fa-f]{1,16}"))) return null
-        return trimmed.lowercase(Locale.ROOT).padStart(16, '0')
+        if (!trimmed.matches(Regex("[0-9A-Fa-f]{16}"))) return null
+        return trimmed.lowercase(Locale.ROOT)
     }
 
     private fun normalizeDeviceComponent(value: String?): String? {
         if (value == null || value.contains('|')) return null
-        val nfc = Normalizer.normalize(value, Normalizer.Form.NFC).unicodeTrim()
+        val nfc = Normalizer.normalize(value, Normalizer.Form.NFC).trim()
         if (nfc.isEmpty()) return null
         val collapsed = buildString {
             var previousWasWhitespace = false
@@ -89,7 +89,4 @@ object HwidV2 {
         if (normalized == "UNKNOWN" || normalized.contains('|')) return null
         return normalized
     }
-
-    private fun String.unicodeTrim(): String =
-        trim { char -> char.isWhitespace() || Character.isSpaceChar(char) }
 }
