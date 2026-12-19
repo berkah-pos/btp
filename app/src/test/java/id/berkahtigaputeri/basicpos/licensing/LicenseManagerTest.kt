@@ -70,7 +70,7 @@ class LicenseManagerTest {
     @Test
     fun usesServerDateWhenDeviceClockDiffersByFiveDays() = runBlocking {
         persistence.license = signedLicense(payload(exp = "2026-12-24", issued = "2026-12-17"))
-        today = "2026-12-29"
+        today = "2026-12-25"
         val result = manager().refresh("2026-12-20T10:00:00Z", 3)
         assertEquals(LicenseStatus.ACTIVE, result.status)
         assertEquals("2026-12-23", result.activeUntilUtc)
