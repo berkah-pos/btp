@@ -72,6 +72,36 @@ class HttpLicenseActivationApi(
             .put("code", code)
     )
 
+    override suspend fun verifyToken(token: String): LicenseServiceResponse {
+        require(token.isNotBlank() && token.length <= 512 && token.none { it.isWhitespace() || Character.isISOControl(it) }) {
+            "Token verifikasi tidak valid."
+        }
+        return execute("GET", "/api/license/verify?token=${encodeQuery(token)}", null)
+    }
+
+    override suspend fun fetchPublicConfig(): LicensePublicConfig = withContext(Dispatchers.IO) {
+        var connection: HttpsURLConnection? = null
+        try {
+            val url = URL(baseUrl.trimEnd('/') + "/api/config")
+            require(url.protocol.equals("https", true) && url.host.equals(APPROVED_HOST, true)) {
+                "Host konfigurasi lisensi tidak diizinkan."
+            }
+            connection = (url.openConnection() as HttpsURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                instanceFollowRedirects = false
+                setRequestProperty("Accept", "application/json")
+            }
+            val code = connection.responseCode
+            require(code !in 300..399) { "Konfigurasi lisensi mengarahkan permintaan ke alamat lain." }
+            require(code in 200..299) { "Konfigurasi lisensi tidak tersedia (HTTP $code)." }
+            LicensePublicConfig.fromServerJson(connection.inputStream.use(::readBoundedText))
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
     override suspend fun checkStatus(
         email: String,
         hwid: String
