@@ -17,6 +17,16 @@ class LicenseActivationApiEnvelopeTest {
     }
 
     @Test
+    fun incompleteSuccessEnvelopeIsNotMisclassifiedAsPendingVerification() {
+        val response = HttpLicenseActivationApi.parseEnvelope(
+            """{"ok":true,"data":{"message":"missing status"}}""",
+            200
+        )
+
+        assertEquals(LicenseServiceStatus.UNKNOWN_ERROR, response.status)
+    }
+
+    @Test
     fun trialAlreadyUsedIsKeptSeparateFromLicenseStates() {
         val response = HttpLicenseActivationApi.parseEnvelope(
             """{"ok":false,"error":{"code":"TRIAL_ALREADY_USED","message":"Trial sudah digunakan."}}""",
