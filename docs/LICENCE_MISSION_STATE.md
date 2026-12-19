@@ -409,3 +409,19 @@ This record supersedes earlier Child 3 notes that stated the Production and TEST
 
 ### Child 3 decision
 Child 3 source implementation, database migrations, fixed price/entitlement rules, one-time HWID trial logic, provider-neutral encrypted outbox, API tests, version handler, and shared Worker-to-Android Ed25519 test compatibility are implemented. Production acceptance remains BLOCKED pending the owner-operated deployment, secret, backup and restore evidence above. Child 4 must not start until these Child 3 production acceptance requirements are accepted.
+
+
+## Child 3 Regression and Final Source-CI Closure — 19 December 2026
+
+- Website source commits on main:
+  - Order endpoint contract hardening: `ea040f2ed0fb815abffac5aedd7ddc8dfe8347e0`.
+  - Order, verification lockout and no-public-signing-route regression tests: `7144cb4a3431fb930179fe61435dac374766e705`.
+  - Child 3 operational/runtime documentation update: `dbaaa4540865e01aa9fc8c6aa983ef911bb6f08a`.
+- Website CI [#50486421989](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50486421989) passed on the test commit: acceptance tests 3 passed/0 failed; Worker tests 27 passed/0 failed; Astro built 10 pages.
+- Website CI [#50486484591](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50486484591) passed on the subsequent documentation commit.
+- Regression coverage now explicitly confirms fixed server-side monthly/annual price values, order creation remains PENDING and creates no licence, client price/unknown order fields are rejected, five incorrect code attempts lock the pending generation, and `/api/license/generate` is not a public route.
+- The order endpoint now accepts exactly the five Child 3 request fields: `storeName`, `email`, `whatsapp`, `hwid`, and `term`. Child 4 payment fields are response-side additions and do not expand this request contract.
+- The official Cloudflare Workers Web Crypto compatibility table lists Ed25519 key import, signing and verification. The Worker uses standard Web Crypto operations; see https://developers.cloudflare.com/workers/runtime-apis/web-crypto/.
+
+### Final status boundary
+Child 3 implementation and source-level acceptance checks are complete. Production D1 and TEST D1 migrations are remotely applied and verified. The remaining Production acceptance items are operational: actual Worker deployment/live route verification, proof that the three required Production Worker Secrets are provisioned, a successful encrypted Production backup with R2 retention/read-back, and a TEST-only restore from a retained backup. No claim of production-ready licence issuance is made until those items are evidenced. Child 4 remains out of scope and must not begin automatically.
