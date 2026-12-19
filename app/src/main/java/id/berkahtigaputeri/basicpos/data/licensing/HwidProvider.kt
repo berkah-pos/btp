@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import java.security.MessageDigest
-import java.text.Normalizer
 import java.util.Locale
 
 sealed class HwidResult {
@@ -39,57 +38,66 @@ class HwidProvider(private val source: HwidSource) {
 
 object HwidV2 {
     private const val PREFIX = "BPT-HWID-V2|"
+    private val androidIdPattern = Regex("[0-9a-f]{16}")
 
     fun create(androidId: String?, model: String?, manufacturer: String?): HwidResult {
-        val normalizedAndroidId = normalizeAndroidId(androidId)
+        val normalizedAndroidId = androidId
+            ?.trim()
+            ?.lowercase(Locale.ROOT)
+            ?.takeIf { it.isNotEmpty() && it != "unknown" && androidIdPattern.matches(it) }
             ?: return HwidResult.Unavailable(
                 "ANDROID_ID",
-                "Android ID kosong, UNKNOWN, bukan hexadecimal, atau melebihi 16 karakter."
+                "Android ID harus tersedia dan berisi tepat 16 karakter hexadecimal."
             )
+
         val normalizedModel = normalizeDeviceComponent(model)
-            ?: return HwidResult.Unavailable("MODEL", "Build.MODEL kosong, UNKNOWN, atau tidak valid.")
+            ?: return HwidResult.Unavailable(
+                "MODEL",
+                "Build.MODEL kosong atau bernilai unknown."
+            )
         val normalizedManufacturer = normalizeDeviceComponent(manufacturer)
             ?: return HwidResult.Unavailable(
                 "MANUFACTURER",
-                "Build.MANUFACTURER kosong, UNKNOWN, atau tidak valid."
+                "Build.MANUFACTURER kosong atau bernilai unknown."
             )
 
-        val input = PREFIX + normalizedAndroidId + "|" + normalizedModel + "|" + normalizedManufacturer
-        val hash = MessageDigest.getInstance("SHA-256")
+        val input = "$PREFIX$normalizedAndroidId|$normalizedModel|$normalizedManufacturer"
+        val digest = MessageDigest.getInstance("SHA-256")
             .digest(input.toByteArray(Charsets.UTF_8))
-            .joinToString("") { byte -> "%02x".format(Locale.ROOT, byte.toInt() and 0xff) }
-        return HwidResult.Available(hash)
+        val hex = buildString(digest.size * 2) {
+            digest.forEach { byte ->
+                append(HEX[(byte.toInt() ushr 4) and 0x0f])
+                append(HEX[byte.toInt() and 0x0f])
+            }
+        }
+        return HwidResult.Available(hex)
     }
 
-    private fun normalizeAndroidId(value: String?): String? {
-        val trimmed = value?.unicodeTrim() ?: return null
-        if (trimmed.isEmpty() || trimmed.equals("unknown", ignoreCase = true)) return null
-        if (!trimmed.matches(Regex("[0-9A-Fa-f]{1,16}"))) return null
-        return trimmed.lowercase(Locale.ROOT).padStart(16, '0')
+    fun mask(hwid: String): String {
+        require(hwid.matches(Regex("[0-9a-f]{64}"))) { "HWID v2 tidak valid." }
+        return "${hwid.take(4)}****${hwid.takeLast(4)}"
     }
 
     private fun normalizeDeviceComponent(value: String?): String? {
-        if (value == null || value.contains('|')) return null
-        val nfc = Normalizer.normalize(value, Normalizer.Form.NFC).unicodeTrim()
-        if (nfc.isEmpty()) return null
+        if (value == null) return null
+        val trimmed = value.trim()
+        if (trimmed.isEmpty()) return null
+
         val collapsed = buildString {
             var previousWasWhitespace = false
-            nfc.forEach { char ->
-                val isWhitespace = char.isWhitespace() || Character.isSpaceChar(char)
-                if (isWhitespace) {
+            trimmed.forEach { char ->
+                val whitespace = char.isWhitespace() || Character.isSpaceChar(char)
+                if (whitespace) {
                     if (!previousWasWhitespace) append(' ')
                 } else {
                     append(char)
                 }
-                previousWasWhitespace = isWhitespace
+                previousWasWhitespace = whitespace
             }
-        }.trim()
-        if (collapsed.isEmpty()) return null
-        val normalized = collapsed.uppercase(Locale.ROOT)
-        if (normalized == "UNKNOWN" || normalized.contains('|')) return null
-        return normalized
+        }.trim().uppercase(Locale.ROOT)
+
+        return collapsed.takeIf { it.isNotEmpty() && it != "UNKNOWN" }
     }
 
-    private fun String.unicodeTrim(): String =
-        trim { char -> char.isWhitespace() || Character.isSpaceChar(char) }
+    private const val HEX = "0123456789abcdef"
 }
