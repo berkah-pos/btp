@@ -32,9 +32,13 @@ class AndroidKeystoreEncryptedClockStoreTest {
             assertNotNull(ciphertext)
             assertFalse(ciphertext!!.contains("2026-12-20"))
 
+            val withinTolerance = clockStore.checkAndAdvance("2026-12-19")
+            assertEquals(LicenseClockStatus.UNCHANGED, withinTolerance.status)
+            assertEquals("2026-12-20", withinTolerance.effectiveDateUtc)
+
             assertEquals(
-                LicenseClockStatus.CLOCK_ROLLBACK,
-                clockStore.checkAndAdvance("2026-12-19").status
+                LicenseClockStatus.CLOCK_TAMPERED,
+                clockStore.checkAndAdvance("2026-12-18").status
             )
             assertEquals(
                 LicenseClockStatus.ADVANCED,
