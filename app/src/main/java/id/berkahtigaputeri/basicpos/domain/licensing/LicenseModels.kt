@@ -3,14 +3,17 @@ package id.berkahtigaputeri.basicpos.domain.licensing
 import kotlinx.coroutines.flow.StateFlow
 
 enum class LicenseStatus {
+    NOT_FOUND,
     NOT_ACTIVATED,
     TRIAL_ACTIVE,
     ACTIVE,
     EXPIRED_GRACE,
     EXPIRED,
+    INVALID,
     HWID_MISMATCH,
     SIGNATURE_INVALID,
     INVALID_PAYLOAD,
+    CLOCK_TAMPERED,
     CLOCK_ROLLBACK,
     CLOCK_STATE_UNAVAILABLE,
     PUBLIC_KEY_NOT_CONFIGURED,
@@ -54,14 +57,16 @@ data class LicenseEntitlement(
     val activeUntilUtc: String? = null,
     /** Technical boundary: the first UTC date on which restricted writes are locked. */
     val firstLockedDateUtc: String? = null,
-    val message: String = ""
+    val message: String = "",
+    val clockWarning: String? = null
 )
 
 data class LicenseValidationResult(
     val valid: Boolean,
     val status: LicenseStatus,
     val payload: LicensePayload? = null,
-    val message: String
+    val message: String,
+    val clockWarning: String? = null
 )
 
 enum class LicenseActivationOutcome {
@@ -80,6 +85,7 @@ enum class LicenseClockStatus {
     INITIALIZED,
     UNCHANGED,
     ADVANCED,
+    CLOCK_TAMPERED,
     CLOCK_ROLLBACK,
     UNAVAILABLE
 }
@@ -87,12 +93,20 @@ enum class LicenseClockStatus {
 data class LicenseClockState(
     val status: LicenseClockStatus,
     val storedDateUtc: String? = null,
-    val message: String = ""
+    val message: String = "",
+    val effectiveDateUtc: String? = null,
+    val lastServerTimeUtc: String? = null,
+    val lastCheckElapsedRealtime: Long? = null,
+    val clockWarning: String? = null
 )
 
 interface LicenseRepository {
     val entitlement: StateFlow<LicenseEntitlement>
     suspend fun refresh(): LicenseEntitlement
+
+    /** Refresh using an authoritative server time and cached public grace configuration. */
+    suspend fun refresh(serverTimeUtc: String?, graceDays: Int): LicenseEntitlement = refresh()
+
     suspend fun activate(licenseContent: String): LicenseActivationResult
     suspend fun requireAccess(feature: LicenseFeature)
 }
