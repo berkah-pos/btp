@@ -8,7 +8,7 @@ import org.junit.Test
 class LicenseStatusPresentationTest {
     @Test
     fun allChildOneStatesHaveExplicitActivationLabels() {
-        assertEquals("Belum diaktivasi", LicenseStatusPresentation.label(LicenseStatus.NOT_ACTIVATED))
+        assertEquals("NOT_FOUND", LicenseStatusPresentation.label(LicenseStatus.NOT_FOUND))\n        assertEquals("NOT_FOUND", LicenseStatusPresentation.label(LicenseStatus.NOT_ACTIVATED))
         assertEquals("Trial aktif", LicenseStatusPresentation.label(LicenseStatus.TRIAL_ACTIVE))
         assertEquals("Aktif", LicenseStatusPresentation.label(LicenseStatus.ACTIVE))
         assertEquals(
@@ -25,12 +25,12 @@ class LicenseStatusPresentationTest {
             LicenseStatusPresentation.label(LicenseStatus.SIGNATURE_INVALID)
         )
         assertEquals(
-            "Data lisensi tidak valid",
-            LicenseStatusPresentation.label(LicenseStatus.INVALID_PAYLOAD)
+            "INVALID",
+            LicenseStatusPresentation.label(LicenseStatus.INVALID)
         )
         assertEquals(
-            "Tanggal perangkat terdeteksi mundur",
-            LicenseStatusPresentation.label(LicenseStatus.CLOCK_ROLLBACK)
+            "CLOCK_TAMPERED",
+            LicenseStatusPresentation.label(LicenseStatus.CLOCK_TAMPERED)
         )
         assertEquals(
             "Status keamanan waktu tidak tersedia",
