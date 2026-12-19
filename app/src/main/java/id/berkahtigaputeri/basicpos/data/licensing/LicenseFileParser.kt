@@ -10,6 +10,7 @@ sealed class LicenseFileParseResult {
     data class Invalid(val message: String) : LicenseFileParseResult()
 }
 
+/** Strict P0 token parser: payloadBase64Url.signatureBase64Url, both without padding. */
 object LicenseFileParser {
     const val MAX_FILE_LENGTH = 64 * 1024
 
@@ -29,7 +30,7 @@ object LicenseFileParser {
             require(payloadSegment.isNotEmpty() && signatureSegment.isNotEmpty()) {
                 "Segmen payload dan tanda tangan wajib tersedia."
             }
-            val payload = LicenseBase64.decodeStandard(payloadSegment)
+            val payload = LicenseBase64.decodeUrlNoPadding(payloadSegment)
             val signature = LicenseBase64.decodeUrlNoPadding(signatureSegment)
             require(signature.size == 64) { "Panjang tanda tangan Ed25519 harus 64 byte." }
             LicenseFileParseResult.Valid(ParsedLicenseFile(payload, signature))

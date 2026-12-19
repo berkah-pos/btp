@@ -9,36 +9,45 @@ object LicenseFeatureGate {
         LicenseFeature.CREATE_BACKUP,
         LicenseFeature.RESTORE_BACKUP,
         LicenseFeature.VIEW_LICENSE,
-        LicenseFeature.OPEN_ACTIVATION
+        LicenseFeature.OPEN_ACTIVATION,
+        LicenseFeature.IMPORT_LICENSE,
+        LicenseFeature.RENEW_LICENSE
     )
 
-    fun isAllowed(status: LicenseStatus, feature: LicenseFeature): Boolean {
+    /**
+     * Default-deny engine gate. A trusted online clock initialization is an additional
+     * prerequisite even when the signed entitlement itself is ACTIVE/TRIAL_ACTIVE.
+     */
+    fun isAllowed(
+        status: LicenseState,
+        feature: LicenseFeature,
+        clockWriteReady: Boolean = true
+    ): Boolean {
         if (feature in readOnlyFeatures) return true
-        return status == LicenseStatus.ACTIVE || status == LicenseStatus.TRIAL_ACTIVE
+        return clockWriteReady && status in setOf(LicenseState.ACTIVE, LicenseState.TRIAL_ACTIVE)
     }
 
-    fun denialMessage(status: LicenseStatus): String = when (status) {
-        LicenseStatus.EXPIRED_GRACE ->
+    fun denialMessage(status: LicenseState): String = when (status) {
+        LicenseState.NOT_FOUND ->
+            "BERKAH POS belum diaktivasi. Impor lisensi atau mulai aktivasi."
+        LicenseState.EXPIRED_GRACE ->
             "Lisensi telah kedaluwarsa. Masa grace hanya untuk informasi perpanjangan; operasi penulisan tetap terkunci."
-        LicenseStatus.EXPIRED ->
+        LicenseState.EXPIRED ->
             "Lisensi telah kedaluwarsa. Data dan laporan tetap dapat dilihat, diekspor, dicadangkan, dan dipulihkan."
-        LicenseStatus.CLOCK_ROLLBACK ->
-            "Tanggal perangkat terdeteksi mundur. Operasi penulisan dikunci sampai status waktu dapat diverifikasi."
-        LicenseStatus.CLOCK_STATE_UNAVAILABLE ->
-            "Status keamanan waktu tidak dapat diverifikasi. Operasi penulisan dikunci."
-        LicenseStatus.HWID_UNAVAILABLE ->
-            "Identitas perangkat tidak tersedia. Aktivasi lisensi tidak dapat diverifikasi."
-        LicenseStatus.HWID_MISMATCH ->
-            "Lisensi ini terikat pada perangkat lain."
-        LicenseStatus.SIGNATURE_INVALID ->
-            "Tanda tangan lisensi tidak valid."
-        LicenseStatus.PUBLIC_KEY_NOT_CONFIGURED ->
-            "Kunci verifikasi lisensi belum dikonfigurasi."
-        LicenseStatus.INVALID_PAYLOAD ->
-            "Data lisensi tidak valid."
-        LicenseStatus.NOT_ACTIVATED ->
-            "BERKAH POS belum diaktivasi. Lakukan aktivasi lisensi sebelum mencatat perubahan usaha."
-        LicenseStatus.ACTIVE, LicenseStatus.TRIAL_ACTIVE ->
+        LicenseState.CLOCK_TAMPERED ->
+            "CLOCK_TAMPERED: waktu perangkat perlu diperbaiki dan diverifikasi secara online. Operasi penulisan dikunci."
+        LicenseState.INVALID ->
+            "Lisensi tidak valid atau belum dapat diverifikasi. Operasi penulisan dikunci."
+        LicenseState.ACTIVE, LicenseState.TRIAL_ACTIVE ->
             "Operasi diizinkan."
     }
+
+    fun denialMessage(entitlement: LicenseEntitlement): String =
+        when {
+            entitlement.status == LicenseState.CLOCK_TAMPERED ->
+                denialMessage(LicenseState.CLOCK_TAMPERED)
+            !entitlement.clockWriteReady ->
+                "Pemeriksaan waktu server pertama diperlukan sebelum fitur tulis dapat digunakan."
+            else -> denialMessage(entitlement.status)
+        }
 }
