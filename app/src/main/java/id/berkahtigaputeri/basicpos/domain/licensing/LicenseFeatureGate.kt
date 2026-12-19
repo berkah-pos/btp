@@ -22,8 +22,8 @@ object LicenseFeatureGate {
             "Lisensi telah kedaluwarsa. Masa grace hanya untuk informasi perpanjangan; operasi penulisan tetap terkunci."
         LicenseStatus.EXPIRED ->
             "Lisensi telah kedaluwarsa. Data dan laporan tetap dapat dilihat, diekspor, dicadangkan, dan dipulihkan."
-        LicenseStatus.CLOCK_ROLLBACK ->
-            "Tanggal perangkat terdeteksi mundur. Operasi penulisan dikunci sampai status waktu dapat diverifikasi."
+        LicenseStatus.CLOCK_TAMPERED, LicenseStatus.CLOCK_ROLLBACK ->
+            "Tanggal perangkat tidak valid atau terdeteksi mundur. Operasi penulisan dikunci sampai jam diperbaiki dan pemeriksaan online berhasil."
         LicenseStatus.CLOCK_STATE_UNAVAILABLE ->
             "Status keamanan waktu tidak dapat diverifikasi. Operasi penulisan dikunci."
         LicenseStatus.HWID_UNAVAILABLE ->
@@ -34,9 +34,9 @@ object LicenseFeatureGate {
             "Tanda tangan lisensi tidak valid."
         LicenseStatus.PUBLIC_KEY_NOT_CONFIGURED ->
             "Kunci verifikasi lisensi belum dikonfigurasi."
-        LicenseStatus.INVALID_PAYLOAD ->
+        LicenseStatus.INVALID, LicenseStatus.INVALID_PAYLOAD ->
             "Data lisensi tidak valid."
-        LicenseStatus.NOT_ACTIVATED ->
+        LicenseStatus.NOT_FOUND, LicenseStatus.NOT_ACTIVATED ->
             "BERKAH POS belum diaktivasi. Lakukan aktivasi lisensi sebelum mencatat perubahan usaha."
         LicenseStatus.ACTIVE, LicenseStatus.TRIAL_ACTIVE ->
             "Operasi diizinkan."
