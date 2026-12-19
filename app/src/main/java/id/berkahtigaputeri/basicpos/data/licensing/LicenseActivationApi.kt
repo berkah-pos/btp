@@ -1,5 +1,6 @@
 package id.berkahtigaputeri.basicpos.data.licensing
 
+import id.berkahtigaputeri.basicpos.domain.licensing.LicensePublicConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -20,19 +21,26 @@ enum class LicenseServiceStatus {
     TRIAL_ACTIVE,
     EXPIRED,
     NOT_FOUND,
+    INVALID_SIGNATURE,
+    HWID_MISMATCH,
+    INVALID_FORMAT,
     UNKNOWN_ERROR
 }
 
 data class LicenseServiceResponse(
     val status: LicenseServiceStatus,
     val message: String,
-    val retryAfterSeconds: Long? = null
+    val retryAfterSeconds: Long? = null,
+    val licenseContent: String? = null
 )
 
 interface LicenseActivationApi {
     suspend fun requestTrial(email: String, hwid: String): LicenseServiceResponse
     suspend fun verifyCode(email: String, hwid: String, code: String): LicenseServiceResponse
     suspend fun checkStatus(email: String, hwid: String): LicenseServiceResponse
+    suspend fun fetchPublicConfig(): LicensePublicConfig = LicensePublicConfig.FALLBACK
+    suspend fun verifyToken(token: String): LicenseServiceResponse =
+        verifyCode("", "", token)
 }
 
 /**
@@ -157,7 +165,13 @@ class HttpLicenseActivationApi(
                 .takeIf { it.isNotBlank() }
                 ?.take(240)
                 ?: defaultMessage(status, responseCode)
-            LicenseServiceResponse(status, message, retryAfter)
+            LicenseServiceResponse(
+                status = status,
+                message = message,
+                retryAfterSeconds = retryAfter,
+                licenseContent = json.optString("license", json.optString("licenseContent", ""))
+                    .takeIf { it.isNotBlank() && it != "null" }
+            )
         } catch (error: Exception) {
             LicenseServiceResponse(
                 LicenseServiceStatus.UNKNOWN_ERROR,
