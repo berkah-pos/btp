@@ -21,7 +21,7 @@ object LicenseFeatureGate {
     fun isAllowed(
         status: LicenseState,
         feature: LicenseFeature,
-        clockWriteReady: Boolean = true
+        clockWriteReady: Boolean = false
     ): Boolean {
         if (feature in readOnlyFeatures) return true
         return clockWriteReady && status in setOf(LicenseState.ACTIVE, LicenseState.TRIAL_ACTIVE)

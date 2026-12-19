@@ -126,13 +126,7 @@ object CanonicalLicensePayload {
             require(termDays != null && termDays > 0L) {
                 "Tanggal exp harus lebih akhir daripada issued."
             }
-            require(
-                (plan == "TRIAL") ||
-                    (plan == "MONTHLY" && termDays == 30L) ||
-                    (plan == "ANNUAL" && termDays == 365L)
-            ) {
-                "Durasi lisensi tidak sesuai dengan plan."
-            }
+
 
             val payload = LicensePayload(
                 version = version,

@@ -76,7 +76,8 @@ class BerkahPosTestApplication : BerkahPosApplication() {
 private class InstrumentationLicenseRepository : LicenseRepository {
     private val activeEntitlement = LicenseEntitlement(
         status = LicenseStatus.ACTIVE,
-        message = "Lisensi aktif khusus tes instrumentasi."
+        message = "Lisensi aktif khusus tes instrumentasi.",
+        clockWriteReady = true
     )
     private val mutableEntitlement = MutableStateFlow(activeEntitlement)
 
@@ -94,7 +95,7 @@ private class InstrumentationLicenseRepository : LicenseRepository {
 
     override suspend fun requireAccess(feature: LicenseFeature) {
         val current = mutableEntitlement.value
-        if (!LicenseFeatureGate.isAllowed(current.status, feature)) {
+        if (!LicenseFeatureGate.isAllowed(current.status, feature, current.clockWriteReady)) {
             throw LicenseAccessDeniedException(LicenseFeatureGate.denialMessage(current.status))
         }
     }

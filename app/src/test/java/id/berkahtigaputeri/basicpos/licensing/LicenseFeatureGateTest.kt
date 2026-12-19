@@ -2,53 +2,76 @@ package id.berkahtigaputeri.basicpos.licensing
 
 import id.berkahtigaputeri.basicpos.domain.licensing.LicenseFeature
 import id.berkahtigaputeri.basicpos.domain.licensing.LicenseFeatureGate
-import id.berkahtigaputeri.basicpos.domain.licensing.LicenseStatus
+import id.berkahtigaputeri.basicpos.domain.licensing.LicenseState
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LicenseFeatureGateTest {
     @Test
-    fun activeAndTrialEntitlementsAllowRestrictedWrites() {
-        listOf(LicenseStatus.ACTIVE, LicenseStatus.TRIAL_ACTIVE).forEach { status ->
-            assertTrue(LicenseFeatureGate.isAllowed(status, LicenseFeature.PRODUCT_WRITE))
-            assertTrue(LicenseFeatureGate.isAllowed(status, LicenseFeature.CHECKOUT))
-            assertTrue(LicenseFeatureGate.isAllowed(status, LicenseFeature.INVENTORY_WRITE))
+    fun licenseStateContainsOnlySevenSsotValues() {
+        assertEquals(
+            setOf(
+                LicenseState.NOT_FOUND,
+                LicenseState.TRIAL_ACTIVE,
+                LicenseState.ACTIVE,
+                LicenseState.EXPIRED_GRACE,
+                LicenseState.EXPIRED,
+                LicenseState.INVALID,
+                LicenseState.CLOCK_TAMPERED
+            ),
+            LicenseState.entries.toSet()
+        )
+    }
+
+    @Test
+    fun onlyActiveAndTrialActiveWithTrustedClockAllowWrites() {
+        listOf(LicenseState.ACTIVE, LicenseState.TRIAL_ACTIVE).forEach { state ->
+            assertTrue(LicenseFeatureGate.isAllowed(state, LicenseFeature.PRODUCT_WRITE, true))
+            assertTrue(LicenseFeatureGate.isAllowed(state, LicenseFeature.CHECKOUT, true))
+            assertTrue(LicenseFeatureGate.isAllowed(state, LicenseFeature.INVENTORY_WRITE, true))
+            assertTrue(LicenseFeatureGate.isAllowed(state, LicenseFeature.FINANCE_WRITE, true))
         }
     }
 
     @Test
-    fun expiryGraceAndClockErrorsLockRestrictedWritesImmediately() {
-        listOf(
-            LicenseStatus.EXPIRED_GRACE,
-            LicenseStatus.EXPIRED,
-            LicenseStatus.CLOCK_ROLLBACK,
-            LicenseStatus.CLOCK_STATE_UNAVAILABLE,
-            LicenseStatus.HWID_MISMATCH,
-            LicenseStatus.HWID_UNAVAILABLE,
-            LicenseStatus.SIGNATURE_INVALID,
-            LicenseStatus.NOT_ACTIVATED
-        ).forEach { status ->
-            assertFalse(LicenseFeatureGate.isAllowed(status, LicenseFeature.PRODUCT_WRITE))
-            assertFalse(LicenseFeatureGate.isAllowed(status, LicenseFeature.CHECKOUT))
-        }
+    fun writeGateDefaultsToDenyEvenForActiveStateUntilClockIsTrusted() {
+        assertFalse(LicenseFeatureGate.isAllowed(LicenseState.ACTIVE, LicenseFeature.CHECKOUT))
+        assertFalse(LicenseFeatureGate.isAllowed(LicenseState.TRIAL_ACTIVE, LicenseFeature.CHECKOUT))
+        assertFalse(LicenseFeatureGate.isAllowed(
+            LicenseState.ACTIVE,
+            LicenseFeature.CHECKOUT,
+            clockWriteReady = false
+        ))
     }
 
     @Test
-    fun historicalReadExportBackupAndRestoreRemainAvailable() {
+    fun everyNonActiveStateRejectsWritesButReadOnlyOperationsRemainAvailable() {
         listOf(
-            LicenseStatus.NOT_ACTIVATED,
-            LicenseStatus.EXPIRED_GRACE,
-            LicenseStatus.EXPIRED,
-            LicenseStatus.CLOCK_ROLLBACK,
-            LicenseStatus.CLOCK_STATE_UNAVAILABLE
-        ).forEach { status ->
-            assertTrue(LicenseFeatureGate.isAllowed(status, LicenseFeature.VIEW_PRODUCTS))
-            assertTrue(LicenseFeatureGate.isAllowed(status, LicenseFeature.VIEW_TRANSACTIONS))
-            assertTrue(LicenseFeatureGate.isAllowed(status, LicenseFeature.VIEW_REPORTS))
-            assertTrue(LicenseFeatureGate.isAllowed(status, LicenseFeature.EXPORT_DATA))
-            assertTrue(LicenseFeatureGate.isAllowed(status, LicenseFeature.CREATE_BACKUP))
-            assertTrue(LicenseFeatureGate.isAllowed(status, LicenseFeature.RESTORE_BACKUP))
+            LicenseState.NOT_FOUND,
+            LicenseState.EXPIRED_GRACE,
+            LicenseState.EXPIRED,
+            LicenseState.INVALID,
+            LicenseState.CLOCK_TAMPERED
+        ).forEach { state ->
+            assertFalse(LicenseFeatureGate.isAllowed(state, LicenseFeature.PRODUCT_WRITE, true))
+            assertFalse(LicenseFeatureGate.isAllowed(state, LicenseFeature.CHECKOUT, true))
+            assertFalse(LicenseFeatureGate.isAllowed(state, LicenseFeature.INVENTORY_WRITE, true))
+            listOf(
+                LicenseFeature.VIEW_PRODUCTS,
+                LicenseFeature.VIEW_TRANSACTIONS,
+                LicenseFeature.VIEW_REPORTS,
+                LicenseFeature.EXPORT_DATA,
+                LicenseFeature.CREATE_BACKUP,
+                LicenseFeature.RESTORE_BACKUP,
+                LicenseFeature.VIEW_LICENSE,
+                LicenseFeature.OPEN_ACTIVATION,
+                LicenseFeature.IMPORT_LICENSE,
+                LicenseFeature.RENEW_LICENSE
+            ).forEach { feature ->
+                assertTrue("$state must allow $feature", LicenseFeatureGate.isAllowed(state, feature))
+            }
         }
     }
 }

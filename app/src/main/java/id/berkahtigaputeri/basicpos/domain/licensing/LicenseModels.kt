@@ -124,7 +124,8 @@ data class LicenseEntitlement(
     val deviceCondition: DeviceCondition? = null,
     val errorCode: LicenseErrorCode? = null,
     /** A valid license is still write-locked until the first trusted online time check. */
-    val clockWriteReady: Boolean = true
+    val clockWriteReady: Boolean = false,
+    val graceDays: Int = 3
 ) {
     val state: LicenseState get() = status
 }
@@ -136,7 +137,7 @@ data class LicenseValidationResult(
     val message: String,
     val errorCode: LicenseErrorCode? = null,
     val deviceCondition: DeviceCondition? = null,
-    val clockWriteReady: Boolean = true
+    val clockWriteReady: Boolean = false
 )
 
 enum class LicenseActivationOutcome {

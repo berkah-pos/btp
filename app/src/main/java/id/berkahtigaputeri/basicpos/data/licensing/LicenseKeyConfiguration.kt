@@ -16,7 +16,8 @@ internal object LicenseKeyConfiguration {
         "1faa9a01f45de48972aefe62a58a772cbc7e9517101858a09b43a7bcbacbf51f"
 
     val PRODUCTION_PUBLIC_KEYS_SPKI_BASE64: Map<Int, String> = mapOf(
-        1 to PRODUCTION_PUBLIC_KEY_V1_SPKI_BASE64
+        1 to PRODUCTION_PUBLIC_KEY_V1_SPKI_BASE64,
+        2 to ""
     )
 
     // Retained only for the existing v1 fingerprint regression test.

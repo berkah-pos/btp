@@ -8,6 +8,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import id.berkahtigaputeri.basicpos.domain.licensing.ArchivedLicense
@@ -31,6 +32,8 @@ interface LicensePersistence {
 
     suspend fun readLegacyEncryptedClockState(): String? = null
     suspend fun clearLegacyEncryptedClockState() = Unit
+    suspend fun readGraceDays(): Int? = null
+    suspend fun writeGraceDays(value: Int) = Unit
 
     /** Default adapter keeps in-memory test stores source-compatible. Production overrides atomically. */
     suspend fun readSnapshot(): LicensePersistenceSnapshot =
@@ -95,6 +98,14 @@ class LicenseDataStore(
 
     override suspend fun clearLegacyEncryptedClockState() {
         dataStore.edit { preferences -> preferences.remove(LEGACY_CLOCK_CIPHERTEXT_KEY) }
+    }
+
+    override suspend fun readGraceDays(): Int? =
+        dataStore.data.first()[GRACE_DAYS_KEY]
+
+    override suspend fun writeGraceDays(value: Int) {
+        require(value >= 0) { "grace_days tidak boleh negatif." }
+        dataStore.edit { preferences -> preferences[GRACE_DAYS_KEY] = value }
     }
 
     private fun encodeSnapshot(snapshot: LicensePersistenceSnapshot): String {
@@ -203,5 +214,6 @@ class LicenseDataStore(
             stringPreferencesKey("encrypted_clock_state_v2")
         private val LEGACY_CLOCK_CIPHERTEXT_KEY =
             stringPreferencesKey("encrypted_last_run_date")
+        private val GRACE_DAYS_KEY = intPreferencesKey("license_grace_days")
     }
 }

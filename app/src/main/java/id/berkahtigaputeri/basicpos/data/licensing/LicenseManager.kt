@@ -35,6 +35,7 @@ class LicenseManager(
 ) : LicenseRepository {
     private val mutex = Mutex()
     private var graceDays: Int = HttpLicenseClockApi.DEFAULT_GRACE_DAYS
+    private var graceCacheLoaded: Boolean = false
     private val mutableEntitlement = MutableStateFlow(
         LicenseEntitlement(
             status = LicenseState.NOT_FOUND,
@@ -124,7 +125,7 @@ class LicenseManager(
             }
         }
 
-        if (candidate.status == LicenseState.EXPIRED && candidate.clockWriteReady) {
+        if (candidate.status in setOf(LicenseState.EXPIRED_GRACE, LicenseState.EXPIRED) && candidate.clockWriteReady) {
             archive(licenseContent, LicenseState.EXPIRED)
             persistence.writeSnapshot(previous.copy(archivedLicenses = archives))
             val entitlement = if (currentContent != null) {
@@ -211,7 +212,7 @@ class LicenseManager(
             ))
         }
         // Worker has marked the token used before returning its authoritative server time.
-        val synchronized = clockStore.synchronizeOnline(serverTime)
+        val synchronized = clockStore.acceptOwnerRecovery(serverTime)
         refreshFromStoredLicense(synchronized)
     }
 
@@ -221,6 +222,17 @@ class LicenseManager(
     }
 
     private suspend fun refreshClock(tryOnline: Boolean): LicenseClockState {
+        if (!graceCacheLoaded) {
+            val cachedGraceDays = try {
+                persistence.readGraceDays()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (cachedGraceDays != null && cachedGraceDays >= 0) graceDays = cachedGraceDays
+            graceCacheLoaded = true
+        }
         val localToday = LicenseUtcDate.todayUtc(nowProvider())
         var clock = try {
             clockStore.checkLocal(localToday)
@@ -245,6 +257,13 @@ class LicenseManager(
             val config = response?.config
             if (config != null && response.errorCode == null) {
                 graceDays = config.graceDays
+                try {
+                    persistence.writeGraceDays(graceDays)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Cache failure cannot weaken the write gate.
+                }
                 clock = try {
                     clockStore.synchronizeOnline(config.serverTimeUtc)
                 } catch (cancelled: CancellationException) {
@@ -386,7 +405,8 @@ class LicenseManager(
             message = message,
             deviceCondition = deviceCondition,
             errorCode = errorCode,
-            clockWriteReady = clockWriteReady
+            clockWriteReady = clockWriteReady,
+            graceDays = graceDays
         )
 
     private fun invalid(code: LicenseErrorCode, message: String) =

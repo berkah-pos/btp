@@ -34,6 +34,9 @@ interface LicenseClockStore {
 
     suspend fun synchronizeOnline(serverTimeUtc: String): LicenseClockState = checkLocal()
 
+    /** Owner-only reset; LicenseManager calls this only after a successful one-time Worker redeem. */
+    suspend fun acceptOwnerRecovery(serverTimeUtc: String): LicenseClockState = synchronizeOnline(serverTimeUtc)
+
     suspend fun latchTampered(message: String): LicenseClockState =
         LicenseClockState(
             LicenseClockStatus.CLOCK_TAMPERED,
@@ -116,21 +119,31 @@ class AndroidKeystoreEncryptedClockStore(
                         lastBootCount = boot ?: snapshot.lastBootCount
                     )
                 } else {
-                    val rollbackOverDay = nowWall < priorWall - MAX_CLOCK_SKEW_MILLIS
+                    val rollbackThisBoot = (priorWall - nowWall).coerceAtLeast(0L)
+                    val rollbackDebt = saturatingAdd(snapshot.rollbackDebtMillis, rollbackThisBoot)
+                    val rollbackOverDay = rollbackThisBoot > MAX_CLOCK_SKEW_MILLIS
                     val belowHighWater = snapshot.maxDateEverSeen?.let { high ->
                         today < (LicenseUtcDate.minusDays(high, 1) ?: high)
                     } ?: false
-                    if (rollbackOverDay || belowHighWater) {
-                        val latched = snapshot.copy(clockTamperedLatched = true)
+                    if (rollbackOverDay || belowHighWater || rollbackDebt > MAX_CLOCK_SKEW_MILLIS) {
+                        val latched = snapshot.copy(
+                            clockTamperedLatched = true,
+                            rollbackDebtMillis = rollbackDebt
+                        )
                         persist(latched, nowElapsed, force = true)
-                        return@withContext tampered(latched, "Rollback jam setelah reboot melewati batas toleransi atau high-water mark.")
+                        return@withContext tampered(
+                            latched,
+                            "Rollback jam setelah reboot melewati toleransi kumulatif atau high-water mark."
+                        )
                     }
                     rebooted = true
                     next = snapshot.copy(
                         maxDateEverSeen = maxDate(snapshot.maxDateEverSeen, today),
                         lastCheckElapsedRealtime = nowElapsed,
+                        // Keep the trusted wall-clock floor and accumulate rollback across boots.
                         lastWallClockMillis = maxOf(priorWall, nowWall),
-                        lastBootCount = boot ?: snapshot.lastBootCount
+                        lastBootCount = boot ?: snapshot.lastBootCount,
+                        rollbackDebtMillis = rollbackDebt
                     )
                 }
 
@@ -168,13 +181,29 @@ class AndroidKeystoreEncryptedClockStore(
                 val nowElapsed = runtime.elapsedRealtimeMillis()
                 val boot = runtime.bootCount()
                 val current = loadSnapshot() ?: ClockSnapshot()
-                val deviceSkewed = absDifference(nowWall, serverMillis) > MAX_CLOCK_SKEW_MILLIS
+                val todayDevice = LicenseUtcDate.todayUtc(nowWall)
+                val priorElapsed = current.lastCheckElapsedRealtime
+                val priorWall = current.lastWallClockMillis
+                val sameBoot = priorElapsed != null && priorWall != null &&
+                    nowElapsed >= priorElapsed &&
+                    (boot == null || current.lastBootCount == null || boot == current.lastBootCount)
+                val monotonicSkewed = if (sameBoot) {
+                    val expectedWall = priorWall!! + (nowElapsed - priorElapsed!!)
+                    absDifference(nowWall, expectedWall) > MAX_CLOCK_SKEW_MILLIS
+                } else {
+                    false
+                }
+                val calendarDifference = LicenseUtcDate.daysBetween(serverDate, todayDevice)
+                val calendarSkewed = calendarDifference == null || abs(calendarDifference) > 1L
                 val highWaterConflict = current.maxDateEverSeen?.let { high ->
                     high > (LicenseUtcDate.plusDays(serverDate, 1) ?: serverDate)
                 } ?: false
-                val serverMax = maxDate(current.maxDateEverSeen, serverDate)
+                val suspiciousClock = monotonicSkewed || calendarSkewed || highWaterConflict
+                // A suspicious device date must never raise the trusted high-water mark.
+                val candidateDate = if (suspiciousClock) serverDate else maxDate(serverDate, todayDevice)
+                val serverMax = maxDate(current.maxDateEverSeen, candidateDate)
 
-                if (deviceSkewed || highWaterConflict) {
+                if (suspiciousClock) {
                     val latched = current.copy(
                         maxDateEverSeen = serverMax,
                         clockTamperedLatched = true,
@@ -186,10 +215,13 @@ class AndroidKeystoreEncryptedClockStore(
                         else LicenseClockStatus.CLOCK_TAMPERED,
                         storedDateUtc = serverMax,
                         effectiveTodayUtc = serverMax,
-                        message = if (highWaterConflict) {
-                            "High-water mark lebih maju dari waktu server lebih dari satu hari; perlu penanganan owner/support."
-                        } else {
-                            "Tanggal perangkat berbeda lebih dari 24 jam dari waktu server. Perbaiki jam perangkat."
+                        message = when {
+                            highWaterConflict ->
+                                "High-water mark lebih maju dari waktu server lebih dari satu hari; perlu penanganan owner/support."
+                            monotonicSkewed ->
+                                "Pemeriksaan monotonik mendeteksi perubahan wall-clock lebih dari 24 jam."
+                            else ->
+                                "Tanggal kalender UTC perangkat berbeda lebih dari satu hari dari waktu server. Perbaiki jam perangkat."
                         },
                         clockWriteReady = false,
                         clockTamperedLatched = true
@@ -202,7 +234,8 @@ class AndroidKeystoreEncryptedClockStore(
                     lastServerTimeUtc = serverTimeUtc,
                     lastCheckElapsedRealtime = nowElapsed,
                     lastWallClockMillis = nowWall,
-                    lastBootCount = boot
+                    lastBootCount = boot,
+                    rollbackDebtMillis = 0L
                 )
                 persist(synchronized, nowElapsed, force = true)
                 LicenseClockState(
@@ -219,6 +252,71 @@ class AndroidKeystoreEncryptedClockStore(
                 LicenseClockState(
                     LicenseClockStatus.UNAVAILABLE,
                     message = error.message ?: "Sinkronisasi waktu server gagal.",
+                    clockWriteReady = false
+                )
+            }
+        }
+    }
+
+    /**
+     * Owner-authorized recovery. It may lower HWM only after the caller has received
+     * a success response for a one-time recovery token already consumed by the Worker.
+     */
+    override suspend fun acceptOwnerRecovery(serverTimeUtc: String): LicenseClockState = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                val serverMillis = parseServerTime(serverTimeUtc)
+                    ?: return@withContext LicenseClockState(
+                        LicenseClockStatus.UNAVAILABLE,
+                        message = "server_time_utc bukan ISO-8601 UTC yang valid.",
+                        clockWriteReady = false
+                    )
+                val serverDate = LicenseUtcDate.todayUtc(serverMillis)
+                val nowWall = runtime.wallClockMillis()
+                val nowElapsed = runtime.elapsedRealtimeMillis()
+                val boot = runtime.bootCount()
+                val deviceDate = LicenseUtcDate.todayUtc(nowWall)
+                val difference = LicenseUtcDate.daysBetween(serverDate, deviceDate)
+                if (difference == null || abs(difference) > 1L) {
+                    val current = loadSnapshot() ?: ClockSnapshot()
+                    val latched = current.copy(
+                        clockTamperedLatched = true,
+                        lastServerTimeUtc = serverTimeUtc
+                    )
+                    persist(latched, nowElapsed, force = true)
+                    return@withContext LicenseClockState(
+                        status = LicenseClockStatus.CLOCK_TAMPERED,
+                        storedDateUtc = current.maxDateEverSeen,
+                        effectiveTodayUtc = current.maxDateEverSeen,
+                        message = "Perbaiki tanggal perangkat agar selisihnya tidak lebih dari satu hari dari waktu server sebelum menyelesaikan pemulihan owner.",
+                        clockWriteReady = false,
+                        clockTamperedLatched = true
+                    )
+                }
+                val recovered = ClockSnapshot(
+                    maxDateEverSeen = serverDate,
+                    clockTamperedLatched = false,
+                    lastServerTimeUtc = serverTimeUtc,
+                    lastCheckElapsedRealtime = nowElapsed,
+                    lastWallClockMillis = nowWall,
+                    lastBootCount = boot,
+                    rollbackDebtMillis = 0L
+                )
+                persist(recovered, nowElapsed, force = true)
+                LicenseClockState(
+                    status = LicenseClockStatus.SYNCHRONIZED,
+                    storedDateUtc = serverDate,
+                    effectiveTodayUtc = serverDate,
+                    message = "Token pemulihan owner terverifikasi; high-water mark diselaraskan ke waktu server.",
+                    clockWriteReady = true,
+                    clockTamperedLatched = false
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LicenseClockState(
+                    LicenseClockStatus.UNAVAILABLE,
+                    message = error.message ?: "Pemulihan jam oleh owner gagal.",
                     clockWriteReady = false
                 )
             }
@@ -378,6 +476,9 @@ class AndroidKeystoreEncryptedClockStore(
     private fun absDifference(left: Long, right: Long): Long =
         if (left >= right) left - right else right - left
 
+    private fun saturatingAdd(left: Long, right: Long): Long =
+        if (Long.MAX_VALUE - left < right) Long.MAX_VALUE else left + right
+
     private data class ClockSnapshot(
         val maxDateEverSeen: String? = null,
         val clockTamperedLatched: Boolean = false,
@@ -385,7 +486,8 @@ class AndroidKeystoreEncryptedClockStore(
         val lastCheckElapsedRealtime: Long? = null,
         val lastWallClockMillis: Long? = null,
         val lastBootCount: Int? = null,
-        val lastDiskWriteElapsedRealtime: Long? = null
+        val lastDiskWriteElapsedRealtime: Long? = null,
+        val rollbackDebtMillis: Long = 0L
     ) {
         fun encode(): String = listOf(
             "clock-v2",
@@ -395,13 +497,14 @@ class AndroidKeystoreEncryptedClockStore(
             lastCheckElapsedRealtime?.toString() ?: "-",
             lastWallClockMillis?.toString() ?: "-",
             lastBootCount?.toString() ?: "-",
-            lastDiskWriteElapsedRealtime?.toString() ?: "-"
+            lastDiskWriteElapsedRealtime?.toString() ?: "-",
+            rollbackDebtMillis.toString()
         ).joinToString("|")
 
         companion object {
             fun decode(value: String): ClockSnapshot? {
                 val fields = value.split('|')
-                if (fields.size != 8 || fields[0] != "clock-v2") return null
+                if (fields.size !in 8..9 || fields[0] != "clock-v2") return null
                 val max = fields[1].takeIf { it != "-" }
                 val latched = when (fields[2]) {
                     "0" -> false
@@ -417,8 +520,9 @@ class AndroidKeystoreEncryptedClockStore(
                     ?: if (fields[6] == "-") null else return null
                 val disk = fields[7].takeIf { it != "-" }?.toLongOrNull()
                     ?: if (fields[7] == "-") null else return null
-                if (max != null && !LicenseUtcDate.isValid(max)) return null
-                return ClockSnapshot(max, latched, server, elapsed, wall, boot, disk)
+                val rollbackDebt = if (fields.size == 9) fields[8].toLongOrNull() ?: return null else 0L
+                if (rollbackDebt < 0L || max != null && !LicenseUtcDate.isValid(max)) return null
+                return ClockSnapshot(max, latched, server, elapsed, wall, boot, disk, rollbackDebt)
             }
         }
     }
