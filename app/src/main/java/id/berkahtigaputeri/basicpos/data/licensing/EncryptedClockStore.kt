@@ -27,7 +27,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 interface LicenseClockStore {
-    suspend fun checkAndAdvance(todayUtc: String)
+    suspend fun checkAndAdvance(todayUtc: String): LicenseClockState
 
     suspend fun checkLocal(todayUtc: String? = null): LicenseClockState =
         checkAndAdvance(todayUtc ?: LicenseUtcDate.todayUtc(System.currentTimeMillis()))
