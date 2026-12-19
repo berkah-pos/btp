@@ -109,6 +109,36 @@ class AndroidKeystoreEncryptedClockStoreTest {
     }
 
     @Test
+    fun onlineSyncRequiresOwnerRecoveryWhenHighWaterIsExactlyOneDayAheadOfServer() = runBlocking {
+        val alias = uniqueAlias()
+        val persistence = MemoryPersistence()
+        val runtime = MutableRuntime(
+            Instant.parse("2026-12-21T00:10:00Z").toEpochMilli(),
+            3_000L,
+            5
+        )
+        try {
+            val clock = store(persistence, alias, runtime)
+            val firstSync = clock.synchronizeOnline("2026-12-20T23:50:00Z")
+            assertEquals(LicenseClockStatus.SYNCHRONIZED, firstSync.status)
+            assertEquals("2026-12-21", firstSync.storedDateUtc)
+
+            val normalSync = clock.synchronizeOnline("2026-12-20T23:55:00Z")
+            assertEquals(LicenseClockStatus.HIGH_WATER_CONFLICT, normalSync.status)
+            assertEquals("2026-12-21", normalSync.storedDateUtc)
+            assertFalse(normalSync.clockWriteReady)
+            assertEquals(true, normalSync.clockTamperedLatched)
+
+            val recovered = clock.acceptOwnerRecovery("2026-12-20T23:55:00Z")
+            assertEquals(LicenseClockStatus.SYNCHRONIZED, recovered.status)
+            assertEquals("2026-12-20", recovered.storedDateUtc)
+            assertFalse(recovered.clockTamperedLatched)
+        } finally {
+            deleteKey(alias)
+        }
+    }
+
+    @Test
     fun onlineSyncLatchesWhenDeviceUtcDateDiffersByMoreThanOneDay() = runBlocking {
         val alias = uniqueAlias()
         val persistence = MemoryPersistence()
