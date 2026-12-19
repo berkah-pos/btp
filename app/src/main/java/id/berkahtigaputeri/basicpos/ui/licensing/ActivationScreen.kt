@@ -62,10 +62,7 @@ import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 
 @Composable
 fun ActivationScreen(
@@ -348,7 +345,7 @@ private fun LicenseStatusCard(entitlement: LicenseEntitlement, todayUtc: String)
             entitlement.payload?.let { payload ->
                 Text("Email terdaftar: ${payload.email}")
                 Text("Paket: ${payload.plan}")
-                Text("Aktif sampai: ${entitlement.activeUntilUtc?.let(::formatLicenseCalendarDate) ?: "tidak tersedia"}")
+                Text("Aktif sampai: ${entitlement.activeUntilUtc?.let(LicenseStatusPresentation::formatActiveUntilUtc) ?: "tidak tersedia"}")
                 val days = LicenseUtcDate.daysBetween(todayUtc, payload.exp)
                 if (days != null) {
                     Text(
@@ -784,18 +781,6 @@ private fun ClockRecoveryCard(
         }
     }
 }
-
-private fun formatLicenseCalendarDate(value: String): String = runCatching {
-    val utc = TimeZone.getTimeZone("UTC")
-    val parser = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
-        isLenient = false
-        timeZone = utc
-    }
-    val date = parser.parse(value) ?: return@runCatching value
-    SimpleDateFormat("d MMM yyyy", Locale("id", "ID")).apply {
-        timeZone = utc
-    }.format(date)
-}.getOrDefault(value)
 
 private fun formatLicensePrice(value: Long): String {
     val symbols = DecimalFormatSymbols(Locale("id", "ID"))
