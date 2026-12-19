@@ -50,7 +50,7 @@ import id.berkahtigaputeri.basicpos.data.licensing.LicenseServiceStatus
 import id.berkahtigaputeri.basicpos.data.licensing.PublicConfigSource
 import id.berkahtigaputeri.basicpos.data.licensing.PublicLicenseConfig
 import id.berkahtigaputeri.basicpos.domain.licensing.ActivationFlowState
-import id.berkahtigaputeri.basicpos.domain.licensing.DeviceCondition
+import id.berkahtigaputeri.basicpos.BuildConfig
 import id.berkahtigaputeri.basicpos.data.update.VersionManifest
 import id.berkahtigaputeri.basicpos.domain.licensing.LicenseEntitlement
 import id.berkahtigaputeri.basicpos.domain.licensing.LicenseReminderPolicy
@@ -148,6 +148,16 @@ fun ActivationScreen(
                     if (hwid != null) {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("BERKAH POS HWID v2", hwid))
+                    }
+                },
+                onOpenSupport = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                Intent.ACTION_SENDTO,
+                                android.net.Uri.parse("mailto:${BuildConfig.SUPPORT_EMAIL}?subject=BERKAH%20POS%20HWID_UNAVAILABLE")
+                            )
+                        )
                     }
                 }
             )
@@ -373,7 +383,8 @@ private fun LicenseStatusCard(entitlement: LicenseEntitlement, todayUtc: String)
 @Composable
 private fun ActivationHwidCard(
     result: HwidResult,
-    onCopy: () -> Unit
+    onCopy: () -> Unit,
+    onOpenSupport: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth().testTag("licensing.hwid"),
@@ -401,6 +412,14 @@ private fun ActivationHwidCard(
                     Text(result.reason, style = MaterialTheme.typography.bodySmall)
                     Text(
                         "Aplikasi tidak membuat atau mengganti HWID dengan nilai lain.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    TextButton(
+                        onClick = onOpenSupport,
+                        modifier = Modifier.testTag("licensing.hwid-support")
+                    ) { Text("Hubungi Bantuan") }
+                    Text(
+                        "Email bantuan: ${BuildConfig.SUPPORT_EMAIL}",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
