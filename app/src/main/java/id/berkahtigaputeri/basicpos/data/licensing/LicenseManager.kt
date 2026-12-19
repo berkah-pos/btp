@@ -48,7 +48,7 @@ class LicenseManager(
         serverTimeUtc: String?,
         graceDays: Int
     ): LicenseEntitlement {
-        lastServerTimeUtc = serverTimeUtc ?: lastServerTimeUtc
+        lastServerTimeUtc = serverTimeUtc
         configuredGraceDays = graceDays.coerceIn(0, MAX_GRACE_DAYS)
         val saved = try {
             persistence.readLicenseContent()
@@ -74,6 +74,8 @@ class LicenseManager(
     }
 
     override suspend fun activate(licenseContent: String): LicenseActivationResult {
+        // Re-read the prior entitlement first so a rejected import never hides a valid licence.
+        refresh()
         val candidate = try {
             validateContent(licenseContent, lastServerTimeUtc, configuredGraceDays)
         } catch (cancelled: CancellationException) {
