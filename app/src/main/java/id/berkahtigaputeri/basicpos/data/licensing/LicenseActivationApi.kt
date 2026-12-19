@@ -75,17 +75,16 @@ class HttpLicenseActivationApi(
         withContext(Dispatchers.IO) {
             var connection: HttpURLConnection? = null
             try {
-                val url = URL(baseUrl.trimEnd('/') + path)
-                require(url.protocol.equals("https", ignoreCase = true)) {
-                    "Layanan lisensi hanya boleh diakses melalui HTTPS."
-                }
-                require(url.host.equals(APPROVED_HOST, ignoreCase = true) &&
-                    (url.port == -1 || url.port == 443) &&
-                    url.userInfo == null && url.ref == null &&
-                    (url.path.isNullOrBlank() || url.path == "/")
+                val base = URL(baseUrl)
+                require(base.protocol.equals("https", ignoreCase = true) &&
+                    base.host.equals(APPROVED_HOST, ignoreCase = true) &&
+                    (base.port == -1 || base.port == 443) &&
+                    base.userInfo == null && base.ref == null &&
+                    (base.path.isNullOrBlank() || base.path == "/")
                 ) {
                     "URL dasar layanan lisensi mengandung komponen yang tidak diizinkan."
                 }
+                val url = URL(baseUrl.trimEnd('/') + path)
                 connection = (url.openConnection() as HttpsURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = CONNECT_TIMEOUT_MS
