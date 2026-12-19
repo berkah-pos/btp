@@ -19,6 +19,10 @@ Scope: Android only. No Worker, Cloudflare, Production key, or release configura
 | 9 | Prices and trial duration follow GET /api/config; fallback is labelled as estimate | Added strict config-envelope parsing, separate public config cache, source state SERVER/CACHE/FALLBACK, and explicit fallback estimate labels. Added parsing, incomplete-config rejection, and fallback-value tests. | ANDROID IMPLEMENTED — Worker config route absent |
 | 10 | CLOCK_TAMPERED recovers only after clock repair and successful online owner-token redemption; no local HWM reset | Existing Child 01 recovery ordering is retained: server redeem must succeed before local owner-recovery alignment. Child 02 adds token entry, Android Date & Time Settings shortcut, online check, and redeem UI; no local reset action exists. Existing clock-store tests retained. Offline redemption behavior still requires a real API integration test. | ANDROID IMPLEMENTED — backend route mismatch |
 
+## Shared email normalization
+
+Android now normalizes user-entered email input by removing only ASCII SPACE/TAB/CR/LF from the edges, applying Unicode NFC, lowercasing with `Locale.ROOT`, and preserving plus-addressing. Regression tests cover each rule, including preservation of non-ASCII edge whitespace (which input validation rejects). The normalizer is not applied to an already-received signed license payload.
+
 ## External integration blockers found on Worker main
 
 Inspection of `berkah-pos/Berkahtigaputeri` `main` showed that the current Worker is not yet aligned with the Child 02 P0 contract:
