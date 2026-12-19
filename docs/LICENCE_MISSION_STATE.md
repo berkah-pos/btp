@@ -425,3 +425,40 @@ Child 3 source implementation, database migrations, fixed price/entitlement rule
 
 ### Final status boundary
 Child 3 implementation and source-level acceptance checks are complete. Production D1 and TEST D1 migrations are remotely applied and verified. The remaining Production acceptance items are operational: actual Worker deployment/live route verification, proof that the three required Production Worker Secrets are provisioned, a successful encrypted Production backup with R2 retention/read-back, and a TEST-only restore from a retained backup. No claim of production-ready licence issuance is made until those items are evidenced. Child 4 remains out of scope and must not begin automatically.
+
+
+## Child 3 Outbox Schema and Lifecycle Closure — 19 December 2026
+
+This addendum supersedes any earlier statement in this mission log that the Child 3 remote D1 schema was fully migrated. The original migration state is now distinguished from the new additive migration.
+
+### Website source changes on main
+- Current website repository head: `berkah-pos/Berkahtigaputeri`, commit `13f6ebec49fb682b98778204bbe3126788c645d0`.
+- New additive migration `worker/migrations/0002_email_outbox_delivery_metadata.sql` adds `email_outbox.trial_verification_id` (foreign key to `trial_verifications`), `template_variables_json` (non-secret template metadata) and an index for the verification link. The already-applied `0001_initial.sql` was not rewritten.
+- Trial verification, trial welcome and licence-resend events persist separate non-secret template metadata. Trial verification and welcome events link to their originating verification; paid licence resend does not require a trial-verification reference. The provider-neutral sender receives template variables separately from the decrypted delivery-only envelope.
+- When a new verification request supersedes the previous pending generation, its still-queued/failed verification event is marked non-retryable and the encrypted token/code payload and nonce are wiped. An hourly scheduled cleanup removes encrypted delivery-only payloads from UNKNOWN trial-verification events after their 24-hour pending verification expires. It does not remove paid/licence resend payloads. This uses the same Worker and adds no HTTP route.
+- `worker/wrangler.toml` adds the hourly cleanup cron `0 * * * *`. The Worker dry-run validator now requires the exact cron, the two committed migrations, the two approved routes, and the one pinned Production D1 binding.
+
+### Remote D1 migration state
+- Production run [#50277013451](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50277013451) and TEST run [#50267227333](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50267227333) applied and verified **only `0001_initial.sql`** on 18 December 2026. Each verified the eight original application tables, recorded migration history and zero foreign-key violations.
+- **`0002_email_outbox_delivery_metadata.sql` is committed but NOT yet evidenced as applied to either remote database.** The remote schema is not complete against the newest Child 3 source until this migration passes in both environments.
+- Apply pending migrations from the hosted GitHub workflows (Wrangler is not supported by Android ARM64 Termux):
+  1. [Licensing D1 Production migration](https://github.com/berkah-pos/Berkahtigaputeri/actions/workflows/licensing-d1-production-migration.yml), branch `main`, input `confirm_production_migration` = `APPLY_PRODUCTION_MIGRATION`.
+  2. [Licensing D1 TEST migration](https://github.com/berkah-pos/Berkahtigaputeri/actions/workflows/licensing-d1-test-migration.yml), branch `main`, input `confirm_test_migration` = `APPLY_TEST_MIGRATION`.
+- Both guarded workflows apply pending migrations and check the initial and additive migration records, eight licensing tables, the two new outbox columns, the outbox-to-verification foreign key, and zero foreign-key violations. Production remains pinned to `bb2eb170-a0e0-4efa-b29f-3b1ed61f029c`; TEST remains `c482177c-fcbf-4082-abcc-f8e868a4347b`. The QRIS D1 is excluded.
+- After both migrations pass, run [Licensing Worker dry-run validation](https://github.com/berkah-pos/Berkahtigaputeri/actions/workflows/licensing-worker-dry-run.yml) on `main`. This compiles/validates the Worker but does not deploy it.
+
+### Latest source verification
+- Website CI [#50487396045](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50487396045) passed on 19 December with the 30-test Child 3 implementation.
+- Website CI [#50487501796](https://github.com/berkah-pos/Berkahtigaputeri/actions/runs/50487501796) passed on the current website documentation commit `13f6ebec49fb682b98778204bbe3126788c645d0`.
+- Current CI results: Worker tests 30 passed/0 failed; website acceptance tests 3 passed/0 failed; Astro production build generated 10 pages.
+- Added automated coverage includes fixed monthly/annual order pricing and pending-only order creation, rejection of client prices and unknown order fields, five-attempt verification code lockout, no public signing endpoint, outbox verification FK/template variables, non-retry of superseded verification email, and expiry cleanup of UNKNOWN verification envelopes.
+
+### Production acceptance still blocked
+- Production Worker has not been deployed and live `/api/*` plus `/version.json` routing/parity has not been verified. A dry-run is not a deployment.
+- The current accessible records do not verify that Production Worker Secrets `LICENSE_PRIVATE_KEY_PKCS8_BASE64`, `EMAIL_VERIFICATION_PEPPER`, and `EMAIL_OUTBOX_ENCRYPTION_KEY` are provisioned. Preserve the existing Ed25519 identity and Android public key; do not generate or rotate keys.
+- The public Production version variables remain unset until a genuine Production Signed APK has a verified HTTPS URL and final-file SHA-256.
+- The encrypted backup workflow and TEST restore helper are committed, but no first Production backup/export, private R2 read-back/decryption, enabled 90-day retention proof, or quarterly TEST restore result is recorded. RPO and RTO are therefore not demonstrated.
+- Production email-provider selection/adapter and credentials remain Child 4, not Child 3.
+
+### Current Child 3 completion decision
+Child 3 source-code implementation and automated source CI are complete and merged. The original remote `0001` migrations were verified, but the newly committed `0002` metadata migration remains pending in both remote databases. Worker deployment/secrets, first encrypted backup and TEST restore also remain owner-operated production acceptance tasks. Therefore **Child 03 is not yet fully production-accepted**. Do not begin Child 04 until the pending migrations and the required operational acceptance evidence are closed.
