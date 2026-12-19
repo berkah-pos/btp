@@ -25,9 +25,15 @@ class LicenseManager(
     private val clockStore: LicenseClockStore,
     private val nowProvider: () -> Long = { System.currentTimeMillis() }
 ) : LicenseRepository {
+    @Volatile
+    private var lastServerTimeUtc: String? = null
+
+    @Volatile
+    private var configuredGraceDays: Int = DEFAULT_GRACE_DAYS
+
     private val mutableEntitlement = MutableStateFlow(
         LicenseEntitlement(
-            status = LicenseStatus.NOT_ACTIVATED,
+            status = LicenseStatus.NOT_FOUND,
             message = "BERKAH POS belum diaktivasi."
         )
     )
@@ -35,7 +41,15 @@ class LicenseManager(
     override val entitlement: StateFlow<LicenseEntitlement> =
         mutableEntitlement.asStateFlow()
 
-    override suspend fun refresh(): LicenseEntitlement {
+    override suspend fun refresh(): LicenseEntitlement =
+        refresh(lastServerTimeUtc, configuredGraceDays)
+
+    override suspend fun refresh(
+        serverTimeUtc: String?,
+        graceDays: Int
+    ): LicenseEntitlement {
+        lastServerTimeUtc = serverTimeUtc ?: lastServerTimeUtc
+        configuredGraceDays = graceDays.coerceIn(0, MAX_GRACE_DAYS)
         val saved = try {
             persistence.readLicenseContent()
         } catch (cancelled: CancellationException) {
@@ -51,98 +65,46 @@ class LicenseManager(
         if (saved.isNullOrEmpty()) {
             return update(
                 LicenseEntitlement(
-                    LicenseStatus.NOT_ACTIVATED,
+                    LicenseStatus.NOT_FOUND,
                     message = "BERKAH POS belum diaktivasi."
                 )
             )
         }
-        val validation = validateContent(saved)
-        return update(validation.toEntitlement())
+        return update(validateContent(saved, lastServerTimeUtc, configuredGraceDays).toEntitlement())
     }
 
     override suspend fun activate(licenseContent: String): LicenseActivationResult {
-        val previousContent = try {
-            persistence.readLicenseContent()
+        val candidate = try {
+            validateContent(licenseContent, lastServerTimeUtc, configuredGraceDays)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            val current = update(
-                LicenseEntitlement(
-                    LicenseStatus.CLOCK_STATE_UNAVAILABLE,
-                    message = error.message ?: "Penyimpanan lisensi lokal tidak dapat dibaca."
-                )
-            )
-            return LicenseActivationResult(
-                LicenseActivationOutcome.REJECTED,
-                current,
-                current.message
-            )
+            return rejected(error.message ?: "Lisensi tidak dapat divalidasi.")
         }
 
-        val candidate = validateContent(licenseContent)
         if (
             !candidate.valid ||
             candidate.status != LicenseStatus.ACTIVE &&
             candidate.status != LicenseStatus.TRIAL_ACTIVE
         ) {
-            val current = if (!previousContent.isNullOrEmpty()) {
-                validateContent(previousContent).toEntitlement()
-            } else {
-                mutableEntitlement.value
-            }
-            update(current)
-            return LicenseActivationResult(
-                LicenseActivationOutcome.REJECTED,
-                current,
-                candidate.message
-            )
+            return rejected(candidate.message, candidate.status)
         }
 
-        val existingValidation = if (!previousContent.isNullOrEmpty()) {
-            validateContent(previousContent)
-        } else null
-
-        val existingPayload = existingValidation?.payload
-        val newPayload = candidate.payload
-        if (
-            existingValidation?.valid == true &&
-            existingValidation.status in setOf(LicenseStatus.ACTIVE, LicenseStatus.TRIAL_ACTIVE) &&
-            existingPayload != null &&
-            newPayload != null &&
-            existingPayload.exp >= newPayload.exp
-        ) {
-            val existingEntitlement = existingValidation.toEntitlement()
-            update(existingEntitlement)
-            return LicenseActivationResult(
-                LicenseActivationOutcome.EXISTING_ENTITLEMENT_PRESERVED,
-                existingEntitlement,
-                "Lisensi yang tersimpan memiliki masa aktif yang sama atau lebih panjang; lisensi tersebut dipertahankan."
-            )
-        }
-
+        // A valid, later server-issued licence always replaces the stored licence.
+        // An invalid, expired, wrong-HWID or unsupported-version licence never reaches here.
         return try {
             persistence.writeLicenseContent(licenseContent)
-            val newEntitlement = candidate.toEntitlement()
-            update(newEntitlement)
+            val accepted = candidate.toEntitlement()
+            update(accepted)
             LicenseActivationResult(
                 LicenseActivationOutcome.ACTIVATED,
-                newEntitlement,
+                accepted,
                 "Lisensi BERKAH POS COMPLETE berhasil diaktifkan."
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            val current = if (!previousContent.isNullOrEmpty()) {
-                validateContent(previousContent).toEntitlement()
-            } else {
-                mutableEntitlement.value
-            }
-            update(current)
-            LicenseActivationResult(
-                LicenseActivationOutcome.REJECTED,
-                current,
-                error.message ?: "Lisensi tidak dapat disimpan."
-            )
+            rejected(error.message ?: "Lisensi tidak dapat disimpan.")
         }
     }
 
@@ -153,15 +115,26 @@ class LicenseManager(
         }
     }
 
-    suspend fun validateContent(content: String): LicenseValidationResult {
+    suspend fun validateContent(
+        content: String,
+        serverTimeUtc: String? = lastServerTimeUtc,
+        graceDays: Int = configuredGraceDays
+    ): LicenseValidationResult {
         val parsedFile = when (val parsed = LicenseFileParser.parse(content)) {
             is LicenseFileParseResult.Valid -> parsed.file
             is LicenseFileParseResult.Invalid ->
-                return invalid(LicenseStatus.INVALID_PAYLOAD, parsed.message)
+                return invalid(LicenseStatus.INVALID, parsed.message)
         }
 
-        // Verify the exact signed bytes before parsing or trusting any payload field.
+        val payload = when (val result = CanonicalLicensePayload.parseCanonical(parsedFile.payloadBytes)) {
+            is CanonicalPayloadResult.Valid -> result.payload
+            is CanonicalPayloadResult.Invalid ->
+                return invalid(LicenseStatus.INVALID, result.message)
+        }
+
+        // Payload version selects the embedded key. No key is fetched from the network.
         val signatureResult = signatureVerifier.verify(
+            payload.version,
             parsedFile.payloadBytes,
             parsedFile.signatureBytes
         )
@@ -169,36 +142,28 @@ class LicenseManager(
             LicenseSignatureStatus.VALID -> Unit
             LicenseSignatureStatus.PUBLIC_KEY_NOT_CONFIGURED ->
                 return invalid(LicenseStatus.PUBLIC_KEY_NOT_CONFIGURED, signatureResult.message)
-            LicenseSignatureStatus.UNSUPPORTED_PUBLIC_KEY ->
-                return invalid(LicenseStatus.PUBLIC_KEY_NOT_CONFIGURED, signatureResult.message)
+            LicenseSignatureStatus.UNSUPPORTED_PUBLIC_KEY,
+            LicenseSignatureStatus.UNSUPPORTED_VERSION ->
+                return invalid(LicenseStatus.INVALID, signatureResult.message)
             LicenseSignatureStatus.INVALID ->
                 return invalid(LicenseStatus.SIGNATURE_INVALID, signatureResult.message)
         }
 
-        val payload = when (val result = CanonicalLicensePayload.parseCanonical(parsedFile.payloadBytes)) {
-            is CanonicalPayloadResult.Valid -> result.payload
-            is CanonicalPayloadResult.Invalid ->
-                return invalid(LicenseStatus.INVALID_PAYLOAD, result.message)
-        }
-
-        val hwid = when (val result = hwidProvider.getHwid()) {
+        val currentHwid = when (val result = hwidProvider.getHwid()) {
             is HwidResult.Available -> result.hwid
             is HwidResult.Unavailable ->
                 return invalid(
                     LicenseStatus.HWID_UNAVAILABLE,
-                    "HWID \${result.component} tidak tersedia: \${result.reason}"
+                    "HWID ${result.component} tidak tersedia: ${result.reason}"
                 )
         }
-        if (payload.hwid != hwid) {
-            return invalid(
-                LicenseStatus.HWID_MISMATCH,
-                "Lisensi ini diterbitkan untuk perangkat lain."
-            )
+        if (payload.hwid != currentHwid) {
+            return invalid(LicenseStatus.HWID_MISMATCH, "Lisensi ini diterbitkan untuk perangkat lain.")
         }
 
-        val todayUtc = LicenseUtcDate.todayUtc(nowProvider())
+        val todayDeviceUtc = LicenseUtcDate.todayUtc(nowProvider())
         val clockState = try {
-            clockStore.checkAndAdvance(todayUtc)
+            clockStore.checkAndAdvance(todayDeviceUtc, serverTimeUtc, 0L)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -207,30 +172,40 @@ class LicenseManager(
                 error.message ?: "Status waktu terenkripsi tidak dapat diverifikasi."
             )
         }
+
         when (clockState.status) {
+            LicenseClockStatus.CLOCK_TAMPERED,
+            LicenseClockStatus.CLOCK_ROLLBACK -> return invalid(
+                LicenseStatus.CLOCK_TAMPERED,
+                clockState.clockWarning
+                    ?: clockState.message.ifBlank {
+                        "Tanggal perangkat terdeteksi mundur. Perbaiki jam dan lakukan pemeriksaan online."
+                    },
+                payload,
+                clockState.clockWarning
+            )
+            LicenseClockStatus.UNAVAILABLE -> return invalid(
+                LicenseStatus.CLOCK_STATE_UNAVAILABLE,
+                clockState.message.ifBlank { "Status waktu terenkripsi tidak tersedia." }
+            )
             LicenseClockStatus.INITIALIZED,
             LicenseClockStatus.UNCHANGED,
             LicenseClockStatus.ADVANCED -> Unit
-            LicenseClockStatus.CLOCK_ROLLBACK ->
-                return invalid(
-                    LicenseStatus.CLOCK_ROLLBACK,
-                    clockState.message.ifBlank { "Tanggal perangkat terdeteksi mundur." }
-                )
-            LicenseClockStatus.UNAVAILABLE ->
-                return invalid(
-                    LicenseStatus.CLOCK_STATE_UNAVAILABLE,
-                    clockState.message.ifBlank { "Status waktu terenkripsi tidak tersedia." }
-                )
         }
 
+        val effectiveToday = clockState.effectiveDateUtc
+            ?: clockState.storedDateUtc
+            ?: todayDeviceUtc
+        val effectiveGraceDays = graceDays.coerceIn(0, MAX_GRACE_DAYS)
         val status = when {
-            todayUtc < payload.exp -> {
+            effectiveToday < payload.exp -> {
                 if (payload.termDays == 7L) LicenseStatus.TRIAL_ACTIVE else LicenseStatus.ACTIVE
             }
-            todayUtc < (LicenseUtcDate.plusDays(payload.exp, 3) ?: payload.exp) ->
+            effectiveToday < (LicenseUtcDate.plusDays(payload.exp, effectiveGraceDays) ?: payload.exp) ->
                 LicenseStatus.EXPIRED_GRACE
             else -> LicenseStatus.EXPIRED
         }
+
         return LicenseValidationResult(
             valid = true,
             status = status,
@@ -239,10 +214,11 @@ class LicenseManager(
                 LicenseStatus.TRIAL_ACTIVE -> "Trial BERKAH POS COMPLETE aktif."
                 LicenseStatus.ACTIVE -> "Lisensi BERKAH POS COMPLETE aktif."
                 LicenseStatus.EXPIRED_GRACE ->
-                    "Lisensi kedaluwarsa. Grace tiga hari hanya untuk informasi perpanjangan; operasi penulisan tetap terkunci."
+                    "Lisensi kedaluwarsa. Grace hanya untuk informasi perpanjangan; operasi penulisan tetap terkunci."
                 LicenseStatus.EXPIRED -> "Lisensi telah kedaluwarsa."
                 else -> LicenseFeatureGate.denialMessage(status)
-            }
+            },
+            clockWarning = clockState.clockWarning
         )
     }
 
@@ -253,19 +229,44 @@ class LicenseManager(
             payload = currentPayload,
             activeUntilUtc = currentPayload?.let { LicenseUtcDate.minusDays(it.exp, 1) },
             firstLockedDateUtc = currentPayload?.exp,
-            message = message
+            message = message,
+            clockWarning = clockWarning
         )
     }
 
-    private fun invalid(status: LicenseStatus, message: String) =
-        LicenseValidationResult(
-            valid = false,
+    private fun rejected(
+        message: String,
+        status: LicenseStatus = mutableEntitlement.value.status
+    ): LicenseActivationResult {
+        val current = mutableEntitlement.value
+        val result = if (current.payload != null) current else current.copy(
             status = status,
             message = message
         )
+        update(result)
+        return LicenseActivationResult(LicenseActivationOutcome.REJECTED, result, message)
+    }
+
+    private fun invalid(
+        status: LicenseStatus,
+        message: String,
+        payload: id.berkahtigaputeri.basicpos.domain.licensing.LicensePayload? = null,
+        clockWarning: String? = null
+    ) = LicenseValidationResult(
+        valid = false,
+        status = status,
+        payload = payload,
+        message = message,
+        clockWarning = clockWarning
+    )
 
     private fun update(value: LicenseEntitlement): LicenseEntitlement {
         mutableEntitlement.value = value
         return value
+    }
+
+    private companion object {
+        const val DEFAULT_GRACE_DAYS = 3
+        const val MAX_GRACE_DAYS = 30
     }
 }
