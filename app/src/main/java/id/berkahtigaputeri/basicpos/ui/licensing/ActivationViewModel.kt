@@ -13,6 +13,7 @@ import id.berkahtigaputeri.basicpos.data.licensing.HttpLicenseActivationApi
 import id.berkahtigaputeri.basicpos.data.licensing.LicenseActivationApi
 import id.berkahtigaputeri.basicpos.data.licensing.LicenseContentReader
 import id.berkahtigaputeri.basicpos.data.licensing.LicenseFileReadResult
+import id.berkahtigaputeri.basicpos.data.licensing.LicenseEmailNormalizer
 import id.berkahtigaputeri.basicpos.data.licensing.LicenseServiceResponse
 import id.berkahtigaputeri.basicpos.data.licensing.LicenseServiceStatus
 import id.berkahtigaputeri.basicpos.data.licensing.PublicConfigSource
@@ -65,7 +66,8 @@ object LicensePurchaseLinkBuilder {
     const val PURCHASE_URL = "https://berkahtigaputeri.co.id/beli"
 
     fun build(email: String, hwid: String): String {
-        val encodedEmail = URLEncoder.encode(email.trim(), StandardCharsets.UTF_8.name())
+        val normalizedEmail = LicenseEmailNormalizer.normalizeInput(email)
+        val encodedEmail = URLEncoder.encode(normalizedEmail, StandardCharsets.UTF_8.name())
         val encodedHwid = URLEncoder.encode(hwid, StandardCharsets.UTF_8.name())
         return "$PURCHASE_URL?email=$encodedEmail&hwid=$encodedHwid"
     }
@@ -253,7 +255,7 @@ class ActivationViewModel(
                     }
                     return@launch
                 }
-                val email = mutableState.value.email.trim()
+                val email = LicenseEmailNormalizer.normalizeInput(mutableState.value.email)
                 val hwid = (mutableState.value.hwidResult as? HwidResult.Available)?.hwid
                 if (!isValidEmailInput(email)) {
                     mutableState.update { it.copy(message = "Masukkan alamat email yang valid.") }
@@ -302,7 +304,7 @@ class ActivationViewModel(
         viewModelScope.launch {
             mutableState.update { it.copy(isBusy = true, message = null, trialResponse = null) }
             try {
-                val email = mutableState.value.email.trim()
+                val email = LicenseEmailNormalizer.normalizeInput(mutableState.value.email)
                 val hwid = (mutableState.value.hwidResult as? HwidResult.Available)?.hwid
                 if (!isValidEmailInput(email) || hwid == null) {
                     mutableState.update {
@@ -333,7 +335,7 @@ class ActivationViewModel(
         viewModelScope.launch {
             mutableState.update { it.copy(isBusy = true, trialResponse = null, message = null) }
             try {
-                val email = mutableState.value.email.trim()
+                val email = LicenseEmailNormalizer.normalizeInput(mutableState.value.email)
                 val hwid = (mutableState.value.hwidResult as? HwidResult.Available)?.hwid
                 if (!isValidEmailInput(email) || hwid == null) {
                     mutableState.update {
@@ -365,7 +367,8 @@ class ActivationViewModel(
         viewModelScope.launch {
             val state = mutableState.value
             val token = state.clockRecoveryToken.trim()
-            val email = state.email.trim().ifBlank { state.entitlement.payload?.email.orEmpty() }
+            val email = state.entitlement.payload?.email
+                ?: LicenseEmailNormalizer.normalizeInput(state.email)
             val hwid = (state.hwidResult as? HwidResult.Available)?.hwid
             if (token.isBlank() || email.isBlank() || hwid == null) {
                 mutableState.update {
@@ -406,7 +409,9 @@ class ActivationViewModel(
         email.isNotBlank() &&
             email.contains("@") &&
             email.substringAfterLast("@").contains(".") &&
-            email.none { Character.isISOControl(it) }
+            email.none {
+                Character.isISOControl(it) || Character.isWhitespace(it) || Character.isSpaceChar(it)
+            }
 
     private fun activationFlowStateFor(status: LicenseServiceStatus): ActivationFlowState? =
         when (status) {
