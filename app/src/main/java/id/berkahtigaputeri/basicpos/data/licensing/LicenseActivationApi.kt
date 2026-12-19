@@ -177,14 +177,14 @@ class HttpLicenseActivationApi(
             return if (httpCode in 200..299 && envelope.optBoolean("ok", false)) {
                 val data = envelope.optJSONObject("data")
                 val rawStatus = data?.optString("status")
-                    ?.takeIf(String::isNotBlank)
+                    ?.takeIf { it.isNotBlank() }
                     ?: return LicenseServiceResponse(
                         LicenseServiceStatus.UNKNOWN_ERROR,
                         "Respons layanan lisensi tidak memuat status yang valid."
                     )
                 val status = parseLicenseServiceStatus(rawStatus, httpCode)
-                val message = data.optString("message", "")
-                    .takeIf(String::isNotBlank)
+                val message = data?.optString("message", "")
+                    ?.takeIf(String::isNotBlank)
                     ?.take(240) ?: defaultMessage(status, httpCode)
                 LicenseServiceResponse(status, message, retryAfterSeconds)
             } else {
