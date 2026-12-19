@@ -668,7 +668,6 @@ private fun ProductionUpdateCard(
 }
 
 @Composable
-@Composable
 private fun PublicLicenseConfigCard(
     config: PublicLicenseConfig,
     source: PublicConfigSource
@@ -790,6 +789,7 @@ private fun formatLicensePrice(value: Long): String {
 private fun maskHwidV2(hwid: String): String =
     if (hwid.length <= 8) "••••" else "${hwid.take(4)}****${hwid.takeLast(4)}"
 
+@Composable
 private fun StatusMessage(message: String, error: Boolean) {
     StatusCard(
         title = if (error) "Informasi" else "Berhasil",
