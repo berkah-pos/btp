@@ -196,7 +196,7 @@ class AndroidKeystoreEncryptedClockStore(
                 val calendarDifference = LicenseUtcDate.daysBetween(serverDate, todayDevice)
                 val calendarSkewed = calendarDifference == null || abs(calendarDifference) > 1L
                 val highWaterConflict = current.maxDateEverSeen?.let { high ->
-                    high > (LicenseUtcDate.plusDays(serverDate, 1) ?: serverDate)
+                    high > serverDate
                 } ?: false
                 val suspiciousClock = monotonicSkewed || calendarSkewed || highWaterConflict
                 // A suspicious device date must never raise the trusted high-water mark.
@@ -217,7 +217,7 @@ class AndroidKeystoreEncryptedClockStore(
                         effectiveTodayUtc = serverMax,
                         message = when {
                             highWaterConflict ->
-                                "High-water mark lebih maju dari waktu server lebih dari satu hari; perlu penanganan owner/support."
+                                "High-water mark lebih maju dari tanggal server; perlu penanganan owner/support."
                             monotonicSkewed ->
                                 "Pemeriksaan monotonik mendeteksi perubahan wall-clock lebih dari 24 jam."
                             else ->
