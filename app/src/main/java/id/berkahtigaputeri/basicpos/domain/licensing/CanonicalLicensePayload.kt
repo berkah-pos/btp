@@ -78,7 +78,7 @@ object CanonicalLicensePayload {
             cursor.expect('}')
             require(cursor.isAtEnd()) { "Payload memiliki field atau karakter tambahan." }
 
-            require(version == 1) { "Versi payload lisensi tidak didukung." }
+            require(version == 1 || version == 2) { "Versi payload lisensi tidak didukung." }
             require(isCanonicalEmail(email)) { "Email lisensi tidak valid atau tidak kanonis." }
             require(hwid.matches(Regex("[0-9a-f]{64}"))) {
                 "HWID harus berupa 64 karakter hex lowercase."
@@ -94,7 +94,7 @@ object CanonicalLicensePayload {
             }
 
             val payload = LicensePayload(
-                version = 1,
+                version = version,
                 email = email,
                 hwid = hwid,
                 plan = plan,
