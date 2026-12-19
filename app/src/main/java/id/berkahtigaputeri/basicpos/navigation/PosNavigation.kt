@@ -361,7 +361,10 @@ private fun PosNavigationContent(
                 )
                 ActivationScreen(
                     viewModel = activationViewModel,
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    onOpenBackup = {
+                        navController.navigate(PosRoute.SETTINGS) { launchSingleTop = true }
+                    }
                 )
             }
             composable(PosRoute.SETTINGS) {
