@@ -220,6 +220,8 @@ class LicenseManagerTest {
 
         val imported = manager.activate(expired)
         assertEquals(LicenseActivationOutcome.ACTIVATED, imported.outcome)
+        // Without trusted time the device date must not be used to conclude expiry.
+        assertEquals(LicenseState.ACTIVE, imported.entitlement.status)
         assertEquals(expired, persistence.snapshot.currentLicenseContent)
         assertTrue(persistence.snapshot.archivedLicenses.isEmpty())
         assertFalse(imported.entitlement.clockWriteReady)
