@@ -297,7 +297,9 @@ private suspend fun BluetoothPrinterSocket.connectCancellable(
             }
         }
         futureReference.set(future)
-        if (!continuation.isActive) {
+        // A successfully resumed continuation is no longer active, but it is not cancelled.
+        // Only cancellation here should close the socket and interrupt the connect task.
+        if (continuation.isCancelled) {
             future.cancel(true)
             runCatching { close() }
         }
