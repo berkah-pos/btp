@@ -289,7 +289,7 @@ class ProductsScreenHppTest {
                 )
             )
         }
-        composeRule.waitForIdle()
+        awaitProductCard("RESTORE-EDIT-001")
         composeRule.onNodeWithTag("product.card.RESTORE-EDIT-001", useUnmergedTree = true)
             .performScrollTo()
         composeRule.onNodeWithText("Edit", substring = false).performClick()
@@ -327,6 +327,15 @@ class ProductsScreenHppTest {
             .assertIsDisplayed()
     }
 
+    private fun awaitProductCard(sku: String) {
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag(
+                "product.card.$sku",
+                useUnmergedTree = true
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test
     fun editingProductWithoutStockKeepsStockAndHppFieldsLocked() {
         kotlinx.coroutines.runBlocking {
@@ -339,7 +348,7 @@ class ProductsScreenHppTest {
                 )
             )
         }
-        composeRule.waitForIdle()
+        awaitProductCard("EDITOR-NO-STOCK")
 
         composeRule.onNodeWithTag(
             "product.card.EDITOR-NO-STOCK",
