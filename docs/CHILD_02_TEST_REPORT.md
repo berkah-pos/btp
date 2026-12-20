@@ -59,6 +59,19 @@ The normal JVM unit suite no longer invokes Android's stub `org.json`; the moved
 
 The JSON parser test relocation is therefore verified by Android CI #1156. The full emulator suite is not green until PR #155's separate test synchronization correction is validated.
 
+## Follow-up CI after product-test synchronization merge
+
+The first combined stack validation after the Room-card synchronization change was `POS/Room instrumentation #910` on head `999c374`, with a merge checkout based on the pre-fix `main` baseline. It ran 260 tests and failed one existing test:
+`ProductsScreenHppTest.blankNameValidationFocusesRequiredFieldAndDoesNotPersist`, assertion at line 123: `product.validation.message` was present in the semantics query but was not displayed after `performScrollTo()`.
+
+The separate synchronization PR #155 was merged to `main` as `3c544d27a90d3f48959202112dfd212b85e1425c`. Its own POS/Room run #909 passed, including the Room-product tests that originally failed in #908.
+
+The earlier #910 merge checkout did not include the #155 test fix because it was generated before the merge. To verify the actual Child 01 + Child 02 stack against the updated `main`, temporary validation PR #154 was closed and reopened. New runs are queued:
+- Android CI #1160.
+- POS/Room instrumentation #911.
+
+The blank-name test has not been changed in Child 02. Treat the #910 failure as an outstanding, potentially timing-sensitive product-editor test until #911 confirms the result. No product-editor production UI change has been made.
+
 ## Verification status
 
 This report records implementation and existing/new automated test coverage. It does **not** claim all ten scenarios passed end-to-end. Final CI and device verification are required before this Child 02 PR can be considered complete.
