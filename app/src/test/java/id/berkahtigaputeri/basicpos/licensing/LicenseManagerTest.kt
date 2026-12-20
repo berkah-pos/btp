@@ -229,12 +229,12 @@ class LicenseManagerTest {
         api.available = true
         val refreshed = manager.refresh()
 
-        assertEquals(LicenseState.NOT_FOUND, refreshed.status)
-        assertEquals(null, persistence.snapshot.currentLicenseContent)
-        assertEquals(1, persistence.snapshot.archivedLicenses.size)
-        assertEquals(expired, persistence.snapshot.archivedLicenses.single().content)
-        assertEquals(LicenseState.EXPIRED, persistence.snapshot.archivedLicenses.single().status)
-        assertEquals("2026-12-27", persistence.snapshot.archivedLicenses.single().archivedAtUtc)
+        assertEquals(LicenseState.EXPIRED, refreshed.status)
+        assertTrue(refreshed.clockWriteReady)
+        assertEquals(expired, persistence.snapshot.currentLicenseContent)
+        assertTrue(persistence.snapshot.archivedLicenses.isEmpty())
+        // The current entitlement remains inspectable as EXPIRED, but its write gate stays closed.
+        assertWriteDenied(manager)
     }
 
     private suspend fun assertWriteDenied(manager: LicenseManager) {
