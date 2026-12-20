@@ -49,6 +49,16 @@ Corrective change:
 
 The normal JVM unit suite no longer invokes Android's stub `org.json`; the moved tests are now executed on the API 36 emulator by `connectedDebugAndroidTest`. The follow-up Android CI and POS/Room instrumentation results must be checked on the new head SHA before marking the correction verified.
 
+## Follow-up CI results — head `68a3b75`
+
+- Android CI #1156: **PASSED**. Strict dependency verification and the Android quality job completed successfully, including the corrected JVM test suite.
+- POS/Room instrumentation #908: **FAILED — 1 of 260 tests**. 259 tests passed. The single failure was `ProductsScreenHppTest.selectedProductEditDraftRestoresByIdWithoutSavingProductEntityInUiState` at the initial product-card lookup; it could not find `product.card.RESTORE-EDIT-001`.
+- Root cause indicated by the test sequence: the test writes a Room entity, then waits only for Compose idleness before checking a node driven by an asynchronous Room Flow. Compose idleness does not guarantee the Flow emission and recomposition have completed.
+- Verified that both `ProductsScreenHppTest.kt` and `ProductsScreen.kt` are unchanged from `main` (same Git blob SHA for each). The failure is outside Child 02's changed source files.
+- Opened the separate test-only correction PR #155: `test/android-product-list-room-flow-sync`. It adds a bounded Compose `waitUntil` for the expected product-card test tag before interaction. This does not change POS production behavior or Child 02 files. Its Android CI and instrumentation reruns are pending.
+
+The JSON parser test relocation is therefore verified by Android CI #1156. The full emulator suite is not green until PR #155's separate test synchronization correction is validated.
+
 ## Verification status
 
 This report records implementation and existing/new automated test coverage. It does **not** claim all ten scenarios passed end-to-end. Final CI and device verification are required before this Child 02 PR can be considered complete.
