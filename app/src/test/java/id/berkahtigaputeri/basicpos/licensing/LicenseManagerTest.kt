@@ -5,6 +5,9 @@ import id.berkahtigaputeri.basicpos.data.licensing.HwidProvider
 import id.berkahtigaputeri.basicpos.data.licensing.HwidSource
 import id.berkahtigaputeri.basicpos.data.licensing.LicenseBase64
 import id.berkahtigaputeri.basicpos.data.licensing.LicenseClockStore
+import id.berkahtigaputeri.basicpos.data.licensing.LicenseClockApi
+import id.berkahtigaputeri.basicpos.data.licensing.LicenseClockApiResult
+import id.berkahtigaputeri.basicpos.data.licensing.LicensePublicConfig
 import id.berkahtigaputeri.basicpos.data.licensing.LicenseManager
 import id.berkahtigaputeri.basicpos.data.licensing.LicensePersistence
 import id.berkahtigaputeri.basicpos.domain.licensing.CanonicalLicensePayload
@@ -203,6 +206,37 @@ class LicenseManagerTest {
         assertFalse(entitlement.clockWriteReady)
     }
 
+    @Test
+    fun licenseImportedBeforeFirstTrustedSyncMovesToExpiredArchiveAfterOnlineCheck() = runBlocking {
+        // The device date is beyond exp, but no trusted clock exists after clear data.
+        today = "2026-12-27"
+        clock.requireOnline = true
+        val expired = signedLicense(payload("TRIAL", "2026-12-24", "2026-12-17"))
+        val api = MemoryClockApi(
+            available = false,
+            serverTimeUtc = "2026-12-27T12:00:00Z"
+        )
+        val manager = manager(api)
+
+        val imported = manager.activate(expired)
+        assertEquals(LicenseActivationOutcome.ACTIVATED, imported.outcome)
+        assertEquals(expired, persistence.snapshot.currentLicenseContent)
+        assertTrue(persistence.snapshot.archivedLicenses.isEmpty())
+        assertFalse(imported.entitlement.clockWriteReady)
+        assertWriteDenied(manager)
+
+        // The first successful server-time check can now prove that the signed licence expired.
+        api.available = true
+        val refreshed = manager.refresh()
+
+        assertEquals(LicenseState.NOT_FOUND, refreshed.status)
+        assertEquals(null, persistence.snapshot.currentLicenseContent)
+        assertEquals(1, persistence.snapshot.archivedLicenses.size)
+        assertEquals(expired, persistence.snapshot.archivedLicenses.single().content)
+        assertEquals(LicenseState.EXPIRED, persistence.snapshot.archivedLicenses.single().status)
+        assertEquals("2026-12-27", persistence.snapshot.archivedLicenses.single().archivedAtUtc)
+    }
+
     private suspend fun assertWriteDenied(manager: LicenseManager) {
         var denied = false
         try {
@@ -213,7 +247,7 @@ class LicenseManagerTest {
         assertTrue("Write gate must deny access", denied)
     }
 
-    private fun manager(): LicenseManager = LicenseManager(
+    private fun manager(clockApi: LicenseClockApi? = null): LicenseManager = LicenseManager(
         hwidProvider = HwidProvider(object : HwidSource {
             override fun androidId() = androidId
             override fun model() = model
@@ -224,7 +258,8 @@ class LicenseManagerTest {
         ),
         persistence = persistence,
         clockStore = clock,
-        nowProvider = { LicenseUtcDate.parse(today)!!.time }
+        nowProvider = { LicenseUtcDate.parse(today)!!.time },
+        clockApi = clockApi
     )
 
     private fun payload(
@@ -276,6 +311,19 @@ class LicenseManagerTest {
         var unavailable = false
         var requireOnline = false
 
+        override suspend fun synchronizeOnline(serverTimeUtc: String): LicenseClockState {
+            val serverDate = serverTimeUtc.substringBefore('T')
+            require(LicenseUtcDate.isValid(serverDate))
+            storedDate = serverDate
+            requireOnline = false
+            return LicenseClockState(
+                LicenseClockStatus.SYNCHRONIZED,
+                storedDateUtc = serverDate,
+                effectiveTodayUtc = serverDate,
+                clockWriteReady = true
+            )
+        }
+
         override suspend fun checkAndAdvance(todayUtc: String): LicenseClockState {
             if (unavailable) {
                 return LicenseClockState(
@@ -321,5 +369,26 @@ class LicenseManagerTest {
                 clockWriteReady = true
             )
         }
+    }
+
+    private class MemoryClockApi(
+        var available: Boolean,
+        private val serverTimeUtc: String
+    ) : LicenseClockApi {
+        override suspend fun fetchConfig(): LicenseClockApiResult =
+            if (available) {
+                LicenseClockApiResult(
+                    config = LicensePublicConfig(serverTimeUtc, graceDays = 3),
+                    serverTimeUtc = serverTimeUtc
+                )
+            } else {
+                LicenseClockApiResult(errorCode = "OFFLINE", message = "Network unavailable")
+            }
+
+        override suspend fun redeemClockRecovery(
+            token: String,
+            email: String,
+            hwid: String
+        ): LicenseClockApiResult = LicenseClockApiResult(serverTimeUtc = serverTimeUtc)
     }
 }
