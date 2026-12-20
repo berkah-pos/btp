@@ -826,6 +826,21 @@ class PosBackupValidatorTest {
     }
 
     @Test
+    fun acceptsReconciliationTimestampEqualToSaleCreationTimestamp() {
+        val sale = paidQrisSale().copy(
+            createdAtEpochMillis = 300L,
+            paymentConfirmedAtEpochMillis = 300L
+        )
+
+        validateQrisSnapshot(
+            sales = listOf(sale),
+            batches = listOf(qrisBatch()),
+            entries = listOf(qrisEntry(providerTransactionDateEpochMillis = 300L)),
+            reconciliations = listOf(qrisReconciliation(reconciledAtEpochMillis = 300L))
+        )
+    }
+
+    @Test
     fun acceptsManualVerificationOnlyForManualBatchAndRejectsMethodMismatch() {
         val manualBatch = qrisBatch(sourceType = "MANUAL")
         val entry = qrisEntry()
