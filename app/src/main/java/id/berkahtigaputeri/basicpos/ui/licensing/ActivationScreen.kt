@@ -3,6 +3,8 @@ package id.berkahtigaputeri.basicpos.ui.licensing
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,6 +47,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.berkahtigaputeri.basicpos.data.licensing.HwidResult
 import id.berkahtigaputeri.basicpos.data.licensing.LicenseServiceStatus
+import id.berkahtigaputeri.basicpos.data.licensing.PublicConfigSource
+import id.berkahtigaputeri.basicpos.data.licensing.PublicLicenseConfig
+import id.berkahtigaputeri.basicpos.domain.licensing.ActivationFlowState
+import id.berkahtigaputeri.basicpos.BuildConfig
 import id.berkahtigaputeri.basicpos.data.update.VersionManifest
 import id.berkahtigaputeri.basicpos.domain.licensing.LicenseEntitlement
 import id.berkahtigaputeri.basicpos.domain.licensing.LicenseReminderPolicy
@@ -53,11 +60,15 @@ import id.berkahtigaputeri.basicpos.domain.licensing.LicenseUtcDate
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosSectionHeader
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import id.berkahtigaputeri.basicpos.ui.theme.BerkahDimens
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 
 @Composable
 fun ActivationScreen(
     viewModel: ActivationViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenBackup: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -106,6 +117,30 @@ fun ActivationScreen(
         ) {
             LicenseStatusCard(state.entitlement, todayUtc)
 
+            if (state.entitlement.status in setOf(
+                    LicenseStatus.EXPIRED_GRACE,
+                    LicenseStatus.EXPIRED,
+                    LicenseStatus.CLOCK_TAMPERED
+                )
+            ) {
+                LockedLicenseNotice(state.entitlement.status)
+            }
+
+            if (state.entitlement.status == LicenseStatus.CLOCK_TAMPERED) {
+                ClockRecoveryCard(
+                    token = state.clockRecoveryToken,
+                    isBusy = state.isClockRecoveryBusy,
+                    onTokenChanged = viewModel::onClockRecoveryTokenChanged,
+                    onOpenDateSettings = {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_DATE_SETTINGS))
+                        }
+                    },
+                    onCheckOnline = viewModel::refreshLicense,
+                    onRedeem = viewModel::redeemClockRecovery
+                )
+            }
+
             ActivationHwidCard(
                 result = state.hwidResult,
                 onCopy = {
@@ -113,6 +148,16 @@ fun ActivationScreen(
                     if (hwid != null) {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("BERKAH POS HWID v2", hwid))
+                    }
+                },
+                onOpenSupport = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                Intent.ACTION_SENDTO,
+                                android.net.Uri.parse("mailto:${BuildConfig.SUPPORT_EMAIL}?subject=BERKAH%20POS%20HWID_UNAVAILABLE")
+                            )
+                        )
                     }
                 }
             )
@@ -159,10 +204,15 @@ fun ActivationScreen(
             TrialActivationCard(
                 state = state,
                 onEmailChanged = viewModel::onEmailChanged,
-                onCodeChanged = viewModel::onVerificationCodeChanged,
                 onRequest = viewModel::requestFreeTrial,
-                onVerify = viewModel::verifyEmailCode,
+                onResendVerification = viewModel::resendVerification,
+                onResendLicense = viewModel::resendLicense,
                 onCheck = viewModel::checkTrialStatus
+            )
+
+            PublicLicenseConfigCard(
+                config = state.publicConfig,
+                source = state.publicConfigSource
             )
 
             LicenseImportCard(
@@ -178,9 +228,35 @@ fun ActivationScreen(
                 onImportFile = { importLauncher.launch(arrayOf("*/*")) }
             )
 
+            if (state.pendingLicenseContent != null) {
+                AlertDialog(
+                    onDismissRequest = viewModel::cancelLicenseImport,
+                    title = { Text("Konfirmasi impor lisensi") },
+                    text = {
+                        Text(
+                            "Lisensi akan divalidasi sebelum disimpan. Lisensi aktif yang valid dapat menggantikan lisensi saat ini setelah konfirmasi ini. Lisensi expired yang valid hanya diarsipkan dan tidak menggantikan lisensi aktif."
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = viewModel::confirmLicenseImport,
+                            enabled = !state.isBusy
+                        ) { Text("Validasi dan Simpan") }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = viewModel::cancelLicenseImport,
+                            enabled = !state.isBusy
+                        ) { Text("Batal") }
+                    }
+                )
+            }
+
             PurchaseAndRenewalCard(
                 email = state.email,
                 hwidResult = state.hwidResult,
+                config = state.publicConfig,
+                configSource = state.publicConfigSource,
                 onPurchase = {
                     val hwid = (state.hwidResult as? HwidResult.Available)?.hwid
                     if (hwid != null) uriHandler.openUri(LicensePurchaseLinkBuilder.build(state.email, hwid))
@@ -190,6 +266,11 @@ fun ActivationScreen(
                     if (hwid != null) uriHandler.openUri(LicensePurchaseLinkBuilder.build(state.email, hwid))
                 }
             )
+
+            OutlinedButton(
+                onClick = onOpenBackup,
+                modifier = Modifier.fillMaxWidth().testTag("licensing.open-backup")
+            ) { Text("Backup") }
 
             ProductionUpdateCard(
                 availableUpdate = state.availableUpdate,
@@ -206,11 +287,7 @@ fun ActivationScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Text(
-                text = "Produk tunggal: BERKAH POS COMPLETE. Bulanan Rp99.900 / 30 hari • Tahunan Rp999.000 / 365 hari. Trial gratis tujuh hari hanya diterbitkan server setelah verifikasi email.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+
         }
     }
 }
@@ -276,8 +353,9 @@ private fun LicenseStatusCard(entitlement: LicenseEntitlement, todayUtc: String)
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             entitlement.payload?.let { payload ->
+                Text("Email terdaftar: ${payload.email}")
                 Text("Paket: ${payload.plan}")
-                Text("Aktif sampai: ${entitlement.activeUntilUtc ?: "tidak tersedia"}")
+                Text("Aktif sampai: ${entitlement.activeUntilUtc?.let(LicenseStatusPresentation::formatActiveUntilUtc) ?: "tidak tersedia"}")
                 val days = LicenseUtcDate.daysBetween(todayUtc, payload.exp)
                 if (days != null) {
                     Text(
@@ -287,8 +365,14 @@ private fun LicenseStatusCard(entitlement: LicenseEntitlement, todayUtc: String)
                     )
                 }
             }
+            if (entitlement.status == LicenseStatus.CLOCK_TAMPERED) {
+                Text(
+                    "⏰ Jam perangkat tidak valid. Fitur tulis tetap terkunci sampai waktu diperbaiki dan pemeriksaan online berhasil.",
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             Text(
-                "Tanggal lisensi memakai kalender UTC. Di WIB, tanggal UTC berganti pukul 07:00; penguncian tidak selalu dimulai pukul 00:00 WIB.",
+                "Tanggal lisensi memakai kalender UTC. Aktif sampai adalah exp dikurangi satu hari kalender UTC.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -299,7 +383,8 @@ private fun LicenseStatusCard(entitlement: LicenseEntitlement, todayUtc: String)
 @Composable
 private fun ActivationHwidCard(
     result: HwidResult,
-    onCopy: () -> Unit
+    onCopy: () -> Unit,
+    onOpenSupport: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth().testTag("licensing.hwid"),
@@ -317,7 +402,7 @@ private fun ActivationHwidCard(
             )
             when (result) {
                 is HwidResult.Available -> {
-                    Text(result.hwid, style = MaterialTheme.typography.bodySmall)
+                    Text(maskHwidV2(result.hwid), style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = onCopy, modifier = Modifier.testTag("licensing.copy-hwid")) {
                         Text("Salin HWID")
                     }
@@ -327,6 +412,14 @@ private fun ActivationHwidCard(
                     Text(result.reason, style = MaterialTheme.typography.bodySmall)
                     Text(
                         "Aplikasi tidak membuat atau mengganti HWID dengan nilai lain.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    TextButton(
+                        onClick = onOpenSupport,
+                        modifier = Modifier.testTag("licensing.hwid-support")
+                    ) { Text("Hubungi Bantuan") }
+                    Text(
+                        "Email bantuan: ${BuildConfig.SUPPORT_EMAIL}",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -339,9 +432,9 @@ private fun ActivationHwidCard(
 private fun TrialActivationCard(
     state: ActivationUiState,
     onEmailChanged: (String) -> Unit,
-    onCodeChanged: (String) -> Unit,
     onRequest: () -> Unit,
-    onVerify: () -> Unit,
+    onResendVerification: () -> Unit,
+    onResendLicense: () -> Unit,
     onCheck: () -> Unit
 ) {
     val isActive = state.entitlement.status == LicenseStatus.ACTIVE ||
@@ -359,7 +452,7 @@ private fun TrialActivationCard(
         ) {
             BerkahPosSectionHeader(
                 title = "Aktivasi pertama",
-                supportingText = "Trial gratis 7 hari hanya dimulai setelah email diverifikasi oleh server."
+                supportingText = "Trial ${state.publicConfig.trialDays} hari gratis. Masa trial baru dimulai setelah tautan email dikonfirmasi."
             )
             OutlinedTextField(
                 value = state.email,
@@ -375,33 +468,45 @@ private fun TrialActivationCard(
                 modifier = Modifier.fillMaxWidth().testTag("licensing.request-trial"),
                 enabled = !state.isBusy && !isActive && hwidAvailable
             ) {
-                Text("Mulai Trial Gratis 7 Hari")
+                Text("Mulai Trial ${state.publicConfig.trialDays} Hari")
+            }
+            state.activationFlowState?.let { flow ->
+                Text(
+                    when (flow) {
+                        ActivationFlowState.PENDING_VERIFICATION ->
+                            "Cek email untuk verifikasi. Trial mulai dihitung setelah verifikasi berhasil."
+                        ActivationFlowState.TRIAL_ALREADY_USED ->
+                            "HWID ini sudah pernah menggunakan trial. Silakan pilih Perpanjang / Beli."
+                    },
+                    color = if (flow == ActivationFlowState.TRIAL_ALREADY_USED) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    }
+                )
             }
             Text(
-                "Permintaan awal hanya membuat status menunggu verifikasi. Membuka tautan email (GET) tidak memulai trial; trial dimulai setelah konfirmasi POST dengan kode satu kali.",
+                "Link verifikasi hanya menampilkan halaman konfirmasi. Membuka atau melakukan prefetch GET tidak mengaktifkan trial. Server baru menerbitkan lisensi setelah konfirmasi POST berhasil.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            OutlinedTextField(
-                value = state.verificationCode,
-                onValueChange = onCodeChanged,
-                modifier = Modifier.fillMaxWidth().testTag("licensing.verification-code"),
-                enabled = !state.isBusy && hwidAvailable,
-                singleLine = true,
-                label = { Text("Kode verifikasi email") }
-            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
-                    onClick = onVerify,
-                    modifier = Modifier.weight(1f).testTag("licensing.verify-code"),
-                    enabled = !state.isBusy && state.verificationCode.isNotBlank() && hwidAvailable
-                ) { Text("Verifikasi kode") }
-                OutlinedButton(
-                    onClick = onCheck,
-                    modifier = Modifier.weight(1f).testTag("licensing.check-status"),
+                    onClick = onResendVerification,
+                    modifier = Modifier.weight(1f).testTag("licensing.resend-verification"),
                     enabled = !state.isBusy && state.email.isNotBlank() && hwidAvailable
-                ) { Text("Periksa status") }
+                ) { Text("Kirim Ulang Verifikasi") }
+                OutlinedButton(
+                    onClick = onResendLicense,
+                    modifier = Modifier.weight(1f).testTag("licensing.resend-license"),
+                    enabled = !state.isBusy && state.email.isNotBlank() && hwidAvailable
+                ) { Text("Kirim Ulang Lisensi") }
             }
+            OutlinedButton(
+                onClick = onCheck,
+                modifier = Modifier.fillMaxWidth().testTag("licensing.check-status"),
+                enabled = !state.isBusy && state.email.isNotBlank() && hwidAvailable
+            ) { Text("Cek Status Lisensi") }
             if (state.isBusy) {
                 Text("Memproses permintaan...", style = MaterialTheme.typography.bodySmall)
             }
@@ -473,6 +578,8 @@ private fun LicenseImportCard(
 private fun PurchaseAndRenewalCard(
     email: String,
     hwidResult: HwidResult,
+    config: PublicLicenseConfig,
+    configSource: PublicConfigSource,
     onPurchase: () -> Unit,
     onRenew: () -> Unit
 ) {
@@ -489,12 +596,21 @@ private fun PurchaseAndRenewalCard(
         ) {
             BerkahPosSectionHeader(
                 title = "Pembelian dan perpanjangan",
-                supportingText = "Satu produk: BERKAH POS COMPLETE. Pembelian dan perpanjangan dilakukan di website."
+                supportingText = "Satu produk: BERKAH POS COMPLETE. Pembelian prabayar; tidak ada debit otomatis."
             )
-            Text("Bulanan: Rp99.900 untuk 30 hari")
-            Text("Tahunan: Rp999.000 untuk 365 hari")
+            Text("Bulanan: ${formatLicensePrice(config.priceMonthly)} untuk ${config.monthlyDays} hari")
+            Text("Tahunan: ${formatLicensePrice(config.priceAnnual)} untuk ${config.annualDays} hari")
             Text(
-                "Pembayaran bersifat prabayar. Tidak ada debit otomatis atau perpanjangan berulang.",
+                when (configSource) {
+                    PublicConfigSource.SERVER -> "Konfigurasi harga dan durasi dimuat dari server."
+                    PublicConfigSource.CACHE -> "Menampilkan konfigurasi terakhir yang tersimpan. Harga final dihitung server saat order."
+                    PublicConfigSource.FALLBACK -> "Perkiraan offline: server belum terhubung dan belum ada cache. Harga final dihitung server saat order."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "Harga yang tampil adalah informasi. Server menghitung harga final saat order dibuat.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -569,6 +685,128 @@ private fun ProductionUpdateCard(
         }
     }
 }
+
+@Composable
+private fun PublicLicenseConfigCard(
+    config: PublicLicenseConfig,
+    source: PublicConfigSource
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("licensing.public-config"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(BerkahDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            BerkahPosSectionHeader(
+                title = "Paket BERKAH POS COMPLETE",
+                supportingText = "Harga dan durasi mengikuti konfigurasi publik server."
+            )
+            Text("Trial: ${config.trialDays} hari")
+            Text("Bulanan: ${formatLicensePrice(config.priceMonthly)} / ${config.monthlyDays} hari")
+            Text("Tahunan: ${formatLicensePrice(config.priceAnnual)} / ${config.annualDays} hari")
+            Text(
+                when (source) {
+                    PublicConfigSource.SERVER -> "Konfigurasi server terbaru."
+                    PublicConfigSource.CACHE -> "Menggunakan cache konfigurasi terakhir."
+                    PublicConfigSource.FALLBACK -> "Perkiraan offline: belum ada konfigurasi server atau cache."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun LockedLicenseNotice(status: LicenseStatus) {
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("licensing.locked"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+    ) {
+        Column(
+            modifier = Modifier.padding(BerkahDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                when (status) {
+                    LicenseStatus.EXPIRED_GRACE -> "Masa tenggang informasi perpanjangan"
+                    LicenseStatus.EXPIRED -> "Masa aktif lisensi habis"
+                    LicenseStatus.CLOCK_TAMPERED -> "Waktu perangkat perlu diperbaiki"
+                    else -> "Fitur tulis terkunci"
+                },
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Text(
+                "Kasir, checkout, pembuatan produk, dan perubahan stok terkunci. Laporan, transaksi terdahulu, export, dan backup tetap dapat dibuka.",
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+}
+
+@Composable
+private fun ClockRecoveryCard(
+    token: String,
+    isBusy: Boolean,
+    onTokenChanged: (String) -> Unit,
+    onOpenDateSettings: () -> Unit,
+    onCheckOnline: () -> Unit,
+    onRedeem: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("licensing.clock-recovery"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
+    ) {
+        Column(
+            modifier = Modifier.padding(BerkahDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            BerkahPosSectionHeader(
+                title = "Pemulihan jam perangkat",
+                supportingText = "CLOCK_TAMPERED • fitur tulis tetap terkunci sampai pemeriksaan online berhasil."
+            )
+            Text("Perbaiki tanggal dan waktu melalui Pengaturan Android. Aplikasi tidak mereset jam atau high-water mark secara lokal.")
+            OutlinedButton(
+                onClick = onOpenDateSettings,
+                modifier = Modifier.fillMaxWidth().testTag("licensing.fix-clock")
+            ) { Text("Perbaiki Jam") }
+            OutlinedButton(
+                onClick = onCheckOnline,
+                modifier = Modifier.fillMaxWidth().testTag("licensing.check-clock-online"),
+                enabled = !isBusy
+            ) { Text("Cek Online") }
+            OutlinedTextField(
+                value = token,
+                onValueChange = onTokenChanged,
+                modifier = Modifier.fillMaxWidth().testTag("licensing.clock-recovery-token"),
+                enabled = !isBusy,
+                singleLine = true,
+                label = { Text("Token pemulihan dari owner") }
+            )
+            Button(
+                onClick = onRedeem,
+                modifier = Modifier.fillMaxWidth().testTag("licensing.redeem-clock-recovery"),
+                enabled = !isBusy && token.isNotBlank()
+            ) { Text(if (isBusy) "Memproses..." else "Tebus Token Pemulihan Online") }
+        }
+    }
+}
+
+private fun formatLicensePrice(value: Long): String {
+    val symbols = DecimalFormatSymbols(Locale("id", "ID"))
+    return "Rp" + DecimalFormat("#,##0", symbols).format(value)
+}
+
+private fun maskHwidV2(hwid: String): String =
+    if (hwid.length <= 8) "••••" else "${hwid.take(4)}****${hwid.takeLast(4)}"
 
 @Composable
 private fun StatusMessage(message: String, error: Boolean) {

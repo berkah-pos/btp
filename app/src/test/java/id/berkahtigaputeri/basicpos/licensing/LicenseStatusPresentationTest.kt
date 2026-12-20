@@ -26,6 +26,14 @@ class LicenseStatusPresentationTest {
     }
 
     @Test
+    fun formatsActiveUntilAsIndonesianUtcCalendarDateWithoutTimezoneShift() {
+        assertEquals(
+            "23 Des 2026",
+            LicenseStatusPresentation.formatActiveUntilUtc("2026-12-23")
+        )
+    }
+
+    @Test
     fun unavailableHwidIsShownAsDeviceConditionNotASeparateLicenseState() {
         val entitlement = LicenseEntitlement(
             status = LicenseState.INVALID,
