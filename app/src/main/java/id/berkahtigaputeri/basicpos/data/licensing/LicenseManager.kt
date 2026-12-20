@@ -77,37 +77,7 @@ class LicenseManager(
                 message = "BERKAH POS belum diaktivasi."
             ))
         }
-        val validation = validateContentInternal(saved, clock)
-        val archiveDate = clock.effectiveTodayUtc
-        if (
-            validation.valid &&
-            validation.clockWriteReady &&
-            validation.status in setOf(LicenseState.EXPIRED_GRACE, LicenseState.EXPIRED) &&
-            !archiveDate.isNullOrBlank()
-        ) {
-            val archives = snapshot.archivedLicenses.toMutableList()
-            if (archives.none { it.content == saved }) {
-                archives += ArchivedLicense(
-                    content = saved,
-                    status = LicenseState.EXPIRED,
-                    archivedAtUtc = archiveDate
-                )
-            }
-            // One encrypted snapshot update moves the expired current licence into its archive.
-            persistence.writeSnapshot(
-                snapshot.copy(
-                    currentLicenseContent = null,
-                    archivedLicenses = archives
-                )
-            )
-            return update(
-                LicenseEntitlement(
-                    status = LicenseState.NOT_FOUND,
-                    message = "Lisensi valid telah kedaluwarsa dan dipindahkan ke arsip. Impor lisensi baru untuk melanjutkan."
-                )
-            )
-        }
-        return update(validation.toEntitlement())
+        return update(validateContentInternal(saved, clock).toEntitlement())
     }
 
     override suspend fun activate(licenseContent: String): LicenseActivationResult = mutex.withLock {
