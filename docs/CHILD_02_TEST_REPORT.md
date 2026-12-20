@@ -37,6 +37,18 @@ Inspection of `berkah-pos/Berkahtigaputeri` `main` showed that the current Worke
 
 These Worker gaps are recorded, not silently patched in Child 02. They require coordinated backend work under the applicable frozen Worker prompt. No Production key, Worker secret, D1 database, or live deployment has been changed.
 
+## CI failure follow-up — Android JSON test runtime
+
+The first Android CI attempt (`Android CI #1154`, head `836b925`) compiled application, unit-test, and Android-test Kotlin sources successfully, then failed 6 tests because `org.json.JSONObject` Android platform methods are stubs in the local JVM test runtime (`Method optBoolean/optJSONObject ... not mocked`). This was a test-source-set mismatch, not an application compile failure.
+
+Corrective change:
+- Moved `LicenseActivationApiEnvelopeTest` and `PublicLicenseConfigTest` from `app/src/test` to `app/src/androidTest`.
+- Added `AndroidJUnit4` instrumentation runner annotations.
+- Kept the same parsing, error-envelope, config validation, fallback, endpoint, and retry-after assertions.
+- Added no library dependencies and changed no production parsing behavior.
+
+The normal JVM unit suite no longer invokes Android's stub `org.json`; the moved tests are now executed on the API 36 emulator by `connectedDebugAndroidTest`. The follow-up Android CI and POS/Room instrumentation results must be checked on the new head SHA before marking the correction verified.
+
 ## Verification status
 
 This report records implementation and existing/new automated test coverage. It does **not** claim all ten scenarios passed end-to-end. Final CI and device verification are required before this Child 02 PR can be considered complete.
