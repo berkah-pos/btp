@@ -23,7 +23,7 @@ object LicenseReminderPolicy {
             return LicenseReminder(
                 code = "H0",
                 title = "Lisensi mencapai tanggal kedaluwarsa",
-                message = "Lisensi telah memasuki tanggal pertama terkunci. Operasi penulisan, termasuk kasir, tidak tersedia. Grace tiga hari hanya untuk informasi perpanjangan."
+                message = "Lisensi telah memasuki tanggal pertama terkunci. Operasi penulisan, termasuk kasir, tidak tersedia. Grace ${entitlement.graceDays} hari hanya untuk informasi perpanjangan."
             )
         }
 

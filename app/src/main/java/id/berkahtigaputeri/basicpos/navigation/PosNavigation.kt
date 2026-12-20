@@ -236,8 +236,9 @@ private fun PosNavigationContent(
                         lifecycle = LocalLifecycleOwner.current.lifecycle
                     )
                 if (
-                    licenseEntitlement.status == LicenseStatus.ACTIVE ||
-                    licenseEntitlement.status == LicenseStatus.TRIAL_ACTIVE
+                    (licenseEntitlement.status == LicenseStatus.ACTIVE ||
+                        licenseEntitlement.status == LicenseStatus.TRIAL_ACTIVE) &&
+                        licenseEntitlement.clockWriteReady
                 ) {
                     val cashierViewModel: CashierViewModel = viewModel(
                         factory = CashierViewModel.Factory(
@@ -360,7 +361,10 @@ private fun PosNavigationContent(
                 )
                 ActivationScreen(
                     viewModel = activationViewModel,
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    onOpenBackup = {
+                        navController.navigate(PosRoute.SETTINGS) { launchSingleTop = true }
+                    }
                 )
             }
             composable(PosRoute.SETTINGS) {

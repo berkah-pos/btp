@@ -17,6 +17,7 @@ import id.berkahtigaputeri.basicpos.data.licensing.Ed25519LicenseSignatureVerifi
 import id.berkahtigaputeri.basicpos.data.licensing.HwidProvider
 import id.berkahtigaputeri.basicpos.data.licensing.LicenseDataStore
 import id.berkahtigaputeri.basicpos.data.licensing.LicenseManager
+import id.berkahtigaputeri.basicpos.data.licensing.HttpLicenseClockApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -62,7 +63,8 @@ open class BerkahPosApplication : Application() {
             hwidProvider = hwidProvider,
             signatureVerifier = Ed25519LicenseSignatureVerifier(),
             persistence = licenseDataStore,
-            clockStore = AndroidKeystoreEncryptedClockStore(licenseDataStore)
+            clockStore = AndroidKeystoreEncryptedClockStore(licenseDataStore, context = applicationContext),
+            clockApi = HttpLicenseClockApi()
         )
     }
 

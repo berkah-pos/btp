@@ -22,7 +22,7 @@ class LicenseReminderPolicyTest {
             version = 1,
             email = "buyer@example.com",
             hwid = "a".repeat(64),
-            plan = "COMPLETE",
+            plan = "MONTHLY",
             modules = listOf("COMPLETE"),
             exp = exp,
             issued = issued
@@ -60,6 +60,15 @@ class LicenseReminderPolicyTest {
                 "2026-12-24"
             )?.code
         )
+    }
+
+    @Test
+    fun graceReminderUsesCachedGraceDaysFromTheServerConfig() {
+        val reminder = LicenseReminderPolicy.reminderFor(
+            entitlement(LicenseStatus.EXPIRED_GRACE).copy(graceDays = 5),
+            "2026-12-24"
+        )
+        org.junit.Assert.assertTrue(checkNotNull(reminder).message.contains("Grace 5 hari"))
     }
 
     @Test

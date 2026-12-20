@@ -1,45 +1,46 @@
 package id.berkahtigaputeri.basicpos.licensing
 
-import id.berkahtigaputeri.basicpos.domain.licensing.LicenseStatus
+import id.berkahtigaputeri.basicpos.domain.licensing.DeviceCondition
+import id.berkahtigaputeri.basicpos.domain.licensing.LicenseEntitlement
+import id.berkahtigaputeri.basicpos.domain.licensing.LicenseState
 import id.berkahtigaputeri.basicpos.ui.licensing.LicenseStatusPresentation
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class LicenseStatusPresentationTest {
     @Test
-    fun allChildOneStatesHaveExplicitActivationLabels() {
-        assertEquals("Belum diaktivasi", LicenseStatusPresentation.label(LicenseStatus.NOT_ACTIVATED))
-        assertEquals("Trial aktif", LicenseStatusPresentation.label(LicenseStatus.TRIAL_ACTIVE))
-        assertEquals("Aktif", LicenseStatusPresentation.label(LicenseStatus.ACTIVE))
+    fun eachOfTheSevenSsotStatesHasOneExplicitLabel() {
+        assertEquals("Belum diaktivasi", LicenseStatusPresentation.label(LicenseState.NOT_FOUND))
+        assertEquals("Trial aktif", LicenseStatusPresentation.label(LicenseState.TRIAL_ACTIVE))
+        assertEquals("Aktif", LicenseStatusPresentation.label(LicenseState.ACTIVE))
         assertEquals(
             "Kedaluwarsa • grace informasi perpanjangan",
-            LicenseStatusPresentation.label(LicenseStatus.EXPIRED_GRACE)
+            LicenseStatusPresentation.label(LicenseState.EXPIRED_GRACE)
         )
-        assertEquals("Kedaluwarsa", LicenseStatusPresentation.label(LicenseStatus.EXPIRED))
+        assertEquals("Kedaluwarsa", LicenseStatusPresentation.label(LicenseState.EXPIRED))
+        assertEquals("Lisensi tidak valid", LicenseStatusPresentation.label(LicenseState.INVALID))
         assertEquals(
-            "Lisensi untuk perangkat lain",
-            LicenseStatusPresentation.label(LicenseStatus.HWID_MISMATCH)
+            "CLOCK_TAMPERED • waktu perangkat perlu diverifikasi",
+            LicenseStatusPresentation.label(LicenseState.CLOCK_TAMPERED)
         )
+    }
+
+    @Test
+    fun formatsActiveUntilAsIndonesianUtcCalendarDateWithoutTimezoneShift() {
         assertEquals(
-            "Tanda tangan tidak valid",
-            LicenseStatusPresentation.label(LicenseStatus.SIGNATURE_INVALID)
+            "23 Des 2026",
+            LicenseStatusPresentation.formatActiveUntilUtc("2026-12-23")
         )
-        assertEquals(
-            "Data lisensi tidak valid",
-            LicenseStatusPresentation.label(LicenseStatus.INVALID_PAYLOAD)
+    }
+
+    @Test
+    fun unavailableHwidIsShownAsDeviceConditionNotASeparateLicenseState() {
+        val entitlement = LicenseEntitlement(
+            status = LicenseState.INVALID,
+            deviceCondition = DeviceCondition.HWID_UNAVAILABLE,
+            message = "HWID is unavailable"
         )
-        assertEquals(
-            "Tanggal perangkat terdeteksi mundur",
-            LicenseStatusPresentation.label(LicenseStatus.CLOCK_ROLLBACK)
-        )
-        assertEquals(
-            "Status keamanan waktu tidak tersedia",
-            LicenseStatusPresentation.label(LicenseStatus.CLOCK_STATE_UNAVAILABLE)
-        )
-        assertEquals(
-            "Kunci publik lisensi belum dikonfigurasi",
-            LicenseStatusPresentation.label(LicenseStatus.PUBLIC_KEY_NOT_CONFIGURED)
-        )
-        assertEquals("HWID_UNAVAILABLE", LicenseStatusPresentation.label(LicenseStatus.HWID_UNAVAILABLE))
+        assertEquals("HWID_UNAVAILABLE", LicenseStatusPresentation.label(entitlement))
+        assertEquals("Lisensi tidak valid", LicenseStatusPresentation.label(LicenseState.INVALID))
     }
 }
