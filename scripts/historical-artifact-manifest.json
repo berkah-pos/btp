@@ -1,20 +1,65 @@
 {
   "schema_version": 1,
   "repository": "berkah-pos/btp",
-  "snapshot_at": "2026-12-05T03:45:45.626Z",
-  "inventory_scope": "Scoped artifact set only: 28 exact artifact IDs from completed, merged Profit Intelligence PRs #51–#56 are deletion candidates; 28 protected records include the prior retained set, Phase 7 final QA evidence, merged PR #58 validation, and latest main CI run #454. This is not a full-repository artifact inventory.",
-  "total_count": 56,
-  "active_count": 56,
-  "total_active_bytes": 91286832,
+  "snapshot_at": "2026-12-21T13:27:49.087Z",
+  "inventory_scope": "Complete paginated unexpired GitHub Actions artifact inventory. Retain the latest successful main-branch AAB candidate, Android CI evidence, strict-quality evidence and Play Store asset pack; retain the latest Room KSP schema artifact and latest successful QA APK; also retain the two artifact IDs already protected by the prior owner-approved manifest. Delete only other artifacts in this exact snapshot; they are historical duplicates or outputs from closed PRs with no open PR consumer. The website repository's TEST D1 encrypted backup is outside this manifest and remains preserved.",
+  "total_count": 189,
+  "active_count": 189,
+  "total_active_bytes": 261773015,
   "retained": [
     {
-      "id": 15702346575,
-      "name": "berkah-pos-qa-7",
-      "digest": "sha256:014a3e9eb93ee3e9a755b17cb44987ce0399c1ea6ebddebfb08dd35de6622ae2",
-      "created_at": "2026-12-03T09:06:18Z",
-      "size_in_bytes": 19219741,
+      "id": 17360255326,
+      "name": "berkah-pos-aab-candidate-1171",
+      "digest": "sha256:04c78362ff641322ce01c3509204552f98f8237399a0b5a31d68b7e3d74cdaa7",
+      "created_at": "2026-12-20T10:02:55Z",
+      "size_in_bytes": 8646772,
+      "head_branch": "main",
+      "head_sha": "186d6d85327beedf94aa74fd7c073e598ab2f00a"
+    },
+    {
+      "id": 17360115848,
+      "name": "berkah-pos-android-ci-evidence-1171",
+      "digest": "sha256:f2da9b83e55c2b38ebc46f43c13d2fe90ebd90a4f7991ef935679f7f8e002fc9",
+      "created_at": "2026-12-20T10:03:08Z",
+      "size_in_bytes": 324175,
+      "head_branch": "main",
+      "head_sha": "186d6d85327beedf94aa74fd7c073e598ab2f00a"
+    },
+    {
+      "id": 17359848885,
+      "name": "berkah-pos-strict-quality-1171",
+      "digest": "sha256:9a8ebd0172eaff25858939f37f88da1544b44ea58800c089a202e48117d69119",
+      "created_at": "2026-12-20T10:09:22Z",
+      "size_in_bytes": 185869,
+      "head_branch": "main",
+      "head_sha": "186d6d85327beedf94aa74fd7c073e598ab2f00a"
+    },
+    {
+      "id": 17359281818,
+      "name": "berkah-pos-room-v5-ksp-1170",
+      "digest": "sha256:2e02641e353c87052d9e9540f6b7e7975a250f5b00e834f3199115668da50875",
+      "created_at": "2026-12-20T09:48:50Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/licensing-archive-after-trusted-time-p0",
+      "head_sha": "0a118ac6c865581436ac04b2ad888c59e8935a07"
+    },
+    {
+      "id": 17358884820,
+      "name": "berkah-pos-play-store-assets-1171",
+      "digest": "sha256:12fbc31f9531ebcf546ea1c4762ad0d21d1f8266e3a81a4b869f32116516b670",
+      "created_at": "2026-12-20T10:03:07Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "186d6d85327beedf94aa74fd7c073e598ab2f00a"
+    },
+    {
+      "id": 17015240339,
+      "name": "berkah-pos-qa-28",
+      "digest": "sha256:51f7e19180bba149debc0f6f2ef7884b0897c7d1794730335cfd4694b1b84fcf",
+      "created_at": "2026-12-16T15:06:04Z",
+      "size_in_bytes": 26811905,
       "head_branch": "qa-build",
-      "head_sha": "c7a6d24fcf05f7cb5b93994e0445f6894f51323f"
+      "head_sha": "27d8d1f7326ece4d506e8ed2b3ff0da2b750f661"
     },
     {
       "id": 15703848148,
@@ -26,500 +71,1652 @@
       "head_sha": "48e7272da1ca99d25661dfe00058fe3908f3a680"
     },
     {
-      "id": 15836397818,
-      "name": "berkah-pos-play-store-assets-404",
-      "digest": "sha256:2257611704695ae5ee5b1c7dd806d2b6201a02de56dce6892725426d9b6b0fc5",
-      "created_at": "2026-12-04T11:29:50Z",
-      "size_in_bytes": 57009,
-      "head_branch": "feat/profit-intelligence-phase-5-main",
-      "head_sha": "7a87b4609068482913df8f4b136d9b1562ebf499"
-    },
-    {
-      "id": 15836414172,
-      "name": "berkah-pos-debug-apk-405",
-      "digest": "sha256:0bfd582de8a91405353def01adbc42a73642a53c6212da5cdb35611679aa4aeb",
-      "created_at": "2026-12-04T11:38:44Z",
-      "size_in_bytes": 19499554,
-      "head_branch": "main",
-      "head_sha": "ebb52b3c61b7c9473bcb255cd3758cc138eedce3"
-    },
-    {
-      "id": 15836432914,
-      "name": "berkah-pos-room-migration-280",
-      "digest": "sha256:be31be9c2210815a2956d7f2078170ec57b91d15403a9571f5e83d6ec707c4a8",
-      "created_at": "2026-12-04T11:30:08Z",
-      "size_in_bytes": 531538,
-      "head_branch": "feat/profit-intelligence-phase-5-main",
-      "head_sha": "7a87b4609068482913df8f4b136d9b1562ebf499"
-    },
-    {
-      "id": 15836632685,
-      "name": "berkah-pos-debug-404",
-      "digest": "sha256:955b434b4261d6f2800295364282c5d15955f21c352b880f2c92be1f682c3e8e",
-      "created_at": "2026-12-04T11:29:52Z",
-      "size_in_bytes": 217179,
-      "head_branch": "feat/profit-intelligence-phase-5-main",
-      "head_sha": "7a87b4609068482913df8f4b136d9b1562ebf499"
-    },
-    {
-      "id": 15836632713,
-      "name": "berkah-pos-phone-screenshots-280",
-      "digest": "sha256:1f537bdae45b12ce8c295f5fc42f1ac8b4b600c83168ad23e0279200f6e365b2",
-      "created_at": "2026-12-04T11:30:06Z",
-      "size_in_bytes": 1314528,
-      "head_branch": "feat/profit-intelligence-phase-5-main",
-      "head_sha": "7a87b4609068482913df8f4b136d9b1562ebf499"
-    },
-    {
-      "id": 15837169055,
-      "name": "berkah-pos-aab-candidate-405",
-      "digest": "sha256:63f272262e8f427b344c5d7e315e51224688635950145d0c341715c0017c3a89",
-      "created_at": "2026-12-04T11:38:32Z",
-      "size_in_bytes": 6530186,
-      "head_branch": "main",
-      "head_sha": "ebb52b3c61b7c9473bcb255cd3758cc138eedce3"
-    },
-    {
-      "id": 15837197547,
-      "name": "berkah-pos-room-v5-ksp-404",
-      "digest": "sha256:f72a1a3077f2a4e8ef911d6aa251ca335587cdbe5b10e833cd3323151308b31f",
-      "created_at": "2026-12-04T11:29:19Z",
-      "size_in_bytes": 2976,
-      "head_branch": "feat/profit-intelligence-phase-5-main",
-      "head_sha": "7a87b4609068482913df8f4b136d9b1562ebf499"
-    },
-    {
-      "id": 15837496547,
-      "name": "berkah-pos-debug-405",
-      "digest": "sha256:09e03873e51ae4e87675f08aa76538eee9881b667199b8b6d610828bc977994a",
-      "created_at": "2026-12-04T11:38:43Z",
-      "size_in_bytes": 217051,
-      "head_branch": "main",
-      "head_sha": "ebb52b3c61b7c9473bcb255cd3758cc138eedce3"
-    },
-    {
-      "id": 15837826197,
-      "name": "berkah-pos-play-store-assets-405",
-      "digest": "sha256:8311e7fcc126a9da15fc2292031037dded8938276f35834fb22d879eafaf313d",
-      "created_at": "2026-12-04T11:38:41Z",
-      "size_in_bytes": 57009,
-      "head_branch": "main",
-      "head_sha": "ebb52b3c61b7c9473bcb255cd3758cc138eedce3"
-    },
-    {
-      "id": 15840532546,
-      "name": "berkah-pos-phone-screenshots-287",
-      "digest": "sha256:bd8f58dcdcb4ea6ce6d3c38f32ee839e177f0ddf89cd73ad51baa9fe1c7abb2d",
-      "created_at": "2026-12-04T12:34:38Z",
-      "size_in_bytes": 1309762,
-      "head_branch": "feat/profit-intelligence-phase-6",
-      "head_sha": "50bf70275e3ae0af478ccc810981f3d44b5204c9"
-    },
-    {
-      "id": 15840603057,
-      "name": "berkah-pos-debug-412",
-      "digest": "sha256:c460d788dac2090e6e8223f2537376c6a1271e833f33cecb2d962c377c22d406",
-      "created_at": "2026-12-04T12:34:31Z",
-      "size_in_bytes": 222045,
-      "head_branch": "feat/profit-intelligence-phase-6",
-      "head_sha": "50bf70275e3ae0af478ccc810981f3d44b5204c9"
-    },
-    {
-      "id": 15840852968,
-      "name": "berkah-pos-play-store-assets-412",
-      "digest": "sha256:b4f0253b056512015c55332fd16ef58e1f2d047d01729e52a6ceef7840c30ae3",
-      "created_at": "2026-12-04T12:34:30Z",
-      "size_in_bytes": 57005,
-      "head_branch": "feat/profit-intelligence-phase-6",
-      "head_sha": "50bf70275e3ae0af478ccc810981f3d44b5204c9"
-    },
-    {
-      "id": 15840862982,
-      "name": "berkah-pos-room-migration-287",
-      "digest": "sha256:0a33e03c44d6550c3d2be99f90d37a6fe03cb8c6acf6ad39476f214f35bb177e",
-      "created_at": "2026-12-04T12:34:40Z",
-      "size_in_bytes": 561445,
-      "head_branch": "feat/profit-intelligence-phase-6",
-      "head_sha": "50bf70275e3ae0af478ccc810981f3d44b5204c9"
-    },
-    {
-      "id": 15841194995,
-      "name": "berkah-pos-room-v5-ksp-412",
-      "digest": "sha256:d8c2946cb8342e1ba7c3c354024b9dddc3a911ef4c0ad8b73702627d87275df5",
-      "created_at": "2026-12-04T12:33:39Z",
-      "size_in_bytes": 2976,
-      "head_branch": "feat/profit-intelligence-phase-6",
-      "head_sha": "50bf70275e3ae0af478ccc810981f3d44b5204c9"
-    },
-    {
-      "id": 15853791641,
-      "name": "berkah-pos-room-migration-292",
-      "digest": "sha256:c7b57d5bfa46a1501c0e85a4a3818c35376c453bd9c5ba5c5ae4aac47cf6beb5",
-      "created_at": "2026-12-04T14:51:55Z",
-      "size_in_bytes": 570983,
-      "head_branch": "qa/profit-intelligence-phase-7-final-gate",
-      "head_sha": "9f8e4c38711178c5046b00c5ee17a06080fecf7d"
-    },
-    {
-      "id": 15853518715,
-      "name": "berkah-pos-phone-screenshots-292",
-      "digest": "sha256:3867de072d5a1027b8b5c406833ae1e02f4d95c9f9c832480604532e03ed25d3",
-      "created_at": "2026-12-04T14:51:53Z",
-      "size_in_bytes": 1316245,
-      "head_branch": "qa/profit-intelligence-phase-7-final-gate",
-      "head_sha": "9f8e4c38711178c5046b00c5ee17a06080fecf7d"
-    },
-    {
-      "id": 15853840326,
-      "name": "berkah-pos-debug-420",
-      "digest": "sha256:8d140796baf27fa7fb94ea5a9e67fb217ba7d899013822003a2e1f2f9eeb3eab",
-      "created_at": "2026-12-04T14:52:17Z",
-      "size_in_bytes": 222000,
-      "head_branch": "qa/profit-intelligence-phase-7-final-gate",
-      "head_sha": "9f8e4c38711178c5046b00c5ee17a06080fecf7d"
-    },
-    {
-      "id": 15852868810,
-      "name": "berkah-pos-play-store-assets-420",
-      "digest": "sha256:0c4da92d75e7f5a530c1c32e21d620fe524d3be3494513af695b4cd9f5db8812",
-      "created_at": "2026-12-04T14:52:16Z",
-      "size_in_bytes": 57009,
-      "head_branch": "qa/profit-intelligence-phase-7-final-gate",
-      "head_sha": "9f8e4c38711178c5046b00c5ee17a06080fecf7d"
-    },
-    {
-      "id": 15852308521,
-      "name": "berkah-pos-room-v5-ksp-420",
-      "digest": "sha256:597758377d5fb25f8f54b63d5bde21f77f2e24c3df666f1afd97428e226a5ab1",
-      "created_at": "2026-12-04T14:51:42Z",
-      "size_in_bytes": 2976,
-      "head_branch": "qa/profit-intelligence-phase-7-final-gate",
-      "head_sha": "9f8e4c38711178c5046b00c5ee17a06080fecf7d"
-    },
-    {
-      "id": 15913345362,
-      "name": "berkah-pos-play-store-assets-453",
-      "digest": "sha256:dacdf078085ebaba9ede1c71aa593abbfe9b7121f5c275851b55981c336059f8",
-      "created_at": "2026-12-05T03:31:28Z",
-      "size_in_bytes": 57009,
-      "head_branch": "fix/profit-growth-no-sales-operating-loss-2026-12-05",
-      "head_sha": "bb329467205e28180f6af32dc22eae2afc09b9eb"
-    },
-    {
-      "id": 15913265624,
-      "name": "berkah-pos-room-v5-ksp-453",
-      "digest": "sha256:4921fef0fc5f102e4256bf3ef924149c449b6be9c1025909ec15d17de9a4e874",
-      "created_at": "2026-12-05T03:30:54Z",
-      "size_in_bytes": 2976,
-      "head_branch": "fix/profit-growth-no-sales-operating-loss-2026-12-05",
-      "head_sha": "bb329467205e28180f6af32dc22eae2afc09b9eb"
-    },
-    {
-      "id": 15911899690,
-      "name": "berkah-pos-debug-453",
-      "digest": "sha256:0f92d95b24fa3545de9bbe4bf4d3245df067aed226c919d13af69d043470e253",
-      "created_at": "2026-12-05T03:31:30Z",
-      "size_in_bytes": 224526,
-      "head_branch": "fix/profit-growth-no-sales-operating-loss-2026-12-05",
-      "head_sha": "bb329467205e28180f6af32dc22eae2afc09b9eb"
-    },
-    {
-      "id": 15913640703,
-      "name": "berkah-pos-debug-454",
-      "digest": "sha256:955577192f6b17bcf48a4ae20be3f413f5cd6f814828ce838301809d1f0b5350",
-      "created_at": "2026-12-05T03:42:49Z",
-      "size_in_bytes": 224394,
-      "head_branch": "main",
-      "head_sha": "d660db9632f250e7b944f70e909437a7f0b84fd2"
-    },
-    {
-      "id": 15913044268,
-      "name": "berkah-pos-debug-apk-454",
-      "digest": "sha256:73c38874400e403b18561878e83286e70c5712bf0b6b567296d85110a56531ee",
-      "created_at": "2026-12-05T03:42:52Z",
-      "size_in_bytes": 19532907,
-      "head_branch": "main",
-      "head_sha": "d660db9632f250e7b944f70e909437a7f0b84fd2"
-    },
-    {
-      "id": 15912809953,
-      "name": "berkah-pos-aab-candidate-454",
-      "digest": "sha256:2eea3c5e6abcb1c2a0d951bcb895cb6c04382735e899fad089e019bc67635663",
-      "created_at": "2026-12-05T03:42:12Z",
-      "size_in_bytes": 6569681,
-      "head_branch": "main",
-      "head_sha": "d660db9632f250e7b944f70e909437a7f0b84fd2"
-    },
-    {
-      "id": 15912654739,
-      "name": "berkah-pos-play-store-assets-454",
-      "digest": "sha256:90413e3e22d5a4ef4e1f7a1361b8f2df3f598b95a69295b31ae9f2dd7d0f0522",
-      "created_at": "2026-12-05T03:42:47Z",
-      "size_in_bytes": 57009,
-      "head_branch": "main",
-      "head_sha": "d660db9632f250e7b944f70e909437a7f0b84fd2"
+      "id": 15702346575,
+      "name": "berkah-pos-qa-7",
+      "digest": "sha256:014a3e9eb93ee3e9a755b17cb44987ce0399c1ea6ebddebfb08dd35de6622ae2",
+      "created_at": "2026-12-03T09:06:18Z",
+      "size_in_bytes": 19219741,
+      "head_branch": "qa-build",
+      "head_sha": "c7a6d24fcf05f7cb5b93994e0445f6894f51323f"
     }
   ],
   "delete": [
     {
-      "id": 15893368998,
-      "name": "berkah-pos-debug-430",
-      "digest": "sha256:e478f83658c05936d55d61381cf12f275b8a9be38011b0543c16d8fdf080631f",
-      "created_at": "2026-12-04T21:47:58Z",
-      "size_in_bytes": 223027,
-      "head_branch": "feat/profit-intelligence-inventory-loss-domain",
-      "head_sha": "cc11856d687a3598ec3a1bccde3e1f9a6f99ece2"
+      "id": 17359385349,
+      "name": "berkah-pos-aab-candidate-1168",
+      "digest": "sha256:83bf990eed57eb5bb57e59cb5f12f7e8affb5ac2fbddc0176ecaa8c8f70512ee",
+      "created_at": "2026-12-20T09:38:51Z",
+      "size_in_bytes": 8646771,
+      "head_branch": "main",
+      "head_sha": "96d9301a4553682c98e08c17257c380ed459da9a"
     },
     {
-      "id": 15892689140,
-      "name": "berkah-pos-play-store-assets-430",
-      "digest": "sha256:2592dde267626f10c1a1e6ff5dc047365570dfd0ed48c6fb314ef04f7f41db5f",
-      "created_at": "2026-12-04T21:47:57Z",
+      "id": 17359258176,
+      "name": "berkah-pos-android-ci-evidence-1170",
+      "digest": "sha256:032e1b46614fa326ada2edf09ce6eac53d612946f938e2162de160d7cd602b7b",
+      "created_at": "2026-12-20T09:49:37Z",
+      "size_in_bytes": 323998,
+      "head_branch": "fix/licensing-archive-after-trusted-time-p0",
+      "head_sha": "0a118ac6c865581436ac04b2ad888c59e8935a07"
+    },
+    {
+      "id": 17359258173,
+      "name": "berkah-pos-play-store-assets-1170",
+      "digest": "sha256:2878914cb2c772314604e61dae0c88d645ec1d8d38279684a252f01837d4a755",
+      "created_at": "2026-12-20T09:49:36Z",
       "size_in_bytes": 57009,
-      "head_branch": "feat/profit-intelligence-inventory-loss-domain",
-      "head_sha": "cc11856d687a3598ec3a1bccde3e1f9a6f99ece2"
+      "head_branch": "fix/licensing-archive-after-trusted-time-p0",
+      "head_sha": "0a118ac6c865581436ac04b2ad888c59e8935a07"
     },
     {
-      "id": 15892094619,
-      "name": "berkah-pos-room-v5-ksp-430",
-      "digest": "sha256:d05f740c333a117d7f0d8ddab6f691a66a1b661401eb8315602fc2b84490c381",
-      "created_at": "2026-12-04T21:47:31Z",
-      "size_in_bytes": 2976,
-      "head_branch": "feat/profit-intelligence-inventory-loss-domain",
-      "head_sha": "cc11856d687a3598ec3a1bccde3e1f9a6f99ece2"
+      "id": 17359182394,
+      "name": "berkah-pos-strict-quality-1168",
+      "digest": "sha256:b1737657c574458458ffb1e834e4da9d5131b3dc4666da97620c6acd19d0df98",
+      "created_at": "2026-12-20T09:46:11Z",
+      "size_in_bytes": 186683,
+      "head_branch": "main",
+      "head_sha": "96d9301a4553682c98e08c17257c380ed459da9a"
     },
     {
-      "id": 15893254582,
-      "name": "berkah-pos-room-migration-300",
-      "digest": "sha256:b68962b34fa8e58b8c4a5b8ba0bf9e0b8c44c63d6a9d5f8f2bfb1f1650f416ee",
-      "created_at": "2026-12-04T21:49:29Z",
-      "size_in_bytes": 617269,
-      "head_branch": "feat/profit-intelligence-inventory-loss-domain",
-      "head_sha": "cc11856d687a3598ec3a1bccde3e1f9a6f99ece2"
+      "id": 17359071631,
+      "name": "berkah-pos-android-ci-evidence-1168",
+      "digest": "sha256:d3b216ad57b00b1b7d046c5101975d428aed1654ddb0c18d039a66d64bdadcbb",
+      "created_at": "2026-12-20T09:39:04Z",
+      "size_in_bytes": 323874,
+      "head_branch": "main",
+      "head_sha": "96d9301a4553682c98e08c17257c380ed459da9a"
     },
     {
-      "id": 15893254576,
-      "name": "berkah-pos-phone-screenshots-300",
-      "digest": "sha256:7664578c569afbddf86593f6ab0cf38b223d82f1542836913e993527b77f0581",
-      "created_at": "2026-12-04T21:49:27Z",
-      "size_in_bytes": 1311356,
-      "head_branch": "feat/profit-intelligence-inventory-loss-domain",
-      "head_sha": "cc11856d687a3598ec3a1bccde3e1f9a6f99ece2"
+      "id": 17358806869,
+      "name": "berkah-pos-android-ci-evidence-1169",
+      "digest": "sha256:489cd2c9c3bbe99919c24a17b91308c049d43b0321aee79e225bcc91d058df2c",
+      "created_at": "2026-12-20T09:37:56Z",
+      "size_in_bytes": 269819,
+      "head_branch": "fix/licensing-archive-after-trusted-time-p0",
+      "head_sha": "ae133f5552d48d269c93e1755fcaa679e44d0001"
     },
     {
-      "id": 15897300414,
-      "name": "berkah-pos-room-v5-ksp-434",
-      "digest": "sha256:8e413829ceeed812f2cd8fa0dc764953d98e64b42a9d065209a27f29cc24e1fa",
-      "created_at": "2026-12-04T22:36:14Z",
-      "size_in_bytes": 2976,
-      "head_branch": "feat/profit-intelligence-repository-loss-integration",
-      "head_sha": "c596cf0f0676851b0f520b3e405d44414eb852d6"
+      "id": 17358763469,
+      "name": "berkah-pos-play-store-assets-1168",
+      "digest": "sha256:271aa872051d51f3bd51e1b5ce0765e36b27810a5c6930b8ab4276e56bf16f03",
+      "created_at": "2026-12-20T09:39:03Z",
+      "size_in_bytes": 57008,
+      "head_branch": "main",
+      "head_sha": "96d9301a4553682c98e08c17257c380ed459da9a"
     },
     {
-      "id": 15896689107,
-      "name": "berkah-pos-play-store-assets-434",
-      "digest": "sha256:442c50bfc715ab372583b47545e14608a5eebefcfef42dbd4c389fecc80e4c72",
-      "created_at": "2026-12-04T22:36:42Z",
+      "id": 17358704629,
+      "name": "berkah-pos-strict-quality-1170",
+      "digest": "sha256:470773d9a22791ebe307740da600f90db088928d10ee49d9e4dee1f576506ab5",
+      "created_at": "2026-12-20T09:56:02Z",
+      "size_in_bytes": 186058,
+      "head_branch": "fix/licensing-archive-after-trusted-time-p0",
+      "head_sha": "0a118ac6c865581436ac04b2ad888c59e8935a07"
+    },
+    {
+      "id": 17358374051,
+      "name": "berkah-pos-strict-quality-1167",
+      "digest": "sha256:770f0cedf0fe787c278b67991213882ce739c0e34fe7c2b266a42a66210b3ce2",
+      "created_at": "2026-12-20T09:31:00Z",
+      "size_in_bytes": 186689,
+      "head_branch": "fix/bluetooth-connect-continuation-race",
+      "head_sha": "3c6a4e378ef2341f122735d24576f432a22e1f97"
+    },
+    {
+      "id": 17358253823,
+      "name": "berkah-pos-android-ci-evidence-1167",
+      "digest": "sha256:10d0bd53a6658db0032d145fcedc81d06f3f3db8dcd786df7cc146f8d54a4bfa",
+      "created_at": "2026-12-20T09:24:52Z",
+      "size_in_bytes": 324203,
+      "head_branch": "fix/bluetooth-connect-continuation-race",
+      "head_sha": "3c6a4e378ef2341f122735d24576f432a22e1f97"
+    },
+    {
+      "id": 17357893756,
+      "name": "berkah-pos-play-store-assets-1167",
+      "digest": "sha256:2f4fff2ee076845861f293c5e693d618f76cbdc53878b8ddde95a0d58175300a",
+      "created_at": "2026-12-20T09:24:51Z",
       "size_in_bytes": 57009,
-      "head_branch": "feat/profit-intelligence-repository-loss-integration",
-      "head_sha": "c596cf0f0676851b0f520b3e405d44414eb852d6"
+      "head_branch": "fix/bluetooth-connect-continuation-race",
+      "head_sha": "3c6a4e378ef2341f122735d24576f432a22e1f97"
     },
     {
-      "id": 15896669144,
-      "name": "berkah-pos-debug-434",
-      "digest": "sha256:c691313f3751498137fa5520c7e36e7e4bdeb6c2b6141a475775c86323624685",
-      "created_at": "2026-12-04T22:36:43Z",
-      "size_in_bytes": 223125,
-      "head_branch": "feat/profit-intelligence-repository-loss-integration",
-      "head_sha": "c596cf0f0676851b0f520b3e405d44414eb852d6"
-    },
-    {
-      "id": 15897115838,
-      "name": "berkah-pos-phone-screenshots-303",
-      "digest": "sha256:99f78bdef78ff33aff3624421e76df3d582f28005815fb029ae6c661cb02d0dd",
-      "created_at": "2026-12-04T22:37:25Z",
-      "size_in_bytes": 1323001,
-      "head_branch": "feat/profit-intelligence-repository-loss-integration",
-      "head_sha": "c596cf0f0676851b0f520b3e405d44414eb852d6"
-    },
-    {
-      "id": 15896384990,
-      "name": "berkah-pos-room-migration-303",
-      "digest": "sha256:21780babe48686357725d50910dd0c96ba1873ad1b3a5ec49d47f6611e1c99c8",
-      "created_at": "2026-12-04T22:37:28Z",
-      "size_in_bytes": 582813,
-      "head_branch": "feat/profit-intelligence-repository-loss-integration",
-      "head_sha": "c596cf0f0676851b0f520b3e405d44414eb852d6"
-    },
-    {
-      "id": 15897731785,
-      "name": "berkah-pos-room-migration-304",
-      "digest": "sha256:26c35a93d2b42bdd6a2e4c6e2f6541bb455fb6a4ae754050f535ee9a826e723a",
-      "created_at": "2026-12-04T22:50:04Z",
-      "size_in_bytes": 594643,
-      "head_branch": "test/prompt-07-profit-intelligence-repository-loss",
-      "head_sha": "40a1c82b32778b1c360ce3cdc2224aa2ed17397a"
-    },
-    {
-      "id": 15897531728,
-      "name": "berkah-pos-phone-screenshots-304",
-      "digest": "sha256:26b10a701c8a9271356dca8ed45c08752bfb31f464c92e6d278c8f4157583726",
-      "created_at": "2026-12-04T22:50:02Z",
-      "size_in_bytes": 1318356,
-      "head_branch": "test/prompt-07-profit-intelligence-repository-loss",
-      "head_sha": "40a1c82b32778b1c360ce3cdc2224aa2ed17397a"
-    },
-    {
-      "id": 15898777308,
-      "name": "berkah-pos-room-v5-ksp-436",
-      "digest": "sha256:d88378c39484d9e358301948a860b9556477a5c31491e2adf378509a8ff901ba",
-      "created_at": "2026-12-04T22:49:47Z",
+      "id": 17357877766,
+      "name": "berkah-pos-room-v5-ksp-1167",
+      "digest": "sha256:91f08087e01b1d923959cfa954ffa15dd1235e57204d467e15e4365e63523496",
+      "created_at": "2026-12-20T09:24:15Z",
       "size_in_bytes": 2976,
-      "head_branch": "test/prompt-07-profit-intelligence-repository-loss",
-      "head_sha": "40a1c82b32778b1c360ce3cdc2224aa2ed17397a"
+      "head_branch": "fix/bluetooth-connect-continuation-race",
+      "head_sha": "3c6a4e378ef2341f122735d24576f432a22e1f97"
     },
     {
-      "id": 15898617855,
-      "name": "berkah-pos-debug-436",
-      "digest": "sha256:2bb6358b882c46f60978b3ba5720fd8953046b1a4b9469bb8216f82ffbfbae6a",
-      "created_at": "2026-12-04T22:50:23Z",
-      "size_in_bytes": 223281,
-      "head_branch": "test/prompt-07-profit-intelligence-repository-loss",
-      "head_sha": "40a1c82b32778b1c360ce3cdc2224aa2ed17397a"
+      "id": 17357292245,
+      "name": "berkah-pos-android-ci-evidence-1166",
+      "digest": "sha256:b359e5f09d33c65f573d30b86f8cb34fe4f0eca51b72e8934e964eee20d0adab",
+      "created_at": "2026-12-20T09:01:42Z",
+      "size_in_bytes": 267270,
+      "head_branch": "fix/licensing-archive-after-trusted-time-p0",
+      "head_sha": "197b305d74f41898a15c24604a5b5f265e9db5b2"
     },
     {
-      "id": 15898313195,
-      "name": "berkah-pos-play-store-assets-436",
-      "digest": "sha256:de7c2205f4e4d00e1c7e897dc6087e2c80398e76741ff78e5aaf90f705ca70b7",
-      "created_at": "2026-12-04T22:50:21Z",
+      "id": 17357127942,
+      "name": "berkah-pos-android-ci-evidence-1165",
+      "digest": "sha256:995af5a8cc4477af3df022a0e523ab68f0958e177eab75f6cbb96cad9cf88144",
+      "created_at": "2026-12-20T08:55:44Z",
+      "size_in_bytes": 269867,
+      "head_branch": "fix/licensing-archive-after-trusted-time-p0",
+      "head_sha": "e8ff66a8a5faccf02c92287972d63b98f929ec4b"
+    },
+    {
+      "id": 17352985317,
+      "name": "berkah-pos-strict-quality-1162",
+      "digest": "sha256:0c570215e6d387b5ec5fc50b17a2f9f6749a9f146e7ef537f25d992e5f46172c",
+      "created_at": "2026-12-20T06:48:32Z",
+      "size_in_bytes": 183512,
+      "head_branch": "feature/child-01-licensing-engine-p0",
+      "head_sha": "77e0e27a2bd7627a5e714dc0ac3f3a46d36f5a85"
+    },
+    {
+      "id": 17352940934,
+      "name": "berkah-pos-android-ci-evidence-1164",
+      "digest": "sha256:0da3c06f0a007fff1539f64b27e893202ba0f2d8671dfe912693a17a3b5dd4ba",
+      "created_at": "2026-12-20T06:48:06Z",
+      "size_in_bytes": 324088,
+      "head_branch": "main",
+      "head_sha": "71bd5e866c035ab86b73e25a6c0b04bb72ba6a20"
+    },
+    {
+      "id": 17352596193,
+      "name": "berkah-pos-android-ci-evidence-1162",
+      "digest": "sha256:d758c60b713c5fe98dd96a17c8a7a23e080858966f96b6f0e22da8bbe7f83b5a",
+      "created_at": "2026-12-20T06:42:29Z",
+      "size_in_bytes": 320920,
+      "head_branch": "feature/child-01-licensing-engine-p0",
+      "head_sha": "77e0e27a2bd7627a5e714dc0ac3f3a46d36f5a85"
+    },
+    {
+      "id": 17352422429,
+      "name": "berkah-pos-aab-candidate-1164",
+      "digest": "sha256:21ecd5c0bd788ca380cd1e0e31396506f4b9807a4c9b5bddd1e55616dbb5b7da",
+      "created_at": "2026-12-20T06:47:52Z",
+      "size_in_bytes": 8646374,
+      "head_branch": "main",
+      "head_sha": "71bd5e866c035ab86b73e25a6c0b04bb72ba6a20"
+    },
+    {
+      "id": 17352406683,
+      "name": "berkah-pos-play-store-assets-1162",
+      "digest": "sha256:b3381f85fe75ae07c369eeef721a8dde8ddbcf844a5e438a6cfe7f60bacfab94",
+      "created_at": "2026-12-20T06:42:28Z",
       "size_in_bytes": 57009,
-      "head_branch": "test/prompt-07-profit-intelligence-repository-loss",
-      "head_sha": "40a1c82b32778b1c360ce3cdc2224aa2ed17397a"
+      "head_branch": "feature/child-01-licensing-engine-p0",
+      "head_sha": "77e0e27a2bd7627a5e714dc0ac3f3a46d36f5a85"
     },
     {
-      "id": 15899815847,
-      "name": "berkah-pos-room-v5-ksp-439",
-      "digest": "sha256:a4bc6699c092938ed5cf78bc4823e71b469dc6a1e417e9ce6a7a9af66064fad7",
-      "created_at": "2026-12-04T23:12:31Z",
+      "id": 17352228757,
+      "name": "berkah-pos-play-store-assets-1164",
+      "digest": "sha256:cb0699b13a27b16ad72a96f3679f0e32bfdd230e8128d9f4d6341d08677eefce",
+      "created_at": "2026-12-20T06:48:05Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "71bd5e866c035ab86b73e25a6c0b04bb72ba6a20"
+    },
+    {
+      "id": 17352048240,
+      "name": "berkah-pos-room-v5-ksp-1162",
+      "digest": "sha256:417f6dc61c310ad970e3ad329c2eb4aa660a962466d06c118242e25823200bf4",
+      "created_at": "2026-12-20T06:41:55Z",
       "size_in_bytes": 2976,
-      "head_branch": "feat/profit-intelligence-prompt-08-loss-completeness",
-      "head_sha": "85a943384712cada6e2ea8beae314a885c5b292c"
+      "head_branch": "feature/child-01-licensing-engine-p0",
+      "head_sha": "77e0e27a2bd7627a5e714dc0ac3f3a46d36f5a85"
     },
     {
-      "id": 15899462272,
-      "name": "berkah-pos-debug-439",
-      "digest": "sha256:5f514600574bb73fd86f9687eecd9f14a61fe096d42edb113bb279b0fb8c71d6",
-      "created_at": "2026-12-04T23:13:17Z",
-      "size_in_bytes": 224027,
-      "head_branch": "feat/profit-intelligence-prompt-08-loss-completeness",
-      "head_sha": "85a943384712cada6e2ea8beae314a885c5b292c"
+      "id": 17352033770,
+      "name": "berkah-pos-strict-quality-1164",
+      "digest": "sha256:469c1547b020926e006390d1e0624b5596f95a303be5e197a567f62d8074e8e2",
+      "created_at": "2026-12-20T06:55:56Z",
+      "size_in_bytes": 186788,
+      "head_branch": "main",
+      "head_sha": "71bd5e866c035ab86b73e25a6c0b04bb72ba6a20"
     },
     {
-      "id": 15899123196,
-      "name": "berkah-pos-play-store-assets-439",
-      "digest": "sha256:228feacedd82ecaccf2656f83184ca2fc23fecc0aba78fb7c892b5464dc951bf",
-      "created_at": "2026-12-04T23:13:16Z",
-      "size_in_bytes": 57009,
-      "head_branch": "feat/profit-intelligence-prompt-08-loss-completeness",
-      "head_sha": "85a943384712cada6e2ea8beae314a885c5b292c"
+      "id": 17352018054,
+      "name": "berkah-pos-android-ci-evidence-1163",
+      "digest": "sha256:5b21c8b1c585e7a13694b6300ebad75050415e9f45852e6f23df48b3d6b6f35c",
+      "created_at": "2026-12-20T06:39:25Z",
+      "size_in_bytes": 261715,
+      "head_branch": "main",
+      "head_sha": "5ecf28e89e84e015f06b2ea4417d629198c7b9fb"
     },
     {
-      "id": 15900649347,
-      "name": "berkah-pos-phone-screenshots-312",
-      "digest": "sha256:214437df88b459a3bc9a8ccefcca0a8e602e4ed2481a007e21ffe36186b1cf1c",
-      "created_at": "2026-12-04T23:57:45Z",
-      "size_in_bytes": 1306203,
-      "head_branch": "feat/profit-intelligence-prompt-09-viewmodel",
-      "head_sha": "587f813b1b224c2e5693d6a3ccddc42b381d3d5c"
+      "id": 17351745786,
+      "name": "berkah-pos-aab-candidate-1159",
+      "digest": "sha256:b3141fd7deb39db81e9bf61c8dc694a030d16ebf4c53c2ea5c11505bab3abed6",
+      "created_at": "2026-12-20T06:15:11Z",
+      "size_in_bytes": 8584479,
+      "head_branch": "main",
+      "head_sha": "3c544d27a90d3f48959202112dfd212b85e1425c"
     },
     {
-      "id": 15900574553,
-      "name": "berkah-pos-room-migration-312",
-      "digest": "sha256:bfce977fed2db84575c4a819acd67739685cabafa7715caa8219a4731e6314ac",
-      "created_at": "2026-12-04T23:57:47Z",
-      "size_in_bytes": 599110,
-      "head_branch": "feat/profit-intelligence-prompt-09-viewmodel",
-      "head_sha": "587f813b1b224c2e5693d6a3ccddc42b381d3d5c"
+      "id": 17351672478,
+      "name": "berkah-pos-strict-quality-1161",
+      "digest": "sha256:51eda644519786eed772f0a79539230d5a8ec79c5d0d61d324dccc6faf11ab53",
+      "created_at": "2026-12-20T06:23:23Z",
+      "size_in_bytes": 183512,
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "f5eb5cec19934eaac87ae5e7cb18181495e61c8c"
     },
     {
-      "id": 15902422852,
-      "name": "berkah-pos-play-store-assets-448",
-      "digest": "sha256:cf0fe8647b9e4df64705fa44d6c3857f962f60375b6a0bae5d66b644ea8a47ab",
-      "created_at": "2026-12-04T23:58:39Z",
-      "size_in_bytes": 57009,
-      "head_branch": "feat/profit-intelligence-prompt-09-viewmodel",
-      "head_sha": "587f813b1b224c2e5693d6a3ccddc42b381d3d5c"
+      "id": 17351587621,
+      "name": "berkah-pos-strict-quality-1159",
+      "digest": "sha256:3aa362dd24f4d43f63913d76935b23015c0b387176eade7cb2eb29ffd0512864",
+      "created_at": "2026-12-20T06:22:38Z",
+      "size_in_bytes": 178090,
+      "head_branch": "main",
+      "head_sha": "3c544d27a90d3f48959202112dfd212b85e1425c"
     },
     {
-      "id": 15901772657,
-      "name": "berkah-pos-debug-448",
-      "digest": "sha256:8b3781a5847dc09636e1e2262e2cbc60b43ee9cd32837375f480affe0d7117f3",
-      "created_at": "2026-12-04T23:58:40Z",
-      "size_in_bytes": 224117,
-      "head_branch": "feat/profit-intelligence-prompt-09-viewmodel",
-      "head_sha": "587f813b1b224c2e5693d6a3ccddc42b381d3d5c"
+      "id": 17351398580,
+      "name": "berkah-pos-phone-screenshots-912",
+      "digest": "sha256:861f543d9e6033563346b28523d5b0073bb845fc9d930541a0e18b7cc6b40874",
+      "created_at": "2026-12-20T06:24:37Z",
+      "size_in_bytes": 2042780,
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "f5eb5cec19934eaac87ae5e7cb18181495e61c8c"
     },
     {
-      "id": 15900639620,
-      "name": "berkah-pos-room-v5-ksp-448",
-      "digest": "sha256:ee5a7ac3eab440150b536514aa266110977af33cb90acbdc874099305159c40d",
-      "created_at": "2026-12-04T23:58:08Z",
+      "id": 17351352436,
+      "name": "berkah-pos-android-ci-evidence-1161",
+      "digest": "sha256:de214af449dc10a2814ec4ff5be3e79c5648e21225185f76237a8ec528edda75",
+      "created_at": "2026-12-20T06:16:55Z",
+      "size_in_bytes": 320767,
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "f5eb5cec19934eaac87ae5e7cb18181495e61c8c"
+    },
+    {
+      "id": 17351322496,
+      "name": "berkah-pos-room-v5-ksp-1161",
+      "digest": "sha256:ba48204b6aea2a4a7a339b30ab920b7ad20a0bcad57996d8f28c887a84394ae9",
+      "created_at": "2026-12-20T06:16:23Z",
       "size_in_bytes": 2976,
-      "head_branch": "feat/profit-intelligence-prompt-09-viewmodel",
-      "head_sha": "587f813b1b224c2e5693d6a3ccddc42b381d3d5c"
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "f5eb5cec19934eaac87ae5e7cb18181495e61c8c"
     },
     {
-      "id": 15908007582,
-      "name": "berkah-pos-phone-screenshots-314",
-      "digest": "sha256:81382166a2417adfbfda47990a512ef591677532df941a2f2f7e6a8f24dcfb14",
-      "created_at": "2026-12-05T01:43:35Z",
-      "size_in_bytes": 1297775,
-      "head_branch": "fix/profit-intelligence-prompt-10-ui",
-      "head_sha": "1e1d6a895b8dc03c800bef336ce9b6aec9157626"
+      "id": 17351221697,
+      "name": "berkah-pos-android-ci-evidence-1159",
+      "digest": "sha256:fcfe458a7ff523bbd4ed198a6b111be4181cec515d2bc4916667a506b1d5fa9a",
+      "created_at": "2026-12-20T06:15:31Z",
+      "size_in_bytes": 315549,
+      "head_branch": "main",
+      "head_sha": "3c544d27a90d3f48959202112dfd212b85e1425c"
     },
     {
-      "id": 15907672866,
-      "name": "berkah-pos-room-migration-314",
-      "digest": "sha256:196640a5d6d9d051868d1c09552d7768339b9b326e6be1fac3fe8ea047fd6575",
-      "created_at": "2026-12-05T01:43:36Z",
-      "size_in_bytes": 681827,
-      "head_branch": "fix/profit-intelligence-prompt-10-ui",
-      "head_sha": "1e1d6a895b8dc03c800bef336ce9b6aec9157626"
-    },
-    {
-      "id": 15908705549,
-      "name": "berkah-pos-debug-451",
-      "digest": "sha256:9e3895eb9315c2845cc73af4c88609a2d183d17af9fee24415dde57778607d2a",
-      "created_at": "2026-12-05T01:45:01Z",
-      "size_in_bytes": 224093,
-      "head_branch": "fix/profit-intelligence-prompt-10-ui",
-      "head_sha": "1e1d6a895b8dc03c800bef336ce9b6aec9157626"
-    },
-    {
-      "id": 15908172712,
-      "name": "berkah-pos-play-store-assets-451",
-      "digest": "sha256:b0ca20a6e0b48d94fa5437669f7d7de4d06b323706b6d145a882aac4da003f1e",
-      "created_at": "2026-12-05T01:44:59Z",
+      "id": 17350989156,
+      "name": "berkah-pos-play-store-assets-1161",
+      "digest": "sha256:d81cc189642c750cbd03ba4717249070b8909b7d41b3f9efd9588c6bdf5bed5c",
+      "created_at": "2026-12-20T06:16:53Z",
       "size_in_bytes": 57009,
-      "head_branch": "fix/profit-intelligence-prompt-10-ui",
-      "head_sha": "1e1d6a895b8dc03c800bef336ce9b6aec9157626"
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "f5eb5cec19934eaac87ae5e7cb18181495e61c8c"
     },
     {
-      "id": 15907473145,
-      "name": "berkah-pos-room-v5-ksp-451",
-      "digest": "sha256:bf93c25e56a9b14ce9d974c08f9506fee1f2f0c4df32f4cf06d21bf2f86b7f3b",
-      "created_at": "2026-12-05T01:44:18Z",
+      "id": 17350810108,
+      "name": "berkah-pos-strict-quality-1157",
+      "digest": "sha256:ff6e134477ac9ba3cb1299f7445cab623917db0694366a538eba82224c871bec",
+      "created_at": "2026-12-20T05:44:54Z",
+      "size_in_bytes": 177786,
+      "head_branch": "test/android-product-list-room-flow-sync",
+      "head_sha": "4647b6e8ef66544620b2009a88d2a901be48dba8"
+    },
+    {
+      "id": 17350749427,
+      "name": "berkah-pos-android-ci-evidence-1160",
+      "digest": "sha256:b6860ac45157264114c459b2ca633dda0933c5b1617c23324b1a2e261b701fd3",
+      "created_at": "2026-12-20T06:09:28Z",
+      "size_in_bytes": 77874,
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "999c374f834c2b12a4ce2b1299c48f6b18e3099b"
+    },
+    {
+      "id": 17350718703,
+      "name": "berkah-pos-play-store-assets-1159",
+      "digest": "sha256:8601a8e139182cc2f45e13c0486d2db34e81d41cc3c4977f17f08770846e3bcb",
+      "created_at": "2026-12-20T06:15:29Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "3c544d27a90d3f48959202112dfd212b85e1425c"
+    },
+    {
+      "id": 17350555228,
+      "name": "berkah-pos-play-store-assets-1158",
+      "digest": "sha256:a6a24a2501908918cfe36dc995fe34865aca265ef975ad258f1f74d07e0331b5",
+      "created_at": "2026-12-20T05:39:21Z",
+      "size_in_bytes": 57009,
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "999c374f834c2b12a4ce2b1299c48f6b18e3099b"
+    },
+    {
+      "id": 17350405627,
+      "name": "berkah-pos-room-v5-ksp-1158",
+      "digest": "sha256:3109453f75eed55b2bbe640754fd2c0423c43f2eac82736e687f96e46995e5ec",
+      "created_at": "2026-12-20T05:38:50Z",
       "size_in_bytes": 2976,
-      "head_branch": "fix/profit-intelligence-prompt-10-ui",
-      "head_sha": "1e1d6a895b8dc03c800bef336ce9b6aec9157626"
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "999c374f834c2b12a4ce2b1299c48f6b18e3099b"
+    },
+    {
+      "id": 17350352357,
+      "name": "berkah-pos-strict-quality-1158",
+      "digest": "sha256:014f23c0d49ace5b12e797e32a2bf0f04446a949fe1cab02bf95073e22cf4c63",
+      "created_at": "2026-12-20T05:48:16Z",
+      "size_in_bytes": 183861,
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "999c374f834c2b12a4ce2b1299c48f6b18e3099b"
+    },
+    {
+      "id": 17350340963,
+      "name": "berkah-pos-android-ci-evidence-1158",
+      "digest": "sha256:4c9dcb0ff7b833ce41d976ae1371b2c1cfaa81d12da54457bd582cffbbd5fe39",
+      "created_at": "2026-12-20T05:39:22Z",
+      "size_in_bytes": 320894,
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "999c374f834c2b12a4ce2b1299c48f6b18e3099b"
+    },
+    {
+      "id": 17350271051,
+      "name": "berkah-pos-room-v5-ksp-1157",
+      "digest": "sha256:549aab7fcc951176d1cbcd67baac96c4263cc5298a0fdf673090643e124eb76e",
+      "created_at": "2026-12-20T05:38:25Z",
+      "size_in_bytes": 2976,
+      "head_branch": "test/android-product-list-room-flow-sync",
+      "head_sha": "4647b6e8ef66544620b2009a88d2a901be48dba8"
+    },
+    {
+      "id": 17350216231,
+      "name": "berkah-pos-android-ci-evidence-1157",
+      "digest": "sha256:21ee0b921c9b9b067459e9d9419616ffcb230de9f551922d4fa626271064b09e",
+      "created_at": "2026-12-20T05:38:58Z",
+      "size_in_bytes": 315324,
+      "head_branch": "test/android-product-list-room-flow-sync",
+      "head_sha": "4647b6e8ef66544620b2009a88d2a901be48dba8"
+    },
+    {
+      "id": 17349865790,
+      "name": "berkah-pos-strict-quality-1156",
+      "digest": "sha256:b930734a614360eb538bbdb1a170dff8918eeaff37835816435ee9ec7e8c419f",
+      "created_at": "2026-12-20T05:26:07Z",
+      "size_in_bytes": 183404,
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "68a3b75b13f4d7e1309475ab5b74119c20ee3105"
+    },
+    {
+      "id": 17349569857,
+      "name": "berkah-pos-play-store-assets-1157",
+      "digest": "sha256:5069808eb6d6436801ebf8eb0bc549f55cc762ab53a351024873868f965a9b57",
+      "created_at": "2026-12-20T05:38:56Z",
+      "size_in_bytes": 57008,
+      "head_branch": "test/android-product-list-room-flow-sync",
+      "head_sha": "4647b6e8ef66544620b2009a88d2a901be48dba8"
+    },
+    {
+      "id": 17349538776,
+      "name": "berkah-pos-phone-screenshots-909",
+      "digest": "sha256:38db2568d1e5d611f67514e094a617065cdf5064f2ceb0416dee4f2f02d8d4eb",
+      "created_at": "2026-12-20T05:42:35Z",
+      "size_in_bytes": 2043829,
+      "head_branch": "test/android-product-list-room-flow-sync",
+      "head_sha": "4647b6e8ef66544620b2009a88d2a901be48dba8"
+    },
+    {
+      "id": 17349432378,
+      "name": "berkah-pos-android-ci-evidence-1156",
+      "digest": "sha256:d88fcdca65adbf3f2959919baa24eaa305be5af8be9811fa63f7d8660f8c7891",
+      "created_at": "2026-12-20T05:19:57Z",
+      "size_in_bytes": 320919,
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "68a3b75b13f4d7e1309475ab5b74119c20ee3105"
+    },
+    {
+      "id": 17349432372,
+      "name": "berkah-pos-play-store-assets-1156",
+      "digest": "sha256:ecc529101ec2768e82fddc00d307f3875953c83b9ad5c5c13bac9f37486f541b",
+      "created_at": "2026-12-20T05:19:56Z",
+      "size_in_bytes": 57009,
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "68a3b75b13f4d7e1309475ab5b74119c20ee3105"
+    },
+    {
+      "id": 17348869479,
+      "name": "berkah-pos-room-v5-ksp-1156",
+      "digest": "sha256:7046a0954bce432215b15542f80c40ab846ef46f1630b1136e60ed2673fe34a3",
+      "created_at": "2026-12-20T05:19:26Z",
+      "size_in_bytes": 2976,
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "68a3b75b13f4d7e1309475ab5b74119c20ee3105"
+    },
+    {
+      "id": 17348748892,
+      "name": "berkah-pos-android-ci-evidence-1155",
+      "digest": "sha256:8ac1494632cb1354b6303c4bcacc939e3839fa39fca91a0010f3de39a5b29248",
+      "created_at": "2026-12-20T05:12:30Z",
+      "size_in_bytes": 77874,
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "269597a5735185e9fd6e5271d93bbd01b13c551a"
+    },
+    {
+      "id": 17333891154,
+      "name": "berkah-pos-android-ci-evidence-1154",
+      "digest": "sha256:27f39d5ba548dad3634f8f19437afecde612a48398017dd7ea63590c71e3fcd2",
+      "created_at": "2026-12-19T22:22:58Z",
+      "size_in_bytes": 283996,
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "836b92514c2b49196206d2f35561c380fb1e6e4f"
+    },
+    {
+      "id": 17333691147,
+      "name": "berkah-pos-android-ci-evidence-1153",
+      "digest": "sha256:2bcc4c6959b2ac995c48ef1c33562cb4e951784d684b2dd179a840a407b0cc65",
+      "created_at": "2026-12-19T22:18:59Z",
+      "size_in_bytes": 77874,
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "5d6b92f2b539adf133ae787d34856ec67c33e44d"
+    },
+    {
+      "id": 17333598025,
+      "name": "berkah-pos-phone-screenshots-906",
+      "digest": "sha256:c5c570d1fb84009e4eab05d684fdc2f0a04757057be476f74ac22408e6af3b43",
+      "created_at": "2026-12-19T22:31:52Z",
+      "size_in_bytes": 2042001,
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "836b92514c2b49196206d2f35561c380fb1e6e4f"
+    },
+    {
+      "id": 17333516292,
+      "name": "berkah-pos-android-ci-evidence-1150",
+      "digest": "sha256:95f81ca5f9781b9da235ada2c3a218a7f69f7ab2344afd5bb01bc84e9bc3896e",
+      "created_at": "2026-12-19T22:18:42Z",
+      "size_in_bytes": 125960,
+      "head_branch": "feature/child-02-activation-ui-update-p0",
+      "head_sha": "b79f5e6519acc55bf1e27261eb729d09c1a29cad"
+    },
+    {
+      "id": 17328321096,
+      "name": "berkah-pos-strict-quality-1149",
+      "digest": "sha256:860753e3899a2847166a2673c065a8fb39a2e10e3113bddd0dc8301f5709a371",
+      "created_at": "2026-12-19T20:08:40Z",
+      "size_in_bytes": 179620,
+      "head_branch": "feature/child-01-licensing-engine-p0",
+      "head_sha": "2eea460aa9838fc53158eb1760c19b016511bf4d"
+    },
+    {
+      "id": 17328245392,
+      "name": "berkah-pos-play-store-assets-1149",
+      "digest": "sha256:da36bbf437f8ba9273c64444a086a00eed9edd82b292d42aea120c6077517d74",
+      "created_at": "2026-12-19T20:01:30Z",
+      "size_in_bytes": 57008,
+      "head_branch": "feature/child-01-licensing-engine-p0",
+      "head_sha": "2eea460aa9838fc53158eb1760c19b016511bf4d"
+    },
+    {
+      "id": 17327712114,
+      "name": "berkah-pos-room-v5-ksp-1149",
+      "digest": "sha256:608e1edf2d0b2b8f90ef2b108445b1009a3e2c6021eee8a67112cd5e646c16ee",
+      "created_at": "2026-12-19T20:00:52Z",
+      "size_in_bytes": 2976,
+      "head_branch": "feature/child-01-licensing-engine-p0",
+      "head_sha": "2eea460aa9838fc53158eb1760c19b016511bf4d"
+    },
+    {
+      "id": 17327239406,
+      "name": "berkah-pos-android-ci-evidence-1149",
+      "digest": "sha256:ae6a31bc2f14c5c4b0c0ca9417dacb2cef78b716e12f5f80a20a47d625060448",
+      "created_at": "2026-12-19T20:01:31Z",
+      "size_in_bytes": 317027,
+      "head_branch": "feature/child-01-licensing-engine-p0",
+      "head_sha": "2eea460aa9838fc53158eb1760c19b016511bf4d"
+    },
+    {
+      "id": 17324450221,
+      "name": "berkah-pos-strict-quality-1147",
+      "digest": "sha256:11349fdf4abdcbd478aca832dbc02bc430b64a0ce92a8060bcf9f960391594c8",
+      "created_at": "2026-12-19T18:25:28Z",
+      "size_in_bytes": 179799,
+      "head_branch": "feature/child-01-licensing-engine-p0",
+      "head_sha": "befa9952e53fbaece63402c573689b0812f9ffb2"
+    },
+    {
+      "id": 17323292472,
+      "name": "berkah-pos-play-store-assets-1147",
+      "digest": "sha256:087da391d718716fb380f1d0ad6d19d8b444d75df8a130363bb626ee7285db07",
+      "created_at": "2026-12-19T18:17:34Z",
+      "size_in_bytes": 57006,
+      "head_branch": "feature/child-01-licensing-engine-p0",
+      "head_sha": "befa9952e53fbaece63402c573689b0812f9ffb2"
+    },
+    {
+      "id": 17323203752,
+      "name": "berkah-pos-phone-screenshots-899",
+      "digest": "sha256:4a5ebb4f33c7ba9a603f736636ab18a6b2a70550b2a60b3ea90f579ef83f57e8",
+      "created_at": "2026-12-19T18:25:14Z",
+      "size_in_bytes": 2049477,
+      "head_branch": "feature/child-01-licensing-engine-p0",
+      "head_sha": "befa9952e53fbaece63402c573689b0812f9ffb2"
+    },
+    {
+      "id": 17322759067,
+      "name": "berkah-pos-room-v5-ksp-1147",
+      "digest": "sha256:4989e93a603f2a1ab2578ae56cfa2ad84707724218b2e70c26235e0d8667bd9e",
+      "created_at": "2026-12-19T18:16:44Z",
+      "size_in_bytes": 2976,
+      "head_branch": "feature/child-01-licensing-engine-p0",
+      "head_sha": "befa9952e53fbaece63402c573689b0812f9ffb2"
+    },
+    {
+      "id": 17322654562,
+      "name": "berkah-pos-android-ci-evidence-1147",
+      "digest": "sha256:286b03257e73c5aa345fb684597999756e0f5039047ab0f0fce1fe023885a65f",
+      "created_at": "2026-12-19T18:17:35Z",
+      "size_in_bytes": 316544,
+      "head_branch": "feature/child-01-licensing-engine-p0",
+      "head_sha": "befa9952e53fbaece63402c573689b0812f9ffb2"
+    },
+    {
+      "id": 17322558653,
+      "name": "berkah-pos-android-ci-evidence-1146",
+      "digest": "sha256:a39fb267f493812e2cbb804c4da39a6bce8af1d9211ac13b079f3049a52e5a44",
+      "created_at": "2026-12-19T17:58:58Z",
+      "size_in_bytes": 295600,
+      "head_branch": "feature/child-01-licensing-engine-p0",
+      "head_sha": "c11e6afb6cfa526607c27257b8d993d6e3070c09"
+    },
+    {
+      "id": 17321727509,
+      "name": "berkah-pos-android-ci-evidence-1145",
+      "digest": "sha256:0cbda3dce50e4571438c64b927122715434ca7387d24ee9ab02087bf4cfdabb7",
+      "created_at": "2026-12-19T17:42:00Z",
+      "size_in_bytes": 125960,
+      "head_branch": "feature/child-01-licensing-engine-p0",
+      "head_sha": "be7e7b96abd34f9eaf9b8b907191e234acc34ae7"
+    },
+    {
+      "id": 17156880821,
+      "name": "berkah-pos-aab-candidate-1144",
+      "digest": "sha256:29b4a31c38f0742e7a5a67b9b4dd9157a4ef0756205b8683f6dd6eb6a52ad55b",
+      "created_at": "2026-12-17T19:35:53Z",
+      "size_in_bytes": 8584478,
+      "head_branch": "main",
+      "head_sha": "18559faebe242f73bd5059153af33af5b4b0e771"
+    },
+    {
+      "id": 17155193920,
+      "name": "berkah-pos-play-store-assets-1144",
+      "digest": "sha256:27e61a3448d5b4f859f74a89ca6549499483eac52275937cf81e18557246dff7",
+      "created_at": "2026-12-17T19:36:07Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "18559faebe242f73bd5059153af33af5b4b0e771"
+    },
+    {
+      "id": 17154752828,
+      "name": "berkah-pos-room-v5-ksp-1143",
+      "digest": "sha256:098f6d49c26d3f709fcf0364ef2e96162a037929935f42ece0ba9c7ff9c562d3",
+      "created_at": "2026-12-17T19:26:16Z",
+      "size_in_bytes": 2976,
+      "head_branch": "test/child-3-ed25519-shared-vector-20261218",
+      "head_sha": "99805a39ca9ee63dccb186734ab46e6f36124cd2"
+    },
+    {
+      "id": 17153398916,
+      "name": "berkah-pos-play-store-assets-1143",
+      "digest": "sha256:75c04a9897152bc2165bc8044477f12bc0c398571708b269019afcac8c32e00b",
+      "created_at": "2026-12-17T19:27:04Z",
+      "size_in_bytes": 57009,
+      "head_branch": "test/child-3-ed25519-shared-vector-20261218",
+      "head_sha": "99805a39ca9ee63dccb186734ab46e6f36124cd2"
+    },
+    {
+      "id": 17125376357,
+      "name": "berkah-pos-play-store-assets-1142",
+      "digest": "sha256:10153b52127ca65bf6d382b761efe7af0a95c3af730951a313c3d5ab5f23a8cc",
+      "created_at": "2026-12-17T14:09:40Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "f7b72f16205f6142809a8f3595c358a2d8f962c0"
+    },
+    {
+      "id": 17124093798,
+      "name": "berkah-pos-aab-candidate-1142",
+      "digest": "sha256:fed8e041507b9a2f42a15a832a4e6231c61ae13a557c2128596936f64460fc3b",
+      "created_at": "2026-12-17T14:09:27Z",
+      "size_in_bytes": 8584481,
+      "head_branch": "main",
+      "head_sha": "f7b72f16205f6142809a8f3595c358a2d8f962c0"
+    },
+    {
+      "id": 17120557287,
+      "name": "berkah-pos-phone-screenshots-896",
+      "digest": "sha256:bd85fe0820ce29b4fcf6d8d2a38436fecc7b9ae32f8738307fde57b8ef1e8516",
+      "created_at": "2026-12-17T13:18:45Z",
+      "size_in_bytes": 2029514,
+      "head_branch": "feat/licensing-child-2",
+      "head_sha": "9c97aeebe7dcb1ebcad09eaa4871b2908339a36f"
+    },
+    {
+      "id": 17120131376,
+      "name": "berkah-pos-play-store-assets-1141",
+      "digest": "sha256:ae743fead797ad3da04a13d7890100b7daa2a2f40b4c7fe301c549c3ab7d477e",
+      "created_at": "2026-12-17T13:13:22Z",
+      "size_in_bytes": 57009,
+      "head_branch": "feat/licensing-child-2",
+      "head_sha": "9c97aeebe7dcb1ebcad09eaa4871b2908339a36f"
+    },
+    {
+      "id": 17119553092,
+      "name": "berkah-pos-room-v5-ksp-1141",
+      "digest": "sha256:ddc5b1fc91d9a01beee61d53b663b642cfa37548c45d14e8b7c4e0c98a1f2b65",
+      "created_at": "2026-12-17T13:12:56Z",
+      "size_in_bytes": 2976,
+      "head_branch": "feat/licensing-child-2",
+      "head_sha": "9c97aeebe7dcb1ebcad09eaa4871b2908339a36f"
+    },
+    {
+      "id": 17091987050,
+      "name": "berkah-pos-room-v5-ksp-1139",
+      "digest": "sha256:c61e6d9805917978f937d9a9084156a3ae5a86edd131e07148469c63affa6971",
+      "created_at": "2026-12-17T07:41:13Z",
+      "size_in_bytes": 2976,
+      "head_branch": "feat/licensing-child-2",
+      "head_sha": "c4f06fdd925fe714502d55ecd549ff69d12310bd"
+    },
+    {
+      "id": 17091208575,
+      "name": "berkah-pos-play-store-assets-1139",
+      "digest": "sha256:29795ea9eaed76045d820b80156ad5e66c29469d13ca86b51ae451c2d14b3b15",
+      "created_at": "2026-12-17T07:41:52Z",
+      "size_in_bytes": 57009,
+      "head_branch": "feat/licensing-child-2",
+      "head_sha": "c4f06fdd925fe714502d55ecd549ff69d12310bd"
+    },
+    {
+      "id": 17088637901,
+      "name": "berkah-pos-play-store-assets-1133",
+      "digest": "sha256:dd9e113fa3fd1d68595fdb6a5bb677aefea29a15c616342d587c33b8a652cb83",
+      "created_at": "2026-12-17T06:59:11Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "18efe93ca303826b94a5ad59cb8ddea636651daa"
+    },
+    {
+      "id": 17088388321,
+      "name": "berkah-pos-aab-candidate-1133",
+      "digest": "sha256:d4a6e39ec00a416185edd953948f4a29ebe8561fafb8bf82a40d4d609b8a5691",
+      "created_at": "2026-12-17T06:58:42Z",
+      "size_in_bytes": 8496382,
+      "head_branch": "main",
+      "head_sha": "18efe93ca303826b94a5ad59cb8ddea636651daa"
+    },
+    {
+      "id": 17087160958,
+      "name": "berkah-pos-play-store-assets-1132",
+      "digest": "sha256:c088f4d56308fd0861b658358e859cc56629700845b6f2e3793165415f7f15d6",
+      "created_at": "2026-12-17T06:18:09Z",
+      "size_in_bytes": 57009,
+      "head_branch": "feat/licensing-child-1",
+      "head_sha": "134ccd6c23e55ab8cb9eee658c8dd949c3146a68"
+    },
+    {
+      "id": 17086669310,
+      "name": "berkah-pos-room-v5-ksp-1132",
+      "digest": "sha256:a79a3db32f08460d7df969f159eb70ccf31a236dbec6299663bf45260ff4b9bd",
+      "created_at": "2026-12-17T06:17:28Z",
+      "size_in_bytes": 2976,
+      "head_branch": "feat/licensing-child-1",
+      "head_sha": "134ccd6c23e55ab8cb9eee658c8dd949c3146a68"
+    },
+    {
+      "id": 17085604880,
+      "name": "berkah-pos-phone-screenshots-888",
+      "digest": "sha256:3f534e5b8887f4295e0ac2958c3b5c7faa565ef9b299fd3f5a396ab2664f0bb0",
+      "created_at": "2026-12-17T06:20:02Z",
+      "size_in_bytes": 1953541,
+      "head_branch": "feat/licensing-child-1",
+      "head_sha": "134ccd6c23e55ab8cb9eee658c8dd949c3146a68"
+    },
+    {
+      "id": 17002007228,
+      "name": "berkah-pos-play-store-assets-1129",
+      "digest": "sha256:e5505a14c8d00fbec8c165c5879f9c5dfc20b6f26e40d8f793531ad30ec7bbd3",
+      "created_at": "2026-12-16T13:05:54Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/qris-loss-bluetooth-scanner-31-35",
+      "head_sha": "8d96747c34c0ca3ceb4c08961d34c12bcd78a5c0"
+    },
+    {
+      "id": 17002002116,
+      "name": "berkah-pos-room-v5-ksp-1129",
+      "digest": "sha256:966561b1c158b8ee8489fba03b6acbe06e483370e835418b1069a4c85b033f8f",
+      "created_at": "2026-12-16T13:05:16Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/qris-loss-bluetooth-scanner-31-35",
+      "head_sha": "8d96747c34c0ca3ceb4c08961d34c12bcd78a5c0"
+    },
+    {
+      "id": 17001952291,
+      "name": "berkah-pos-phone-screenshots-885",
+      "digest": "sha256:c2c5b3b930a109771a195403d7de61af65624dc9a1b90ca9b19bce52ec949359",
+      "created_at": "2026-12-16T13:06:04Z",
+      "size_in_bytes": 1945370,
+      "head_branch": "fix/qris-loss-bluetooth-scanner-31-35",
+      "head_sha": "8d96747c34c0ca3ceb4c08961d34c12bcd78a5c0"
+    },
+    {
+      "id": 16998711028,
+      "name": "berkah-pos-aab-candidate-1127",
+      "digest": "sha256:0094573b1678724f31b75250aa79d2acd6c2838913786d3049931a6e1eb838b9",
+      "created_at": "2026-12-16T12:24:23Z",
+      "size_in_bytes": 7192626,
+      "head_branch": "main",
+      "head_sha": "527efec43c6459695ecd89b78a627cf6554b6b45"
+    },
+    {
+      "id": 16998177556,
+      "name": "berkah-pos-play-store-assets-1127",
+      "digest": "sha256:e3ba1741b297596f127e9a4757d22985ac3cfb312aed6509abb8818a31a25bbc",
+      "created_at": "2026-12-16T12:24:36Z",
+      "size_in_bytes": 57006,
+      "head_branch": "main",
+      "head_sha": "527efec43c6459695ecd89b78a627cf6554b6b45"
+    },
+    {
+      "id": 16997706709,
+      "name": "berkah-pos-phone-screenshots-883",
+      "digest": "sha256:ce4f77dfaf3fc3be6e2a560446b052776443a5628cf7af00679e3d7ddba36e85",
+      "created_at": "2026-12-16T12:08:56Z",
+      "size_in_bytes": 1951379,
+      "head_branch": "fix/returns-and-inventory-guards-26-30",
+      "head_sha": "b8637b787a77b2f315ef337dcce1e575e6e7edaa"
+    },
+    {
+      "id": 16997586336,
+      "name": "berkah-pos-play-store-assets-1126",
+      "digest": "sha256:39b8daada4128e3222ab90614f6e05fc20c9557f33c3b552e83c63be1444b400",
+      "created_at": "2026-12-16T12:06:44Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/returns-and-inventory-guards-26-30",
+      "head_sha": "b8637b787a77b2f315ef337dcce1e575e6e7edaa"
+    },
+    {
+      "id": 16996350441,
+      "name": "berkah-pos-room-v5-ksp-1125",
+      "digest": "sha256:f8dc832cdb15ca70060b280aabe3595b7c9f698f46bc33968c207c1180f1bd2f",
+      "created_at": "2026-12-16T11:51:13Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/returns-and-inventory-guards-26-30",
+      "head_sha": "e610dede862425961218c894053b93e1a310b00b"
+    },
+    {
+      "id": 16995827721,
+      "name": "berkah-pos-play-store-assets-1125",
+      "digest": "sha256:0860a9a2e15c8b1514b72b33f964e5536bc427f6abeb426d69b4b4a65d1062ec",
+      "created_at": "2026-12-16T11:52:07Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/returns-and-inventory-guards-26-30",
+      "head_sha": "e610dede862425961218c894053b93e1a310b00b"
+    },
+    {
+      "id": 16995404725,
+      "name": "berkah-pos-room-v5-ksp-1126",
+      "digest": "sha256:2676eeffddf1985fda6fd8a23b7b07e061903dcdb43b5776d3a79efa06ebccac",
+      "created_at": "2026-12-16T12:05:52Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/returns-and-inventory-guards-26-30",
+      "head_sha": "b8637b787a77b2f315ef337dcce1e575e6e7edaa"
+    },
+    {
+      "id": 16991737115,
+      "name": "berkah-pos-play-store-assets-1119",
+      "digest": "sha256:4789b201fd0d2b43e1dcf5e4939c1e3b19e2fd85a64987384a6b550d7daf0fa0",
+      "created_at": "2026-12-16T11:11:04Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "77fac2c8d8b6b5321a70b0346f657bc443a14732"
+    },
+    {
+      "id": 16991122632,
+      "name": "berkah-pos-aab-candidate-1119",
+      "digest": "sha256:012c028e4b187ca60c9ad868b63fdfa86dd5751689499793ee57a34b8346910c",
+      "created_at": "2026-12-16T11:10:52Z",
+      "size_in_bytes": 7191307,
+      "head_branch": "main",
+      "head_sha": "77fac2c8d8b6b5321a70b0346f657bc443a14732"
+    },
+    {
+      "id": 16987750554,
+      "name": "berkah-pos-room-v5-ksp-1117",
+      "digest": "sha256:4e8fc0f18a165e36bd896cb4a51a1cd98f65f4b43e655b627e31091bf2f28729",
+      "created_at": "2026-12-16T10:29:01Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/backup-release-21-25-final",
+      "head_sha": "43d676bc27d87d15b3c49b4b2126624559985f7a"
+    },
+    {
+      "id": 16987626312,
+      "name": "berkah-pos-play-store-assets-1118",
+      "digest": "sha256:f22c3bf2213674f2823039f029828dfcaff299827020cd156e1a5a35166e23be",
+      "created_at": "2026-12-16T10:25:28Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/backup-release-21-25-complete",
+      "head_sha": "43d676bc27d87d15b3c49b4b2126624559985f7a"
+    },
+    {
+      "id": 16987606977,
+      "name": "berkah-pos-play-store-assets-1117",
+      "digest": "sha256:ff55d2c3300dcdcc9657f81e63adf2deea9bd4fa97061752cca44aeecf5f1012",
+      "created_at": "2026-12-16T10:29:41Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/backup-release-21-25-final",
+      "head_sha": "43d676bc27d87d15b3c49b4b2126624559985f7a"
+    },
+    {
+      "id": 16987550839,
+      "name": "berkah-pos-phone-screenshots-873",
+      "digest": "sha256:73a095bd9c5d66753637f2d9051fe675293953920f11b7b15ba9c6c3380eee35",
+      "created_at": "2026-12-16T10:27:27Z",
+      "size_in_bytes": 1946995,
+      "head_branch": "fix/backup-regression-and-owner-gated-release-21-25",
+      "head_sha": "a38351a45947805489805e90052a9aee26f82a7c"
+    },
+    {
+      "id": 16986859877,
+      "name": "berkah-pos-phone-screenshots-876",
+      "digest": "sha256:8388bc6bd8a7ada9311e9e1dd8a4b96536072584c6ff7cac6fed288cf2bf81f8",
+      "created_at": "2026-12-16T10:32:39Z",
+      "size_in_bytes": 1956561,
+      "head_branch": "fix/backup-release-21-25-complete",
+      "head_sha": "43d676bc27d87d15b3c49b4b2126624559985f7a"
+    },
+    {
+      "id": 16985614978,
+      "name": "berkah-pos-room-v5-ksp-1118",
+      "digest": "sha256:dda064fa899f0fb9ded82fd39e2df38de3bad0518e5b80583460f012c55b4968",
+      "created_at": "2026-12-16T10:25:03Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/backup-release-21-25-complete",
+      "head_sha": "43d676bc27d87d15b3c49b4b2126624559985f7a"
+    },
+    {
+      "id": 16984870252,
+      "name": "berkah-pos-aab-candidate-1111",
+      "digest": "sha256:8aa69c9b9b5df996557a26915d916445980f46bccf206555803c1910175a4724",
+      "created_at": "2026-12-16T09:47:06Z",
+      "size_in_bytes": 7191276,
+      "head_branch": "main",
+      "head_sha": "c2f770c4afbd94ef00ad975b19508897ed9fac29"
+    },
+    {
+      "id": 16983727292,
+      "name": "berkah-pos-play-store-assets-1111",
+      "digest": "sha256:baf2c75f8a24671095f9a9ae26ef0ca02c09deceb8f43fcc6e463d7c666a7902",
+      "created_at": "2026-12-16T09:47:18Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "c2f770c4afbd94ef00ad975b19508897ed9fac29"
+    },
+    {
+      "id": 16982721510,
+      "name": "berkah-pos-play-store-assets-1110",
+      "digest": "sha256:aab489f3b72227b3a12ca874ef81eb34ad5143ad9e96172af0c9bd795de20f8f",
+      "created_at": "2026-12-16T09:28:02Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/prompts-48-51-android-audit",
+      "head_sha": "d77edebc65ae869f4126ded849fc978403a7b6a1"
+    },
+    {
+      "id": 16981922474,
+      "name": "berkah-pos-phone-screenshots-869",
+      "digest": "sha256:1f0e8cae8eb5ae2409d6adc1a1f819bd53d9243d33fa5b81b24e677029ba301d",
+      "created_at": "2026-12-16T09:31:04Z",
+      "size_in_bytes": 1958498,
+      "head_branch": "fix/prompts-48-51-android-audit",
+      "head_sha": "d77edebc65ae869f4126ded849fc978403a7b6a1"
+    },
+    {
+      "id": 16981627340,
+      "name": "berkah-pos-room-v5-ksp-1110",
+      "digest": "sha256:ff034b4be75fc5df0326e5e61400dea13ae604ca0c71d3934849828f810ce593",
+      "created_at": "2026-12-16T09:27:29Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/prompts-48-51-android-audit",
+      "head_sha": "d77edebc65ae869f4126ded849fc978403a7b6a1"
+    },
+    {
+      "id": 16981560365,
+      "name": "berkah-pos-room-v5-ksp-1109",
+      "digest": "sha256:94860e8408bb7acadd20bdf009930fce24a88c4b0861ababdadd6a623f4ad1b1",
+      "created_at": "2026-12-16T09:09:19Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/prompts-48-51-android-audit",
+      "head_sha": "12f95811da79214b0c4d7c7cc9ac482a05257b5c"
+    },
+    {
+      "id": 16981122095,
+      "name": "berkah-pos-play-store-assets-1109",
+      "digest": "sha256:5e016a2b28fe92ef7833d7fb8d29253805d314c049a4f3c8b47302c972a01972",
+      "created_at": "2026-12-16T09:10:04Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/prompts-48-51-android-audit",
+      "head_sha": "12f95811da79214b0c4d7c7cc9ac482a05257b5c"
+    },
+    {
+      "id": 16955910182,
+      "name": "berkah-pos-play-store-assets-1101",
+      "digest": "sha256:2a7637eeea0ca33aaaee7de3e5b423c690304698e09de97a0e718a2de6092bef",
+      "created_at": "2026-12-16T02:25:56Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6"
+    },
+    {
+      "id": 16955130568,
+      "name": "berkah-pos-play-store-assets-1099",
+      "digest": "sha256:22d0aef4062e9b10498d7b1bff201663788613fd0b413d3a6640b4f6d96957fc",
+      "created_at": "2026-12-16T02:11:36Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/ci-prompt41-dependency-verification-separation",
+      "head_sha": "3d739bd2190a0b2a6c285e5aa41fe4638eeca195"
+    },
+    {
+      "id": 16954955061,
+      "name": "dependency-verification-refresh-8",
+      "digest": "sha256:1038690f136f0532186b8c2841dba123c927336006818405990f39f75763b438",
+      "created_at": "2026-12-16T02:07:00Z",
+      "size_in_bytes": 55943,
+      "head_branch": "maintenance/dependency-verification-refresh",
+      "head_sha": "dd28c47086ce66658f977b6a27971ee3b00537d6"
+    },
+    {
+      "id": 16954801637,
+      "name": "berkah-pos-room-v5-ksp-1099",
+      "digest": "sha256:6d76337d52d9fab8d7ffae106c85cd24e22c9a339e64e06cb1657ff5ea512954",
+      "created_at": "2026-12-16T02:11:06Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/ci-prompt41-dependency-verification-separation",
+      "head_sha": "3d739bd2190a0b2a6c285e5aa41fe4638eeca195"
+    },
+    {
+      "id": 16954750204,
+      "name": "berkah-pos-phone-screenshots-860",
+      "digest": "sha256:dad6e9836fdd54bf083943354f92cb06c0c92e2b81cc292e887d87aa4d488a83",
+      "created_at": "2026-12-16T02:06:52Z",
+      "size_in_bytes": 1949053,
+      "head_branch": "fix/audit-prompts-39-40-navigation-permissions-printer-port",
+      "head_sha": "aa9be10d5aa8dc3861061d6e3cbb07583d6f2fba"
+    },
+    {
+      "id": 16954658393,
+      "name": "berkah-pos-aab-candidate-1101",
+      "digest": "sha256:945a786b17829f1af000942955e3181b21d60995a0c6345b5391ce31c5b50bac",
+      "created_at": "2026-12-16T02:25:26Z",
+      "size_in_bytes": 7184973,
+      "head_branch": "main",
+      "head_sha": "638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6"
+    },
+    {
+      "id": 16954605488,
+      "name": "dependency-verification-refresh-6",
+      "digest": "sha256:77e034af7d92d2367cc1e70800e7df06d7cf6289aace82ba7506277f6d1c639d",
+      "created_at": "2026-12-16T02:07:18Z",
+      "size_in_bytes": 55941,
+      "head_branch": "maintenance/dependency-verification-refresh",
+      "head_sha": "d4f1436f7c4578250260122c39682b4a5f74d2c0"
+    },
+    {
+      "id": 16954206619,
+      "name": "dependency-verification-refresh-4",
+      "digest": "sha256:62de0b75edaf5de180b72b1cfb5cbff26182654ee354f825de4d941104ff0085",
+      "created_at": "2026-12-16T02:00:45Z",
+      "size_in_bytes": 55942,
+      "head_branch": "maintenance/dependency-verification-refresh",
+      "head_sha": "e676e377bdfa29aab5cedb6e238f20dcdae402bd"
+    },
+    {
+      "id": 16953732094,
+      "name": "berkah-pos-play-store-assets-1096",
+      "digest": "sha256:41b4ad19e2aa9202e0f6f631ac9d930b4ca78d1d939aa89d3816de7ca4ab7450",
+      "created_at": "2026-12-16T02:04:01Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/audit-prompts-39-40-navigation-permissions-printer-port",
+      "head_sha": "aa9be10d5aa8dc3861061d6e3cbb07583d6f2fba"
+    },
+    {
+      "id": 16953533340,
+      "name": "dependency-verification-refresh-9",
+      "digest": "sha256:c13457537b4f7d616be5e295a698bbdcca28620e4f733d66b418a7c2c5cd0692",
+      "created_at": "2026-12-16T02:13:18Z",
+      "size_in_bytes": 55943,
+      "head_branch": "maintenance/dependency-verification-refresh",
+      "head_sha": "dd28c47086ce66658f977b6a27971ee3b00537d6"
+    },
+    {
+      "id": 16953511470,
+      "name": "berkah-pos-room-v5-ksp-1092",
+      "digest": "sha256:f10f0ac5d50b55dabd0944fadbc12b671f56d0cf4b5a8a83da7e53f8e1530978",
+      "created_at": "2026-12-16T01:51:18Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/audit-prompts-39-40-navigation-permissions-printer-port",
+      "head_sha": "05fb135ea55fc056953fec51ab246bddafe05f4a"
+    },
+    {
+      "id": 16953292122,
+      "name": "berkah-pos-play-store-assets-1092",
+      "digest": "sha256:326a65476d1e814bb15ce84b58bcf51734c8902d18e7cc8a23c78fa75ce2219f",
+      "created_at": "2026-12-16T01:52:11Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/audit-prompts-39-40-navigation-permissions-printer-port",
+      "head_sha": "05fb135ea55fc056953fec51ab246bddafe05f4a"
+    },
+    {
+      "id": 16953044782,
+      "name": "berkah-pos-room-v5-ksp-1096",
+      "digest": "sha256:1b5024afd69626d16caf8867671e84e13b3b05120317cea550ded1a8c80bd700",
+      "created_at": "2026-12-16T02:03:15Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/audit-prompts-39-40-navigation-permissions-printer-port",
+      "head_sha": "aa9be10d5aa8dc3861061d6e3cbb07583d6f2fba"
+    },
+    {
+      "id": 16950307831,
+      "name": "berkah-pos-play-store-assets-1081",
+      "digest": "sha256:c83d3c21222433cdf05a375ec478d599542fac48e04b521a1ac230d346c96337",
+      "created_at": "2026-12-16T01:13:06Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "4c2c3ff71d7e51c0b17e8cd941974dd4f04a4f73"
+    },
+    {
+      "id": 16949925643,
+      "name": "berkah-pos-play-store-assets-1080",
+      "digest": "sha256:dd9190aefa454c4eec9cca14d29eb5fb134ccd729b00f8113dfa7e0c2cf290ae",
+      "created_at": "2026-12-16T00:51:24Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/prompts-35-38-scanner-qris-lifecycle",
+      "head_sha": "5c6f5ebb9f9f8704fc05bfa590b36273b4024334"
+    },
+    {
+      "id": 16949767795,
+      "name": "berkah-pos-aab-candidate-1081",
+      "digest": "sha256:c83fb470dcd8c34915797e69c8c7e5148e126f029d441dd60aa414a1f240d285",
+      "created_at": "2026-12-16T01:12:36Z",
+      "size_in_bytes": 7172002,
+      "head_branch": "main",
+      "head_sha": "4c2c3ff71d7e51c0b17e8cd941974dd4f04a4f73"
+    },
+    {
+      "id": 16949106423,
+      "name": "berkah-pos-room-v5-ksp-1080",
+      "digest": "sha256:c9cb78d2ab9b3133c8ec2aa9ec43757522f57726761173f1fd9e6ed3c5fe16a7",
+      "created_at": "2026-12-16T00:50:26Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/prompts-35-38-scanner-qris-lifecycle",
+      "head_sha": "5c6f5ebb9f9f8704fc05bfa590b36273b4024334"
+    },
+    {
+      "id": 16947383833,
+      "name": "berkah-pos-play-store-assets-1078",
+      "digest": "sha256:4b397b9e68a960f78f12ed633b90ecab414f00ff2582733e2a587d114faf8f9f",
+      "created_at": "2026-12-16T00:28:03Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/prompts-35-38-scanner-qris-lifecycle",
+      "head_sha": "2261dd87ddb901684e29d0309ea2d3cd905a02f6"
+    },
+    {
+      "id": 16946834911,
+      "name": "berkah-pos-phone-screenshots-851",
+      "digest": "sha256:142b6059c939f7a3ff0aa04fc078f5d20283c9ef00f996d8ffc5d02d4181d996",
+      "created_at": "2026-12-16T00:53:27Z",
+      "size_in_bytes": 1961777,
+      "head_branch": "fix/prompts-35-38-scanner-qris-lifecycle",
+      "head_sha": "5c6f5ebb9f9f8704fc05bfa590b36273b4024334"
+    },
+    {
+      "id": 16945858657,
+      "name": "berkah-pos-play-store-assets-1077",
+      "digest": "sha256:785865a6decd33f21519b7be0a5906b1d425a898313862e656e0aaf4f24b85d3",
+      "created_at": "2026-12-16T00:10:59Z",
+      "size_in_bytes": 57008,
+      "head_branch": "fix/prompts-35-38-scanner-qris-lifecycle",
+      "head_sha": "27dad1871e7fe527c778c6296df36fbf536127db"
+    },
+    {
+      "id": 16945730862,
+      "name": "berkah-pos-play-store-assets-1076",
+      "digest": "sha256:d9fd6a0cdd5f95dea0717d7153123a03ab017557aabede656cd6910570077eeb",
+      "created_at": "2026-12-15T23:58:49Z",
+      "size_in_bytes": 57008,
+      "head_branch": "fix/prompts-35-38-scanner-qris-lifecycle",
+      "head_sha": "719f890a26e1753dc3b76d68f23f11d4a1b5f79f"
+    },
+    {
+      "id": 16945402009,
+      "name": "berkah-pos-room-v5-ksp-1077",
+      "digest": "sha256:663a13670b5d43cc1085ed3be73b41e579ba99aff288c297a70c29cec9ccd99c",
+      "created_at": "2026-12-16T00:10:01Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/prompts-35-38-scanner-qris-lifecycle",
+      "head_sha": "27dad1871e7fe527c778c6296df36fbf536127db"
+    },
+    {
+      "id": 16945309366,
+      "name": "berkah-pos-room-v5-ksp-1078",
+      "digest": "sha256:e0243b58a4daed0425e1a7fff970c878598a1b4d2eac5aaf91f5dbeffb686b2c",
+      "created_at": "2026-12-16T00:27:13Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/prompts-35-38-scanner-qris-lifecycle",
+      "head_sha": "2261dd87ddb901684e29d0309ea2d3cd905a02f6"
+    },
+    {
+      "id": 16944063436,
+      "name": "berkah-pos-room-v5-ksp-1076",
+      "digest": "sha256:57893ef67e815c1080e7d32ad4a523194cde9c0f0afcfeae598220655189e3f8",
+      "created_at": "2026-12-15T23:58:26Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/prompts-35-38-scanner-qris-lifecycle",
+      "head_sha": "719f890a26e1753dc3b76d68f23f11d4a1b5f79f"
+    },
+    {
+      "id": 16912435241,
+      "name": "berkah-pos-play-store-assets-1062",
+      "digest": "sha256:0aff31b41094a4fd3e8cb1677f0380429a2eeb2fbdcd465fcf009fa3c87e6ddb",
+      "created_at": "2026-12-15T17:47:18Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "1cad7ca06f5a8844cd470116f1c2a2aabfd03d88"
+    },
+    {
+      "id": 16912205498,
+      "name": "berkah-pos-aab-candidate-1062",
+      "digest": "sha256:8baf2e5d838d2f6e33ed624eb7e90d9a4902c024e06ca746fa75d604e90ea040",
+      "created_at": "2026-12-15T17:47:05Z",
+      "size_in_bytes": 7160209,
+      "head_branch": "main",
+      "head_sha": "1cad7ca06f5a8844cd470116f1c2a2aabfd03d88"
+    },
+    {
+      "id": 16896365880,
+      "name": "berkah-pos-play-store-assets-1061",
+      "digest": "sha256:e67d23dfd5b2dd2256a03ea88e9b4e9903f4f5e9545ed9c773f45624814f0af0",
+      "created_at": "2026-12-15T15:11:28Z",
+      "size_in_bytes": 57007,
+      "head_branch": "docs/prompt-46-48-privacy-data-safety",
+      "head_sha": "332b4d5d8f1b7d2c578446a7a20479db0d5b27cc"
+    },
+    {
+      "id": 16895653700,
+      "name": "berkah-pos-room-v5-ksp-1061",
+      "digest": "sha256:536da22dfed64f8e1a5ba4219cbb7a6ee668b11850c82f91329354e44df3e96c",
+      "created_at": "2026-12-15T15:10:52Z",
+      "size_in_bytes": 2976,
+      "head_branch": "docs/prompt-46-48-privacy-data-safety",
+      "head_sha": "332b4d5d8f1b7d2c578446a7a20479db0d5b27cc"
+    },
+    {
+      "id": 16894169328,
+      "name": "berkah-pos-phone-screenshots-833",
+      "digest": "sha256:0ba07b721654f28b7a380d7bbac2f855124278d8c32fad07dd2e7f0955baa814",
+      "created_at": "2026-12-15T15:14:20Z",
+      "size_in_bytes": 2003745,
+      "head_branch": "docs/prompt-46-48-privacy-data-safety",
+      "head_sha": "332b4d5d8f1b7d2c578446a7a20479db0d5b27cc"
+    },
+    {
+      "id": 16885488161,
+      "name": "berkah-pos-play-store-assets-1060",
+      "digest": "sha256:f46105fe3055e93c09236c2e07bcdadfc974a37efdda1283f094a5b739913e43",
+      "created_at": "2026-12-15T13:35:15Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "6a2589b3a11980ae6cbbfc7727adc248bb63d3dd"
+    },
+    {
+      "id": 16885478051,
+      "name": "berkah-pos-aab-candidate-1060",
+      "digest": "sha256:eefaed592ad24731c82a1812ba727f3fea6f48d614f99361e818ec18e4ba5a5b",
+      "created_at": "2026-12-15T13:34:37Z",
+      "size_in_bytes": 7160232,
+      "head_branch": "main",
+      "head_sha": "6a2589b3a11980ae6cbbfc7727adc248bb63d3dd"
+    },
+    {
+      "id": 16884575999,
+      "name": "berkah-pos-room-v5-ksp-1059",
+      "digest": "sha256:1ae7bbfea98cacbdde7bf0fb4b7595ed2e70feea31ef78bda81031d96d567ede",
+      "created_at": "2026-12-15T13:22:00Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/settings-privacy-backup-assertion",
+      "head_sha": "b633f83fa3037a88ed46a32f7604413cb1cb4733"
+    },
+    {
+      "id": 16884201550,
+      "name": "berkah-pos-play-store-assets-1059",
+      "digest": "sha256:129af967eff8c7d543197ce59c2d96d968b2a2fc0c838e7887cc2edfb966ef43",
+      "created_at": "2026-12-15T13:22:24Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/settings-privacy-backup-assertion",
+      "head_sha": "b633f83fa3037a88ed46a32f7604413cb1cb4733"
+    },
+    {
+      "id": 16883882214,
+      "name": "berkah-pos-phone-screenshots-832",
+      "digest": "sha256:1f2df6fa507c6bf4e0c28c01907c5d476e601579d2143e2f4cccd2d2f9750f1b",
+      "created_at": "2026-12-15T13:26:41Z",
+      "size_in_bytes": 1945012,
+      "head_branch": "fix/settings-privacy-backup-assertion",
+      "head_sha": "b633f83fa3037a88ed46a32f7604413cb1cb4733"
+    },
+    {
+      "id": 16882645205,
+      "name": "berkah-pos-play-store-assets-1057",
+      "digest": "sha256:922a213bc6706f7dc4a4721deb363062ff267b4301f3c566f5a582e9fac33503",
+      "created_at": "2026-12-15T12:51:36Z",
+      "size_in_bytes": 57006,
+      "head_branch": "feat/encrypted-backup-schema-v10",
+      "head_sha": "580b601dedb863810df832fd89408969da0da93c"
+    },
+    {
+      "id": 16881828913,
+      "name": "berkah-pos-aab-candidate-1058",
+      "digest": "sha256:b7adc3d78450846851b915189224d908bb50b83a3ae0cec4c06de85f629239aa",
+      "created_at": "2026-12-15T13:07:41Z",
+      "size_in_bytes": 7159907,
+      "head_branch": "main",
+      "head_sha": "132a53be471b0c3f77e0390796a18f37dfe405e2"
+    },
+    {
+      "id": 16881698960,
+      "name": "berkah-pos-play-store-assets-1058",
+      "digest": "sha256:e07829e9853194ce14734e8e8ab69f814ffc07616127ba2b50c24f74f3a45f48",
+      "created_at": "2026-12-15T13:07:54Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "132a53be471b0c3f77e0390796a18f37dfe405e2"
+    },
+    {
+      "id": 16880928268,
+      "name": "berkah-pos-room-v5-ksp-1057",
+      "digest": "sha256:80d5c73323e8967da9d1882e45283e96ebddeaba60f79d22a9855433b3cb951e",
+      "created_at": "2026-12-15T12:50:48Z",
+      "size_in_bytes": 2976,
+      "head_branch": "feat/encrypted-backup-schema-v10",
+      "head_sha": "580b601dedb863810df832fd89408969da0da93c"
+    },
+    {
+      "id": 16879419535,
+      "name": "berkah-pos-play-store-assets-1056",
+      "digest": "sha256:7582607bef432be41ff28641696d3a6d1969592383791b5be97959a60f49cec9",
+      "created_at": "2026-12-15T12:40:59Z",
+      "size_in_bytes": 57009,
+      "head_branch": "feat/encrypted-backup-schema-v10",
+      "head_sha": "7b69443af5e00a056092a839096835892ceea4a1"
+    },
+    {
+      "id": 16879264463,
+      "name": "berkah-pos-room-v5-ksp-1056",
+      "digest": "sha256:b4c460d975017fa82b088c7d18c308f2140b72271a48a3bdb192dd7070df0c8c",
+      "created_at": "2026-12-15T12:40:02Z",
+      "size_in_bytes": 2976,
+      "head_branch": "feat/encrypted-backup-schema-v10",
+      "head_sha": "7b69443af5e00a056092a839096835892ceea4a1"
+    },
+    {
+      "id": 16854433404,
+      "name": "berkah-pos-aab-candidate-1052",
+      "digest": "sha256:245026fa88d32e1d654bda6c794898646a24f83ab27562e45cb8161892ef093d",
+      "created_at": "2026-12-15T07:32:00Z",
+      "size_in_bytes": 7140382,
+      "head_branch": "main",
+      "head_sha": "9715132f2aa9527d07103689c52ea35ea4ee0d26"
+    },
+    {
+      "id": 16854265738,
+      "name": "berkah-pos-play-store-assets-1051",
+      "digest": "sha256:31df028172532662721cde0c697691d5037651f521bf235444e4901a582342a3",
+      "created_at": "2026-12-15T07:17:29Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/pos-05-qris-reconciliation-timestamp",
+      "head_sha": "6623d299aed9eee647e090b2f5c9c351649ea6d1"
+    },
+    {
+      "id": 16854220717,
+      "name": "berkah-pos-room-v5-ksp-1051",
+      "digest": "sha256:4a35777b4fe9442a3bfcc6ad2967ff023bcc68ab204ea51921c6dea44946c23c",
+      "created_at": "2026-12-15T07:16:50Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/pos-05-qris-reconciliation-timestamp",
+      "head_sha": "6623d299aed9eee647e090b2f5c9c351649ea6d1"
+    },
+    {
+      "id": 16854049025,
+      "name": "berkah-pos-play-store-assets-1052",
+      "digest": "sha256:aa4a1487fbbd7b1d82221ee19a20c23c3eeb3fa79a886d6a882392cb56266f5b",
+      "created_at": "2026-12-15T07:32:30Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "9715132f2aa9527d07103689c52ea35ea4ee0d26"
+    },
+    {
+      "id": 16853870090,
+      "name": "berkah-pos-aab-candidate-1050",
+      "digest": "sha256:b8ffb32a723288d0c112b4071e6cf7b0c6fe04500a789c9a5a8c4c887dceb59b",
+      "created_at": "2026-12-15T07:03:55Z",
+      "size_in_bytes": 7140644,
+      "head_branch": "main",
+      "head_sha": "8cc5f12ee06abd4644c363bd588d4c94b4a59a9a"
+    },
+    {
+      "id": 16853019126,
+      "name": "berkah-pos-phone-screenshots-826",
+      "digest": "sha256:354859f07f654cc4ddde9f55c198c10b796d870b83072e5091663c5443033058",
+      "created_at": "2026-12-15T07:19:44Z",
+      "size_in_bytes": 1942635,
+      "head_branch": "fix/pos-05-qris-reconciliation-timestamp",
+      "head_sha": "6623d299aed9eee647e090b2f5c9c351649ea6d1"
+    },
+    {
+      "id": 16852636600,
+      "name": "berkah-pos-play-store-assets-1050",
+      "digest": "sha256:2f8e159dcfdc71aa00e7d2c20d33f0c4608e141b2a920de5e25812827733aee5",
+      "created_at": "2026-12-15T07:04:23Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "8cc5f12ee06abd4644c363bd588d4c94b4a59a9a"
+    },
+    {
+      "id": 16852505478,
+      "name": "berkah-pos-room-v5-ksp-1049",
+      "digest": "sha256:54d1bd143ad0ab4bffcec3fa1089e17e9e0ff2981375ba5975e31e6a4ca58b0a",
+      "created_at": "2026-12-15T06:51:37Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/pos-04-inventory-history-safety",
+      "head_sha": "c6caf20b94bed0b82956bb30ee2c1af1ab30eec9"
+    },
+    {
+      "id": 16852341613,
+      "name": "berkah-pos-phone-screenshots-825",
+      "digest": "sha256:1a52778bf53eb8b1b3aabefc004bcd51bc77e760a3257b765add58fb5b2caf33",
+      "created_at": "2026-12-15T06:56:06Z",
+      "size_in_bytes": 1957102,
+      "head_branch": "fix/pos-04-inventory-history-safety",
+      "head_sha": "c6caf20b94bed0b82956bb30ee2c1af1ab30eec9"
+    },
+    {
+      "id": 16852206350,
+      "name": "berkah-pos-play-store-assets-1049",
+      "digest": "sha256:2f75492a7073053948fa4b93695a2f0a7ce268590cac2ac481d891ec7c248818",
+      "created_at": "2026-12-15T06:52:20Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/pos-04-inventory-history-safety",
+      "head_sha": "c6caf20b94bed0b82956bb30ee2c1af1ab30eec9"
+    },
+    {
+      "id": 16852010968,
+      "name": "berkah-pos-play-store-assets-1045",
+      "digest": "sha256:25434fef89e31dc3ebaf2e1878a56f1c8f7b71353b0b52538f49f42ce61780fd",
+      "created_at": "2026-12-15T06:31:46Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/pos-04-inventory-history-safety",
+      "head_sha": "1ffb6ab7c120f77199ce8fdf2bab3a95dbc48c18"
+    },
+    {
+      "id": 16850397018,
+      "name": "berkah-pos-room-v5-ksp-1045",
+      "digest": "sha256:6f5c5eeccdf708ecb465b9edb1c118102f8a32c26aa31f580d47b7f5106a75ad",
+      "created_at": "2026-12-15T06:30:52Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/pos-04-inventory-history-safety",
+      "head_sha": "1ffb6ab7c120f77199ce8fdf2bab3a95dbc48c18"
+    },
+    {
+      "id": 16849982569,
+      "name": "berkah-pos-room-v5-ksp-1044",
+      "digest": "sha256:cfbb35672bb8b0a7de02174d652892e978ecde3cc3107061e707a493e2ffba07",
+      "created_at": "2026-12-15T06:12:22Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/pos-04-inventory-history-safety",
+      "head_sha": "ea1b828bd05398f1aaa90761f03a37446eb96b85"
+    },
+    {
+      "id": 16848948997,
+      "name": "berkah-pos-play-store-assets-1044",
+      "digest": "sha256:5b437ab3f718b4be884f0d5a9866deedca138a5ba381475b563d450437888a9d",
+      "created_at": "2026-12-15T06:12:50Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/pos-04-inventory-history-safety",
+      "head_sha": "ea1b828bd05398f1aaa90761f03a37446eb96b85"
+    },
+    {
+      "id": 16843851694,
+      "name": "berkah-pos-play-store-assets-1042",
+      "digest": "sha256:631e6e69754cf3386d9dd7902038d2fd14d2eae0f480b16401bbca64aa580731",
+      "created_at": "2026-12-15T04:27:53Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "8fe0ffb3274f1bc8b626fbcd25d7dfd9161c0e27"
+    },
+    {
+      "id": 16843725094,
+      "name": "berkah-pos-room-v5-ksp-1041",
+      "digest": "sha256:9e98b20c4227720f37d957050548b78324b95bd65b03a98a65105d7c3c025ff2",
+      "created_at": "2026-12-15T04:17:18Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/pos-03-refund-amount-semantics",
+      "head_sha": "7ee728e56121a26c9523c13a96158420a1582a69"
+    },
+    {
+      "id": 16843308614,
+      "name": "berkah-pos-aab-candidate-1042",
+      "digest": "sha256:f553ebc11ab56df214db471575a2dd25fc7b213c84d4a8145fbb4023e57999cc",
+      "created_at": "2026-12-15T04:27:19Z",
+      "size_in_bytes": 7137364,
+      "head_branch": "main",
+      "head_sha": "8fe0ffb3274f1bc8b626fbcd25d7dfd9161c0e27"
+    },
+    {
+      "id": 16843301156,
+      "name": "berkah-pos-phone-screenshots-818",
+      "digest": "sha256:5e711c2e48998d50aa190dd32ed85902e8bb769641fe84e951fe97267e23cb11",
+      "created_at": "2026-12-15T04:20:11Z",
+      "size_in_bytes": 1948592,
+      "head_branch": "fix/pos-03-refund-amount-semantics",
+      "head_sha": "7ee728e56121a26c9523c13a96158420a1582a69"
+    },
+    {
+      "id": 16843017482,
+      "name": "berkah-pos-play-store-assets-1041",
+      "digest": "sha256:580c21843de9b1336f9b8ceb1c349bf1f48c466f52718040226c51c54da531a5",
+      "created_at": "2026-12-15T04:18:08Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/pos-03-refund-amount-semantics",
+      "head_sha": "7ee728e56121a26c9523c13a96158420a1582a69"
+    },
+    {
+      "id": 16841941087,
+      "name": "berkah-pos-aab-candidate-1037",
+      "digest": "sha256:ce0ee0f7a4a0d768f1439c8035ee9d4a6e02cd906bf908eef54b2f8656025ccd",
+      "created_at": "2026-12-15T03:48:25Z",
+      "size_in_bytes": 7137556,
+      "head_branch": "main",
+      "head_sha": "be5604ffc541cca6f660612e223945e2daa586a0"
+    },
+    {
+      "id": 16841266100,
+      "name": "berkah-pos-play-store-assets-1037",
+      "digest": "sha256:60daf87479e02931bc68da9fc4bb02070b3d708c18a329d7fb3ae0bfc511b5a7",
+      "created_at": "2026-12-15T03:48:39Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "be5604ffc541cca6f660612e223945e2daa586a0"
+    },
+    {
+      "id": 16840062413,
+      "name": "berkah-pos-room-v5-ksp-1036",
+      "digest": "sha256:dedd58823efb661bb0023b756c354ba431b8027d14874c3084d15cb889391a9b",
+      "created_at": "2026-12-15T03:31:19Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/prompt-02-lifecycle-errors-saved-state-20261215",
+      "head_sha": "80da30235b9534f58063b723092b9932af6a9f9f"
+    },
+    {
+      "id": 16839883885,
+      "name": "berkah-pos-play-store-assets-1036",
+      "digest": "sha256:c91c06f34997463e166520b489ccd8b737c06aa44d2a7ef727559d135b9fccd6",
+      "created_at": "2026-12-15T03:32:12Z",
+      "size_in_bytes": 57008,
+      "head_branch": "fix/prompt-02-lifecycle-errors-saved-state-20261215",
+      "head_sha": "80da30235b9534f58063b723092b9932af6a9f9f"
+    },
+    {
+      "id": 16839497239,
+      "name": "berkah-pos-room-v5-ksp-1032",
+      "digest": "sha256:aae159891d28e381f8367a1bf458514cec020aec4690062e27e7bd4c1d66d3aa",
+      "created_at": "2026-12-15T03:17:37Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/prompt-02-lifecycle-errors-saved-state-20261215",
+      "head_sha": "5b3bbd6b7701f9bc3ca36d1e7f276fbd8ba2a1a4"
+    },
+    {
+      "id": 16839309116,
+      "name": "berkah-pos-phone-screenshots-814",
+      "digest": "sha256:931a5437a18f3de6b5d51150765fa8a8f2b40f62b0421e58fd76fa1e52b086bf",
+      "created_at": "2026-12-15T03:36:02Z",
+      "size_in_bytes": 1951084,
+      "head_branch": "fix/prompt-02-lifecycle-errors-saved-state-20261215",
+      "head_sha": "80da30235b9534f58063b723092b9932af6a9f9f"
+    },
+    {
+      "id": 16838847838,
+      "name": "berkah-pos-play-store-assets-1032",
+      "digest": "sha256:30ea5e3f163151f5f617d797524511507cea34cfeeddb3c64100593b1ac74437",
+      "created_at": "2026-12-15T03:18:13Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/prompt-02-lifecycle-errors-saved-state-20261215",
+      "head_sha": "5b3bbd6b7701f9bc3ca36d1e7f276fbd8ba2a1a4"
+    },
+    {
+      "id": 16838102567,
+      "name": "berkah-pos-room-v5-ksp-1031",
+      "digest": "sha256:edf3c28de5015c898e132b117f925571f60f547ecce4c8bc59e23f18b7974c35",
+      "created_at": "2026-12-15T03:02:48Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/prompt-02-lifecycle-errors-saved-state-20261215",
+      "head_sha": "0091222e976035ce0c2a3027639584bc75a071d9"
+    },
+    {
+      "id": 16838023391,
+      "name": "berkah-pos-play-store-assets-1031",
+      "digest": "sha256:cb332a461953c07bcc89a621139cf8cd369b01b37fbace4c4ac337e13b8f0868",
+      "created_at": "2026-12-15T03:03:31Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/prompt-02-lifecycle-errors-saved-state-20261215",
+      "head_sha": "0091222e976035ce0c2a3027639584bc75a071d9"
+    },
+    {
+      "id": 16836425869,
+      "name": "berkah-pos-play-store-assets-1024",
+      "digest": "sha256:51b137ffd94bbf8f50fc584e9554a42a5800dd7e4ec5848be589ffab821283c5",
+      "created_at": "2026-12-15T02:24:36Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/prompt-00-01-shared-scanner-rotation-20261215",
+      "head_sha": "9995d8a08203047e2bb6b0a130e1af8a032e0ed6"
+    },
+    {
+      "id": 16836026869,
+      "name": "berkah-pos-phone-screenshots-803",
+      "digest": "sha256:bb1fe7e96d0a6a657f7ed6afb7e1178cdf190fd23c079682bea2830751d8e8f1",
+      "created_at": "2026-12-15T02:26:34Z",
+      "size_in_bytes": 1937586,
+      "head_branch": "fix/prompt-00-01-shared-scanner-rotation-20261215",
+      "head_sha": "9995d8a08203047e2bb6b0a130e1af8a032e0ed6"
+    },
+    {
+      "id": 16835669011,
+      "name": "berkah-pos-aab-candidate-1025",
+      "digest": "sha256:50d56ea9d08b07710999913f08c350286e3cec297c8183b242313bbe83424b82",
+      "created_at": "2026-12-15T02:32:30Z",
+      "size_in_bytes": 7122083,
+      "head_branch": "main",
+      "head_sha": "3cdd104743e23c2bb92a638f13828ac9960e4348"
+    },
+    {
+      "id": 16835644059,
+      "name": "berkah-pos-play-store-assets-1025",
+      "digest": "sha256:98a83e922829d174d0e32aa1e52ff9ac6f1960005fd04cd25b187807acc3f3b0",
+      "created_at": "2026-12-15T02:32:40Z",
+      "size_in_bytes": 57009,
+      "head_branch": "main",
+      "head_sha": "3cdd104743e23c2bb92a638f13828ac9960e4348"
+    },
+    {
+      "id": 16835224381,
+      "name": "berkah-pos-room-v5-ksp-1024",
+      "digest": "sha256:00d6e887c15df239b3b6a0bb6a23d5246181c5e13d78b07bcc6282c4dc1cb7c1",
+      "created_at": "2026-12-15T02:24:07Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/prompt-00-01-shared-scanner-rotation-20261215",
+      "head_sha": "9995d8a08203047e2bb6b0a130e1af8a032e0ed6"
+    },
+    {
+      "id": 16834876764,
+      "name": "berkah-pos-aab-candidate-1022",
+      "digest": "sha256:55ec6b9741b68900ad9d9cf3efdc20dcbaf61063afa0c98f67a28b158c323bb5",
+      "created_at": "2026-12-15T01:59:44Z",
+      "size_in_bytes": 7121277,
+      "head_branch": "main",
+      "head_sha": "0863298d2a6b1f9e878ffabba0ba454d44de8d4d"
+    },
+    {
+      "id": 16833827337,
+      "name": "berkah-pos-play-store-assets-1022",
+      "digest": "sha256:cd90213f4ab8270417be009a7b9632c04a074fca366ab490ab4cc95726aed718",
+      "created_at": "2026-12-15T02:00:22Z",
+      "size_in_bytes": 57008,
+      "head_branch": "main",
+      "head_sha": "0863298d2a6b1f9e878ffabba0ba454d44de8d4d"
+    },
+    {
+      "id": 16832781639,
+      "name": "berkah-pos-room-v5-ksp-1021",
+      "digest": "sha256:29f5b68729789846d6ee598377c5a7e97e40b07a8f4cb277942fd820858fa2b8",
+      "created_at": "2026-12-15T01:35:02Z",
+      "size_in_bytes": 2976,
+      "head_branch": "fix/prompt-21-backup-schema-validation-20261215",
+      "head_sha": "b426a3b592a695d20d59038f7d44a2220f86ee88"
+    },
+    {
+      "id": 16831504445,
+      "name": "berkah-pos-phone-screenshots-801",
+      "digest": "sha256:8b6987fbc9bc723ae2bb36ee19f3170b96d5888ee53909e30920142ec8e6e6a2",
+      "created_at": "2026-12-15T01:37:02Z",
+      "size_in_bytes": 1943996,
+      "head_branch": "fix/prompt-21-backup-schema-validation-20261215",
+      "head_sha": "b426a3b592a695d20d59038f7d44a2220f86ee88"
+    },
+    {
+      "id": 16831209515,
+      "name": "berkah-pos-play-store-assets-1021",
+      "digest": "sha256:768d052d025d8050bfb7d943c13e513d9f209d8720f0ce48e53d74f30885a9dd",
+      "created_at": "2026-12-15T01:35:57Z",
+      "size_in_bytes": 57009,
+      "head_branch": "fix/prompt-21-backup-schema-validation-20261215",
+      "head_sha": "b426a3b592a695d20d59038f7d44a2220f86ee88"
     }
   ],
-  "retained_bytes": 79952899,
-  "delete_bytes": 11333933,
+  "retained_bytes": 56563627,
+  "delete_bytes": 205209388,
   "cleanup_authorization": {
     "approved_by": "Andisatriawan",
-    "purpose": "Delete only the 28 exact artifact IDs in this manifest's delete array after live metadata verification; retain all 28 IDs in the retained array.",
-    "authorization_source": "User-approved cleanup request in the current conversation",
-    "scope": "No workflow runs, logs, repository source files, branches, releases, or artifacts outside the exact delete ID list."
+    "purpose": "One-time cleanup of superseded Android Actions artifacts after exact live metadata verification.",
+    "authorization_source": "User-approved cleanup request in the current conversation, 2026-12-21.",
+    "scope": "Delete only IDs in this manifest's delete array. Preserve all retained IDs. Do not delete workflow runs, logs, source files, branches, releases, or artifacts in the website repository."
   }
 }
