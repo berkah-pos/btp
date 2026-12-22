@@ -1,0 +1,142 @@
+# Android Signed Release Readiness dan Version Gate
+
+**STATUS: BLOCKED — menunggu verifikasi dan persetujuan owner**
+
+## 1. Status saat ini
+
+- Android main pada commit 1d003cc7d7cb46b70f765e6419469702f0fe738f (21 Desember 2026).
+- Android CI #1173 selesai sukses pada commit tersebut: https://github.com/berkah-pos/btp/actions/runs/50811387951
+- Job Unit tests, lint, and release-bundle checks serta Clean strict dependency verification lulus.
+- Job Signed release AAB berstatus skipped karena run #1173 dipicu event push, bukan workflow_dispatch. Ini sesuai gate manual; bukan kegagalan signing dan bukan bukti signed release.
+- Run #1173 menghasilkan unsigned AAB candidate untuk pemeriksaan CI. Candidate tersebut bukan release artifact, bukan bukti upload certificate, dan bukan dasar distribusi Production.
+- Tidak ada signed release yang dijalankan oleh pekerjaan dokumentasi/remediasi ini. Tidak ada keystore, secrets, application ID, metadata Worker, atau publikasi Play Store yang diubah.
+
+CI strict dependency verification pada #1173 lulus. Repository memuat gradle/verification-metadata.xml dengan verify-metadata=true dan verify-signatures=false. Artinya Gradle memverifikasi checksum metadata/dependency yang dipatok; ini bukan autentikasi signature publisher untuk artefak dependency.
+
+## 2. Identitas aplikasi — owner check wajib
+
+Application ID kandidat yang dikunci source/workflow:
+
+id.co.berkahtigaputeri.btp
+
+Sebelum signed release:
+
+- [ ] Owner membuka Google Play Console dan memverifikasi apakah aplikasi yang dimaksud sudah terdaftar/published, serta memastikan package ID persis id.co.berkahtigaputeri.btp.
+- [ ] Jika belum pernah dipublikasikan, pastikan ID tersebut tersedia dan memang dipilih untuk aplikasi ini.
+- [ ] Jika aplikasi sudah pernah dipublikasikan dengan package ID lain, STOP / BLOCKED. Jangan mengganti applicationId untuk mencoba menyesuaikan; perlu keputusan migrasi identitas dan listing resmi terlebih dahulu.
+- [ ] Setelah diverifikasi, set GitHub Repository → Settings → Secrets and variables → Actions → Variables → BTP_APPLICATION_ID ke nilai tepat id.co.berkahtigaputeri.btp.
+- [ ] Pastikan environment/repository memiliki izin dan reviewer yang diperlukan sesuai kebijakan organisasi.
+
+Namespace Kotlin internal id.berkahtigaputeri.basicpos terpisah dari applicationId; jangan ubah namespace sebagai jalan pintas untuk package ID Play Console. Setelah first publication, application ID harus diperlakukan permanen.
+
+## 3. GitHub Environment android-release
+
+Owner perlu memeriksa Settings → Environments → android-release:
+
+- [ ] Environment dibuat dan aktif.
+- [ ] Deployment branch/tag dibatasi ke main.
+- [ ] Required reviewer / manual approval dikonfigurasi sesuai kebijakan owner.
+- [ ] Empat secrets berikut sudah disiapkan oleh owner dan tersimpan hanya pada Environment ini:
+
+| GitHub Environment secret | Kegunaan |
+|---|---|
+| ANDROID_UPLOAD_KEYSTORE_BASE64 | Isi keystore upload milik owner, base64 |
+| ANDROID_UPLOAD_STORE_PASSWORD | Password keystore |
+| ANDROID_UPLOAD_KEY_ALIAS | Alias key upload |
+| ANDROID_UPLOAD_KEY_PASSWORD | Password private key |
+
+- [ ] Environment variable ANDROID_UPLOAD_CERT_SHA256 diisi dengan SHA-256 fingerprint sertifikat upload yang telah diverifikasi owner dan sesuai upload certificate yang tercatat di Play Console.
+
+Jangan mengirim atau menaruh keystore/password/alias di repository, issue, PR, workflow log, chat, artifact publik, atau Actions Variables. Jangan membuat atau mengganti keystore dalam task ini. Source repository tidak dapat membuktikan apakah secrets/environment protection sudah dipasang; owner harus memeriksanya langsung melalui GitHub UI.
+
+## 4. Cara dispatch — hanya setelah owner menyetujui commit tertentu
+
+1. Pastikan commit yang disetujui berada pada main.
+2. Salin full 40-character commit SHA dari GitHub dan review diff yang akan dirilis.
+3. Buka GitHub Actions → Android CI → Run workflow, pilih branch main.
+4. Isi build_release=true.
+5. Isi approved_commit_sha dengan full SHA yang disetujui. Workflow mengharuskan nilai tersebut sama dengan GITHUB_SHA pemicu serta HEAD hasil checkout.
+6. Periksa riwayat release aplikasi yang sama di Play Console dan tentukan production_version_code sebagai integer positif berikutnya yang belum digunakan. Jangan menebak dan jangan memakai nomor workflow/CI run.
+7. Dispatch hanya setelah owner memberi persetujuan untuk SHA tersebut dan required reviewer Environment menyetujui akses signing.
+8. Jika salah satu syarat tidak terpenuhi, jangan dispatch. Status release tetap BLOCKED.
+
+Nilai versionName saat ini bersumber dari konfigurasi Android Gradle (0.1.0). Workflow membaca kembali versionCode, versionName, dan applicationId dari manifest AAB yang dibangun; artifact akan ditolak bila package ID atau versionCode tidak cocok dengan input owner.
+
+## 5. Gate yang dijalankan workflow release
+
+Workflow manual memerlukan kedua job quality dan clean strict dependency verification sukses lebih dahulu. Job signed release melakukan pemeriksaan berikut:
+
+**Source dan package**
+- Checkout persis commit yang disetujui; hanya main.
+- BTP_APPLICATION_ID harus cocok dengan identitas package yang telah owner konfirmasi.
+- Manifest AAB dibandingkan dengan package ID dan versionCode yang disediakan; versionName harus Production dan bukan QA/debug.
+
+**AAB**
+- Bundletool 1.18.3 diunduh melalui HTTPS dan SHA-256 tool diverifikasi.
+- Bundletool validate harus lulus.
+- Bundle config harus mengandung PAGE_ALIGNMENT_16K.
+- Native ELF PT_LOAD segments pada library arm64/x86_64 diperiksa dengan skrip 16 KB.
+- jarsigner memverifikasi signature AAB.
+- SHA-256 sertifikat AAB diperoleh dan harus sama dengan ANDROID_UPLOAD_CERT_SHA256.
+- Metadata menyimpan applicationId, versionCode, versionName, AAB SHA-256, fingerprint upload certificate, commit, dan workflow run.
+
+**Universal APK**
+- APK diekstrak dari signed AAB dan diperiksa zipalign -P 16.
+- Native ELF PT_LOAD 16 KB diperiksa lagi pada APK hasil ekstraksi.
+- APK harus non-debuggable.
+- apksigner verify harus lulus; certificate SHA-256 APK harus sama dengan sertifikat AAB yang telah diverifikasi.
+- APK applicationId, versionCode, dan versionName dibandingkan kembali terhadap manifest AAB.
+- SHA-256 AAB dan APK dimasukkan dalam SHA256SUMS final dan diverifikasi ulang.
+- Metadata release mencatat hash APK, versi, package ID, fingerprint, signature, dan alignment checks.
+
+Artifact signed release memiliki retensi Actions sesuai workflow. Owner harus segera mengunduhnya ke penyimpanan release internal yang dikendalikan dan menyimpan checksum serta evidence bersama artefak.
+
+## 6. Worker Production version metadata
+
+Worker GET /api/version dan alias GET /version.json menggunakan handler yang sama di source Worker. Handler membangun manifest dari konfigurasi Production Worker berikut:
+
+- PRODUCTION_VERSION_CODE
+- PRODUCTION_VERSION_NAME
+- PRODUCTION_APK_URL
+- PRODUCTION_APK_SHA256
+- PRODUCTION_RELEASE_NOTES
+
+Handler Worker mengembalikan JSON dengan Content-Type: application/json; charset=utf-8, Cache-Control: public, max-age=300, X-Content-Type-Options: nosniff, dan Referrer-Policy: no-referrer.
+
+Job release manual kini mempunyai preflight live yang:
+- Meminta kedua URL melalui HTTPS dan mewajibkan HTTP 200.
+- Menyimpan response body terpisah lalu membandingkan byte demi byte.
+- Menghitung dan membandingkan SHA-256 body.
+- Membandingkan Content-Type, Cache-Control, X-Content-Type-Options, dan Referrer-Policy.
+- Memvalidasi JSON manifest current Production (versionCode/name, APK URL, SHA-256, dan release notes).
+
+Preflight itu menguji metadata yang sedang dilayani Production pada saat dispatch. Ia tidak mengklaim manifest yang ada sudah menunjuk candidate yang baru dibangun. Urutan aman setelah artefak disetujui adalah:
+
+1. Bangun dan verifikasi signed AAB/APK.
+2. Review artifact, certificate, SHA-256, package/version, dan hasil uji instalasi.
+3. Owner mengunggah APK ke HTTPS host resmi yang disetujui, setelah keputusan distribusi terpisah.
+4. Owner mengubah Worker Production vars agar menunjuk versionCode, versionName, URL APK, SHA-256 file APK, dan release notes yang benar.
+5. Verifikasi ulang /api/version dan /version.json: body, SHA-256, Content-Type, Cache-Control, serta header keamanan harus sama. Jangan mengarahkan manifest ke file yang belum tersedia atau checksum yang belum dihitung dari file sebenarnya.
+
+Source code atau CI tidak dapat membuktikan bahwa Worker Production vars saat ini telah diperbarui atau bahwa file APK benar-benar tersedia di hosting. Verifikasi itu tetap OWNER-BLOCKED sampai operasi yang sah dilakukan dan hasil live diperiksa.
+
+## 7. Play Store dan batas publikasi
+
+- [ ] Owner memverifikasi package ID dan status akun/listing di Play Console.
+- [ ] Owner menyelesaikan identitas organisasi, Data Safety, Ads, target audience, content rating, store listing, dan semua deklarasi yang diwajibkan.
+- [ ] Owner memeriksa artifact signed release dan melakukan instal/update smoke test pada perangkat uji yang sesuai.
+- [ ] Owner mengunggah AAB secara manual melalui Play Console hanya setelah review dan persetujuan terpisah.
+- [ ] Rollout ke internal/closed/production track adalah keputusan owner terpisah.
+
+Workflow GitHub hanya membangun dan mengunggah artifact ke GitHub Actions. Workflow tidak mengunggah AAB ke Play Console, membuat listing, mengubah track, atau memulai rollout.
+
+## 8. Keputusan saat ini
+
+**BLOCKED**
+
+- CI #1173 lulus untuk source commit yang diuji; signed release job dilewati secara normal.
+- Status package ID di Play Console dan konfigurasi Environment/secret tidak dapat dibuktikan dari repository publik.
+- Live alias parity perlu lolos preflight release manual di atas; hasil live tersebut belum diklaim di dokumen ini.
+- Tidak ada owner-approved release SHA atau persetujuan dispatch yang diberikan dalam task ini.
+- Signed AAB/APK, signature evidence, APK checksum, dan metadata release baru hanya dapat dihasilkan setelah owner melengkapi prasyarat dan menyetujui dispatch.
+- Tidak ada perubahan keystore, secrets, applicationId, Worker Production vars, upload Play Store, atau rollout dilakukan di task ini.
