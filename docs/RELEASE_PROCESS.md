@@ -149,7 +149,6 @@ The signed release job remains manual and requires approval of the GitHub Enviro
 9. The manual release job now also requires current Production `/api/version` and `/version.json` aliases to return HTTP 200 and byte-identical bodies/SHA-256, Content-Type, Cache-Control, and security headers. This preflight validates the currently served Worker manifest; it does not update Worker metadata to the new candidate or prove the new APK is already hosted.
 10. After the owner approves distribution, host the signed APK at the approved HTTPS URL, then update Worker Production version vars (`PRODUCTION_VERSION_CODE`, `PRODUCTION_VERSION_NAME`, `PRODUCTION_APK_URL`, `PRODUCTION_APK_SHA256`, `PRODUCTION_RELEASE_NOTES`) to match the verified artifact and re-check both endpoints. Do not publish metadata before the referenced APK exists.
 11. The workflow does not upload or publish the AAB. Play Console upload and rollout remain separate owner actions.
-9. The workflow does not upload or publish the AAB. Play Console upload and rollout remain separate owner actions.
 
 The Gradle property `btpVersionCode` is the single build input consumed by the Android artifact. Production release tasks fail if it is missing or invalid. Release metadata is read back from the AAB manifest and compared with the same input. QA Preview uses the owner-approved production candidate versionCode; the normal CI unsigned AAB candidate continues to use its own CI-only version value.
 
