@@ -1091,7 +1091,7 @@ jobs:
           }
           with open("release-metadata.json", "w", encoding="utf-8") as output:
               json.dump(metadata, output, indent=2)
-              output.write("\\n")
+              output.write("\n")
           PY
           mkdir -p android-release
           cp app/build/outputs/bundle/release/app-release.aab android-release/berkah-pos-release.aab
@@ -1193,7 +1193,7 @@ jobs:
           PY
 
           APK_SHA256="$(sha256sum "$APK" | awk '{print $1}')"
-          printf 'apk_signature=verified\\napk_upload_certificate_sha256=%s\\n' "$APK_CERT_SHA256" > android-release/apk-signature-check.txt
+          printf 'apk_signature=verified\napk_upload_certificate_sha256=%s\n' "$APK_CERT_SHA256" > android-release/apk-signature-check.txt
 
           python3 - "android-release/release-metadata.json" "$APK_SHA256" "$APK_CERT_SHA256" "$APK_APPLICATION_ID" "$APK_VERSION_CODE" "$APK_VERSION_NAME" <<'PY'
           import json
@@ -1214,7 +1214,7 @@ jobs:
           })
           with open(path, "w", encoding="utf-8") as output:
               json.dump(metadata, output, indent=2)
-              output.write("\\n")
+              output.write("\n")
           PY
 
           (
