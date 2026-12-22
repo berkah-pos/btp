@@ -80,6 +80,7 @@ BTP_SAAS_URL tetap kosong secara default. BTP_SUPPORT_EMAIL dapat mengganti emai
 - [Google Play checklist](docs/PLAY_STORE_CHECKLIST.md)
 - [Data Safety source review](docs/DATA_SAFETY_REVIEW.md)
 - [Release process](docs/RELEASE_PROCESS.md)
+- [Android signed release readiness dan version gate](docs/ANDROID_SIGNED_RELEASE_READINESS.md)
 
 ## Backup dan privasi
 

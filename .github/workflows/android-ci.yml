@@ -865,6 +865,93 @@ jobs:
             exit 1
           }
 
+      - name: Verify live Production version manifest aliases
+        run: |
+          set -euo pipefail
+          BASE_URL="https://berkahtigaputeri.co.id"
+          API_HEADERS="$RUNNER_TEMP/api-version.headers"
+          API_BODY="$RUNNER_TEMP/api-version.json"
+          ALIAS_HEADERS="$RUNNER_TEMP/version-json.headers"
+          ALIAS_BODY="$RUNNER_TEMP/version.json"
+
+          API_STATUS="$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --dump-header "$API_HEADERS" --output "$API_BODY" --write-out '%{http_code}' \
+            "$BASE_URL/api/version")"
+          ALIAS_STATUS="$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --dump-header "$ALIAS_HEADERS" --output "$ALIAS_BODY" --write-out '%{http_code}' \
+            "$BASE_URL/version.json")"
+          test "$API_STATUS" = "200" || { echo "::error::GET /api/version did not return HTTP 200."; exit 1; }
+          test "$ALIAS_STATUS" = "200" || { echo "::error::GET /version.json did not return HTTP 200."; exit 1; }
+          test -s "$API_BODY"
+          test -s "$ALIAS_BODY"
+          cmp -s "$API_BODY" "$ALIAS_BODY" || {
+            echo "::error::Production /api/version and /version.json response bodies differ."
+            exit 1
+          }
+
+          header_value() {
+            local file="$1"
+            local header="$2"
+            local wanted
+            wanted="$(printf '%s' "$header" | tr '[:upper:]' '[:lower:]')"
+            awk -v wanted="$wanted" '
+              tolower($0) ~ "^" wanted ":" {
+                sub(/^[^:]*:[[:space:]]*/, "")
+                gsub(/\r/, "")
+                value = $0
+              }
+              END { print value }
+            ' "$file"
+          }
+
+          for header in Content-Type Cache-Control X-Content-Type-Options Referrer-Policy; do
+            API_VALUE="$(header_value "$API_HEADERS" "$header")"
+            ALIAS_VALUE="$(header_value "$ALIAS_HEADERS" "$header")"
+            test -n "$API_VALUE" && test "$API_VALUE" = "$ALIAS_VALUE" || {
+              echo "::error::Production version endpoint header mismatch: $header."
+              exit 1
+            }
+          done
+          test "$(header_value "$API_HEADERS" "Content-Type")" = "application/json; charset=utf-8" || {
+            echo "::error::Production version endpoint Content-Type is invalid."
+            exit 1
+          }
+          test "$(header_value "$API_HEADERS" "Cache-Control")" = "public, max-age=300" || {
+            echo "::error::Production version endpoint Cache-Control is invalid."
+            exit 1
+          }
+
+          API_SHA256="$(sha256sum "$API_BODY" | awk '{print $1}')"
+          ALIAS_SHA256="$(sha256sum "$ALIAS_BODY" | awk '{print $1}')"
+          test "$API_SHA256" = "$ALIAS_SHA256"
+
+          python3 - "$API_BODY" <<'PY'
+          import json
+          import re
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as source:
+              data = json.load(source)
+          code = data.get("versionCode")
+          name = data.get("versionName")
+          apk_url = data.get("apkUrl")
+          digest = data.get("sha256")
+          notes = data.get("releaseNotes")
+          if type(code) is not int or code < 1:
+              raise SystemExit("Production version manifest has an invalid versionCode.")
+          if not isinstance(name, str) or not name.strip() or re.search(r"-qa|-debug", name, re.I):
+              raise SystemExit("Production version manifest has an invalid or non-Production versionName.")
+          if not isinstance(apk_url, str) or not re.fullmatch(r"https://berkahtigaputeri\.co\.id/.+\.apk", apk_url):
+              raise SystemExit("Production version manifest has an invalid APK URL.")
+          if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+              raise SystemExit("Production version manifest has an invalid APK SHA-256.")
+          if not isinstance(notes, str) or not notes.strip():
+              raise SystemExit("Production version manifest has no release notes.")
+          print(f"Production manifest fields valid: versionCode={code}, versionName={name}")
+          PY
+          echo "Production version endpoint parity passed: body SHA-256 $API_SHA256"
+          echo "The live manifest is the currently served Production metadata; it is not asserted to describe this new candidate AAB."
+
       - name: Require reviewed dependency verification baseline
         run: |
           set -euo pipefail
@@ -965,10 +1052,12 @@ jobs:
           test -s "$AAB"
           java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle="$AAB" --module=base > "$RUNNER_TEMP/release-manifest.xml"
           python3 - "$RUNNER_TEMP/release-manifest.xml" <<'PY'
+          import hashlib
           import json
           import os
           import sys
           import xml.etree.ElementTree as ET
+          from pathlib import Path
 
           root = ET.parse(sys.argv[1]).getroot()
           android_ns = "{http://schemas.android.com/apk/res/android}"
@@ -979,14 +1068,23 @@ jobs:
               raise SystemExit("AAB package ID does not match the approved production application ID.")
           if version_code != os.environ["BTP_VERSION_CODE"]:
               raise SystemExit("AAB versionCode does not match production_version_code.")
-          if not version_name:
-              raise SystemExit("AAB manifest has no versionName.")
+          if not version_name or "-qa" in version_name.lower() or "-debug" in version_name.lower():
+              raise SystemExit("AAB manifest has no valid Production versionName.")
+          aab = Path("app/build/outputs/bundle/release/app-release.aab")
+          certificate = (Path(os.environ["RUNNER_TEMP"]) / "upload-certificate.txt").read_text(encoding="utf-8").strip()
+          if not aab.is_file() or not certificate:
+              raise SystemExit("Signed AAB or verified upload certificate evidence is missing.")
           metadata = {
               "applicationId": application_id,
               "versionName": version_name,
               "versionCode": int(version_code),
               "targetSdk": 36,
               "minSdk": 24,
+              "aabSha256": hashlib.sha256(aab.read_bytes()).hexdigest(),
+              "uploadCertificateSha256": certificate,
+              "aabSignatureVerified": True,
+              "bundletoolValidated": True,
+              "pageAlignment16KiB": True,
               "commit": os.environ["GITHUB_SHA"],
               "approvedCommitSha": os.environ["APPROVED_COMMIT_SHA"],
               "workflowRun": os.environ["GITHUB_RUN_ID"],
@@ -1041,6 +1139,8 @@ jobs:
           unzip -p "$APKS" universal.apk > "$APK"
           test -s "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$APK"
+          bash scripts/check-native-libraries-16kb.sh "$APK"
+
           APKANALYZER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer -print -quit)"
           test -x "$APKANALYZER"
           DEBUGGABLE="$("$APKANALYZER" manifest debuggable "$APK")"
@@ -1048,8 +1148,81 @@ jobs:
             echo "::error::Generated release APK is debuggable."
             exit 1
           }
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -Fq "package: name='id.co.berkahtigaputeri.btp'"
-          sha256sum "$APK" > android-release/berkah-pos-release-universal.apk.sha256
+
+          APK_SIGNER_TOOL="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          test -x "$APK_SIGNER_TOOL"
+          "$APK_SIGNER_TOOL" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/apk-signer-details.txt" 2>&1 || {
+            echo "::error::Generated universal APK signature verification failed."
+            exit 1
+          }
+          mapfile -t APK_CERT_FINGERPRINTS < <(
+            awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {
+              fingerprint = $2
+              gsub(/:/, "", fingerprint)
+              print tolower(fingerprint)
+            }' "$RUNNER_TEMP/apk-signer-details.txt"
+          )
+          if (( ${#APK_CERT_FINGERPRINTS[@]} != 1 )); then
+            echo "::error::Expected exactly one universal APK signer certificate SHA-256 fingerprint."
+            exit 1
+          fi
+          APK_CERT_SHA256="${APK_CERT_FINGERPRINTS[0]}"
+          EXPECTED_CERT_SHA256="$(tr -d '[:space:]:' < android-release/upload-certificate.txt | tr '[:upper:]' '[:lower:]')"
+          if [[ ! "$EXPECTED_CERT_SHA256" =~ ^[0-9a-f]{64}$ || "$APK_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
+            echo "::error::Universal APK signing certificate does not match the verified AAB upload certificate."
+            exit 1
+          fi
+
+          APK_APPLICATION_ID="$("$APKANALYZER" manifest application-id "$APK")"
+          APK_VERSION_CODE="$("$APKANALYZER" manifest version-code "$APK")"
+          APK_VERSION_NAME="$("$APKANALYZER" manifest version-name "$APK")"
+          python3 - "android-release/release-metadata.json" "$APK_APPLICATION_ID" "$APK_VERSION_CODE" "$APK_VERSION_NAME" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as source:
+              expected = json.load(source)
+          application_id, version_code, version_name = sys.argv[2:5]
+          if application_id != expected["applicationId"]:
+              raise SystemExit("Universal APK applicationId differs from the signed AAB manifest.")
+          if not version_code.isdecimal() or int(version_code) != expected["versionCode"]:
+              raise SystemExit("Universal APK versionCode differs from the signed AAB manifest.")
+          if version_name != expected["versionName"]:
+              raise SystemExit("Universal APK versionName differs from the signed AAB manifest.")
+          print("Universal APK package and version metadata match the signed AAB.")
+          PY
+
+          APK_SHA256="$(sha256sum "$APK" | awk '{print $1}')"
+          printf 'apk_signature=verified\napk_upload_certificate_sha256=%s\n' "$APK_CERT_SHA256" > android-release/apk-signature-check.txt
+
+          python3 - "android-release/release-metadata.json" "$APK_SHA256" "$APK_CERT_SHA256" "$APK_APPLICATION_ID" "$APK_VERSION_CODE" "$APK_VERSION_NAME" <<'PY'
+          import json
+          import sys
+
+          path, apk_sha256, certificate, application_id, version_code, version_name = sys.argv[1:7]
+          with open(path, encoding="utf-8") as source:
+              metadata = json.load(source)
+          metadata.update({
+              "apkSha256": apk_sha256,
+              "apkApplicationId": application_id,
+              "apkVersionCode": int(version_code),
+              "apkVersionName": version_name,
+              "apkSignatureVerified": True,
+              "apkSigningCertificateSha256": certificate,
+              "apkZipAlignment16KiB": True,
+              "apkNativeLibraryAlignment16KiBChecked": True,
+          })
+          with open(path, "w", encoding="utf-8") as output:
+              json.dump(metadata, output, indent=2)
+              output.write("\n")
+          PY
+
+          (
+            cd android-release
+            sha256sum berkah-pos-release.aab berkah-pos-release-universal.apk > SHA256SUMS
+            sha256sum --check SHA256SUMS
+            sha256sum berkah-pos-release-universal.apk > berkah-pos-release-universal.apk.sha256
+          )
 
       - name: Upload signed release artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

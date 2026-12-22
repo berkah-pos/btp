@@ -1,6 +1,17 @@
 # Google Play release checklist
 
-Status: pre-release checklist remains **BLOCKED pending owner/release verification**. Android `main` snapshot reviewed on 16 December 2026: commit `638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6` (tree `11a86a471a7517ed78011198e38a19667420e322`). Android CI #1101 completed successfully on that exact commit/tree. This does not verify Play Console declarations, an uploaded/signed AAB, or submission. Submission account type and organization eligibility still require owner verification.
+Status: pre-release checklist remains **BLOCKED pending owner/release verification**. Latest Android `main` checkpoint reviewed on 21 December 2026: commit `1d003cc7d7cb46b70f765e6419469702f0fe738f` (tree `405fea62a6c2edc89516edefa70fc2e44a85bb67`). Android CI #1173 completed successfully on that exact commit/tree. Its quality and clean strict dependency verification jobs passed; the manual Signed release AAB job was skipped because the run was a push event. This does not verify Play Console declarations, a signed AAB/APK, or submission. Older CI #1101, #870, and #687 references below are historical evidence only.
+
+## Current source and release evidence — Android CI #1173
+
+- [Android CI #1173](https://github.com/berkah-pos/btp/actions/runs/50811387951) completed successfully on 21 December 2026 at commit `1d003cc7d7cb46b70f765e6419469702f0fe738f` and tree `405fea62a6c2edc89516edefa70fc2e44a85bb67`.
+- `Unit tests, lint, and release-bundle checks`: **success**.
+- `Clean strict dependency verification`: **success**.
+- `Signed release AAB`: **skipped by design** because the event was `push`; the release job requires a manual `workflow_dispatch` on `main`, `build_release=true`, an exact approved commit SHA, versionCode, and approval of Environment `android-release`.
+- The CI run produced an unsigned AAB candidate with SHA-256 `d3c18fef5755d6dd818466f87694cc56b61749b30ed7ea319d8e0e12ea15f08a` (artifact `berkah-pos-aab-candidate-1173`, ID `17442434475`). This is a CI candidate only. It is **not signed**, is not an upload-key proof, and must never be treated as a Production release.
+- The checked-in Gradle dependency metadata is present. Its current settings are `verify-metadata=true` and `verify-signatures=false`; clean strict verification passed, but publisher-signature verification is not enabled.
+- New release gates add live Worker version-alias parity, universal APK signer comparison, APK manifest version/package validation, APK native-library 16 KB checks, and consolidated AAB/APK SHA-256 evidence. These gates have not yet been exercised by an owner-approved signed release.
+- **Live Production version preflight — 23 December 2026:** `GET https://berkahtigaputeri.co.id/api/version` and `GET https://berkahtigaputeri.co.id/version.json` both returned HTTP 503. No successful JSON body was available, so byte parity, SHA-256, Content-Type, Cache-Control, and security-header parity are not verified. The signed-release workflow checks this before keystore configuration/signing and will fail closed. Worker source returns 503 when its Production version metadata fails validation; the exact invalid/missing variable is not identified by this status check.
 
 ## Historical Android CI evidence — Run #870 (prior source tree)
 
@@ -70,21 +81,21 @@ Google states that D-U-N-S registration is free and can take up to 30 days. Star
 - [ ] Verifikasi perilaku backup/restore dan transfer file pada perangkat/API yang didukung.
 
 ## Build dan signing
-- [x] Jalankan quality job Android CI pada Run #870; unit-test/lint/debug-build job selesai sukses.
-- [x] Lint/debug quality job selesai sukses pada Run #870.
-- [x] Bangun debug APK pada GitHub-hosted runner; artifact diunggah pada Run #870.
-- [x] Capture merged release manifest dan release runtime dependency inventory pada Run #870.
-- [x] Review dependency verification metadata yang telah dikomit; quality gates terhadap hash yang ditinjau lulus pada Run #870.
-- [ ] Jalankan clean strict dependency verification secara terpisah; job tersebut dilewati pada Run #870 karena event pull request.
-- [x] Verify debug APK 16 KB ZIP alignment dan native ELF 16 KB audit pada Run #870.
-- [x] Build and validate an unsigned release AAB candidate; Bundletool `PAGE_ALIGNMENT_16K` and native ELF 16 KB audit passed on Run #870. The upload step was skipped and this is not a signed release.
-- [ ] Verify the signed release AAB reports `PAGE_ALIGNMENT_16K` and passes the native ELF audit when an authorized release build is eventually run.
-- [ ] Bangun release AAB dengan upload key yang disimpan hanya di GitHub Environment Secrets.
-- [x] Validasi unsigned AAB candidate dengan Bundletool pada Run #870.
-- [ ] Validasi ulang signed release AAB dengan Bundletool setelah owner-authorized signing workflow dijalankan.
-- [ ] Verifikasi signature dan upload certificate fingerprint.
-- [ ] Hasilkan SHA256SUMS dan metadata versi untuk release AAB.
-- [ ] Unduh dan uji artefak release yang dibuat oleh workflow.
+
+**Historical evidence only — Run #870:** unsigned AAB, debug APK, and 16 KB checks reported below apply to an earlier source tree. They must not be used as proof of the current signed release.
+
+- [x] Historical Run #870: debug APK and unsigned AAB candidate passed the checks recorded in its run evidence.
+- [x] Current Run #1173: quality job and clean strict dependency verification passed on the latest main commit.
+- [ ] Owner confirms the permanent package ID in Play Console and sets repository variable `BTP_APPLICATION_ID` to `id.co.berkahtigaputeri.btp`.
+- [ ] Owner configures Environment `android-release`, restricts it to `main`, and provisions the four signing secrets plus `ANDROID_UPLOAD_CERT_SHA256` after independently verifying the established upload identity.
+- [ ] Owner approves an exact 40-character main commit SHA, sets `build_release=true`, and supplies the next unused versionCode from Play Console history.
+- [ ] Run the manual signed release workflow and confirm AAB signature, upload certificate fingerprint, Bundletool validation, `PAGE_ALIGNMENT_16K`, and 16 KB native ELF checks.
+- [ ] Confirm universal APK signature matches the AAB upload certificate; verify ZIP/native 16 KB alignment, non-debuggable state, applicationId, versionCode, versionName, APK SHA-256, and final SHA256SUMS.
+- [ ] Archive the signed artifact and install/update test evidence in owner-controlled release storage.
+- [ ] Host the approved APK, update Worker Production version vars to the exact file/hash, and verify that `/api/version` and `/version.json` are byte-identical with matching SHA-256, Content-Type, Cache-Control, and security headers.
+- [ ] Upload AAB to Play Console only after separate owner review. GitHub Actions does not publish to Play Store.
+
+See [Android Signed Release Readiness](ANDROID_SIGNED_RELEASE_READINESS.md) for the owner setup checklist, exact inputs, and the sequence for updating Worker version metadata.
 
 ## Store listing dan review
 - [x] Draft nama, short description, full description, dan release notes tersedia di `docs/STORE_LISTING.md`.
@@ -99,15 +110,16 @@ Google states that D-U-N-S registration is free and can take up to 30 days. Star
 - [ ] Selesaikan semua blocker sebelum mengajukan production.
 
 ## Blocker yang sudah diketahui
-- Application ID masih kandidat dan belum dikonfirmasi/terdaftar di Play Console.
+- Application ID `id.co.berkahtigaputeri.btp` masih menunggu konfirmasi owner di Play Console. Jangan mengubah applicationId; bila aplikasi telah published dengan package lain, hentikan release dan review identitas terlebih dahulu.
 - D-U-N-S number, linked/verified Google payments profile, official registration documents, authorized representative ID, and legal organization address have not yet been confirmed. The official business phone is configured on the website; Console verification remains pending.
 - Public developer phone is configured as `+6288298980621`, but OTP verification is pending. Internal account phone capability has been confirmed by the owner; actual OTP entry in Play Console remains pending. Authorized organization contact person's name has not yet been supplied.
 - The owner must verify that admin@berkahtigaputeri.co.id is active, monitored, and available for Google's OTP confirmation.
 - Identitas legal terdaftar dan alamat organisasi masih harus dicocokkan dengan dokumen legal serta profil D-U-N-S.
 - Source Privacy Policy telah disiapkan; ketersediaan HTTPS publik menunggu deployment website dan verifikasi langsung.
-- Upload key dan empat GitHub Environment secrets belum tersedia.
+- Keberadaan upload keystore, empat GitHub Environment secrets, fingerprint variable, deployment-branch restriction, dan required reviewer pada Environment `android-release` belum dapat diverifikasi dari source repository. Owner wajib memeriksa dan mengonfigurasinya di GitHub UI; jangan memasukkan secret ke repository.
 - POS/Room instrumentation Run #687 **PASS** pada snapshot historis sebelumnya. Perlu hasil baru untuk PR yang mengubah Room/repository/UI atau test storage.
-- Dependency quality gates pada Run #870 adalah bukti historis. Status clean strict dependency verification untuk release snapshot yang akan dikirim tetap harus diperiksa pada workflow rilis yang sesuai.
-- Signed release AAB, signature verification, upload-certificate fingerprint, dan signed-release SHA-256 belum tersedia. Kandidat unsigned Run #870 bukan release artifact dan tidak diunggah.
-- Belum ada bukti startup/device/UI test, Internal Testing, atau Pre-launch Report. Unit test JVM dan build CI tidak menggantikan pemeriksaan tersebut.
+- Clean strict dependency verification pada Android CI #1173 **PASS** untuk commit main terbaru. Ini memverifikasi dependency metadata/checksum; Gradle configuration masih menggunakan `verify-signatures=false`, sehingga bukan bukti publisher-signature authentication.
+- Signed release AAB/APK, signature verification, upload-certificate fingerprint, dan checksum artefak signed **belum tersedia**. Run #1173 signed release job di-skip sesuai gate manual; unsigned AAB candidate #1173 bukan release artifact.
+- Live Worker Production version endpoints currently return HTTP 503 (checked 23 December 2026). This is an active release blocker until the owner validates the Worker metadata and both aliases return matching HTTP 200 responses.
+- Belum ada bukti smoke test instal/update dari signed artifact terbaru, Internal Testing, atau Pre-launch Report. Unit test JVM dan build CI tidak menggantikan pemeriksaan tersebut.
 - Data Safety, Ads, target audience, content rating, dan reviewer access declaration belum diselesaikan di Play Console.
