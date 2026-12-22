@@ -9,6 +9,7 @@
 - **Signed** release AAB hanya melalui `workflow_dispatch` di branch `main` dengan input `build_release=true`. Pull-request quality workflow juga membangun kandidat AAB **unsigned** untuk validasi Bundletool dan 16 KiB; kandidat tersebut tidak ditandatangani dan tidak dipublikasikan.
 - Workflow dibatasi permission `contents: read`; secret hanya tersedia di job release melalui Environment.
 - Build tidak pernah memublikasikan otomatis ke Google Play.
+- Readiness checklist signed Android Release dan version gate: [docs/ANDROID_SIGNED_RELEASE_READINESS.md](ANDROID_SIGNED_RELEASE_READINESS.md).
 
 ## Standard instalasi dan update APK QA Preview
 
@@ -143,8 +144,11 @@ The signed release job remains manual and requires approval of the GitHub Enviro
 4. Set `approved_commit_sha` to the exact full SHA approved in step 1. The workflow checks out that SHA and fails unless it equals the workflow's triggering `main` SHA and checked-out HEAD.
 5. Check Google Play Console version history for the production application ID `id.co.berkahtigaputeri.btp`. Supply the next unused positive version code in `production_version_code`. Never use a guessed value or the CI run number for production.
 6. Submit the dispatch and complete the required reviewer approval for Environment `android-release`. The production signing secrets remain scoped to that Environment.
-7. After the run succeeds, download `berkah-pos-release-<run-number>`. Verify `SHA256SUMS`, the AAB signature, the `upload-certificate.txt` SHA-256 fingerprint, and `release-metadata.json`. Metadata is extracted from the built AAB manifest and the workflow fails if the package ID or version code differs from the owner-provided values.
-8. Confirm Bundletool validation, `PAGE_ALIGNMENT_16K`, native-library 16 KiB checks, and package/version metadata. Perform an authorised install/update smoke test on a test device and archive the AAB, checksum, metadata, build report, and test evidence in the owner's controlled release storage.
+7. After the run succeeds, download `berkah-pos-release-<run-number>`. Verify the consolidated `SHA256SUMS`, AAB and universal APK signatures, the AAB/APK upload certificate SHA-256 fingerprints, and `release-metadata.json`. The metadata includes applicationId, versionCode, versionName, AAB/APK SHA-256, and signer evidence extracted/validated from the built artifacts.
+8. Confirm Bundletool validation, `PAGE_ALIGNMENT_16K`, 16 KB native ELF alignment for both AAB and universal APK, APK ZIP alignment, debuggable=false, and exact package/version parity between AAB and APK. Perform an authorised install/update smoke test on a test device and archive the AAB, APK, checksum, metadata, build report, and test evidence in the owner's controlled release storage.
+9. The manual release job now also requires current Production `/api/version` and `/version.json` aliases to return HTTP 200 and byte-identical bodies/SHA-256, Content-Type, Cache-Control, and security headers. This preflight validates the currently served Worker manifest; it does not update Worker metadata to the new candidate or prove the new APK is already hosted.
+10. After the owner approves distribution, host the signed APK at the approved HTTPS URL, then update Worker Production version vars (`PRODUCTION_VERSION_CODE`, `PRODUCTION_VERSION_NAME`, `PRODUCTION_APK_URL`, `PRODUCTION_APK_SHA256`, `PRODUCTION_RELEASE_NOTES`) to match the verified artifact and re-check both endpoints. Do not publish metadata before the referenced APK exists.
+11. The workflow does not upload or publish the AAB. Play Console upload and rollout remain separate owner actions.
 9. The workflow does not upload or publish the AAB. Play Console upload and rollout remain separate owner actions.
 
 The Gradle property `btpVersionCode` is the single build input consumed by the Android artifact. Production release tasks fail if it is missing or invalid. Release metadata is read back from the AAB manifest and compared with the same input. QA Preview uses the owner-approved production candidate versionCode; the normal CI unsigned AAB candidate continues to use its own CI-only version value.
@@ -155,6 +159,10 @@ Hanya signed release AAB yang dibuat pada manual release workflow menggunakan up
 ## Gradle Wrapper
 Workflow menginstal Gradle 9.7.0 secara eksplisit pada GitHub-hosted runner, lalu membangkitkan wrapper dan menjalankan `./gradlew`. Wrapper distribution URL dipatok pada `gradle/wrapper/gradle-wrapper.properties`. Wrapper scripts/JAR hasil bootstrap disertakan dalam Android CI evidence artifact untuk inspeksi, tidak disimpan sebagai hasil build ke source tree.
 
-## Dependency verification baseline
+## Dependency verification current checkpoint — Android CI #1173
 
-The baseline candidate and provenance are the Run #110 artifact described in [Dependency verification](#dependency-verification). Its archive digest and 578/960 checksum inventory were independently checked. The guarded workflow is pinned to this exact source, but `gradle/verification-metadata.xml` remains absent from the branch and strict mode remains **NOT PASS**.
+- Android CI #1173 (`50811387951`) completed successfully on main commit `1d003cc7d7cb46b70f765e6419469702f0fe738f` on 21 December 2026.
+- The `Clean strict dependency verification` job completed **success** in the same run; `gradle/verification-metadata.xml` is present in source.
+- Current metadata settings are `verify-metadata=true` and `verify-signatures=false`. Strict dependency verification therefore confirms pinned metadata/checksums for the resolved build; it does not authenticate publisher signatures. Do not describe this as dependency publisher-signature verification.
+- The historical Run #110 baseline analysis above remains provenance/context only. Do not use its earlier NOT PASS state as the current status after Run #1173.
+- CI #1173 success does not imply the manual signed release job ran: `Signed release AAB` was **skipped** because the run event was `push`, and signed release requires an owner-approved `workflow_dispatch` on main.
