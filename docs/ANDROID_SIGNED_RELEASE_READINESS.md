@@ -1,6 +1,6 @@
 # Android Signed Release Readiness dan Version Gate
 
-**STATUS: BLOCKED — menunggu verifikasi dan persetujuan owner**
+**STATUS: BLOCKED — endpoint Production `/api/version` dan `/version.json` sama-sama HTTP 503 pada 23 Desember 2026; tindakan owner masih diperlukan**
 
 ## 1. Status saat ini
 
@@ -10,6 +10,8 @@
 - Job Signed release AAB berstatus skipped karena run #1173 dipicu event push, bukan workflow_dispatch. Ini sesuai gate manual; bukan kegagalan signing dan bukan bukti signed release.
 - Run #1173 menghasilkan unsigned AAB candidate untuk pemeriksaan CI. Candidate tersebut bukan release artifact, bukan bukti upload certificate, dan bukan dasar distribusi Production.
 - Tidak ada signed release yang dijalankan oleh pekerjaan dokumentasi/remediasi ini. Tidak ada keystore, secrets, application ID, metadata Worker, atau publikasi Play Store yang diubah.
+- Pemeriksaan live Production pada 23 Desember 2026: `GET https://berkahtigaputeri.co.id/api/version` dan `GET https://berkahtigaputeri.co.id/version.json` keduanya mengembalikan HTTP 503. Tidak ada body JSON HTTP 200, sehingga kesamaan body, SHA-256, Content-Type, Cache-Control, dan header keamanan belum dapat dibuktikan.
+- Urutan workflow menempatkan preflight sebelum `Configure upload keystore` dan `Build signed AAB`; dengan status ini signed release akan berhenti sebelum langkah signing. Worker source mengembalikan 503 ketika metadata versi Production tidak lolos validasi, tetapi pemeriksaan status saja tidak menentukan variabel mana yang kosong atau tidak valid. Owner perlu memeriksa lima `PRODUCTION_*` vars di Cloudflare tanpa membagikan nilainya.
 
 CI strict dependency verification pada #1173 lulus. Repository memuat gradle/verification-metadata.xml dengan verify-metadata=true dan verify-signatures=false. Artinya Gradle memverifikasi checksum metadata/dependency yang dipatok; ini bukan autentikasi signature publisher untuk artefak dependency.
 
@@ -110,6 +112,7 @@ Job release manual kini mempunyai preflight live yang:
 - Membandingkan Content-Type, Cache-Control, X-Content-Type-Options, dan Referrer-Policy.
 - Memvalidasi JSON manifest current Production (versionCode/name, APK URL, SHA-256, dan release notes).
 
+**Hasil live terbaru (23 Desember 2026):** kedua endpoint Production mengembalikan HTTP 503. Preflight belum lulus; tidak ada body/header parity yang dapat diklaim. Jangan menjalankan signed release sampai owner memulihkan metadata versi Production yang valid dan kedua endpoint kembali HTTP 200.
 Preflight itu menguji metadata yang sedang dilayani Production pada saat dispatch. Ia tidak mengklaim manifest yang ada sudah menunjuk candidate yang baru dibangun. Urutan aman setelah artefak disetujui adalah:
 
 1. Bangun dan verifikasi signed AAB/APK.
@@ -136,7 +139,7 @@ Workflow GitHub hanya membangun dan mengunggah artifact ke GitHub Actions. Workf
 
 - CI #1173 lulus untuk source commit yang diuji; signed release job dilewati secara normal.
 - Status package ID di Play Console dan konfigurasi Environment/secret tidak dapat dibuktikan dari repository publik.
-- Live alias parity perlu lolos preflight release manual di atas; hasil live tersebut belum diklaim di dokumen ini.
+- Live alias parity **BLOCKED** pada pemeriksaan 23 Desember 2026: kedua endpoint Production mengembalikan HTTP 503; body/header parity belum dapat diverifikasi. Owner harus memulihkan metadata versi dan mengulang pemeriksaan sebelum signed release.
 - Tidak ada owner-approved release SHA atau persetujuan dispatch yang diberikan dalam task ini.
 - Signed AAB/APK, signature evidence, APK checksum, dan metadata release baru hanya dapat dihasilkan setelah owner melengkapi prasyarat dan menyetujui dispatch.
 - Tidak ada perubahan keystore, secrets, applicationId, Worker Production vars, upload Play Store, atau rollout dilakukan di task ini.
