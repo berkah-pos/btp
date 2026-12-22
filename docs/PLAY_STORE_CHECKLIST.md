@@ -11,6 +11,7 @@ Status: pre-release checklist remains **BLOCKED pending owner/release verificati
 - The CI run produced an unsigned AAB candidate with SHA-256 `d3c18fef5755d6dd818466f87694cc56b61749b30ed7ea319d8e0e12ea15f08a` (artifact `berkah-pos-aab-candidate-1173`, ID `17442434475`). This is a CI candidate only. It is **not signed**, is not an upload-key proof, and must never be treated as a Production release.
 - The checked-in Gradle dependency metadata is present. Its current settings are `verify-metadata=true` and `verify-signatures=false`; clean strict verification passed, but publisher-signature verification is not enabled.
 - New release gates add live Worker version-alias parity, universal APK signer comparison, APK manifest version/package validation, APK native-library 16 KB checks, and consolidated AAB/APK SHA-256 evidence. These gates have not yet been exercised by an owner-approved signed release.
+- **Live Production version preflight — 23 December 2026:** `GET https://berkahtigaputeri.co.id/api/version` and `GET https://berkahtigaputeri.co.id/version.json` both returned HTTP 503. No successful JSON body was available, so byte parity, SHA-256, Content-Type, Cache-Control, and security-header parity are not verified. The signed-release workflow checks this before keystore configuration/signing and will fail closed. Worker source returns 503 when its Production version metadata fails validation; the exact invalid/missing variable is not identified by this status check.
 
 ## Historical Android CI evidence — Run #870 (prior source tree)
 
@@ -119,5 +120,6 @@ See [Android Signed Release Readiness](ANDROID_SIGNED_RELEASE_READINESS.md) for 
 - POS/Room instrumentation Run #687 **PASS** pada snapshot historis sebelumnya. Perlu hasil baru untuk PR yang mengubah Room/repository/UI atau test storage.
 - Clean strict dependency verification pada Android CI #1173 **PASS** untuk commit main terbaru. Ini memverifikasi dependency metadata/checksum; Gradle configuration masih menggunakan `verify-signatures=false`, sehingga bukan bukti publisher-signature authentication.
 - Signed release AAB/APK, signature verification, upload-certificate fingerprint, dan checksum artefak signed **belum tersedia**. Run #1173 signed release job di-skip sesuai gate manual; unsigned AAB candidate #1173 bukan release artifact.
+- Live Worker Production version endpoints currently return HTTP 503 (checked 23 December 2026). This is an active release blocker until the owner validates the Worker metadata and both aliases return matching HTTP 200 responses.
 - Belum ada bukti smoke test instal/update dari signed artifact terbaru, Internal Testing, atau Pre-launch Report. Unit test JVM dan build CI tidak menggantikan pemeriksaan tersebut.
 - Data Safety, Ads, target audience, content rating, dan reviewer access declaration belum diselesaikan di Play Console.
