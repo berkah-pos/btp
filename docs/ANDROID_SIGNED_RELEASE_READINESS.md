@@ -4,16 +4,16 @@
 
 ## 1. Status saat ini
 
-- Android main pada commit 1d003cc7d7cb46b70f765e6419469702f0fe738f (21 Desember 2026).
-- Android CI #1173 selesai sukses pada commit tersebut: https://github.com/berkah-pos/btp/actions/runs/50811387951
+- Android main pada commit 490e017b91de4236fe3ea8466a1f60a98e8b8b56 (22 Desember 2026).
+- Android CI #1177 selesai sukses pada commit tersebut: https://github.com/berkah-pos/btp/actions/runs/51191293419
 - Job Unit tests, lint, and release-bundle checks serta Clean strict dependency verification lulus.
-- Job Signed release AAB berstatus skipped karena run #1173 dipicu event push, bukan workflow_dispatch. Ini sesuai gate manual; bukan kegagalan signing dan bukan bukti signed release.
-- Run #1173 menghasilkan unsigned AAB candidate untuk pemeriksaan CI. Candidate tersebut bukan release artifact, bukan bukti upload certificate, dan bukan dasar distribusi Production.
-- Tidak ada signed release yang dijalankan oleh pekerjaan dokumentasi/remediasi ini. Tidak ada keystore, secrets, application ID, metadata Worker, atau publikasi Play Store yang diubah.
+- Job Signed release AAB berstatus skipped karena run #1177 dipicu event push, bukan workflow_dispatch. Ini sesuai gate manual; bukan kegagalan signing dan bukan bukti signed release.
+- Run #1177 menghasilkan unsigned AAB candidate untuk pemeriksaan CI. Candidate tersebut bukan release artifact, bukan bukti upload certificate, dan bukan dasar distribusi Production.
+- Signed release tidak dijalankan dalam pengulangan ini karena signing membutuhkan private key/keystore milik owner, yang menjadi satu-satunya pengecualian. Tidak ada private key, keystore, atau secret dibaca/dibuat/diubah; tidak ada application ID, metadata Worker, atau publikasi Play Store yang diubah.
 - Pemeriksaan live Production pada 23 Desember 2026: `GET https://berkahtigaputeri.co.id/api/version` dan `GET https://berkahtigaputeri.co.id/version.json` keduanya mengembalikan HTTP 503. Tidak ada body JSON HTTP 200, sehingga kesamaan body, SHA-256, Content-Type, Cache-Control, dan header keamanan belum dapat dibuktikan.
 - Urutan workflow menempatkan preflight sebelum `Configure upload keystore` dan `Build signed AAB`; dengan status ini signed release akan berhenti sebelum langkah signing. Worker source mengembalikan 503 ketika metadata versi Production tidak lolos validasi, tetapi pemeriksaan status saja tidak menentukan variabel mana yang kosong atau tidak valid. Owner perlu memeriksa lima `PRODUCTION_*` vars di Cloudflare tanpa membagikan nilainya.
 
-CI strict dependency verification pada #1173 lulus. Repository memuat gradle/verification-metadata.xml dengan verify-metadata=true dan verify-signatures=false. Artinya Gradle memverifikasi checksum metadata/dependency yang dipatok; ini bukan autentikasi signature publisher untuk artefak dependency.
+CI strict dependency verification pada #1177 lulus. Repository memuat gradle/verification-metadata.xml dengan verify-metadata=true dan verify-signatures=false. Artinya Gradle memverifikasi checksum metadata/dependency yang dipatok; ini bukan autentikasi signature publisher untuk artefak dependency.
 
 ## 2. Identitas aplikasi — owner check wajib
 
@@ -137,7 +137,7 @@ Workflow GitHub hanya membangun dan mengunggah artifact ke GitHub Actions. Workf
 
 **BLOCKED**
 
-- CI #1173 lulus untuk source commit yang diuji; signed release job dilewati secara normal.
+- CI #1177 lulus untuk source commit main 490e017b91de4236fe3ea8466a1f60a98e8b8b56; signed release job tetap SKIPPED karena event push dan tidak dijalankan karena private signing key dikecualikan.
 - Status package ID di Play Console dan konfigurasi Environment/secret tidak dapat dibuktikan dari repository publik.
 - Live alias parity **BLOCKED** pada pemeriksaan 23 Desember 2026: kedua endpoint Production mengembalikan HTTP 503; body/header parity belum dapat diverifikasi. Owner harus memulihkan metadata versi dan mengulang pemeriksaan sebelum signed release.
 - Tidak ada owner-approved release SHA atau persetujuan dispatch yang diberikan dalam task ini.
