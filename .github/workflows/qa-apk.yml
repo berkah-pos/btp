@@ -153,7 +153,9 @@ jobs:
             exit 1
           }
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -Fq "package: name='id.co.berkahtigaputeri.btp'"
+          BADGING_OUTPUT="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK")"
+          grep -Fq "package: name='id.co.berkahtigaputeri.btp'" <<< "$BADGING_OUTPUT"
+          grep -Fq "application-label:'BERKAH POS QA PREVIEW'" <<< "$BADGING_OUTPUT"
           test "$("$APKANALYZER" manifest debuggable "$APK")" = "true"
           test "$("$APKANALYZER" manifest version-code "$APK")" = "$QA_VERSION_CODE"
           test "$("$APKANALYZER" manifest version-name "$APK")" = "0.1.0-qa-preview"
