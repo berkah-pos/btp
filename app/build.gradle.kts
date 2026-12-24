@@ -1,4 +1,5 @@
 import org.gradle.api.GradleException
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -53,8 +54,27 @@ if (hasAnySigningValue && !hasCompleteSigningValues) {
     throw GradleException("Release signing is partially configured. Supply all four ANDROID_UPLOAD_* environment variables.")
 }
 
+val versionLedgerFile = rootProject.file("release/version-ledger.properties")
+if (!versionLedgerFile.isFile) {
+    throw GradleException("The internal release/version-ledger.properties file is required.")
+}
+val versionLedger = Properties().apply {
+    versionLedgerFile.inputStream().use { load(it) }
+}
+val ciValidationVersionCode = versionLedger.getProperty("ci_validation_version_code")?.toIntOrNull()
+    ?: throw GradleException("The internal ledger must define ci_validation_version_code.")
+if (ciValidationVersionCode !in 1..2_100_000_000) {
+    throw GradleException("ci_validation_version_code is outside the Android versionCode range.")
+}
+
 val configuredVersionCodeValue = providers.gradleProperty("btpVersionCode").orNull
 val configuredVersionCode = configuredVersionCodeValue?.toIntOrNull()
+val ciValidationOnlyValue = providers.gradleProperty("btpCiValidationOnly").orNull
+val ciValidationOnly = when (ciValidationOnlyValue) {
+    null, "false" -> false
+    "true" -> true
+    else -> throw GradleException("btpCiValidationOnly must be true or false.")
+}
 val requestedTaskNames = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
 val productionReleaseTaskRequested = requestedTaskNames.any {
     it in setOf("bundleRelease", "assembleRelease")
@@ -81,18 +101,35 @@ val debugApkTaskRequested = requestedTaskNames.any {
 if (configuredVersionCodeValue != null && configuredVersionCode == null) {
     throw GradleException("btpVersionCode must be a positive integer supplied by the build workflow.")
 }
+if (ciValidationOnly) {
+    if (!productionReleaseTaskRequested || productionApkTaskRequested || qaApkTaskRequested) {
+        throw GradleException("CI validation-only mode may build only an unsigned release-bundle quality candidate.")
+    }
+    if (hasAnySigningValue) {
+        throw GradleException("CI validation-only mode must not have Production signing material configured.")
+    }
+    if (configuredVersionCode != ciValidationVersionCode) {
+        throw GradleException("CI validation-only versionCode must match ci_validation_version_code in the internal ledger.")
+    }
+}
 if (productionReleaseTaskRequested && configuredVersionCode == null) {
     throw GradleException(
-        "Production release requires an explicit -PbtpVersionCode value verified against Google Play Console history."
+        "Production release requires an explicit -PbtpVersionCode value approved in the internal release version ledger."
     )
+}
+if (productionReleaseTaskRequested && !ciValidationOnly && !hasCompleteSigningValues) {
+    throw GradleException("Production release requires the established company-controlled ANDROID_UPLOAD_* signing identity.")
 }
 if (debugApkTaskRequested) {
     throw GradleException(
         "DEBUG APK generation is disabled. Use the approved QA Preview or Production Signed APK workflow."
     )
 }
+if (qaApkTaskRequested && ciValidationOnly) {
+    throw GradleException("QA Preview cannot use CI validation-only versioning.")
+}
 if (qaApkTaskRequested && configuredVersionCode == null) {
-    throw GradleException("QA Preview requires the owner-approved production -PbtpVersionCode.")
+    throw GradleException("QA Preview requires the owner-approved production -PbtpVersionCode from the internal release ledger.")
 }
 if (qaApkTaskRequested && !hasCompleteSigningValues) {
     throw GradleException(
@@ -102,7 +139,7 @@ if (qaApkTaskRequested && !hasCompleteSigningValues) {
 if (productionApkTaskRequested && !hasCompleteSigningValues) {
     throw GradleException("Production APK assembly requires the established production ANDROID_UPLOAD_* signing identity.")
 }
-val resolvedVersionCode = configuredVersionCode ?: 1
+val resolvedVersionCode = configuredVersionCode ?: ciValidationVersionCode
 
 require(resolvedVersionCode in 1..2_100_000_000) {
     "btpVersionCode must be between 1 and 2,100,000,000."

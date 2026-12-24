@@ -52,7 +52,7 @@ on:
         type: string
         default: ''
       production_version_code:
-        description: Positive version code confirmed by the release owner against Google Play Console history
+        description: Exact next versionCode approved in release/version-ledger.properties after owner confirmation of distribution history
         required: false
         type: string
         default: ''
@@ -148,9 +148,14 @@ jobs:
             echo "Committed Gradle dependency verification metadata is required; normal CI will not generate it."
             exit 1
           }
+          python3 -m unittest discover -s scripts/tests -p "test_release_version_ledger.py"
+          CI_VALIDATION_VERSION_CODE="$(python3 scripts/verify-release-version-ledger.py --mode ci)"
+          echo "BTP_CI_VALIDATION_VERSION_CODE=$CI_VALIDATION_VERSION_CODE" >> "$GITHUB_ENV"
           BEFORE_SHA256="$(sha256sum "$METADATA" | awk '{print $1}')"
           TASKS=(testDebugUnitTest compileDebugAndroidTestKotlin lintDebug :app:bundleRelease)
-          ./gradlew --no-daemon --dependency-verification=strict -PbtpVersionCode="$GITHUB_RUN_NUMBER" "${TASKS[@]}" --console=plain
+          ./gradlew --no-daemon --dependency-verification=strict \
+            -PbtpVersionCode="$CI_VALIDATION_VERSION_CODE" -PbtpCiValidationOnly=true \
+            "${TASKS[@]}" --console=plain
           AFTER_SHA256="$(sha256sum "$METADATA" | awk '{print $1}')"
           test "$BEFORE_SHA256" = "$AFTER_SHA256" || {
             echo "Dependency verification metadata changed during normal CI."
@@ -253,7 +258,7 @@ jobs:
           printf '%s  %s\n' "$BUNDLETOOL_SHA256" "$RUNNER_TEMP/bundletool.jar" | sha256sum --check
           java -jar "$RUNNER_TEMP/bundletool.jar" validate --bundle="$AAB"
           java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle="$AAB" --module=base > "$RUNNER_TEMP/unsigned-release-manifest.xml"
-          python3 - "$RUNNER_TEMP/unsigned-release-manifest.xml" "$GITHUB_RUN_NUMBER" <<'PY'
+          python3 - "$RUNNER_TEMP/unsigned-release-manifest.xml" "$BTP_CI_VALIDATION_VERSION_CODE" <<'PY'
           import sys
           import xml.etree.ElementTree as ET
           root = ET.parse(sys.argv[1]).getroot()
@@ -278,29 +283,6 @@ jobs:
           path: |
             app/build/outputs/bundle/release/app-release.aab
             app/build/outputs/bundle/release/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Render Google Play listing graphics
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends librsvg2-bin imagemagick
-          mkdir -p play-store-assets
-          rsvg-convert --width 512 --height 512 --output "$RUNNER_TEMP/app-icon-source.png" docs/store-assets/app-icon.svg
-          rsvg-convert --width 1024 --height 500 --output "$RUNNER_TEMP/feature-source.png" docs/store-assets/feature-graphic.svg
-          convert "$RUNNER_TEMP/app-icon-source.png" -define png:color-type=6 play-store-assets/app-icon-512.png
-          convert "$RUNNER_TEMP/feature-source.png" -alpha remove -alpha off -quality 92 play-store-assets/feature-graphic-1024x500.jpg
-          identify -format '%f %wx%h %m %[channels]\\n' play-store-assets/app-icon-512.png play-store-assets/feature-graphic-1024x500.jpg
-          test "$(identify -format '%wx%h' play-store-assets/app-icon-512.png)" = "512x512"
-          test "$(identify -format '%wx%h' play-store-assets/feature-graphic-1024x500.jpg)" = "1024x500"
-          test "$(stat -c%s play-store-assets/app-icon-512.png)" -le 1048576
-
-      - name: Upload Google Play listing graphics
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: berkah-pos-play-store-assets-${{ github.run_number }}
-          path: play-store-assets/
           if-no-files-found: error
           retention-days: 7
 
@@ -761,7 +743,9 @@ jobs:
       - name: Run full strict quality and release-runtime dependency gates
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon --dependency-verification=strict -PbtpVersionCode="$GITHUB_RUN_NUMBER" \
+          CI_VALIDATION_VERSION_CODE="$(python3 scripts/verify-release-version-ledger.py --mode ci)"
+          ./gradlew --no-daemon --dependency-verification=strict \
+            -PbtpVersionCode="$CI_VALIDATION_VERSION_CODE" -PbtpCiValidationOnly=true \
             testDebugUnitTest compileDebugAndroidTestKotlin lintDebug \
             :app:processReleaseMainManifest bundleRelease --console=plain
           ./gradlew --no-daemon --dependency-verification=strict \
@@ -832,6 +816,7 @@ jobs:
           if not re.fullmatch(r"[1-9][0-9]{0,9}", value) or int(value) > 2_100_000_000:
               raise SystemExit("production_version_code must be between 1 and 2,100,000,000.")
           PY
+          python3 scripts/verify-release-version-ledger.py --mode production --requested "$BTP_VERSION_CODE"
 
       - name: Set up JDK 17
         uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
@@ -880,13 +865,13 @@ jobs:
           test -s gradlew.bat
           echo "7a9ce74cff467ca1bf60a4fcd9f05185acceda4d0f382434d393e17864262c5d  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --status
 
-      - name: Require confirmed Play Console application ID
+      - name: Require owner-selected company application ID
         env:
           BTP_APPLICATION_ID: ${{ vars.BTP_APPLICATION_ID }}
         run: |
           set -euo pipefail
           test "$BTP_APPLICATION_ID" = "id.co.berkahtigaputeri.btp" || {
-            echo "Release blocked: set BTP_APPLICATION_ID to id.co.berkahtigaputeri.btp after confirming this package is available in Play Console."
+            echo "Release blocked: set BTP_APPLICATION_ID to the owner-selected company package ID id.co.berkahtigaputeri.btp."
             exit 1
           }
 

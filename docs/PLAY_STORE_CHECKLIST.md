@@ -1,3 +1,13 @@
+> **ARSIP / SUPERSEDED — 24 Desember 2026**
+>
+> Dokumen ini dipertahankan hanya sebagai catatan historis. Owner telah memilih distribusi BERKAH POS melalui kanal online social-commerce yang disetujui di Indonesia dan pengiriman **Production Signed APK** dari hosting HTTPS perusahaan. Tidak ada publikasi Google Play, Google Play Console account/payment, Play Billing, store listing, OTP onboarding, atau AAB submission dalam jalur release yang disetujui.
+>
+> **Jangan jalankan checklist, instruksi akun, OTP, screenshot/listing, atau upload di bawah ini.** Sumber proses aktif adalah [Direct APK Release Process](RELEASE_PROCESS.md), [Android Signed Release Readiness](ANDROID_SIGNED_RELEASE_READINESS.md), [Internal version ledger](../release/version-ledger.properties), dan [Agent Prompt Releases v1.1.0](AGENT_PROMPT_RELEASES.md). Android Developer Verification tetap merupakan kajian kebijakan terpisah pada Prompt 11; banner ini tidak memberikan izin registrasi, pembayaran, pengiriman identitas, atau bypass verifikasi.
+>
+> Isi historis di bawah dipertahankan tanpa perubahan untuk audit trail; seluruh status Play Store di dalamnya tidak berlaku sebagai gate proyek saat ini.
+
+---
+
 # Google Play release checklist
 
 Status: pre-release checklist remains **BLOCKED pending owner/release verification**. Latest Android `main` checkpoint reviewed on 21 December 2026: commit `1d003cc7d7cb46b70f765e6419469702f0fe738f` (tree `405fea62a6c2edc89516edefa70fc2e44a85bb67`). Android CI #1173 completed successfully on that exact commit/tree. Its quality and clean strict dependency verification jobs passed; the manual Signed release AAB job was skipped because the run was a push event. This does not verify Play Console declarations, a signed AAB/APK, or submission. Older CI #1101, #870, and #687 references below are historical evidence only.
