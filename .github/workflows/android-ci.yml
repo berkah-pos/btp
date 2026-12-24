@@ -41,6 +41,11 @@ on:
         required: true
         type: boolean
         default: false
+      acknowledge_public_candidate_artifact:
+        description: Acknowledge the signed candidate artifact is downloadable by anyone with read access to this public repository (bootstrap artifact retained for 1 day)
+        required: true
+        type: boolean
+        default: false
       approved_commit_sha:
         description: Exact 40-character main commit SHA approved for this signed build (required for either signed mode)
         required: false
@@ -795,6 +800,7 @@ jobs:
           BTP_VERSION_CODE: ${{ inputs.production_version_code }}
           BUILD_RELEASE: ${{ inputs.build_release }}
           BOOTSTRAP_CANDIDATE_ONLY: ${{ inputs.bootstrap_signed_candidate_only }}
+          ACKNOWLEDGE_PUBLIC_CANDIDATE_ARTIFACT: ${{ inputs.acknowledge_public_candidate_artifact }}
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = "refs/heads/main" || {
@@ -807,6 +813,10 @@ jobs:
           fi
           if [[ "$BUILD_RELEASE" != "true" && "$BOOTSTRAP_CANDIDATE_ONLY" != "true" ]]; then
             echo "::error::Select one signed mode before dispatch."
+            exit 1
+          fi
+          if [[ "$BOOTSTRAP_CANDIDATE_ONLY" == "true" && "$ACKNOWLEDGE_PUBLIC_CANDIDATE_ARTIFACT" != "true" ]]; then
+            echo "::error::Bootstrap mode requires acknowledging that the signed Actions artifact is downloadable by readers of this public repository."
             exit 1
           fi
           [[ "$APPROVED_COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]] || {
@@ -890,6 +900,8 @@ jobs:
             echo "The live Worker manifest preflight is intentionally skipped only because this job creates the signed APK needed to populate that manifest."
             echo
             echo "This run does not publish or host the APK, change Worker variables, upload a Worker version, create a Worker deployment, change traffic, or upload to Google Play."
+            echo
+            echo "::warning::The repository is public. Anyone with repository read access can download this Actions artifact; its retention is limited to 1 day."
             echo
             echo "The resulting signed AAB/APK is a candidate artifact. Separate owner review and a later metadata/deployment process are required."
           } >> "$GITHUB_STEP_SUMMARY"
@@ -1077,6 +1089,7 @@ jobs:
           BTP_VERSION_CODE: ${{ inputs.production_version_code }}
           APPROVED_COMMIT_SHA: ${{ inputs.approved_commit_sha }}
           BOOTSTRAP_CANDIDATE_ONLY: ${{ inputs.bootstrap_signed_candidate_only }}
+          ACKNOWLEDGE_PUBLIC_CANDIDATE_ARTIFACT: ${{ inputs.acknowledge_public_candidate_artifact }}
         run: |
           set -euo pipefail
           AAB="app/build/outputs/bundle/release/app-release.aab"
@@ -1123,6 +1136,10 @@ jobs:
                   "bootstrap_signed_candidate_only"
                   if os.environ["BOOTSTRAP_CANDIDATE_ONLY"].lower() == "true"
                   else "standard_signed_release"
+              ),
+              "candidateArtifactRepositoryVisibility": "public",
+              "publicArtifactAccessAcknowledged": (
+                  os.environ["ACKNOWLEDGE_PUBLIC_CANDIDATE_ARTIFACT"].lower() == "true"
               ),
               "workerManifestPreflightPerformed": (
                   os.environ["BOOTSTRAP_CANDIDATE_ONLY"].lower() != "true"
@@ -1283,4 +1300,4 @@ jobs:
           name: ${{ inputs.bootstrap_signed_candidate_only && 'berkah-pos-bootstrap-signed-candidate' || 'berkah-pos-release' }}-${{ github.run_number }}
           path: android-release/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ inputs.bootstrap_signed_candidate_only && 1 || 7 }}
