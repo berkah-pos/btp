@@ -54,7 +54,7 @@ if (hasAnySigningValue && !hasCompleteSigningValues) {
     throw GradleException("Release signing is partially configured. Supply all four ANDROID_UPLOAD_* environment variables.")
 }
 
-val versionLedgerFile = layout.projectDirectory.file("release/version-ledger.properties").asFile
+val versionLedgerFile = rootProject.file("release/version-ledger.properties")
 if (!versionLedgerFile.isFile) {
     throw GradleException("The internal release/version-ledger.properties file is required.")
 }
