@@ -41,7 +41,7 @@ Fondasi MVP POS tersedia pada `main` melalui [PR #1](https://github.com/berkah-p
 
 ## Identitas aplikasi
 
-Application ID yang dipilih untuk distribusi langsung adalah id.co.berkahtigaputeri.btp; namespace Kotlin internal tetap id.berkahtigaputeri.basicpos. Pertahankan keduanya dan jangan mengganti identitas package. Set GitHub Actions Repository Variable BTP_APPLICATION_ID ke nilai tersebut. Semua update harus mempertahankan application ID dan sertifikat signing perusahaan yang sama. Tidak diperlukan Google Play Console. Android Developer Verification merupakan gate kebijakan terpisah yang harus ditinjau melalui Prompt 11; jangan membuat akun, membayar, mengirim identitas, atau mencoba melewati verifikasi dalam pekerjaan ini.
+Application ID Production adalah id.co.berkahtigaputeri.btp; namespace Kotlin internal tetap id.berkahtigaputeri.basicpos. Pertahankan keduanya. Production Signed APK harus mempertahankan sertifikat perusahaan yang sama pada setiap update. QA Preview memakai Application ID yang sama dengan sertifikat QA terpisah dan clean-install-only; QA tidak boleh dipasang di atas Production. Untuk kembali ke Production, uninstall QA terlebih dahulu (data QA terhapus), lalu install Production Signed APK. Tidak diperlukan Google Play Console. Android Developer Verification adalah gate kebijakan terpisah.
 
 ## Riwayat dan review
 
@@ -73,7 +73,7 @@ BTP_SAAS_URL tetap kosong secara default. Nilai ini hanya mengatur tautan ekster
 ## Dokumentasi
 
 - [Standar permanen instalasi, signing, update APK QA, dan preservasi data](docs/QA_APK_SIGNING_AND_DATA_PRESERVATION.md)
-- [Workflow QA APK mandiri](.github/workflows/qa-apk.yml)
+- [Workflow QA Preview clean-install-only](.github/workflows/qa-apk.yml)
 - [Arsitektur](docs/ARSITEKTUR.md)
 - [Kebijakan Privasi — draf](docs/PRIVACY_POLICY.md)
 - [Syarat dan Ketentuan](docs/TERMS_OF_SERVICE.md)

@@ -50,31 +50,21 @@ val signingValues = listOf(uploadKeystorePath, uploadStorePassword, uploadKeyAli
 val hasAnySigningValue = signingValues.any { !it.isNullOrBlank() }
 val hasCompleteSigningValues = signingValues.all { !it.isNullOrBlank() }
 
+val qaKeystorePath = providers.environmentVariable("ANDROID_QA_KEYSTORE_PATH").orNull
+val qaStorePassword = providers.environmentVariable("ANDROID_QA_STORE_PASSWORD").orNull
+val qaKeyAlias = providers.environmentVariable("ANDROID_QA_KEY_ALIAS").orNull
+val qaKeyPassword = providers.environmentVariable("ANDROID_QA_KEY_PASSWORD").orNull
+val qaSigningValues = listOf(qaKeystorePath, qaStorePassword, qaKeyAlias, qaKeyPassword)
+val hasAnyQaSigningValue = qaSigningValues.any { !it.isNullOrBlank() }
+val hasCompleteQaSigningValues = qaSigningValues.all { !it.isNullOrBlank() }
+
 if (hasAnySigningValue && !hasCompleteSigningValues) {
     throw GradleException("Release signing is partially configured. Supply all four ANDROID_UPLOAD_* environment variables.")
 }
-
-val versionLedgerFile = rootProject.file("release/version-ledger.properties")
-if (!versionLedgerFile.isFile) {
-    throw GradleException("The internal release/version-ledger.properties file is required.")
-}
-val versionLedger = Properties().apply {
-    versionLedgerFile.inputStream().use { load(it) }
-}
-val ciValidationVersionCode = versionLedger.getProperty("ci_validation_version_code")?.toIntOrNull()
-    ?: throw GradleException("The internal ledger must define ci_validation_version_code.")
-if (ciValidationVersionCode !in 1..2_100_000_000) {
-    throw GradleException("ci_validation_version_code is outside the Android versionCode range.")
+if (hasAnyQaSigningValue && !hasCompleteQaSigningValues) {
+    throw GradleException("QA signing is partially configured. Supply all four ANDROID_QA_* environment variables.")
 }
 
-val configuredVersionCodeValue = providers.gradleProperty("btpVersionCode").orNull
-val configuredVersionCode = configuredVersionCodeValue?.toIntOrNull()
-val ciValidationOnlyValue = providers.gradleProperty("btpCiValidationOnly").orNull
-val ciValidationOnly = when (ciValidationOnlyValue) {
-    null, "false" -> false
-    "true" -> true
-    else -> throw GradleException("btpCiValidationOnly must be true or false.")
-}
 val requestedTaskNames = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
 val productionReleaseTaskRequested = requestedTaskNames.any {
     it in setOf("bundleRelease", "assembleRelease")
@@ -98,19 +88,78 @@ val debugApkTaskRequested = requestedTaskNames.any {
     )
 }
 
+val qaPreviewConfigFile = rootProject.file("release/qa-preview.properties")
+if (!qaPreviewConfigFile.isFile) {
+    throw GradleException("The QA clean-install configuration release/qa-preview.properties is required.")
+}
+val qaPreviewConfig = Properties().apply {
+    qaPreviewConfigFile.inputStream().use { load(it) }
+}
+val qaPreviewVersionCode = qaPreviewConfig.getProperty("version_code")?.toIntOrNull()
+    ?: throw GradleException("QA Preview config must define a numeric version_code.")
+val qaPreviewApplicationId = qaPreviewConfig.getProperty("application_id")
+val qaPreviewVersionNameSuffix = qaPreviewConfig.getProperty("version_name_suffix")
+if (qaPreviewConfig.getProperty("qa_preview_format_version") != "1" ||
+    qaPreviewApplicationId != candidateApplicationId ||
+    qaPreviewVersionCode !in 1..2_100_000_000 ||
+    qaPreviewVersionNameSuffix != "-qa-preview" ||
+    qaPreviewConfig.getProperty("install_mode") != "clean_install_only" ||
+    qaPreviewConfig.getProperty("signing_environment") != "android-qa" ||
+    qaPreviewConfig.getProperty("production_version_ledger") != "not_used"
+) {
+    throw GradleException("QA Preview config must define the approved clean-install-only channel without Production ledger coupling.")
+}
+
+val ciValidationVersionCode = if (qaApkTaskRequested) {
+    // QA clean-install builds use only the QA-specific config; they do not load the Production ledger.
+    qaPreviewVersionCode
+} else {
+    val versionLedgerFile = rootProject.file("release/version-ledger.properties")
+    if (!versionLedgerFile.isFile) {
+        throw GradleException("The internal release/version-ledger.properties file is required.")
+    }
+    val versionLedger = Properties().apply {
+        versionLedgerFile.inputStream().use { load(it) }
+    }
+    versionLedger.getProperty("ci_validation_version_code")?.toIntOrNull()
+        ?: throw GradleException("The internal ledger must define ci_validation_version_code.")
+}.also {
+    if (it !in 1..2_100_000_000) {
+        throw GradleException("ci_validation_version_code is outside the Android versionCode range.")
+    }
+}
+
+val configuredVersionCodeValue = providers.gradleProperty("btpVersionCode").orNull
+val configuredVersionCode = configuredVersionCodeValue?.toIntOrNull()
+val ciValidationOnlyValue = providers.gradleProperty("btpCiValidationOnly").orNull
+val ciValidationOnly = when (ciValidationOnlyValue) {
+    null, "false" -> false
+    "true" -> true
+    else -> throw GradleException("btpCiValidationOnly must be true or false.")
+}
 if (configuredVersionCodeValue != null && configuredVersionCode == null) {
     throw GradleException("btpVersionCode must be a positive integer supplied by the build workflow.")
 }
+val qaCleanInstallOnlyValue = providers.gradleProperty("btpQaCleanInstallOnly").orNull
+val qaCleanInstallOnly = when (qaCleanInstallOnlyValue) {
+    null, "false" -> false
+    "true" -> true
+    else -> throw GradleException("btpQaCleanInstallOnly must be true or false.")
+}
+
 if (ciValidationOnly) {
     if (!productionReleaseTaskRequested || productionApkTaskRequested || qaApkTaskRequested) {
         throw GradleException("CI validation-only mode may build only an unsigned release-bundle quality candidate.")
     }
-    if (hasAnySigningValue) {
-        throw GradleException("CI validation-only mode must not have Production signing material configured.")
+    if (hasAnySigningValue || hasAnyQaSigningValue) {
+        throw GradleException("CI validation-only mode must not have Production or QA signing material configured.")
     }
     if (configuredVersionCode != ciValidationVersionCode) {
         throw GradleException("CI validation-only versionCode must match ci_validation_version_code in the internal ledger.")
     }
+}
+if (productionReleaseTaskRequested && hasAnyQaSigningValue) {
+    throw GradleException("Production release must never use the separate QA signing credentials.")
 }
 if (productionReleaseTaskRequested && configuredVersionCode == null) {
     throw GradleException(
@@ -126,15 +175,19 @@ if (debugApkTaskRequested) {
     )
 }
 if (qaApkTaskRequested && ciValidationOnly) {
-    throw GradleException("QA Preview cannot use CI validation-only versioning.")
+    throw GradleException("QA Preview cannot use CI validation-only mode.")
 }
-if (qaApkTaskRequested && configuredVersionCode == null) {
-    throw GradleException("QA Preview requires the owner-approved production -PbtpVersionCode from the internal release ledger.")
+if (qaApkTaskRequested && !qaCleanInstallOnly) {
+    throw GradleException("QA Preview is restricted to the explicit clean-install-only workflow.")
 }
-if (qaApkTaskRequested && !hasCompleteSigningValues) {
-    throw GradleException(
-        "QA Preview must use the established production APK signing certificate through ANDROID_UPLOAD_*."
-    )
+if (qaApkTaskRequested && hasAnySigningValue) {
+    throw GradleException("QA Preview must not receive or use Production ANDROID_UPLOAD_* signing material.")
+}
+if (qaApkTaskRequested && !hasCompleteQaSigningValues) {
+    throw GradleException("QA Preview requires the separate android-qa signing identity through ANDROID_QA_*.")
+}
+if (qaApkTaskRequested && configuredVersionCode != qaPreviewVersionCode) {
+    throw GradleException("QA Preview versionCode must match release/qa-preview.properties and must not use the Production release ledger.")
 }
 if (productionApkTaskRequested && !hasCompleteSigningValues) {
     throw GradleException("Production APK assembly requires the established production ANDROID_UPLOAD_* signing identity.")
@@ -191,6 +244,15 @@ android {
                 keyPassword = uploadKeyPassword
             }
         }
+        if (hasCompleteQaSigningValues) {
+            create("qa") {
+                storeType = "JKS"
+                storeFile = file(qaKeystorePath!!)
+                storePassword = qaStorePassword
+                keyAlias = qaKeyAlias
+                keyPassword = qaKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -210,19 +272,19 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
-        // QA Preview shares the production package and production APK certificate.
-        // It replaces/updates that same installation; it is not a second app identity.
+        // QA Preview retains the permanent package ID but uses the separate android-qa signer.
+        // It is a clean-install-only test build and cannot update or be updated by Production.
         create("qa") {
             initWith(getByName("debug"))
             applicationIdSuffix = null
-            versionNameSuffix = "-qa-preview"
+            versionNameSuffix = qaPreviewVersionNameSuffix
             matchingFallbacks += listOf("debug")
             isDebuggable = true
             buildConfigField("boolean", "PERSONAL_QRIS_TRANSFER_TEST_ENABLED", "true")
             isMinifyEnabled = false
             isShrinkResources = false
-            if (hasCompleteSigningValues) {
-                signingConfig = signingConfigs.getByName("release")
+            if (hasCompleteQaSigningValues) {
+                signingConfig = signingConfigs.getByName("qa")
             }
         }
     }

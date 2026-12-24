@@ -15,11 +15,11 @@ Google Play listing, Play Console, Play Billing, store assets, dan AAB submissio
 - Kotlin namespace: id.berkahtigaputeri.basicpos.
 - Pertahankan package ID dan company-controlled signing certificate yang sama untuk setiap update. Android harus mengenali APK baru sebagai update yang kompatibel terhadap instalasi yang sama.
 - Production APK wajib non-debuggable, signature-valid, certificate-continuity-valid, serta lolos alignment 16 KB yang telah ada dalam workflow.
-- QA Preview memakai package ID dan signing certificate yang sama dengan Production. QA bukan aplikasi terpisah; instalasi QA mengganti/memperbarui instalasi dan data lokal yang sama. Gunakan perangkat khusus dengan data sintetis saja.
+- QA Preview memakai Application ID permanen yang sama, tetapi signing certificate QA yang terpisah. QA hanya boleh clean-install ketika package Production belum terpasang; QA tidak dapat dipasang di atas Production atau di-update menjadi Production. Untuk kembali ke Production, QA harus di-uninstall terlebih dahulu sehingga data QA terhapus. Gunakan perangkat uji dan data sintetis saja.
 
 ## Internal versionCode ledger — sumber tunggal
 
-Satu-satunya sumber versionCode untuk Production dan QA adalah release/version-ledger.properties, divalidasi oleh scripts/verify-release-version-ledger.py.
+Satu-satunya sumber versionCode untuk **Production** adalah release/version-ledger.properties, divalidasi oleh scripts/verify-release-version-ledger.py. QA Preview clean-install memakai konfigurasi terpisah release/qa-preview.properties dan scripts/verify-qa-preview-config.py; QA tidak membaca atau mengubah Production version ledger.
 
 Ledger menyimpan identitas aplikasi/distribusi, riwayat APK terakhir (versionCode/versionName, source SHA, APK SHA-256, signer certificate SHA-256, tanggal distribusi, dan URL HTTPS), serta next_approved_version_code dan referensi persetujuan. Kode berikutnya harus tepat sama dengan last_distributed_version_code + 1; kode tidak boleh ditebak, dilewati, dipakai ulang, atau diturunkan dari CI run number.
 
@@ -29,9 +29,9 @@ Saat dokumen ini ditambahkan:
 - next_approved_version_code sengaja kosong.
 - CI-only ci_validation_version_code=1 hanya untuk unsigned validation build; nilai ini bukan Production/QA version dan tidak boleh didistribusikan.
 
-Karena riwayat belum dikonfirmasi, validator akan menolak mode Production dan QA. Sebelum release pertama, owner harus menetapkan melalui perubahan ledger yang direview apakah benar tidak ada direct APK yang pernah didistribusikan dan memberikan referensi konfirmasi. Pada distribusi pertama, kode berikutnya adalah 1 hanya setelah konfirmasi tersebut ditulis dan disetujui. Jika sudah ada distribusi sebelumnya, ledger harus mencatat seluruh data identitas artefak terakhir yang diperlukan dan kode berikutnya harus satu angka lebih tinggi.
+Karena riwayat belum dikonfirmasi, validator Production akan menolak mode Production. QA clean-install tidak memakai Production ledger; ia menggunakan QA-only versionCode dari release/qa-preview.properties dan signing Environment android-qa. Sebelum release pertama, owner harus menetapkan melalui perubahan ledger yang direview apakah benar tidak ada direct APK yang pernah didistribusikan dan memberikan referensi konfirmasi. Pada distribusi pertama, kode berikutnya adalah 1 hanya setelah konfirmasi tersebut ditulis dan disetujui. Jika sudah ada distribusi sebelumnya, ledger harus mencatat seluruh data identitas artefak terakhir yang diperlukan dan kode berikutnya harus satu angka lebih tinggi.
 
-QA update workflow membuat baseline dan candidate dengan kode berurutan (N-1 dan N) untuk menguji in-place update. Karena itu QA workflow memerlukan sebuah baseline distribusi sebelumnya; ia tidak dapat membuktikan upgrade sebelum distribusi pertama.
+QA clean-install workflow membuat satu QA Preview dengan QA-only versionCode=1. Angka ini bukan Production release version, tidak mengisi riwayat distribusi, dan tidak menyetujui versionCode Production berikutnya. QA tidak menjalankan uji in-place update atau data-preservation; emulator diuji untuk clean install dan first launch saja.
 
 ## CI, quality validation, dan runner
 
@@ -39,8 +39,15 @@ QA update workflow membuat baseline dan candidate dengan kode berurutan (N-1 dan
 - Unit tests, lint, kompilasi Android test, Room schema/migration test, dan strict dependency verification tetap gate terpisah sesuai workflow yang ada.
 - Unsigned AAB CI candidate menggunakan hanya ci_validation_version_code dari internal ledger dengan btpCiValidationOnly=true. Mode ini menolak signing material dan tidak mengizinkan APK Production/QA.
 - GITHUB_RUN_NUMBER tetap boleh menjadi ID artifact/workflow; tidak boleh menjadi versionCode.
-- Job signing hanya melalui workflow_dispatch pada main, source SHA 40 karakter yang disetujui, code yang disahkan ledger, dan approval GitHub Environment android-release.
-- Signing secrets tetap hanya pada environment yang dilindungi. Jangan membaca, menampilkan, membuat ulang, mengganti, atau memindahkan keystore/key/password/fingerprint.
+- Production signing hanya melalui workflow_dispatch pada main, source SHA 40 karakter yang disetujui, code yang disahkan ledger, dan approval GitHub Environment android-release.
+- QA signing hanya melalui workflow_dispatch pada main dan protected GitHub Environment android-qa dengan ANDROID_QA_* yang terpisah dari ANDROID_UPLOAD_*.
+- Jangan membaca, menampilkan, membuat ulang, mengganti, menyalin atau memindahkan keystore/key/password/fingerprint.
+
+## QA Preview clean-install-only
+
+QA Preview dibangun melalui `.github/workflows/qa-apk.yml` menggunakan Environment `android-qa` dan signing certificate QA terpisah. Versi QA diambil dari `release/qa-preview.properties`, bukan dari Production ledger. Workflow memerlukan explicit acknowledgement `clean_install_only=true`, lalu menguji install/launch pada emulator bersih. QA tidak melakukan upgrade/data-preservation test karena signer QA berbeda dari signer Production.
+
+Karena Application ID QA sama dengan Production, QA hanya dapat dipasang saat Production tidak terpasang. Untuk kembali ke Production, uninstall QA terlebih dahulu (data QA akan hilang), lalu instal Production Signed APK. Jangan gunakan QA pada perangkat yang berisi data usaha nyata.
 
 ## Dua mode signed candidate dalam Android CI
 
@@ -74,4 +81,4 @@ Mode bootstrap adalah proses pembuatan kandidat, bukan izin distribusi. Pelangga
 
 Pekerjaan dokumen/source/CI tidak memberi izin untuk Production D1 write, secret/key changes, signing dispatch, APK hosting/publication, live payment/email, staging deploy, Worker upload/deployment/promotion, atau traffic changes. Semua tindakan tersebut memerlukan persetujuan owner terpisah dan evidence sendiri.
 
-QA Preview tidak boleh dipasang pada perangkat yang menyimpan data usaha nyata kecuali owner secara eksplisit menyetujui pengujian terhadap data yang sama. Default adalah perangkat QA khusus dan data sintetis; jangan menghapus aplikasi atau membersihkan data untuk mengatasi konflik signature/version.
+QA Preview clean-install-only tidak boleh dipasang ketika aplikasi Production dengan Application ID yang sama masih terpasang. Jangan hapus instalasi Production atau data usaha nyata untuk memaksakan QA. Pakai perangkat uji tanpa package Production dan data sintetis. Untuk beralih ke Production, uninstall QA terlebih dahulu dan pahami bahwa data QA akan hilang.
