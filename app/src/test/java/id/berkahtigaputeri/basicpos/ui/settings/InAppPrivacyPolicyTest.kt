@@ -52,6 +52,9 @@ class InAppPrivacyPolicyTest {
     fun disclosesExplicitLicenceAndProductionUpdateNetworkUseWithoutPosUpload() {
         assertTrue(disclosure.contains("izin INTERNET"))
         assertTrue(disclosure.contains("email dan HWID v2 berupa hash SHA-256"))
+        assertTrue(disclosure.contains("mengirim ulang verifikasi/lisensi"))
+        assertTrue(disclosure.contains("Permintaan refund dan dukungan"))
+        assertTrue(disclosure.contains("model perangkat, versi Android, HWID v2"))
         assertTrue(disclosure.contains("POST"))
         assertTrue(disclosure.contains("memeriksa status lisensi"))
         assertTrue(disclosure.contains("/version.json dan /api/version"))

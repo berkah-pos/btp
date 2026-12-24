@@ -1,6 +1,10 @@
-# Google Play Data Safety — source and build review
+# ARSIP HISTORIS — Google Play Data Safety source review
 
-Status: **OWNER VERIFICATION REQUIRED**. Dokumen ini adalah inventaris teknis berbasis source dan bukti build. Repository tidak dapat membuktikan apakah formulir Data Safety telah disimpan atau dikirim di Google Play Console; status Console harus diperiksa langsung oleh pemilik.
+> **SUPERSEDED untuk keputusan distribusi saat ini (24 Desember 2026).** Dokumen ini dipertahankan sebagai catatan historis untuk snapshot source/manifest 16 Desember 2026 dan asumsi distribusi Google Play pada saat itu. Dokumen ini bukan inventaris permission/data terkini: khususnya, pernyataan historis bahwa manifest tidak mendeklarasikan `INTERNET` tidak berlaku terhadap source sesudahnya. Jangan gunakan langkah Google Play Console, Data Safety, atau Ads pada dokumen ini sebagai tugas release aktif. Distribusi yang dipilih owner adalah Production Signed APK melalui HTTPS perusahaan; Google Play dan Play Console tidak diperlukan.
+>
+> **Dokumen pengganti untuk tinjauan source terkini:** [Android Data Handling Review — Direct APK](ANDROID_DATA_HANDLING_REVIEW_DIRECT_APK.md). Android Developer Verification tetap terpisah pada Prompt 11. Tidak ada kesimpulan persetujuan kebijakan atau perangkat fisik pada arsip ini.
+
+Status historis pada snapshot ini: **OWNER VERIFICATION REQUIRED**. Repository tidak membuktikan apakah formulir Data Safety pernah disimpan/dikirim pada Google Play Console; status Console bukan syarat distribusi direct APK saat ini.
 
 ## Baseline source dan CI
 

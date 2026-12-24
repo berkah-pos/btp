@@ -1,24 +1,24 @@
 # Kebijakan Privasi BERKAH POS
 
-**Versi:** 1.9  
-**Terakhir diperbarui:** 17 Desember 2026  
+**Versi:** 2.0  
+**Terakhir diperbarui:** 24 Desember 2026  
 **Pemilik dan pengelola:** Berkah Tiga Puteri  
 **Email dukungan dan privasi:** admin@berkahtigaputeri.co.id  
 **Telepon resmi:** +6288298980621  
 **Website:** https://berkahtigaputeri.co.id/  
 **URL kebijakan publik:** https://berkahtigaputeri.co.id/kebijakan-privasi/
 
-**Baseline source Android yang ditinjau:** `main` pada 17 Desember 2026, commit `18efe93ca303826b94a5ad59cb8ddea636651daa`. Aktivasi lisensi dan pemeriksaan pembaruan merupakan perubahan Child 2 pada branch Android terpisah dan harus lulus CI sebelum diperlakukan sebagai baseline rilis.
+**Baseline source Android yang ditinjau:** `main` pada 24 Desember 2026, commit `30fd4131605bafc625366ec36181fa0da35bd0a9`. Catatan ini adalah tinjauan source; bukan bukti APK Production bertanda tangan, pengujian perangkat fisik, atau penerimaan layanan Production.
 
 ## 1. Pengelola dan cakupan
 
 Website dan aplikasi Android BERKAH POS dikelola oleh Berkah Tiga Puteri. Kebijakan ini mencakup website informasi Berkah Tiga Puteri dan aplikasi Android BERKAH POS dengan application ID `id.co.berkahtigaputeri.btp`.
 
-Kebijakan Android ini menjelaskan implementasi POS lokal yang tersedia pada source aplikasi saat ini. Pengaktifan fitur online atau SaaS yang memproses data pada server memerlukan penilaian dan pembaruan kebijakan sebelum digunakan.
+Kebijakan ini menjelaskan implementasi POS lokal pada source aplikasi saat ini dan layanan online terpisah untuk trial, verifikasi email, status lisensi, pemulihan waktu, pesanan/prepaid, serta pembaruan aplikasi. Layanan tersebut memproses data minimum seperti email, HWID V2, snapshot order/harga, status pembayaran/referensi, token verifikasi/pemulihan, dan metadata versi. Data operasional POS—katalog, stok, transaksi, kasir, laporan, analitik, dan backup—tetap lokal serta tidak disinkronkan ke server BERKAH POS.
 
 ## 2. Informasi pada website
 
-Website menyediakan informasi organisasi, produk, panduan, dukungan, kontak, dan dokumen kebijakan. Website tidak menyediakan pendaftaran akun POS, formulir pengiriman data usaha, atau pembayaran online. Ketika pengunjung memilih tautan email atau WhatsApp, aplikasi terkait pada perangkat pengunjung dibuka; isi pesan hanya dikirim setelah pengunjung memutuskan untuk mengirimkannya.
+Website menyediakan informasi organisasi, produk, panduan, dukungan, kontak, dokumen kebijakan, halaman harga, dan halaman pembelian/trial lisensi. Halaman `/beli` memproses email, HWID V2, pilihan masa aktif, permintaan trial, serta metadata pesanan/prepaid. Checkout dapat mengarahkan pelanggan ke penyedia pembayaran yang ditampilkan saat transaksi; penyedia tersebut memproses data pembayaran sesuai kebijakannya. Website tidak menyediakan akun POS umum, tidak meminta katalog/stok/transaksi usaha, dan tidak menjadi backend sinkronisasi POS. Ketika pengunjung memilih tautan email atau WhatsApp, aplikasi terkait pada perangkat pengunjung dibuka; isi pesan hanya dikirim setelah pengunjung memutuskan untuk mengirimkannya.
 
 Penyedia hosting dapat memproses informasi teknis yang diperlukan untuk mengirimkan halaman dan menjaga keamanan layanan, misalnya alamat IP, waktu permintaan, halaman yang diminta, dan informasi browser atau perangkat. Pemrosesan tersebut tunduk pada ketentuan penyedia hosting serta konfigurasi layanan yang digunakan.
 
@@ -45,13 +45,13 @@ Pemindaian barcode/QR menggunakan izin kamera saat pengguna membuka pemindai. Fr
 
 Data Room/SQLite, Preferences DataStore, serta gambar QR merchant di penyimpanan privat tidak memiliki implementasi enkripsi app-layer BERKAH POS yang teridentifikasi pada source yang diperiksa. Enkripsi file backup baru tidak boleh ditafsirkan sebagai enkripsi database aktif atau seluruh data lokal.
 
-Source Android sekarang mendeklarasikan izin `INTERNET` untuk alur aktivasi lisensi dan pembaruan aplikasi yang dimulai secara eksplisit oleh pengguna. Saat meminta trial, mengirim kode verifikasi, atau memeriksa status lisensi, aplikasi mengirim alamat email dan HWID v2 berupa hash SHA-256 ke layanan lisensi melalui HTTPS. Aplikasi tidak mengirim Android ID mentah, model, manufacturer, produk, stok, transaksi, aktivitas kasir, laporan, analitik, atau data keuangan.
+Source Android mendeklarasikan izin `INTERNET` untuk layanan lisensi HTTPS serta pemeriksaan dan pengunduhan pembaruan yang dimulai pengguna. `GET /api/config` mengambil konfigurasi publik dan waktu server tanpa mengirim email, HWID, atau data POS. Saat meminta trial, mengirim ulang verifikasi/lisensi, atau memeriksa status lisensi, aplikasi mengirim email dan HWID v2 berupa hash SHA-256 melalui HTTPS ke endpoint layanan yang sesuai (`/api/license/trial-request`, `/api/license/verification/resend`, `/api/license/resend`, dan `/api/license/check`). Pemulihan jam satu kali mengirim token, email, dan HWID v2 melalui `/api/license/clock-recovery/redeem`. Pemeriksaan pembaruan hanya berjalan setelah tindakan pengguna: aplikasi membandingkan `/version.json` dan `/api/version`, lalu jika valid dan identik dapat mengunduh APK serta memeriksa SHA-256, application ID, versi, dan kesinambungan sertifikat sebelum membuka installer Android untuk konfirmasi pengguna. Izin `REQUEST_INSTALL_PACKAGES` mendukung alur konfirmasi tersebut. Aplikasi tidak mengirim Android ID mentah, model, manufacturer, produk, stok, transaksi, aktivitas kasir, laporan, analitik, atau data keuangan ke layanan lisensi.
 
 Permintaan trial hanya membuat status menunggu verifikasi. Trial tujuh hari diterbitkan oleh server setelah konfirmasi eksplisit melalui POST; membuka tautan GET verifikasi tidak mengaktifkan trial. Status lisensi diperiksa dengan permintaan read-only. File lisensi `.btplic` yang diterima melalui email harus diimpor dan lolos verifikasi tanda tangan Ed25519, HWID, tanggal, dan payload secara lokal sebelum disimpan.
 
 Pemeriksaan pembaruan hanya terjadi setelah pengguna menekan tombol pemeriksaan pada Production Signed APK. Aplikasi membandingkan `/version.json` dan `/api/version`, yang wajib mengembalikan byte manifest yang identik. Bila cocok, aplikasi dapat mengunduh hanya Production Signed APK ke direktori privat, memeriksa SHA-256, application ID, version code/name dan kesinambungan sertifikat penandatangan, kemudian membuka installer Android yang tetap meminta konfirmasi pengguna. Izin `REQUEST_INSTALL_PACKAGES` digunakan hanya untuk memulai alur pemasangan yang dikonfirmasi pengguna. QA Preview tidak memakai manifest Production. Tidak ada pemeriksaan atau unduhan saat transaksi POS berlangsung.
 
-Permintaan lisensi dan pembaruan dapat diproses oleh server, hosting, dan penyedia email yang diperlukan. Penyedia jaringan/hosting dapat memproses metadata teknis seperti alamat IP dan waktu permintaan sesuai kebijakan mereka. Catatan layanan lisensi dibatasi pada kontak, hash HWID, referensi/status komersial, verifikasi, pengingat, audit, dan informasi versi. Izin INTERNET tidak digunakan untuk mengunggah data POS. Analitik POS tetap dihitung secara deterministik di perangkat; fitur tersebut bukan model machine learning terlatih, bukan LLM, dan bukan layanan AI cloud.
+Permintaan lisensi, pesanan, pembayaran, dan pembaruan dapat diproses oleh server, hosting, penyedia pembayaran, dan penyedia email yang diperlukan. Penyedia jaringan/hosting dapat memproses metadata teknis seperti alamat IP dan waktu permintaan sesuai kebijakan mereka. Catatan layanan lisensi dibatasi pada kontak, hash HWID, snapshot pesanan/paket/harga, status pembayaran/referensi, verifikasi, pengingat, audit, serta informasi versi. Untuk permintaan refund sesuai kebijakan, pelanggan dapat diminta menyampaikan model perangkat, versi Android, HWID v2, dan bukti foto/video singkat yang relevan melalui kanal dukungan resmi. Informasi tersebut digunakan untuk menilai permintaan; jangan sertakan database POS, file backup, kata sandi backup, atau data pelanggan yang tidak diperlukan. Izin INTERNET tidak digunakan untuk mengunggah data POS. Analitik POS tetap dihitung secara deterministik di perangkat; fitur tersebut bukan model machine learning terlatih, bukan LLM, dan bukan layanan AI cloud.
 
 ## 5. QRIS Statis dan rekonsiliasi
 
