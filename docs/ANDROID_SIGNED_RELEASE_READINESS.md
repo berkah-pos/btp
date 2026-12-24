@@ -15,25 +15,25 @@
 - Application ID: id.co.berkahtigaputeri.btp.
 - Kotlin namespace: id.berkahtigaputeri.basicpos.
 - Kedua identitas harus tetap sama untuk update.
-- Production dan QA Preview memakai signing identity perusahaan yang sama. QA memakai package ID yang sama, menimpa/update instalasi yang sama dan berbagi Room/DataStore/files. Jangan pasang QA pada perangkat dengan data bisnis nyata; pakai perangkat QA khusus dengan data sintetis.
+- Production dan QA Preview memakai Application ID permanen yang sama, tetapi signing certificate terpisah. QA memakai Environment android-qa dan hanya clean-install ketika package Production tidak terpasang. Keduanya tidak dapat di-update satu sama lain; untuk kembali ke Production, uninstall QA dahulu sehingga data QA terhapus. Gunakan perangkat uji dan data sintetis.
 
 ## 3. Internal version ledger
 
-Sumber tunggal versionCode adalah release/version-ledger.properties. Validator scripts/verify-release-version-ledger.py dipakai oleh Android CI dan release workflow.
+Sumber tunggal versionCode **Production** adalah release/version-ledger.properties dan scripts/verify-release-version-ledger.py. QA Preview clean-install memakai konfigurasi independen release/qa-preview.properties yang divalidasi oleh scripts/verify-qa-preview-config.py; QA tidak membaca atau mengubah Production ledger.
 
 Saat checkpoint ini:
 - ci_validation_version_code=1 hanya untuk unsigned quality candidate.
 - distribution_history_confirmed=false.
 - next_approved_version_code kosong.
-- Karena riwayat distribusi belum disahkan owner, Production dan QA code validator menolak semua input.
+- Karena riwayat distribusi belum disahkan owner, Production release validator menolak input release. QA clean-install memakai QA-only versionCode=1, tidak mengklaim prior distribution, dan bukan baseline update/data-preservation test.
 
 **Tidak boleh** menggunakan CI run number, nomor build, nomor AAB historis yang bukan distribution record, atau data Play Console sebagai sumber versionCode. Jangan mengisi atau menebak next code.
 
-Untuk first release, owner harus menandai riwayat tidak memiliki distribusi sebelumnya beserta referensi konfirmasi dan persetujuan versionCode pertama. Jika pernah ada direct distribution, catat release terakhir secara lengkap (code/name, source SHA, APK hash, signer certificate fingerprint, tanggal, dan HTTPS download URL) lalu tetapkan next code tepat last + 1 melalui PR review. QA update workflow membutuhkan baseline distribusi sebelumnya.
+Untuk first release, owner harus menandai riwayat tidak memiliki distribusi sebelumnya beserta referensi konfirmasi dan persetujuan versionCode pertama. Jika pernah ada direct distribution, catat release terakhir secara lengkap (code/name, source SHA, APK hash, signer certificate fingerprint, tanggal, dan HTTPS download URL) lalu tetapkan next code tepat last + 1 melalui PR review. QA clean-install tidak memakai baseline distribusi Production dan tidak mengubah ledger.
 
 ## 4. Signing environment
 
-Workflow manual memakai GitHub Environment android-release. Empat signing secrets dan fingerprint variable dibaca dari environment hanya di job yang memerlukan signing. Source repository tidak membuktikan apakah secrets, certificate fingerprint, deployment branch restrictions, atau required reviewer sudah dikonfigurasi; status settings tersebut tidak boleh diasumsikan.
+Workflow Production manual memakai GitHub Environment android-release. QA clean-install manual memakai GitHub Environment android-qa dengan ANDROID_QA_* terpisah dari ANDROID_UPLOAD_*. Signing secrets dan fingerprint hanya dibaca oleh job yang memerlukan signing. Source repository tidak membuktikan apakah secrets, certificate fingerprint, deployment branch restrictions, atau required reviewer sudah dikonfigurasi; status settings tersebut tidak boleh diasumsikan.
 
 Jangan:
 - membuka/menyalin/mencetak signing secrets atau keystore;
