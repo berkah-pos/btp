@@ -65,10 +65,10 @@ Dependency verification: gradle/verification-metadata.xml berada dalam version c
 ## Konfigurasi promosi dan dukungan
 
 GitHub Actions Repository Variables opsional:
-- `BTP_SAAS_URL`: URL HTTPS resmi layanan SaaS.
+- `BTP_SAAS_URL`: variabel opsional untuk tautan HTTPS eksternal yang ditampilkan aplikasi; bukan endpoint sinkronisasi POS atau aktivasi backend POS.
 - `BTP_SUPPORT_EMAIL`: email dukungan resmi. Nomor telepon dukungan publik dikonfigurasi sebagai +6288298980621.
 
-BTP_SAAS_URL tetap kosong secara default. BTP_SUPPORT_EMAIL dapat mengganti email dukungan; jika tidak disetel atau kosong, build memakai admin@berkahtigaputeri.co.id. Nomor telepon dukungan publik pada build saat ini: +6288298980621. Pemilik wajib memastikan kedua kanal kontak aktif dan dipantau.
+BTP_SAAS_URL tetap kosong secara default. Nilai ini hanya mengatur tautan eksternal opsional; tidak mengaktifkan akun POS, sinkronisasi data, atau layanan cloud POS. BTP_SUPPORT_EMAIL dapat mengganti email dukungan; jika tidak disetel atau kosong, build memakai admin@berkahtigaputeri.co.id. Nomor telepon dukungan publik pada build saat ini: +6288298980621. Pemilik wajib memastikan kedua kanal kontak aktif dan dipantau.
 
 ## Dokumentasi
 
@@ -78,7 +78,8 @@ BTP_SAAS_URL tetap kosong secara default. BTP_SUPPORT_EMAIL dapat mengganti emai
 - [Kebijakan Privasi — draf](docs/PRIVACY_POLICY.md)
 - [Syarat dan Ketentuan](docs/TERMS_OF_SERVICE.md)
 - [Direct APK release process and version ledger](docs/RELEASE_PROCESS.md)
-- [Data Safety source review](docs/DATA_SAFETY_REVIEW.md)
+- [Android data handling review — distribusi direct APK](docs/ANDROID_DATA_HANDLING_REVIEW_DIRECT_APK.md)
+- [Arsip historis Google Play Data Safety source review — tidak berlaku untuk distribusi saat ini](docs/DATA_SAFETY_REVIEW.md)
 - [Release process](docs/RELEASE_PROCESS.md)
 - [Android signed direct-APK readiness dan internal version gate](docs/ANDROID_SIGNED_RELEASE_READINESS.md)
 - [Agent Prompt Releases — termasuk kajian Android Developer Verification Prompt 11](docs/AGENT_PROMPT_RELEASES.md)
