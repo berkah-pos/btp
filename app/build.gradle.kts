@@ -280,7 +280,6 @@ android {
             versionNameSuffix = qaPreviewVersionNameSuffix
             matchingFallbacks += listOf("debug")
             isDebuggable = true
-            resValue("string", "app_name", "BERKAH POS QA PREVIEW")
             buildConfigField("boolean", "PERSONAL_QRIS_TRANSFER_TEST_ENABLED", "true")
             isMinifyEnabled = false
             isShrinkResources = false
