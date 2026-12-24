@@ -6,7 +6,7 @@
 - Pull request menuju `main` menjalankan unit test, lint, dan debug build. Push langsung ke `main` juga menjalankan quality workflow; branch feature yang memiliki PR tidak menjalankan build push duplikat.
 - Quality bootstrap retries known transient Compose Compiler and Android Gradle Plugin marker repository-resolution failures up to five attempts with bounded backoff (15/30/60/90 seconds); all other build failures fail immediately.
 - Quality job juga memproses merged release manifest dan mengekspor `releaseRuntimeClasspath` dependency inventory ke `release-audit/` dalam Android CI evidence artifact. Ini memungkinkan review permission dan SDK tanpa membuka signing secrets.
-- **Signed** release AAB hanya melalui `workflow_dispatch` di branch `main` dengan input `build_release=true`. Pull-request quality workflow juga membangun kandidat AAB **unsigned** untuk validasi Bundletool dan 16 KiB; kandidat tersebut tidak ditandatangani dan tidak dipublikasikan.
+- Signed AAB/APK hanya melalui `workflow_dispatch` di branch `main`, exact approved source SHA, versionCode owner-approved, dan approval Environment `android-release`. Ada dua mode yang saling eksklusif: `build_release=true` untuk standard release (tetap mewajibkan live Worker manifest HTTP 200/parity sebelum signing), atau `bootstrap_signed_candidate_only=true` untuk menghasilkan signed candidate ketika manifest belum siap. Bootstrap melewati hanya preflight Worker tersebut; tidak memublikasikan APK atau mengubah Worker/traffic/Play Store. Pull-request quality workflow tetap hanya menghasilkan AAB **unsigned**.
 - Workflow dibatasi permission `contents: read`; secret hanya tersedia di job release melalui Environment.
 - Build tidak pernah memublikasikan otomatis ke Google Play.
 - Readiness checklist signed Android Release dan version gate: [docs/ANDROID_SIGNED_RELEASE_READINESS.md](ANDROID_SIGNED_RELEASE_READINESS.md).
@@ -134,21 +134,49 @@ Batas berikut mengikuti `retention-days` yang saat ini didefinisikan di `.github
 
 
 
+## Bootstrap signed candidate only — artifact prerequisite for Worker metadata
+
+The Worker version manifest requires five `PRODUCTION_*` values derived from a real final signed APK. The standard signed-release job checks the current Worker manifest before signing. When the five values are absent, that creates a bootstrap dependency cycle: the job needs the signed APK to populate the manifest, but refuses to sign until the manifest is already populated.
+
+The Android CI workflow now exposes a separate, mutually exclusive manual mode:
+
+| Input | Bootstrap setting |
+|---|---|
+| `build_release` | `false` |
+| `bootstrap_signed_candidate_only` | `true` |
+| `approved_commit_sha` | Exact full 40-character main SHA |
+| `production_version_code` | Next unused positive code verified against Play Console |
+
+The bootstrap run:
+- remains limited to `main` and exact `GITHUB_SHA` / checked-out HEAD equality;
+- requires the existing `quality` and `strict-quality` jobs to pass;
+- requires approval of GitHub Environment `android-release` before signing secrets are available;
+- uses the existing owner-provisioned signing identity and does not generate/replace keys;
+- retains application ID, version code, dependency baseline, AAB signature/certificate, Bundletool, PAGE_ALIGNMENT_16K, native ELF, universal APK signature, non-debuggable, ZIP alignment and SHA-256 checks;
+- skips only the live Worker `/api/version` and `/version.json` HTTP 200/body/header parity preflight.
+
+The output artifact is `berkah-pos-bootstrap-signed-candidate-<run-number>`. Its metadata identifies `candidateMode=bootstrap_signed_candidate_only`, records that Worker manifest preflight was not performed, and explicitly marks APK hosting, distribution authorization, Worker metadata change, Worker Version upload/deployment and Play Store upload as false.
+
+**This mode creates an owner-reviewable signed candidate only.** It does not publish/host the APK, change the five Worker variables, create or upload a Worker Version, create a Worker deployment, change traffic, upload an AAB to Play Console, or initiate rollout. Download the artifact into owner-controlled restricted release storage and review its signatures, version metadata, certificate and checksums. The final APK SHA-256 and hosting URL can only be finalized after the exact APK exists and is hosted.
+
+Use the standard `build_release=true` mode for the later final release process; it retains the current live Worker manifest HTTP 200 and parity preflight. Selecting both modes or neither causes the signed job to fail closed.
+
 ## Owner-gated signed production AAB — immutable source and version inputs
 
 The signed release job remains manual and requires approval of the GitHub Environment `android-release`. It does not publish to Google Play.
 
-1. Confirm the intended commit is on `main`. Copy its full 40-character commit SHA from GitHub.
-2. Open Actions → Android CI → Run workflow and select branch `main`.
-3. Set `build_release=true`.
-4. Set `approved_commit_sha` to the exact full SHA approved in step 1. The workflow checks out that SHA and fails unless it equals the workflow's triggering `main` SHA and checked-out HEAD.
-5. Check Google Play Console version history for the production application ID `id.co.berkahtigaputeri.btp`. Supply the next unused positive version code in `production_version_code`. Never use a guessed value or the CI run number for production.
-6. Submit the dispatch and complete the required reviewer approval for Environment `android-release`. The production signing secrets remain scoped to that Environment.
-7. Before the release job configures the upload keystore or signs an AAB, it checks that current Production `/api/version` and `/version.json` both return HTTP 200 and have byte-identical bodies/SHA-256, Content-Type, Cache-Control, and matching security headers. The check applies to the currently served Worker manifest, not the new candidate. **Live check on 23 December 2026: both endpoints returned HTTP 503, so the workflow is currently blocked at this step.**
-8. Only after the preflight passes and the run succeeds, download `berkah-pos-release-<run-number>`. Verify the consolidated `SHA256SUMS`, AAB and universal APK signatures, the AAB/APK upload certificate SHA-256 fingerprints, and `release-metadata.json`. The metadata includes applicationId, versionCode, versionName, AAB/APK SHA-256, and signer evidence extracted/validated from the built artifacts.
-9. Confirm Bundletool validation, `PAGE_ALIGNMENT_16K`, 16 KB native ELF alignment for both AAB and universal APK, APK ZIP alignment, debuggable=false, and exact package/version parity between AAB and APK. Perform an authorised install/update smoke test on a test device and archive the AAB, APK, checksum, metadata, build report, and test evidence in the owner's controlled release storage.
-10. After the owner approves distribution, host the signed APK at the approved HTTPS URL, then update Worker Production version vars (`PRODUCTION_VERSION_CODE`, `PRODUCTION_VERSION_NAME`, `PRODUCTION_APK_URL`, `PRODUCTION_APK_SHA256`, `PRODUCTION_RELEASE_NOTES`) to match the verified artifact and re-check both endpoints. Do not publish metadata before the referenced APK exists.
-11. The workflow does not upload or publish the AAB. Play Console upload and rollout remain separate owner actions.
+1. Confirm the intended Android commit is on `main`; copy its exact full 40-character SHA.
+2. Check Google Play Console history for application ID `id.co.berkahtigaputeri.btp`. Obtain the next unused positive versionCode. Never guess it or use a CI run number.
+3. Open Actions → Android CI → Run workflow, select `main`, and set exactly one signed mode.
+4. For the bootstrap artifact-only run, set `build_release=false` and `bootstrap_signed_candidate_only=true`. For the later standard release, set `build_release=true` and `bootstrap_signed_candidate_only=false`.
+5. Set `approved_commit_sha` to the full SHA and `production_version_code` to the owner-verified next code. The workflow checks the approved SHA against the triggering `GITHUB_SHA` and checked-out HEAD.
+6. Submit only after the owner approves that SHA and the required reviewer approves Environment `android-release`. Signing secrets remain scoped to this Environment.
+7. Bootstrap mode skips only the current Worker manifest HTTP 200/body/header preflight so it can produce the signed APK needed to fill that manifest. It retains all other release/signing/validation checks and has no publication, hosting, Worker, traffic or Play Store action. Standard mode retains the live manifest preflight.
+8. Download `berkah-pos-bootstrap-signed-candidate-<run-number>` for bootstrap mode. Verify `SHA256SUMS`, AAB/APK signatures, upload certificate fingerprints, `release-metadata.json`, package ID, versionCode/name, Bundletool validation, `PAGE_ALIGNMENT_16K`, native ELF, APK ZIP alignment and debuggable=false.
+9. Archive the signed candidate and evidence in owner-controlled restricted release storage. Perform the authorized install/update smoke test on a test device. Do not publish or host the APK from the bootstrap workflow.
+10. After separate owner approval, host that exact signed APK at the canonical HTTPS URL and derive `PRODUCTION_APK_SHA256` from its final bytes. Approve release notes for the same artifact.
+11. Only then update the five Worker Production metadata vars and create a new undeployed Worker Version. Test both Version URL endpoints, requiring HTTP 200, identical body/headers, correct version metadata and exact APK digest.
+12. Keep the active Worker Version 76 at 100% until all candidate checks and separate application acceptance gates pass. A future Worker deployment and any Play Console upload/rollout require separate owner approval.
 
 The Gradle property `btpVersionCode` is the single build input consumed by the Android artifact. Production release tasks fail if it is missing or invalid. Release metadata is read back from the AAB manifest and compared with the same input. QA Preview uses the owner-approved production candidate versionCode; the normal CI unsigned AAB candidate continues to use its own CI-only version value.
 
