@@ -237,6 +237,8 @@ jobs:
 
       - name: Test clean installation and first launch only
         timeout-minutes: 10
+        env:
+          QA_VERSION_CODE: ${{ steps.qa-version.outputs.version_code }}
         run: |
           set -euo pipefail
           PACKAGE_ID="id.co.berkahtigaputeri.btp"
