@@ -65,17 +65,27 @@ if (hasAnyQaSigningValue && !hasCompleteQaSigningValues) {
     throw GradleException("QA signing is partially configured. Supply all four ANDROID_QA_* environment variables.")
 }
 
-val versionLedgerFile = rootProject.file("release/version-ledger.properties")
-if (!versionLedgerFile.isFile) {
-    throw GradleException("The internal release/version-ledger.properties file is required.")
+val requestedTaskNames = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
+val productionReleaseTaskRequested = requestedTaskNames.any {
+    it in setOf("bundleRelease", "assembleRelease")
 }
-val versionLedger = Properties().apply {
-    versionLedgerFile.inputStream().use { load(it) }
+val productionApkTaskRequested = requestedTaskNames.any {
+    it in setOf("assembleRelease", "packageRelease", "installRelease")
 }
-val ciValidationVersionCode = versionLedger.getProperty("ci_validation_version_code")?.toIntOrNull()
-    ?: throw GradleException("The internal ledger must define ci_validation_version_code.")
-if (ciValidationVersionCode !in 1..2_100_000_000) {
-    throw GradleException("ci_validation_version_code is outside the Android versionCode range.")
+val qaApkTaskRequested = requestedTaskNames.any {
+    it in setOf("assembleQa", "packageQa", "installQa")
+}
+val debugApkTaskRequested = requestedTaskNames.any {
+    it in setOf(
+        "assemble",
+        "build",
+        "assembleDebug",
+        "packageDebug",
+        "installDebug",
+        "assembleDebugAndroidTest",
+        "packageDebugAndroidTest",
+        "installDebugAndroidTest"
+    )
 }
 
 val qaPreviewConfigFile = rootProject.file("release/qa-preview.properties")
@@ -100,6 +110,25 @@ if (qaPreviewConfig.getProperty("qa_preview_format_version") != "1" ||
     throw GradleException("QA Preview config must define the approved clean-install-only channel without Production ledger coupling.")
 }
 
+val ciValidationVersionCode = if (qaApkTaskRequested) {
+    // QA clean-install builds use only the QA-specific config; they do not load the Production ledger.
+    qaPreviewVersionCode
+} else {
+    val versionLedgerFile = rootProject.file("release/version-ledger.properties")
+    if (!versionLedgerFile.isFile) {
+        throw GradleException("The internal release/version-ledger.properties file is required.")
+    }
+    val versionLedger = Properties().apply {
+        versionLedgerFile.inputStream().use { load(it) }
+    }
+    versionLedger.getProperty("ci_validation_version_code")?.toIntOrNull()
+        ?: throw GradleException("The internal ledger must define ci_validation_version_code.")
+}.also {
+    if (it !in 1..2_100_000_000) {
+        throw GradleException("ci_validation_version_code is outside the Android versionCode range.")
+    }
+}
+
 val configuredVersionCodeValue = providers.gradleProperty("btpVersionCode").orNull
 val configuredVersionCode = configuredVersionCodeValue?.toIntOrNull()
 val ciValidationOnlyValue = providers.gradleProperty("btpCiValidationOnly").orNull
@@ -108,29 +137,6 @@ val ciValidationOnly = when (ciValidationOnlyValue) {
     "true" -> true
     else -> throw GradleException("btpCiValidationOnly must be true or false.")
 }
-val requestedTaskNames = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
-val productionReleaseTaskRequested = requestedTaskNames.any {
-    it in setOf("bundleRelease", "assembleRelease")
-}
-val productionApkTaskRequested = requestedTaskNames.any {
-    it in setOf("assembleRelease", "packageRelease", "installRelease")
-}
-val qaApkTaskRequested = requestedTaskNames.any {
-    it in setOf("assembleQa", "packageQa", "installQa")
-}
-val debugApkTaskRequested = requestedTaskNames.any {
-    it in setOf(
-        "assemble",
-        "build",
-        "assembleDebug",
-        "packageDebug",
-        "installDebug",
-        "assembleDebugAndroidTest",
-        "packageDebugAndroidTest",
-        "installDebugAndroidTest"
-    )
-}
-
 if (configuredVersionCodeValue != null && configuredVersionCode == null) {
     throw GradleException("btpVersionCode must be a positive integer supplied by the build workflow.")
 }
