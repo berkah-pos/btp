@@ -150,6 +150,7 @@ jobs:
           }
           python3 -m unittest discover -s scripts/tests -p "test_release_version_ledger.py"
           CI_VALIDATION_VERSION_CODE="$(python3 scripts/verify-release-version-ledger.py --mode ci)"
+          echo "BTP_CI_VALIDATION_VERSION_CODE=$CI_VALIDATION_VERSION_CODE" >> "$GITHUB_ENV"
           BEFORE_SHA256="$(sha256sum "$METADATA" | awk '{print $1}')"
           TASKS=(testDebugUnitTest compileDebugAndroidTestKotlin lintDebug :app:bundleRelease)
           ./gradlew --no-daemon --dependency-verification=strict \
@@ -257,7 +258,7 @@ jobs:
           printf '%s  %s\n' "$BUNDLETOOL_SHA256" "$RUNNER_TEMP/bundletool.jar" | sha256sum --check
           java -jar "$RUNNER_TEMP/bundletool.jar" validate --bundle="$AAB"
           java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle="$AAB" --module=base > "$RUNNER_TEMP/unsigned-release-manifest.xml"
-          python3 - "$RUNNER_TEMP/unsigned-release-manifest.xml" "$CI_VALIDATION_VERSION_CODE" <<'PY'
+          python3 - "$RUNNER_TEMP/unsigned-release-manifest.xml" "$BTP_CI_VALIDATION_VERSION_CODE" <<'PY'
           import sys
           import xml.etree.ElementTree as ET
           root = ET.parse(sys.argv[1]).getroot()
@@ -887,7 +888,7 @@ jobs:
           test -s gradlew.bat
           echo "7a9ce74cff467ca1bf60a4fcd9f05185acceda4d0f382434d393e17864262c5d  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --status
 
-      - name: Require confirmed Play Console application ID
+      - name: Require owner-selected company application ID
         env:
           BTP_APPLICATION_ID: ${{ vars.BTP_APPLICATION_ID }}
         run: |
