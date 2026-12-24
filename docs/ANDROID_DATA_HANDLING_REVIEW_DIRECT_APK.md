@@ -7,7 +7,7 @@
 
 ## 1. Distribution and interpretation
 
-BERKAH POS is distributed as a Production Signed APK from company-controlled HTTPS hosting. The approved social-commerce channels are for promotion, communication, and order coordination; they are not canonical APK hosting. Google Play publication, Play Console onboarding, Play Billing, and Play Store Data Safety submission are outside this distribution decision.
+The owner-selected customer distribution model is a Production Signed APK served from company-controlled HTTPS hosting. Approved social-commerce channels are for promotion, communication, and order coordination; they are not canonical APK hosting. The current internal release ledger does not confirm a first customer release, final APK SHA-256, or canonical customer APK URL, so this document does not claim that a customer APK has already been published or is available to download. Google Play publication, Play Console onboarding, Play Billing, and Play Store Data Safety submission are outside this distribution decision.
 
 This document records source-level data categories and permissions for customer transparency. It is not proof of a signed APK, a completed physical-device test, a live Production service acceptance, or an Android Developer Verification policy decision. Prompt 11 remains the separate platform-policy review. Do not create/pay/register a developer account or bypass platform controls as part of this source review.
 
