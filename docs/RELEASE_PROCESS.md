@@ -120,7 +120,8 @@ Batas berikut mengikuti `retention-days` yang saat ini didefinisikan di `.github
 |---|---:|
 | Room v1/v5 KSP schema artifacts | 7 hari |
 | Unsigned PR AAB candidate dan Play Store graphics | 7 hari |
-| Signed release AAB + metadata/checksum | 7 hari |
+| Signed release AAB + metadata/checksum (standard mode) | 7 hari |
+| Bootstrap signed candidate AAB/APK | 1 hari |
 | Android CI evidence (laporan; tanpa DEBUG APK) | 3 hari |
 | Clean strict dependency verification reports | 3 hari |
 | QA Preview APK terverifikasi | 7 hari |
@@ -144,6 +145,7 @@ The Android CI workflow now exposes a separate, mutually exclusive manual mode:
 |---|---|
 | `build_release` | `false` |
 | `bootstrap_signed_candidate_only` | `true` |
+| `acknowledge_public_candidate_artifact` | `true` (mandatory; repository is public) |
 | `approved_commit_sha` | Exact full 40-character main SHA |
 | `production_version_code` | Next unused positive code verified against Play Console |
 
@@ -155,11 +157,13 @@ The bootstrap run:
 - retains application ID, version code, dependency baseline, AAB signature/certificate, Bundletool, PAGE_ALIGNMENT_16K, native ELF, universal APK signature, non-debuggable, ZIP alignment and SHA-256 checks;
 - skips only the live Worker `/api/version` and `/version.json` HTTP 200/body/header parity preflight.
 
-The output artifact is `berkah-pos-bootstrap-signed-candidate-<run-number>`. Its metadata identifies `candidateMode=bootstrap_signed_candidate_only`, records that Worker manifest preflight was not performed, and explicitly marks APK hosting, distribution authorization, Worker metadata change, Worker Version upload/deployment and Play Store upload as false.
+The output artifact is `berkah-pos-bootstrap-signed-candidate-<run-number>`. Its metadata identifies `candidateMode=bootstrap_signed_candidate_only`, records that Worker manifest preflight was not performed, sets `candidateArtifactRepositoryVisibility=public` and records the public-artifact acknowledgement, and marks APK hosting, distribution authorization, Worker metadata change, Worker Version upload/deployment and Play Store upload as false. Its retention is one day.
+
+**Artifact access warning:** `berkah-pos/btp` is a public repository. GitHub documents that anyone with repository read access can download workflow artifacts. This signed candidate artifact is not confidential while it exists; do not include private data or secrets in it. One-day retention limits exposure time but does not make the artifact private. Download it promptly and store it in owner-controlled restricted release storage.
 
 **This mode creates an owner-reviewable signed candidate only.** It does not publish/host the APK, change the five Worker variables, create or upload a Worker Version, create a Worker deployment, change traffic, upload an AAB to Play Console, or initiate rollout. Download the artifact into owner-controlled restricted release storage and review its signatures, version metadata, certificate and checksums. The final APK SHA-256 and hosting URL can only be finalized after the exact APK exists and is hosted.
 
-Use the standard `build_release=true` mode for the later final release process; it retains the current live Worker manifest HTTP 200 and parity preflight. Selecting both modes or neither causes the signed job to fail closed.
+Use the standard `build_release=true` mode for the later final release process; it retains the current live Worker manifest HTTP 200 and parity preflight. Selecting both modes causes the signed job to fail closed. Selecting neither leaves the signed job skipped while normal CI quality jobs still run.
 
 ## Owner-gated signed production AAB — immutable source and version inputs
 
@@ -168,12 +172,12 @@ The signed release job remains manual and requires approval of the GitHub Enviro
 1. Confirm the intended Android commit is on `main`; copy its exact full 40-character SHA.
 2. Check Google Play Console history for application ID `id.co.berkahtigaputeri.btp`. Obtain the next unused positive versionCode. Never guess it or use a CI run number.
 3. Open Actions → Android CI → Run workflow, select `main`, and set exactly one signed mode.
-4. For the bootstrap artifact-only run, set `build_release=false` and `bootstrap_signed_candidate_only=true`. For the later standard release, set `build_release=true` and `bootstrap_signed_candidate_only=false`.
+4. For the bootstrap artifact-only run, set `build_release=false`, `bootstrap_signed_candidate_only=true`, and `acknowledge_public_candidate_artifact=true`. This acknowledges that readers of the public repository can download the signed Actions artifact. For the later standard release, set `build_release=true` and `bootstrap_signed_candidate_only=false`.
 5. Set `approved_commit_sha` to the full SHA and `production_version_code` to the owner-verified next code. The workflow checks the approved SHA against the triggering `GITHUB_SHA` and checked-out HEAD.
 6. Submit only after the owner approves that SHA and the required reviewer approves Environment `android-release`. Signing secrets remain scoped to this Environment.
 7. Bootstrap mode skips only the current Worker manifest HTTP 200/body/header preflight so it can produce the signed APK needed to fill that manifest. It retains all other release/signing/validation checks and has no publication, hosting, Worker, traffic or Play Store action. Standard mode retains the live manifest preflight.
-8. Download `berkah-pos-bootstrap-signed-candidate-<run-number>` for bootstrap mode. Verify `SHA256SUMS`, AAB/APK signatures, upload certificate fingerprints, `release-metadata.json`, package ID, versionCode/name, Bundletool validation, `PAGE_ALIGNMENT_16K`, native ELF, APK ZIP alignment and debuggable=false.
-9. Archive the signed candidate and evidence in owner-controlled restricted release storage. Perform the authorized install/update smoke test on a test device. Do not publish or host the APK from the bootstrap workflow.
+8. Download `berkah-pos-bootstrap-signed-candidate-<run-number>` promptly for bootstrap mode. The repository is public, so anyone with read access can download the artifact while it exists; it expires after one day and is not confidential storage. Verify `SHA256SUMS`, AAB/APK signatures, upload certificate fingerprints, `release-metadata.json`, package ID, versionCode/name, Bundletool validation, `PAGE_ALIGNMENT_16K`, native ELF, APK ZIP alignment and debuggable=false.
+9. Move the signed candidate and evidence into owner-controlled restricted release storage. Perform the authorized install/update smoke test on a test device. Do not publish or host the APK from the bootstrap workflow.
 10. After separate owner approval, host that exact signed APK at the canonical HTTPS URL and derive `PRODUCTION_APK_SHA256` from its final bytes. Approve release notes for the same artifact.
 11. Only then update the five Worker Production metadata vars and create a new undeployed Worker Version. Test both Version URL endpoints, requiring HTTP 200, identical body/headers, correct version metadata and exact APK digest.
 12. Keep the active Worker Version 76 at 100% until all candidate checks and separate application acceptance gates pass. A future Worker deployment and any Play Console upload/rollout require separate owner approval.
