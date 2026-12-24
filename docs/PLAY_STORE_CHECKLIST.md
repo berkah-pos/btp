@@ -24,12 +24,13 @@ Before dispatch:
 - [ ] Obtain the next unused `versionCode` from Google Play Console history; do not guess or use a CI run number.
 - [ ] Confirm `BTP_APPLICATION_ID=id.co.berkahtigaputeri.btp` after checking the package identity in Play Console.
 - [ ] Verify the `android-release` Environment is restricted to `main`, required reviewer approval is active, four signing secrets are configured, and `ANDROID_UPLOAD_CERT_SHA256` is the established upload certificate.
-- [ ] Dispatch with `build_release=false`, `bootstrap_signed_candidate_only=true`, exact `approved_commit_sha`, and owner-verified `production_version_code`.
+- [ ] Dispatch with `build_release=false`, `bootstrap_signed_candidate_only=true`, `acknowledge_public_candidate_artifact=true`, exact `approved_commit_sha`, and owner-verified `production_version_code`.
 - [ ] Complete reviewer approval and wait for successful signed build/validation.
 
 After the run:
-- [ ] Download `berkah-pos-bootstrap-signed-candidate-<run-number>` and verify `SHA256SUMS`, `release-metadata.json`, AAB/APK signatures, certificate fingerprint, manifest metadata, Bundletool and 16 KB evidence.
-- [ ] Archive the artifact in owner-controlled restricted release storage and run the authorized install/update smoke test.
+- [ ] Remember that `berkah-pos/btp` is public: anyone with repository read access can download the Actions artifact while it exists. Bootstrap artifact retention is one day; it is not confidential storage.
+- [ ] Download `berkah-pos-bootstrap-signed-candidate-<run-number>` promptly and verify `SHA256SUMS`, `release-metadata.json`, AAB/APK signatures, certificate fingerprint, manifest metadata, Bundletool and 16 KB evidence.
+- [ ] Move the artifact to owner-controlled restricted release storage and run the authorized install/update smoke test.
 - [ ] Keep the bootstrap artifact unpublished/unhosted until a separate owner decision.
 - [ ] Only after the exact APK is approved and hosted, derive the five Worker metadata values and proceed with a new undeployed Worker Version. This bootstrap workflow does not change Worker settings, upload a Worker version, deploy, change traffic, or publish to Play Console.
 
