@@ -12,7 +12,7 @@
 - Signed release tidak dijalankan dalam pengulangan ini karena signing membutuhkan private key/keystore milik owner, yang menjadi satu-satunya pengecualian. Tidak ada private key, keystore, atau secret dibaca/dibuat/diubah; tidak ada application ID, metadata Worker, atau publikasi Play Store yang diubah.
 - Observasi historis pada 23 Desember 2026 mencatat HTTP 503 untuk `GET https://berkahtigaputeri.co.id/api/version` dan `GET https://berkahtigaputeri.co.id/version.json`. Pemeriksaan live baru setelah observasi itu belum menghasilkan bukti yang dapat diverifikasi dalam checkpoint ini; status saat ini adalah UNVERIFIED, bukan diasumsikan masih 503 atau sudah pulih.
 - Worker Build check pada Website PR #106 SUCCESS (Build ID `b892367b-a42f-46ae-9cca-369755ee7cb2`, Version ID `b984c9e4-d88b-4938-b981-bbf061b885b3`), tetapi build tersebut tidak membuktikan version aktif, promosi traffic, atau endpoint parity.
-- Urutan workflow menempatkan preflight sebelum `Configure upload keystore` dan `Build signed AAB`. Signed release tetap BLOCKED sampai GET read-only baru ke kedua endpoint mengembalikan HTTP 200 dan membuktikan parity. Jika gate gagal, owner dapat memeriksa lima `PRODUCTION_*` vars melalui Cloudflare tanpa membagikan nilainya; perubahan/deployment tetap memerlukan approval terpisah.
+- Mode standard `build_release=true` tetap menempatkan preflight live sebelum konfigurasi keystore/signing dan tetap BLOCKED sampai kedua endpoint HTTP 200 serta parity lulus. Workflow kini juga menyediakan `bootstrap_signed_candidate_only=true`, yang melewati **hanya** preflight Worker untuk membuat signed AAB/APK bootstrap; semua source/versionCode, reviewer approval, signing, certificate, Bundletool, alignment, manifest, APK signature, checksum, dan dependency gates tetap wajib. Mode bootstrap tidak memublikasikan APK, mengubah Worker vars, meng-upload Worker version, mengubah traffic, atau mengirim ke Play Console.
 
 CI strict dependency verification pada #1177 lulus. Repository memuat gradle/verification-metadata.xml dengan verify-metadata=true dan verify-signatures=false. Artinya Gradle memverifikasi checksum metadata/dependency yang dipatok; ini bukan autentikasi signature publisher untuk artefak dependency.
 
@@ -57,17 +57,53 @@ Jangan mengirim atau menaruh keystore/password/alias di repository, issue, PR, w
 1. Pastikan commit yang disetujui berada pada main.
 2. Salin full 40-character commit SHA dari GitHub dan review diff yang akan dirilis.
 3. Buka GitHub Actions → Android CI → Run workflow, pilih branch main.
-4. Isi build_release=true.
-5. Isi approved_commit_sha dengan full SHA yang disetujui. Workflow mengharuskan nilai tersebut sama dengan GITHUB_SHA pemicu serta HEAD hasil checkout.
-6. Periksa riwayat release aplikasi yang sama di Play Console dan tentukan production_version_code sebagai integer positif berikutnya yang belum digunakan. Jangan menebak dan jangan memakai nomor workflow/CI run.
+4. Pilih tepat satu mode:
+   - `bootstrap_signed_candidate_only=true` dan `build_release=false` untuk menghasilkan signed candidate AAB/APK tanpa Worker manifest preflight; atau
+   - `build_release=true` dan `bootstrap_signed_candidate_only=false` untuk standard signed release yang tetap mewajibkan Worker manifest HTTP 200/parity sebelum signing.
+   - Untuk bootstrap, set `acknowledge_public_candidate_artifact=true`. Repository `berkah-pos/btp` bersifat public; GitHub Actions artifact dapat diunduh oleh siapa pun yang memiliki akses baca ke repository. Retensi artifact bootstrap dibatasi satu hari, tetapi selama tersedia artefak tidak bersifat rahasia.
+5. Isi `approved_commit_sha` dengan full SHA yang disetujui. Workflow mengharuskan nilai tersebut sama dengan `GITHUB_SHA` pemicu serta HEAD hasil checkout.
+6. Periksa riwayat release aplikasi yang sama di Play Console dan tentukan `production_version_code` sebagai integer positif berikutnya yang belum digunakan. Jangan menebak dan jangan memakai nomor workflow/CI run.
 7. Dispatch hanya setelah owner memberi persetujuan untuk SHA tersebut dan required reviewer Environment menyetujui akses signing.
-8. Jika salah satu syarat tidak terpenuhi, jangan dispatch. Status release tetap BLOCKED.
+8. Jika kedua mode dipilih, signed job gagal pada validasi. Jika kedua mode false, signed job tidak berjalan dan hanya job quality biasa yang berjalan. Bootstrap juga gagal jika acknowledgement akses artifact public tidak diberikan atau input/approval/secret lain tidak lengkap.
 
 Nilai versionName saat ini bersumber dari konfigurasi Android Gradle (0.1.0). Workflow membaca kembali versionCode, versionName, dan applicationId dari manifest AAB yang dibangun; artifact akan ditolak bila package ID atau versionCode tidak cocok dengan input owner.
 
+
+
+## 4A. Bootstrap signed candidate only — break the manifest/signing dependency cycle
+
+Use this mode only to create the signed artifact needed to populate the Worker release manifest when current Production `/api/version` and `/version.json` are not yet ready.
+
+GitHub Actions → Android CI → Run workflow (branch `main`):
+- `build_release=false`
+- `bootstrap_signed_candidate_only=true`
+- `approved_commit_sha=<exact full 40-character main SHA>`
+- `production_version_code=<next unused positive code checked against Play Console>`
+
+The run still requires successful `quality` and `strict-quality` jobs and the required reviewer approval of Environment `android-release`. It uses the existing owner-controlled signing identity; it does not generate or replace a keystore.
+
+Bootstrap mode skips only the live Worker manifest HTTP 200/body/header preflight. It does not bypass:
+- exact main commit pinning and versionCode validation;
+- confirmed application ID;
+- reviewed Gradle dependency-verification baseline;
+- required Environment approval and signing secrets;
+- AAB signature and upload-certificate fingerprint;
+- Bundletool validation and PAGE_ALIGNMENT_16K;
+- native ELF 16 KB checks;
+- manifest version/package validation;
+- universal APK signing, non-debuggable check, ZIP/native alignment, metadata parity and SHA-256.
+
+The output artifact is named `berkah-pos-bootstrap-signed-candidate-<run-number>` with one-day retention. Its `release-metadata.json` marks `candidateMode=bootstrap_signed_candidate_only`, `workerManifestPreflightPerformed=false`, `candidateArtifactRepositoryVisibility=public`, records the public-artifact acknowledgement, and marks publication/hosting/Worker-change flags as false.
+
+**Artifact access warning:** `berkah-pos/btp` is public. Anyone with repository read access can download the Actions artifact while it exists. One-day retention limits exposure time but does not make it private. Do not include secrets or private customer data in the artifact; download it promptly and move it into owner-controlled restricted storage.
+
+**This is an artifact-generation stage only.** The run does not host or publish the APK, change Worker variables, upload/create a Worker Version, deploy/promote a Worker, alter Production traffic, or upload to Google Play. Download the artifact to owner-controlled restricted release storage and review it. Only after the exact signed APK exists can its APK SHA-256 and canonical hosting URL be finalized.
+
+The existing standard mode `build_release=true` retains the strict live Worker manifest preflight and is not weakened.
+
 ## 5. Gate yang dijalankan workflow release
 
-Workflow manual memerlukan kedua job quality dan clean strict dependency verification sukses lebih dahulu. Job signed release melakukan pemeriksaan berikut:
+Workflow manual memerlukan kedua job quality dan clean strict dependency verification sukses lebih dahulu. Kedua mode signed release memakai job dan pemeriksaan signing yang sama. Standard mode juga mewajibkan preflight live Worker; bootstrap mode secara eksplisit melewati hanya langkah tersebut untuk memecahkan dependency cycle.
 
 **Source dan package**
 - Checkout persis commit yang disetujui; hanya main.

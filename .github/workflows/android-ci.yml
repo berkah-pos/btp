@@ -32,12 +32,22 @@ on:
   workflow_dispatch:
     inputs:
       build_release:
-        description: Build signed release AAB (requires android-release Environment secrets)
+        description: Standard signed release mode (requires live Production Worker manifest HTTP 200 and parity)
+        required: true
+        type: boolean
+        default: false
+      bootstrap_signed_candidate_only:
+        description: Bootstrap only — create a signed AAB/APK candidate without requiring the not-yet-populated Worker manifest; no publishing or Worker changes
+        required: true
+        type: boolean
+        default: false
+      acknowledge_public_candidate_artifact:
+        description: Acknowledge the signed candidate artifact is downloadable by anyone with read access to this public repository (bootstrap artifact retained for 1 day)
         required: true
         type: boolean
         default: false
       approved_commit_sha:
-        description: Exact 40-character main commit SHA approved for this release (required when build_release is true)
+        description: Exact 40-character main commit SHA approved for this signed build (required for either signed mode)
         required: false
         type: string
         default: ''
@@ -769,8 +779,8 @@ jobs:
           retention-days: 3
 
   release:
-    name: Signed release AAB
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_release == true && github.ref == 'refs/heads/main' }}
+    name: Signed release AAB / bootstrap candidate
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.build_release == true || inputs.bootstrap_signed_candidate_only == true) && github.ref == 'refs/heads/main' }}
     needs: [quality, strict-quality]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -784,16 +794,31 @@ jobs:
           ref: ${{ inputs.approved_commit_sha || github.sha }}
           persist-credentials: false
 
-      - name: Validate immutable release inputs
+      - name: Validate immutable release inputs and selected mode
         env:
           APPROVED_COMMIT_SHA: ${{ inputs.approved_commit_sha }}
           BTP_VERSION_CODE: ${{ inputs.production_version_code }}
+          BUILD_RELEASE: ${{ inputs.build_release }}
+          BOOTSTRAP_CANDIDATE_ONLY: ${{ inputs.bootstrap_signed_candidate_only }}
+          ACKNOWLEDGE_PUBLIC_CANDIDATE_ARTIFACT: ${{ inputs.acknowledge_public_candidate_artifact }}
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = "refs/heads/main" || {
             echo "::error::Signed production builds are permitted only from main."
             exit 1
           }
+          if [[ "$BUILD_RELEASE" == "true" && "$BOOTSTRAP_CANDIDATE_ONLY" == "true" ]]; then
+            echo "::error::Select exactly one signed mode: standard release OR bootstrap candidate only."
+            exit 1
+          fi
+          if [[ "$BUILD_RELEASE" != "true" && "$BOOTSTRAP_CANDIDATE_ONLY" != "true" ]]; then
+            echo "::error::Select one signed mode before dispatch."
+            exit 1
+          fi
+          if [[ "$BOOTSTRAP_CANDIDATE_ONLY" == "true" && "$ACKNOWLEDGE_PUBLIC_CANDIDATE_ARTIFACT" != "true" ]]; then
+            echo "::error::Bootstrap mode requires acknowledging that the signed Actions artifact is downloadable by readers of this public repository."
+            exit 1
+          fi
           [[ "$APPROVED_COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]] || {
             echo "::error::Provide the exact approved 40-character main commit SHA."
             exit 1
@@ -865,7 +890,24 @@ jobs:
             exit 1
           }
 
+      - name: Record bootstrap signed-candidate-only boundary
+        if: ${{ inputs.bootstrap_signed_candidate_only == true }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Bootstrap signed-candidate-only mode"
+            echo
+            echo "The live Worker manifest preflight is intentionally skipped only because this job creates the signed APK needed to populate that manifest."
+            echo
+            echo "This run does not publish or host the APK, change Worker variables, upload a Worker version, create a Worker deployment, change traffic, or upload to Google Play."
+            echo
+            echo "::warning::The repository is public. Anyone with repository read access can download this Actions artifact; its retention is limited to 1 day."
+            echo
+            echo "The resulting signed AAB/APK is a candidate artifact. Separate owner review and a later metadata/deployment process are required."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Verify live Production version manifest aliases
+        if: ${{ inputs.bootstrap_signed_candidate_only != true }}
         run: |
           set -euo pipefail
           BASE_URL="https://berkahtigaputeri.co.id"
@@ -1041,11 +1083,13 @@ jobs:
           printf '%s\n' "$ACTUAL_CERT_SHA256" > "$RUNNER_TEMP/upload-certificate.txt"
           sha256sum "$AAB" > SHA256SUMS
 
-      - name: Prepare release metadata from the built AAB manifest
+      - name: Prepare signed candidate metadata from the built AAB manifest
         env:
           BTP_APPLICATION_ID: ${{ vars.BTP_APPLICATION_ID }}
           BTP_VERSION_CODE: ${{ inputs.production_version_code }}
           APPROVED_COMMIT_SHA: ${{ inputs.approved_commit_sha }}
+          BOOTSTRAP_CANDIDATE_ONLY: ${{ inputs.bootstrap_signed_candidate_only }}
+          ACKNOWLEDGE_PUBLIC_CANDIDATE_ARTIFACT: ${{ inputs.acknowledge_public_candidate_artifact }}
         run: |
           set -euo pipefail
           AAB="app/build/outputs/bundle/release/app-release.aab"
@@ -1088,6 +1132,24 @@ jobs:
               "commit": os.environ["GITHUB_SHA"],
               "approvedCommitSha": os.environ["APPROVED_COMMIT_SHA"],
               "workflowRun": os.environ["GITHUB_RUN_ID"],
+              "candidateMode": (
+                  "bootstrap_signed_candidate_only"
+                  if os.environ["BOOTSTRAP_CANDIDATE_ONLY"].lower() == "true"
+                  else "standard_signed_release"
+              ),
+              "candidateArtifactRepositoryVisibility": "public",
+              "publicArtifactAccessAcknowledged": (
+                  os.environ["ACKNOWLEDGE_PUBLIC_CANDIDATE_ARTIFACT"].lower() == "true"
+              ),
+              "workerManifestPreflightPerformed": (
+                  os.environ["BOOTSTRAP_CANDIDATE_ONLY"].lower() != "true"
+              ),
+              "distributionAuthorized": False,
+              "apkHosted": False,
+              "workerMetadataChanged": False,
+              "workerVersionUploaded": False,
+              "workerDeploymentChanged": False,
+              "playStoreUploaded": False,
           }
           with open("release-metadata.json", "w", encoding="utf-8") as output:
               json.dump(metadata, output, indent=2)
@@ -1104,9 +1166,17 @@ jobs:
           cp docs/PLAY_STORE_CHECKLIST.md android-release/
           cp gradle/verification-metadata.xml android-release/
           {
-            echo "BERKAH POS release build report"
+            echo "BERKAH POS signed candidate build report"
             echo "Commit: $GITHUB_SHA"
             echo "Workflow run: $GITHUB_RUN_ID"
+            if [[ "${{ inputs.bootstrap_signed_candidate_only }}" == "true" ]]; then
+              echo "Mode: bootstrap_signed_candidate_only"
+              echo "Worker manifest preflight: skipped by explicit bootstrap mode"
+              echo "Publishing/hosting/Worker changes/Play Store upload: not performed"
+            else
+              echo "Mode: standard_signed_release"
+              echo "Worker manifest preflight: required and passed before signing"
+            fi
             echo
             java -version 2>&1
             echo
@@ -1224,10 +1294,10 @@ jobs:
             sha256sum berkah-pos-release-universal.apk > berkah-pos-release-universal.apk.sha256
           )
 
-      - name: Upload signed release artifact
+      - name: Upload signed release candidate artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: berkah-pos-release-${{ github.run_number }}
+          name: ${{ inputs.bootstrap_signed_candidate_only && 'berkah-pos-bootstrap-signed-candidate' || 'berkah-pos-release' }}-${{ github.run_number }}
           path: android-release/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ inputs.bootstrap_signed_candidate_only && 1 || 7 }}
