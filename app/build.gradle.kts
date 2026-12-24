@@ -1,4 +1,5 @@
 import org.gradle.api.GradleException
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -57,7 +58,7 @@ val versionLedgerFile = layout.projectDirectory.file("release/version-ledger.pro
 if (!versionLedgerFile.isFile) {
     throw GradleException("The internal release/version-ledger.properties file is required.")
 }
-val versionLedger = java.util.Properties().apply {
+val versionLedger = Properties().apply {
     versionLedgerFile.inputStream().use { load(it) }
 }
 val ciValidationVersionCode = versionLedger.getProperty("ci_validation_version_code")?.toIntOrNull()
