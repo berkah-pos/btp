@@ -1,8 +1,8 @@
 # Syarat dan Ketentuan BERKAH POS
 
 **Pengelola:** Berkah Tiga Puteri  
-**Versi:** 1.3  
-**Tanggal berlaku:** 17 Desember 2026  
+**Versi:** 1.4  
+**Tanggal berlaku:** 24 Desember 2026  
 **Website resmi:** https://berkahtigaputeri.co.id/
 
 Harap membaca ketentuan ini sebelum menggunakan aplikasi BERKAH POS. Dengan menggunakan aplikasi, Anda menyatakan telah membaca dan memahami ketentuan yang berlaku. Apabila Anda tidak menyetujuinya, hentikan penggunaan aplikasi.
@@ -17,7 +17,18 @@ Produk yang ditawarkan hanya BERKAH POS COMPLETE dengan modul COMPLETE. Harga bu
 
 Pembelian dan perpanjangan bersifat prabayar serta dimulai oleh pelanggan. Tidak ada debit berulang atau perpanjangan otomatis. Tanggal `exp` adalah hari UTC pertama ketika operasi penulisan dikunci; label pelanggan `Aktif sampai` adalah satu hari UTC sebelumnya. Grace tiga hari hanya untuk informasi penanganan perpanjangan dan tidak mengizinkan operasi kasir/penulisan setelah tanggal `exp`. Tanggal UTC berganti pukul 07:00 WIB.
 
-Aktivasi mengirim email dan hash HWID v2 melalui HTTPS saat pengguna meminta trial, mengirim kode verifikasi, atau memeriksa status. Aplikasi tidak mengirim data POS. File lisensi harus diverifikasi lokal sebelum entitlement disimpan. Pembaruan Production hanya diperiksa/diunduh setelah tindakan pengguna dan pemasangannya tetap memerlukan konfirmasi Android. QA Preview tidak memakai manifest pembaruan Production.
+Aktivasi, pengiriman ulang verifikasi/lisensi, dan pemeriksaan status mengirim email dan hash HWID v2 melalui HTTPS ke layanan lisensi. Pemeriksaan konfigurasi/waktu server, pemulihan waktu satu kali, dan pembaruan Production juga memerlukan internet pada langkah yang dipicu pengguna. Aplikasi tidak mengirim data POS. File lisensi harus diverifikasi lokal sebelum entitlement disimpan. Pembaruan Production memvalidasi manifest, SHA-256, application ID, versi, dan kesinambungan sertifikat sebelum membuka installer Android; pemasangan tetap memerlukan konfirmasi pengguna. QA Preview tidak memakai manifest pembaruan Production.
+
+
+## Distribusi dan keamanan APK
+
+Aplikasi pelanggan didistribusikan sebagai Production Signed APK melalui website resmi perusahaan pada tautan HTTPS yang tervalidasi. Kanal social-commerce digunakan untuk promosi, komunikasi, dan koordinasi pesanan; bukan sumber file APK kanonis. Google Play, Play Store, Play Billing, dan Google Play Console bukan bagian dari distribusi yang dipilih. Unduh hanya melalui domain resmi berkahtigaputeri.co.id setelah tautan unduhan resmi tersedia. Cocokkan SHA-256 dengan informasi rilis. Jangan memasang APK dari lampiran chat, akun personal, atau domain lain; jangan menonaktifkan Play Protect atau mengabaikan peringatan keamanan Android. Hentikan pemasangan dan hubungi dukungan resmi apabila peringatan tidak dapat dijelaskan. Minimum SDK yang dikonfigurasi adalah Android API 24 (Android 7.0); hal ini bukan jaminan bahwa semua model/perangkat telah diuji.
+
+## Pengembalian dana dan keluhan
+
+Permintaan refund dapat diajukan paling lambat 7 hari sejak pembelian hanya apabila aplikasi tidak dapat berjalan pada perangkat pelanggan. Pelanggan diminta memberikan model perangkat, versi Android, HWID v2, dan bukti foto/video singkat yang relevan melalui kanal dukungan resmi. Pengelola meninjau permintaan dan bukti sebelum memutuskan; refund tidak otomatis disetujui dan bukan pengembalian dana umum karena perubahan pikiran. Kebijakan ini tidak mengurangi hak konsumen yang wajib menurut hukum.
+
+Lisensi bertanda tangan yang telah diimpor dan divalidasi secara offline tidak dijanjikan dapat dicabut seketika. Setelah refund disetujui, status komersial diproses pada pemeriksaan layanan dan perpanjangan berikutnya; salinan lisensi offline dapat tetap dapat digunakan sampai masa berlaku bertanda tangan berakhir. Untuk keluhan, dukungan transaksi, atau permintaan refund, hubungi admin@berkahtigaputeri.co.id atau +6288298980621. Jangan mengirim database POS, file backup, kata sandi backup, atau data pelanggan yang tidak diperlukan.
 
 ## 2. Tanggung jawab pengguna
 
