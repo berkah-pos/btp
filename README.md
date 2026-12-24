@@ -73,7 +73,7 @@ BTP_SAAS_URL tetap kosong secara default. Nilai ini hanya mengatur tautan ekster
 ## Dokumentasi
 
 - [Standar permanen instalasi, signing, update APK QA, dan preservasi data](docs/QA_APK_SIGNING_AND_DATA_PRESERVATION.md)
-- [Workflow QA APK mandiri](.github/workflows/qa-apk.yml)
+- [Workflow QA Preview clean-install-only](.github/workflows/qa-apk.yml)
 - [Arsitektur](docs/ARSITEKTUR.md)
 - [Kebijakan Privasi — draf](docs/PRIVACY_POLICY.md)
 - [Syarat dan Ketentuan](docs/TERMS_OF_SERVICE.md)
