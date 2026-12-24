@@ -215,7 +215,7 @@ jobs:
             --name "$AVD_NAME" \
             --package "system-images;android-29;google_apis;x86_64" \
             --device pixel_2 \
-            --path "$AVD_PATH" 2>&1 | tee "$AVD_MANAGER_LOG"; then
+            -p "$AVD_PATH" 2>&1 | tee "$AVD_MANAGER_LOG"; then
             cat "$AVD_MANAGER_LOG"
             echo "::error::avdmanager failed to create the Android 10 AVD."
             exit 1
@@ -343,6 +343,12 @@ jobs:
           } > "$DIAG_DIR/qa-environment-diagnostics.txt" 2>&1
           if adb devices | grep -Eq '^emulator-[0-9]+[[:space:]]+device$'; then
             timeout 20s adb logcat -d -v brief > "$DIAG_DIR/qa-clean-install-logcat.txt" 2>&1
+          fi
+          if [ -f "$RUNNER_TEMP/berkah-pos-avdmanager-create.log" ]; then
+            cp "$RUNNER_TEMP/berkah-pos-avdmanager-create.log" "$DIAG_DIR/qa-avdmanager-create.txt"
+          fi
+          if [ -d "$RUNNER_TEMP/android-avd" ]; then
+            find "$RUNNER_TEMP/android-avd" -maxdepth 3 -type f -printf '%p (%s bytes)\n' > "$DIAG_DIR/qa-avd-files.txt"
           fi
           if [ -f "$RUNNER_TEMP/berkah-pos-qa-emulator.log" ]; then
             tail -n 300 "$RUNNER_TEMP/berkah-pos-qa-emulator.log" > "$DIAG_DIR/qa-emulator-startup.txt"
