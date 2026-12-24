@@ -14,11 +14,11 @@
 
 Website dan aplikasi Android BERKAH POS dikelola oleh Berkah Tiga Puteri. Kebijakan ini mencakup website informasi Berkah Tiga Puteri dan aplikasi Android BERKAH POS dengan application ID `id.co.berkahtigaputeri.btp`.
 
-Kebijakan Android ini menjelaskan implementasi POS lokal yang tersedia pada source aplikasi saat ini. Pengaktifan fitur online atau SaaS yang memproses data pada server memerlukan penilaian dan pembaruan kebijakan sebelum digunakan.
+Kebijakan ini menjelaskan implementasi POS lokal pada source aplikasi saat ini dan layanan online terpisah untuk trial, verifikasi email, status lisensi, pemulihan waktu, pesanan/prepaid, serta pembaruan aplikasi. Layanan tersebut memproses data minimum seperti email, HWID V2, snapshot order/harga, status pembayaran/referensi, token verifikasi/pemulihan, dan metadata versi. Data operasional POS—katalog, stok, transaksi, kasir, laporan, analitik, dan backup—tetap lokal serta tidak disinkronkan ke server BERKAH POS.
 
 ## 2. Informasi pada website
 
-Website menyediakan informasi organisasi, produk, panduan, dukungan, kontak, dan dokumen kebijakan. Website tidak menyediakan pendaftaran akun POS, formulir pengiriman data usaha, atau pembayaran online. Ketika pengunjung memilih tautan email atau WhatsApp, aplikasi terkait pada perangkat pengunjung dibuka; isi pesan hanya dikirim setelah pengunjung memutuskan untuk mengirimkannya.
+Website menyediakan informasi organisasi, produk, panduan, dukungan, kontak, dokumen kebijakan, halaman harga, dan halaman pembelian/trial lisensi. Halaman `/beli` memproses email, HWID V2, pilihan masa aktif, permintaan trial, serta metadata pesanan/prepaid. Checkout dapat mengarahkan pelanggan ke penyedia pembayaran yang ditampilkan saat transaksi; penyedia tersebut memproses data pembayaran sesuai kebijakannya. Website tidak menyediakan akun POS umum, tidak meminta katalog/stok/transaksi usaha, dan tidak menjadi backend sinkronisasi POS. Ketika pengunjung memilih tautan email atau WhatsApp, aplikasi terkait pada perangkat pengunjung dibuka; isi pesan hanya dikirim setelah pengunjung memutuskan untuk mengirimkannya.
 
 Penyedia hosting dapat memproses informasi teknis yang diperlukan untuk mengirimkan halaman dan menjaga keamanan layanan, misalnya alamat IP, waktu permintaan, halaman yang diminta, dan informasi browser atau perangkat. Pemrosesan tersebut tunduk pada ketentuan penyedia hosting serta konfigurasi layanan yang digunakan.
 
