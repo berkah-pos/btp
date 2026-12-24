@@ -78,6 +78,15 @@ class QaPreviewConfigTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(ledger.read_text(encoding="utf-8"), original)
 
+    def test_qa_label_is_defined_in_variant_resources_for_agp_9(self):
+        label_file = ROOT / "app" / "src" / "qa" / "res" / "values" / "strings.xml"
+        self.assertTrue(label_file.is_file(), "QA app label must be a source-set resource.")
+        self.assertIn("<string name=\"app_name\">BERKAH POS QA PREVIEW</string>", label_file.read_text(encoding="utf-8"))
+
+    def test_qa_build_type_does_not_use_agp_disabled_res_value_dsl(self):
+        gradle_file = ROOT / "app" / "build.gradle.kts"
+        self.assertNotIn('resValue("string", "app_name"', gradle_file.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()
