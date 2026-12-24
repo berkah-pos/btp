@@ -1,87 +1,95 @@
-# BERKAH POS QA Preview APK — Single Application Identity
+# BERKAH POS QA Preview APK — clean-install-only, separate QA signer
 
-Status: **repository standard**. This document defines the only permitted QA Preview identity and installation method.
+Status: **repository standard**. The QA Preview is an internal test build. It is not a Production release and must not be installed as an update over Production.
 
-## 1. One application identity
+## 1. Application identity
 
-BERKAH POS has one Android application identity:
+- Production Application ID: `id.co.berkahtigaputeri.btp`
+- QA Preview Application ID: `id.co.berkahtigaputeri.btp` (the same permanent package identity)
+- Kotlin namespace: `id.berkahtigaputeri.basicpos`
+- Production signer: established company-controlled Production APK certificate.
+- QA Preview signer: a separate persistent QA certificate stored only in the protected GitHub Environment `android-qa`.
 
-- Application ID: **id.co.berkahtigaputeri.btp**
-- Kotlin namespace: **id.berkahtigaputeri.basicpos**
-- APK signer: the established **Production APK signing certificate**
+The QA build does not change the permanent Application ID or create a third application variant. The separate signer intentionally prevents a QA APK from replacing/updating a Production-signed installation.
 
-Both permitted APK outputs use that exact application ID and signing certificate:
+## 2. Clean-install and data consequences
 
-1. **Production Signed APK** — customer distribution.
-2. **QA Preview APK** — controlled internal testing only.
+QA Preview is **clean-install-only**:
 
-QA Preview is a build type, not a second application. There is no `.qa.preview` or `.debug` application ID and no separate QA signing certificate. QA Preview uses the production signing configuration; the build must fail if the production signing values are not supplied.
+- It may be installed only when no BERKAH POS Production package is installed on the target device.
+- It cannot be installed over Production because the signing certificates are intentionally different.
+- Production cannot be installed over QA Preview as an in-place update for the same reason.
+- QA Preview and Production cannot be installed side by side because they retain the same Application ID.
+- Switching from QA Preview to Production requires uninstalling QA first. Uninstalling deletes the QA app's local Room database, DataStore and app-private files. Use synthetic/test data only.
 
-## 2. Installation and data consequences
+The owner confirmed that the prior QA Preview app had already been uninstalled. Before a new clean install, still check Android Settings → Apps and verify that no BERKAH POS app with package ID `id.co.berkahtigaputeri.btp` remains.
 
-Production and QA Preview cannot be installed side by side. They share the same Android package identity and app-private sandbox, including Room databases, DataStore and private files.
+Never install QA Preview on a phone that contains Production business records. Do not uninstall a live Production app or clear its data to make QA fit. Use a controlled test phone with synthetic data.
 
-Installing QA Preview over Production updates/replaces that same installation. Installing Production over QA Preview does the reverse. With the same signing certificate and an accepted version code, Android preserves the existing app data during an in-place update. QA Preview is not an isolated or empty database.
+## 3. Separate QA signing identity
 
-Use a dedicated, controlled test device and synthetic data. Do not replace a live business installation with QA Preview unless the owner explicitly intends to test against that exact local data. Back up important POS data before testing. Never uninstall or clear data as a routine update step.
+The QA workflow uses only protected Environment `android-qa` values:
 
-## 3. Production signing identity
+- `ANDROID_QA_KEYSTORE_BASE64`
+- `ANDROID_QA_STORE_PASSWORD`
+- `ANDROID_QA_KEY_ALIAS`
+- `ANDROID_QA_KEY_PASSWORD`
+- `ANDROID_QA_CERT_SHA256` (Environment variable)
 
-The only APK signing identity is the already-established production APK release identity. Do not generate, rotate, or replace it as part of QA work.
+The workflow does not reference or load `ANDROID_UPLOAD_*` Production signing secrets. Gradle fails QA packaging if Production signing material is present, if QA signing material is incomplete, or if the QA build is not explicitly marked clean-install-only.
 
-The QA workflow obtains the same protected values from GitHub Environment **android-release**:
+Do not copy Production keystore/passwords into the QA Environment. Do not commit either keystore or any Base64 material, alias/password or secret. Do not send signing secrets in PRs, issues or chat.
 
-- `ANDROID_UPLOAD_KEYSTORE_BASE64`
-- `ANDROID_UPLOAD_STORE_PASSWORD`
-- `ANDROID_UPLOAD_KEY_ALIAS`
-- `ANDROID_UPLOAD_KEY_PASSWORD`
+## 4. QA versioning is separate from Production
 
-It verifies the resulting APK fingerprint against the Environment variable:
+- `release/version-ledger.properties` remains the sole source of Production distribution history and Production versionCode assignment.
+- `release/qa-preview.properties` contains a QA-only clean-install versionCode and policy marker. It is not a Production release assignment and is not written to the Production ledger.
+- The current QA-only versionCode is `1`; it is usable only as a fresh installation of the QA package. The user must uninstall QA before installing a future Production APK.
+- The QA workflow never consumes `next_approved_version_code`, `distribution_history_confirmed`, a GitHub run number, or a Production-candidate version.
+- The QA build adds the version-name suffix `-qa-preview`, is debuggable, and is blocked from offering the normal Production updater.
 
-- `ANDROID_UPLOAD_CERT_SHA256`
-
-The workflow does not read `ANDROID_QA_*` secrets or use the old `android-qa` signing identity. The old Environment values are not used by source-controlled workflows; removing those settings from GitHub must be done by an owner with Environment administration access.
-
-Never commit a keystore, Base64 keystore, alias, password or secret. Do not send signing secrets to pull-request or fork workflows.
-
-## 4. Version policy
-
-The QA workflow requires the owner to enter the exact production-candidate `versionCode` through `workflow_dispatch`. It does not use the GitHub run number as an application version.
-
-For the same release candidate, QA Preview and Production use the same `versionCode`; QA Preview only adds the `-qa-preview` version-name suffix. The workflow builds a temporary previous version (`versionCode - 1`) for its emulator install/update test, then uploads only the current QA Preview APK.
-
-Never issue a QA Preview with a version code higher than the next intended Production release. The Gradle configuration requires an explicit version code and production signing for QA APK packaging.
+No QA build may be represented as a Production release, customer distribution, prior-distribution evidence, or a versionCode consumed by the Production ledger.
 
 ## 5. Build and validation
 
-The QA workflow is `.github/workflows/qa-apk.yml` and is manually dispatched from **main**. It checks out the current `main` source and uses the protected `android-release` Environment. The workflow:
+Workflow: `.github/workflows/qa-apk.yml`, manually dispatched from the current `main` branch, using the protected `android-qa` Environment.
 
-1. Requires an owner-supplied production-candidate version code.
-2. Builds two same-identity QA versions for emulator installation/update validation.
-3. Verifies the exact production application ID, debuggable QA state, version codes, APK alignment and production signing-certificate SHA-256 fingerprint.
-4. Tests clean install, launch, in-place update and app-private data preservation on an Android 10 emulator.
-5. Uploads only the current QA Preview APK with metadata, checksum and installation guide.
+The workflow:
 
-The normal Android CI workflow runs unit tests, lint and unsigned release-bundle checks. It does not assemble or upload a DEBUG APK and does not produce a separate QA APK.
+1. Requires an explicit `clean_install_only=true` acknowledgement.
+2. Checks out the latest Android `main` source.
+3. Validates `release/qa-preview.properties` with `scripts/verify-qa-preview-config.py`.
+4. Loads the separate QA signing key from `android-qa` only.
+5. Builds `assembleQa` with strict Gradle dependency verification, the QA-only versionCode and `btpQaCleanInstallOnly=true`.
+6. Verifies Application ID, QA version/name, `debuggable=true`, APK alignment, APK signature and the exact QA certificate SHA-256 fingerprint.
+7. Installs the APK on a wiped Android 10 API 29 emulator, launches the main activity, verifies the package/process and fails on an AndroidRuntime fatal exception.
+8. Uploads only the QA APK, metadata, checksum, installation guide and clean-install smoke-test result for seven days. Failure diagnostics are retained for one day.
 
-## 6. Installation rules
+The normal Android CI continues to validate unit tests, lint, Room and unsigned release-bundle checks. The QA workflow is a separate manual path and does not sign or publish Production.
+
+## 6. Installation instructions
 
 Before installing:
 
-- Confirm the artifact came from a successful QA workflow run.
-- Check `BUILD-METADATA.txt` for application ID `id.co.berkahtigaputeri.btp`, version code and production certificate fingerprint.
-- Verify `SHA256SUMS`.
-- Confirm the selected tester device contains only the intended test data.
+1. Confirm no app with package ID `id.co.berkahtigaputeri.btp` is installed. Do not replace an existing Production installation.
+2. Download the latest successful `BERKAH POS QA Clean-Install Preview` workflow artifact ZIP and extract it once.
+3. Read `BUILD-METADATA.txt` and verify the package ID, QA version, source commit, QA signer fingerprint and `installMode=clean_install_only`.
+4. Verify the APK checksum with Termux:
+   `sha256sum --check SHA256SUMS`.
+5. Copy `BERKAH-POS-QA.apk` to Downloads and use Android's normal installer confirmation. Do not disable Play Protect or bypass security warnings. If installation is blocked, cancel and report the exact message.
 
-To install/update QA Preview, open `BERKAH-POS-QA.apk` from the device's Downloads folder and use Android's Install/Update action. Do not uninstall the existing BERKAH POS package or clear its data.
+To return to Production:
 
-To return to Production, install the Production Signed APK with the same certificate and an equal or higher version code. It updates the same application installation.
+1. Use only synthetic/test data in QA.
+2. Uninstall QA Preview. This deletes its local test database and files.
+3. Install the separately verified Production Signed APK from the company HTTPS source.
+4. Do not attempt an in-place update from QA to Production or from Production to QA.
 
-If Android reports `App not installed`, signature mismatch or version downgrade, cancel. Do not clear data or uninstall the app to bypass the failure; investigate the certificate, package ID, version code and checksum.
+If Android reports an existing package, signature conflict, version problem or security warning, cancel. Do not delete a Production installation to bypass the error.
 
 ## 7. Data and privacy
 
-- Use synthetic/test data in QA.
-- Never place customer transactions, merchant data, production backups, credentials or signing material in an Actions artifact or log.
-- QA and Production share the same local data location because they share one application identity.
-- No POS data is sent to the licensing service or included in the APK signing process.
+- QA Preview is internal testing and not customer distribution.
+- Use synthetic data only. Never place merchant transactions, production backups, credentials or signing material in an Actions artifact or log.
+- POS data stays on-device; this build does not add cloud sync, telemetry or remote AI.
+- QA and Production share the same Android package name but use different signing certificates, so switching channels requires uninstall/reinstall and does not preserve QA local data.
