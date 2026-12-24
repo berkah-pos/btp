@@ -763,7 +763,7 @@ jobs:
           retention-days: 3
 
   release:
-    name: Signed release AAB / bootstrap candidate
+    name: Signed direct-APK release candidate
     if: ${{ github.event_name == 'workflow_dispatch' && (inputs.build_release == true || inputs.bootstrap_signed_candidate_only == true) && github.ref == 'refs/heads/main' }}
     needs: [quality, strict-quality]
     runs-on: ubuntu-24.04
@@ -888,7 +888,7 @@ jobs:
             echo
             echo "::warning::The repository is public. Anyone with repository read access can download this Actions artifact; its retention is limited to 1 day."
             echo
-            echo "The resulting signed AAB/APK is a candidate artifact. Separate owner review and a later metadata/deployment process are required."
+            echo "The signed universal APK is the direct-distribution candidate; the AAB is an internal build intermediate only. Separate owner review and a later metadata/hosting process are required."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify live Production version manifest aliases
@@ -1148,7 +1148,7 @@ jobs:
           cp "$RUNNER_TEMP/upload-certificate.txt" android-release/
           cp -R app/build/reports android-release/ 2>/dev/null || true
           cp -R app/build/test-results android-release/ 2>/dev/null || true
-          cp docs/PLAY_STORE_CHECKLIST.md android-release/
+          cp docs/RELEASE_PROCESS.md android-release/
           cp gradle/verification-metadata.xml android-release/
           {
             echo "BERKAH POS signed candidate build report"
