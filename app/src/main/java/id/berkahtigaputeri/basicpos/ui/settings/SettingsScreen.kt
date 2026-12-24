@@ -725,7 +725,7 @@ fun SettingsScreen(
         )
         LegalDocument.TERMS -> AlertDialog(
             onDismissRequest = { legalDocument = null },
-            title = { Text("Syarat dan Ketentuan — Versi 1.3") },
+            title = { Text("Syarat dan Ketentuan — Versi 1.4") },
             text = {
                 Column(
                     modifier = Modifier
@@ -735,7 +735,7 @@ fun SettingsScreen(
                 ) {
                     Text(
                         """BERKAH POS — Syarat dan Ketentuan
-Versi 1.3 — berlaku 17 Desember 2026.
+Versi 1.4 — berlaku 24 Desember 2026.
 Pengelola: Berkah Tiga Puteri.
 Website resmi: https://berkahtigaputeri.co.id/.
 
@@ -748,7 +748,14 @@ Produk yang ditawarkan hanya BERKAH POS COMPLETE dengan modul COMPLETE. Harga bu
 
 Pembelian dan perpanjangan bersifat prabayar serta dimulai oleh pelanggan. Tidak ada debit berulang atau perpanjangan otomatis. Tanggal exp adalah hari UTC pertama ketika operasi penulisan dikunci; label pelanggan Aktif sampai adalah satu hari UTC sebelumnya. Grace tiga hari hanya untuk informasi perpanjangan dan tidak mengizinkan operasi kasir/penulisan setelah tanggal exp. Tanggal UTC berganti pukul 07:00 WIB.
 
-Aktivasi mengirim email dan hash HWID v2 melalui HTTPS saat pengguna meminta trial, mengirim kode verifikasi, atau memeriksa status. Aplikasi tidak mengirim data POS. File lisensi harus diverifikasi lokal sebelum entitlement disimpan. Pembaruan Production hanya diperiksa/diunduh setelah tindakan pengguna dan pemasangannya tetap memerlukan konfirmasi Android. Izin REQUEST_INSTALL_PACKAGES hanya digunakan untuk membuka alur pemasangan yang dikonfirmasi pengguna. QA Preview tidak memakai manifest pembaruan Production.
+Aktivasi, pengiriman ulang verifikasi/lisensi, dan pemeriksaan status mengirim email serta hash HWID v2 melalui HTTPS ke layanan lisensi. Pemeriksaan konfigurasi/waktu server dan pemulihan waktu satu kali juga memerlukan internet saat diminta pengguna. Aplikasi tidak mengirim data POS. File lisensi diverifikasi lokal sebelum entitlement disimpan. Pembaruan Production hanya diperiksa setelah tindakan pengguna: manifest, SHA-256, application ID, versi, dan kesinambungan sertifikat divalidasi sebelum installer Android dibuka. Installer meminta konfirmasi pengguna. QA Preview tidak memakai manifest pembaruan Production.
+
+
+Distribusi dan keamanan APK
+Aplikasi pelanggan didistribusikan sebagai Production Signed APK melalui website resmi perusahaan pada tautan HTTPS yang tervalidasi. Kanal social-commerce hanya untuk promosi, komunikasi, dan koordinasi pesanan; bukan sumber file APK kanonis. Google Play, Play Store, Play Billing, dan Google Play Console bukan bagian dari distribusi yang dipilih. Unduh hanya dari domain resmi berkahtigaputeri.co.id setelah tautan unduhan tersedia dan cocokkan SHA-256 yang ditampilkan. Jangan memasang APK dari lampiran chat, akun personal, atau domain lain; jangan menonaktifkan Play Protect atau mengabaikan peringatan Android. Hentikan pemasangan dan hubungi dukungan resmi apabila peringatan tidak dapat dijelaskan. Minimum SDK saat ini Android API 24 (Android 7.0); ini bukan jaminan seluruh model telah diuji.
+
+Pengembalian dana dan keluhan
+Permintaan refund dapat diajukan paling lambat 7 hari sejak pembelian hanya apabila aplikasi tidak dapat berjalan pada perangkat pelanggan. Pelanggan diminta memberikan model perangkat, versi Android, HWID v2, dan bukti foto/video singkat yang relevan. Pengelola meninjau permintaan; refund tidak otomatis disetujui dan bukan pengembalian dana umum karena perubahan pikiran. Hak konsumen yang wajib menurut hukum tetap berlaku. Lisensi bertanda tangan yang telah diimpor secara offline tidak dijanjikan dapat dicabut seketika; salinan tersebut dapat tetap berlaku sampai masa berlaku bertanda tangan berakhir. Untuk keluhan atau refund, hubungi admin@berkahtigaputeri.co.id atau +6288298980621. Jangan mengirim database POS, file backup, kata sandi backup, atau data pelanggan yang tidak diperlukan.
 
 2. Tanggung jawab pengguna
 Pengguna bertanggung jawab atas kebenaran data produk, SKU, harga, stok, pajak, diskon, jumlah barang, pembayaran, profil toko, dan transaksi. Periksa transaksi sebelum menyelesaikan pembayaran. Pengguna tetap bertanggung jawab atas pembukuan, pajak, kewajiban kepada konsumen, dan kepatuhan usaha. BERKAH POS bukan pengganti penasihat hukum, konsultan pajak, atau akuntan. Pengguna hanya boleh memproses data pribadi jika memiliki dasar dan kewenangan yang diperlukan serta memenuhi kewajiban pemberitahuan dan pemrosesan menurut hukum.
