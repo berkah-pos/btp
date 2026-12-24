@@ -1,10 +1,14 @@
 # Draft Google Play Store listing — BERKAH POS
 
+> **ARCHIVED / SUPERSEDED — INTERNAL HISTORICAL DRAFT ONLY**
+>
+> BERKAH POS has selected direct Production Signed APK distribution through company-controlled HTTPS, promoted via owner-approved Indonesian social-commerce channels. There is no Google Play publication, Play Console account, Play Billing or Play listing requirement. Do not publish or use this draft for release acceptance. The Application ID below is the selected internal Android package identity, not a Play Store reservation. Use [docs/RELEASE_PROCESS.md](RELEASE_PROCESS.md) for the current release process.
+
 Status: DRAFT. Use only after the release build has passed functional testing and every claim below has been checked against the final binary.
 
 ## App identity
 - App name: **BERKAH POS**
-- Owner-selected application ID for next build: `id.co.berkahtigaputeri.btp` (availability must be confirmed in Play Console before first publication) (derived from `berkahtigaputeri.co.id`; must be checked in Play Console before first publication)
+- Selected internal Application ID: `id.co.berkahtigaputeri.btp` (internal package identity only; not a Play Store reservation).
 - Category proposal: Business
 - Developer/brand: BERKAH TIGA PUTERI
 - Short description (under 80 characters): `Kelola produk, stok, penjualan, dan transaksi usaha dalam satu aplikasi.`
