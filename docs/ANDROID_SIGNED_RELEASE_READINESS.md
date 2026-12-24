@@ -60,10 +60,11 @@ Jangan mengirim atau menaruh keystore/password/alias di repository, issue, PR, w
 4. Pilih tepat satu mode:
    - `bootstrap_signed_candidate_only=true` dan `build_release=false` untuk menghasilkan signed candidate AAB/APK tanpa Worker manifest preflight; atau
    - `build_release=true` dan `bootstrap_signed_candidate_only=false` untuk standard signed release yang tetap mewajibkan Worker manifest HTTP 200/parity sebelum signing.
+   - Untuk bootstrap, set `acknowledge_public_candidate_artifact=true`. Repository `berkah-pos/btp` bersifat public; GitHub Actions artifact dapat diunduh oleh siapa pun yang memiliki akses baca ke repository. Retensi artifact bootstrap dibatasi satu hari, tetapi selama tersedia artefak tidak bersifat rahasia.
 5. Isi `approved_commit_sha` dengan full SHA yang disetujui. Workflow mengharuskan nilai tersebut sama dengan `GITHUB_SHA` pemicu serta HEAD hasil checkout.
 6. Periksa riwayat release aplikasi yang sama di Play Console dan tentukan `production_version_code` sebagai integer positif berikutnya yang belum digunakan. Jangan menebak dan jangan memakai nomor workflow/CI run.
 7. Dispatch hanya setelah owner memberi persetujuan untuk SHA tersebut dan required reviewer Environment menyetujui akses signing.
-8. Jika kedua mode dipilih atau keduanya tidak dipilih, workflow menolak run. Jika input/approval/secret tidak lengkap, signed build tetap BLOCKED.
+8. Jika kedua mode dipilih, signed job gagal pada validasi. Jika kedua mode false, signed job tidak berjalan dan hanya job quality biasa yang berjalan. Bootstrap juga gagal jika acknowledgement akses artifact public tidak diberikan atau input/approval/secret lain tidak lengkap.
 
 Nilai versionName saat ini bersumber dari konfigurasi Android Gradle (0.1.0). Workflow membaca kembali versionCode, versionName, dan applicationId dari manifest AAB yang dibangun; artifact akan ditolak bila package ID atau versionCode tidak cocok dengan input owner.
 
@@ -92,7 +93,9 @@ Bootstrap mode skips only the live Worker manifest HTTP 200/body/header prefligh
 - manifest version/package validation;
 - universal APK signing, non-debuggable check, ZIP/native alignment, metadata parity and SHA-256.
 
-The output artifact is named `berkah-pos-bootstrap-signed-candidate-<run-number>`. Its `release-metadata.json` marks `candidateMode=bootstrap_signed_candidate_only`, `workerManifestPreflightPerformed=false`, and all publication/hosting/Worker-change flags as false.
+The output artifact is named `berkah-pos-bootstrap-signed-candidate-<run-number>` with one-day retention. Its `release-metadata.json` marks `candidateMode=bootstrap_signed_candidate_only`, `workerManifestPreflightPerformed=false`, `candidateArtifactRepositoryVisibility=public`, records the public-artifact acknowledgement, and marks publication/hosting/Worker-change flags as false.
+
+**Artifact access warning:** `berkah-pos/btp` is public. Anyone with repository read access can download the Actions artifact while it exists. One-day retention limits exposure time but does not make it private. Do not include secrets or private customer data in the artifact; download it promptly and move it into owner-controlled restricted storage.
 
 **This is an artifact-generation stage only.** The run does not host or publish the APK, change Worker variables, upload/create a Worker Version, deploy/promote a Worker, alter Production traffic, or upload to Google Play. Download the artifact to owner-controlled restricted release storage and review it. Only after the exact signed APK exists can its APK SHA-256 and canonical hosting URL be finalized.
 
