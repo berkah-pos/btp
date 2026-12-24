@@ -109,5 +109,20 @@ class ReleaseVersionLedgerTests(unittest.TestCase):
         self.assertIn("last distributed code + 1", result.stderr)
 
 
+    def test_signed_candidate_artifact_uses_direct_apk_handoff_not_archived_play_checklist(self):
+        repository = Path(__file__).resolve().parents[2]
+        workflow = (repository / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
+        release_process = (repository / "docs/RELEASE_PROCESS.md").read_text(encoding="utf-8")
+        ledger = (repository / "release/version-ledger.properties").read_text(encoding="utf-8")
+
+        self.assertIn("distribution_model=direct_signed_apk", ledger)
+        self.assertIn("Production Signed APK", release_process)
+        self.assertIn("AAB hanya artefak internal workflow", release_process)
+        self.assertIn("cp docs/RELEASE_PROCESS.md android-release/", workflow)
+        self.assertNotIn("cp docs/PLAY_STORE_CHECKLIST.md android-release/", workflow)
+        self.assertIn("berkah-pos-release-universal.apk", workflow)
+        self.assertIn("The signed universal APK is the direct-distribution candidate", workflow)
+
+
 if __name__ == "__main__":
     unittest.main()
