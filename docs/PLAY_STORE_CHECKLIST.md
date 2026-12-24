@@ -13,6 +13,28 @@ Status: pre-release checklist remains **BLOCKED pending owner/release verificati
 - New release gates add live Worker version-alias parity, universal APK signer comparison, APK manifest version/package validation, APK native-library 16 KB checks, and consolidated AAB/APK SHA-256 evidence. These gates have not yet been exercised by an owner-approved signed release.
 - **Live Production version preflight — 23 December 2026:** `GET https://berkahtigaputeri.co.id/api/version` and `GET https://berkahtigaputeri.co.id/version.json` both returned HTTP 503. No successful JSON body was available, so byte parity, SHA-256, Content-Type, Cache-Control, and security-header parity are not verified. The signed-release workflow checks this before keystore configuration/signing and will fail closed. Worker source returns 503 when its Production version metadata fails validation; the exact invalid/missing variable is not identified by this status check.
 
+## Bootstrap signed candidate — current workflow path
+
+The Android CI workflow now has a separate manual input `bootstrap_signed_candidate_only` to create a signed candidate when the current Worker version manifest is not ready.
+
+This is a **signed artifact-only** path. It bypasses only the live Worker manifest HTTP 200/parity check; it does not bypass the owner-approved commit/versionCode, quality and strict dependency jobs, required `android-release` Environment reviewer, signing secrets, certificate fingerprint, AAB/APK signature, Bundletool, 16 KB, package/version, non-debuggable or SHA-256 checks.
+
+Before dispatch:
+- [ ] Confirm the exact source SHA is on Android `main` and review the complete diff.
+- [ ] Obtain the next unused `versionCode` from Google Play Console history; do not guess or use a CI run number.
+- [ ] Confirm `BTP_APPLICATION_ID=id.co.berkahtigaputeri.btp` after checking the package identity in Play Console.
+- [ ] Verify the `android-release` Environment is restricted to `main`, required reviewer approval is active, four signing secrets are configured, and `ANDROID_UPLOAD_CERT_SHA256` is the established upload certificate.
+- [ ] Dispatch with `build_release=false`, `bootstrap_signed_candidate_only=true`, exact `approved_commit_sha`, and owner-verified `production_version_code`.
+- [ ] Complete reviewer approval and wait for successful signed build/validation.
+
+After the run:
+- [ ] Download `berkah-pos-bootstrap-signed-candidate-<run-number>` and verify `SHA256SUMS`, `release-metadata.json`, AAB/APK signatures, certificate fingerprint, manifest metadata, Bundletool and 16 KB evidence.
+- [ ] Archive the artifact in owner-controlled restricted release storage and run the authorized install/update smoke test.
+- [ ] Keep the bootstrap artifact unpublished/unhosted until a separate owner decision.
+- [ ] Only after the exact APK is approved and hosted, derive the five Worker metadata values and proceed with a new undeployed Worker Version. This bootstrap workflow does not change Worker settings, upload a Worker version, deploy, change traffic, or publish to Play Console.
+
+The standard signed release mode `build_release=true` continues to require the live Worker endpoints to return HTTP 200 with body/header parity before signing. The two modes are mutually exclusive.
+
 ## Historical Android CI evidence — Run #870 (prior source tree)
 
 - [Android CI #870](https://github.com/berkah-pos/btp/actions/runs/48735024073): **success**. The unit tests/lint/debug-build job passed, strict quality gates against the reviewed dependency hashes passed, and merged release manifest plus runtime dependency inventory were captured.
