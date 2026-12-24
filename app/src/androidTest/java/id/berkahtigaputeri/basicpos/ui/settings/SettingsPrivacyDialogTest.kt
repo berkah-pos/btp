@@ -124,13 +124,13 @@ class SettingsPrivacyDialogTest {
             .performClick()
 
         composeRule.onNodeWithText(
-            "Versi 1.9 — terakhir diperbarui 17 Desember 2026.",
+            "Versi 2.0 — terakhir diperbarui 24 Desember 2026.",
             substring = true
         ).assertIsDisplayed()
 
         val privacyContent = composeRule.onNodeWithTag("settings.privacy.content")
         privacyContent.assertIsDisplayed()
-        val internetDisclosure = "Aplikasi mendeklarasikan izin INTERNET hanya untuk alur lisensi dan pembaruan aplikasi yang dipicu pengguna."
+        val internetDisclosure = "Aplikasi mendeklarasikan izin INTERNET untuk layanan lisensi HTTPS dan pembaruan yang dipicu pengguna."
         privacyContent.performScrollToNode(hasText(internetDisclosure, substring = true))
         composeRule.onNodeWithText(internetDisclosure, substring = true).assertIsDisplayed()
         privacyContent.performScrollToNode(hasText("Hak dan kontak"))
