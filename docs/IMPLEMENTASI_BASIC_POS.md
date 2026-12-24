@@ -2,6 +2,8 @@
 
 Status: blueprint teknis untuk proyek Android yang ada, bukan spesifikasi aplikasi baru dari nol.
 
+> **Catatan status per 24 Desember 2026 — blueprint historis, bukan acuan release aktif.** Bagian-bagian lama yang menyebut reservasi Play Console, Google Play, SaaS sync, atau batch rencana pengembangan adalah konteks historis dan tidak boleh dieksekusi sebagai pekerjaan aktif. Keputusan distribusi saat ini adalah direct Production Signed APK dari HTTPS perusahaan; tidak ada publikasi Google Play/Play Console. Aplikasi tetap local-first dan tidak melakukan sinkronisasi POS ke cloud. Untuk source terkini gunakan [README](../README.md), [Proses Release Direct APK](RELEASE_PROCESS.md), dan [Android Data Handling Review — Direct APK](ANDROID_DATA_HANDLING_REVIEW_DIRECT_APK.md). Status APK pelanggan, versionCode, URL unduhan, uji fisik, dan Android Developer Verification tetap gate terpisah; dokumen ini tidak menyatakannya lulus.
+
 ## 1. Identitas dan stack
 
 - Nama aplikasi: **BERKAH POS**
