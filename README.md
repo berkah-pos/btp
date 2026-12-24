@@ -26,7 +26,7 @@ Fondasi MVP POS tersedia pada `main` melalui [PR #1](https://github.com/berkah-p
 - **Snapshot Android `main` pada 16 Desember 2026:** commit [`638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6`](https://github.com/berkah-pos/btp/commit/638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6), tree `11a86a471a7517ed78011198e38a19667420e322`.
 - **Android CI #1101** pada push ke commit/tree tersebut: **success** — [workflow run](https://github.com/berkah-pos/btp/actions/runs/49700398424).
 - POS/Room Instrumentation berjalan pada pull request atau workflow dispatch, bukan pada setiap push ke main. Run #687 dan hasil Room v5 dari run #870 adalah bukti historis untuk snapshot sebelumnya; keduanya tidak membuktikan hasil pada source tree `11a86a471a7517ed78011198e38a19667420e322`.
-- Run #1101 dan status workflow tersebut memvalidasi snapshot sumber awal audit. Build CI bukan pengganti signing, uji perangkat fisik, atau pemeriksaan/submit Play Console. Perubahan Prompt 48–51 berada pada branch remediasi dan harus lulus workflow PR-nya sebelum digabung.
+- Run #1101 adalah bukti historis untuk snapshot sumber yang disebutkan di atas, bukan bukti build pada HEAD saat ini. Build CI bukan pengganti APK Production bertanda tangan, checksum, uji instalasi/update, atau acceptance perangkat fisik. Distribusi yang dipilih adalah direct signed APK; tidak ada publikasi Google Play.
 
 
 ## Keputusan teknis
@@ -41,7 +41,7 @@ Fondasi MVP POS tersedia pada `main` melalui [PR #1](https://github.com/berkah-p
 
 ## Identitas aplikasi
 
-Application ID yang ditetapkan pemilik untuk build berikutnya: `id.co.berkahtigaputeri.btp` (reverse-domain dari `berkahtigaputeri.co.id`); ketersediaan package tetap harus dikonfirmasi di Play Console sebelum publikasi pertama. Namespace Kotlin internal tetap `id.berkahtigaputeri.basicpos` agar tidak perlu memindahkan source package. Pastikan ID tersedia dan belum dipakai aplikasi yang sudah dipublikasikan di Play Console; set GitHub Actions Repository Variable `BTP_APPLICATION_ID` persis ke ID tersebut sebelum signed release. Jangan mengubah applicationId setelah publikasi pertama.
+Application ID yang dipilih untuk distribusi langsung adalah id.co.berkahtigaputeri.btp; namespace Kotlin internal tetap id.berkahtigaputeri.basicpos. Pertahankan keduanya dan jangan mengganti identitas package. Set GitHub Actions Repository Variable BTP_APPLICATION_ID ke nilai tersebut. Semua update harus mempertahankan application ID dan sertifikat signing perusahaan yang sama. Tidak diperlukan Google Play Console. Android Developer Verification merupakan gate kebijakan terpisah yang harus ditinjau melalui Prompt 11; jangan membuat akun, membayar, mengirim identitas, atau mencoba melewati verifikasi dalam pekerjaan ini.
 
 ## Riwayat dan review
 
@@ -77,10 +77,11 @@ BTP_SAAS_URL tetap kosong secara default. BTP_SUPPORT_EMAIL dapat mengganti emai
 - [Arsitektur](docs/ARSITEKTUR.md)
 - [Kebijakan Privasi — draf](docs/PRIVACY_POLICY.md)
 - [Syarat dan Ketentuan](docs/TERMS_OF_SERVICE.md)
-- [Google Play checklist](docs/PLAY_STORE_CHECKLIST.md)
+- [Direct APK release process and version ledger](docs/RELEASE_PROCESS.md)
 - [Data Safety source review](docs/DATA_SAFETY_REVIEW.md)
 - [Release process](docs/RELEASE_PROCESS.md)
-- [Android signed release readiness dan version gate](docs/ANDROID_SIGNED_RELEASE_READINESS.md)
+- [Android signed direct-APK readiness dan internal version gate](docs/ANDROID_SIGNED_RELEASE_READINESS.md)
+- [Agent Prompt Releases — termasuk kajian Android Developer Verification Prompt 11](docs/AGENT_PROMPT_RELEASES.md)
 
 ## Backup dan privasi
 
