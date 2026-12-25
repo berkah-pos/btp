@@ -2,7 +2,6 @@ package id.berkahtigaputeri.basicpos.ui.settings
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -188,16 +187,15 @@ class SettingsPrivacyDialogTest {
         composeRule.onNodeWithTag("settings.list")
             .performScrollToNode(hasTestTag("settings.section.demo"))
 
-        composeRule.onNodeWithTag("settings.section.demo")
-            .assertIsDisplayed()
-            .assertTextContains(
-                "Jelajahi dashboard, katalog, dan histori transaksi sintetis serta AI Insight Level 1–2",
-                substring = true
-            )
-            .assertTextContains(
-                "Akses Kasir, checkout, dan operasi tulis tetap memerlukan lisensi aktif serta jam tepercaya",
-                substring = true
-            )
+        composeRule.onNodeWithTag("settings.section.demo").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Jelajahi dashboard, katalog, dan histori transaksi sintetis serta AI Insight Level 1–2",
+            substring = true
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Akses Kasir, checkout, dan operasi tulis tetap memerlukan lisensi aktif serta jam tepercaya",
+            substring = true
+        ).assertIsDisplayed()
     }
 
     @Test
@@ -223,16 +221,15 @@ class SettingsPrivacyDialogTest {
         composeRule.onNodeWithTag("settings.list")
             .performScrollToNode(hasTestTag("settings.section.demo"))
 
-        composeRule.onNodeWithTag("settings.section.demo")
-            .assertIsDisplayed()
-            .assertTextContains(
-                "database demo terpisah",
-                substring = true
-            )
-            .assertTextContains(
-                "Akses Kasir, checkout, dan operasi tulis tetap mengikuti pemeriksaan lisensi aktif dan jam tepercaya",
-                substring = true
-            )
+        composeRule.onNodeWithTag("settings.section.demo").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "database demo terpisah",
+            substring = true
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Akses Kasir, checkout, dan operasi tulis tetap mengikuti pemeriksaan lisensi aktif dan jam tepercaya",
+            substring = true
+        ).assertIsDisplayed()
     }
 
 }
