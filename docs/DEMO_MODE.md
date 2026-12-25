@@ -2,9 +2,9 @@
 
 ## Purpose
 
-Interactive Demo Mode lets someone explore the real POS workflows and the on-device AI Insight Level 1 and Level 2 features without entering or changing merchant data.
+Interactive Demo Mode lets someone preview the dashboard, synthetic catalogue and transaction history, and the on-device AI Insight Level 1 and Level 2 features without entering or changing merchant data. It is a read-only product preview when no valid write entitlement is present; it does not promise that every cashier or transaction workflow is available without activation.
 
-The demo uses the same production Room schema, repository implementation, business rules, Compose screens and predictive engine. Only its database and preferences are separate.
+The demo uses the same production Room schema, repository implementation, business rules, Compose screens and predictive engine. Only its database and preferences are separate. The real licence entitlement and trusted-clock gate remain active in both merchant and demo runtime.
 
 ## Dataset
 
@@ -44,6 +44,19 @@ Demo seeding and reset execute in a Room transaction against the demo database o
 Instrumentation uses a distinct application package/runtime setup and does not open or clear the ordinary merchant/demo stores. Its production-like Room database is `berkah-pos-instrumentation.db`; its demo Room database is `berkah-pos-instrumentation-demo.db`; its merchant-like, demo and appearance DataStores use the `*_instrumentation` names defined in `BerkahPosTestRunner.kt`. Test setup deletes only these dedicated instrumentation names before each run. This does not change normal merchant or demo storage names.
 
 Backup and restore actions operate on the currently selected runtime. A backup made while the demo banner is visible contains demo data only. A merchant backup made after exiting demo mode contains merchant data only. New exports use the encrypted `.btpbackup` envelope with AES-256-GCM; the encryption key is derived using PBKDF2-HMAC-SHA256 (600,000 iterations) from the user-selected 12–128 character password. The application does not store or recover that password. Restore continues to support legacy plaintext JSON backup schemas v2–v10 for compatibility; legacy files are not encrypted retroactively and must be stored securely.
+
+## License and write-access boundary
+
+Demo Mode does not issue, simulate, or bypass a licence. Both merchant and demo runtimes use the same real `LicenseManager` and `LicenseEnforcingPosRepository`. The Cashier route is rendered only when entitlement status is `ACTIVE` or `TRIAL_ACTIVE` and trusted-clock write readiness is true. Repository write features remain default-deny until those same conditions pass.
+
+Consequences:
+
+- Without a valid active/trial entitlement and trusted clock, users can inspect the synthetic dashboard, catalogue, transaction history, and eligible read-only analytics, but Cashier/checkout and POS write operations remain locked.
+- Demo Mode is not a substitute for the legitimate licence activation flow and must not inject a fake entitlement or suppress a licence denial.
+- With a legitimate entitlement already active and the trusted clock ready, normal code gates continue to apply; Demo Mode does not remove or widen them.
+- The demo database remains isolated from merchant data. The demo seeder/reset capability is a local demo-data operation and does not grant permission to mutate merchant data.
+
+The UI must describe Demo Mode as an analytics/data preview, not as an assurance that all POS workflows can be tested without activation. Tests: `LicenseFeatureGateTest` and `PosNavigationSelectionTest` cover the real entitlement/write boundary; Settings UI disclosure tests cover the customer-facing copy.
 
 ## Predictive readiness and interpretation
 
