@@ -162,7 +162,10 @@ fun SettingsScreen(
                 .padding(innerPadding)
                 .padding(horizontal = BerkahDimens.screenHorizontal)
                 .verticalScroll(rememberScrollState())
-                .padding(vertical = BerkahDimens.screenVertical)
+                .padding(
+                    top = BerkahDimens.screenVertical,
+                    bottom = BerkahDimens.screenVertical + 16.dp
+                )
                 .testTag("settings.list"),
             verticalArrangement = Arrangement.spacedBy(BerkahDimens.sectionGap)
         ) {
