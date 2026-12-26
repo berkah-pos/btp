@@ -2,8 +2,13 @@ package id.berkahtigaputeri.basicpos.ui.settings
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -27,6 +32,7 @@ import id.berkahtigaputeri.basicpos.data.preferences.UserPreferencesRepository
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.unit.dp
 import org.junit.Before
 import org.junit.Rule
@@ -73,35 +79,65 @@ class SettingsBackupDisclosureTest {
     @Test
     fun qrisEnableSwitchMergesItsVisibleLabelAndHelpTextForAccessibility() {
         composeRule.setContent {
-            MaterialTheme {
-                Box(Modifier.width(320.dp).fillMaxHeight()) {
-                    SettingsScreen(
-                        viewModel = viewModel,
-                        isDemoMode = false,
-                        isDarkTheme = false,
-                        onDarkThemeChange = {},
-                        onEnterDemoMode = {},
-                        onResetDemoMode = {},
-                        onExitDemoMode = {},
-                        onOpenLicensing = {}
+            val systemDensity = LocalDensity.current
+            Box(
+                Modifier
+                    .width(320.dp)
+                    .height(720.dp)
+                    .testTag("responsive.viewport")
+            ) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(
+                        density = systemDensity.density,
+                        fontScale = 1.4f
                     )
+                ) {
+                    MaterialTheme {
+                        SettingsScreen(
+                            viewModel = viewModel,
+                            isDemoMode = false,
+                            isDarkTheme = false,
+                            onDarkThemeChange = {},
+                            onEnterDemoMode = {},
+                            onResetDemoMode = {},
+                            onExitDemoMode = {},
+                            onOpenLicensing = {}
+                        )
+                    }
                 }
             }
         }
 
         composeRule.onNodeWithTag("settings.list")
             .performScrollToNode(hasTestTag("settings.qris.enabled"))
-        composeRule.onNodeWithTag("settings.qris.enabled")
-            .assertIsDisplayed()
+        val viewport = composeRule.onNodeWithTag("responsive.viewport")
+            .fetchSemanticsNode().boundsInRoot
+        val qrisRow = composeRule.onNodeWithTag("settings.qris.enabled")
+        qrisRow.assertIsDisplayed()
             .assertTextContains("Aktifkan QRIS di Kasir")
             .assertTextContains(
                 "Unggah gambar QRIS dan nama merchant terlebih dahulu.",
                 substring = true
             )
+        val qrisBounds = qrisRow.fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "QRIS settings row must fit the compact 320dp viewport",
+            qrisBounds.left >= viewport.left && qrisBounds.right <= viewport.right
+        )
         composeRule.onNodeWithTag(
             "settings.qris.enabled.control",
             useUnmergedTree = true
         ).assertIsDisplayed()
+
+        composeRule.onNodeWithTag("settings.list")
+            .performScrollToNode(hasTestTag("settings.section.legal"))
+        val legalSection = composeRule.onNodeWithTag("settings.section.legal")
+            .assertIsDisplayed()
+        val legalBounds = legalSection.fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Final Settings section must remain inside compact viewport after scrolling",
+            legalBounds.left >= viewport.left && legalBounds.right <= viewport.right
+        )
     }
 
     @Test
