@@ -82,6 +82,19 @@ class ReleaseVersionLedgerTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("not owner-confirmed", result.stderr)
 
+    def test_confirmed_first_release_still_requires_separate_version_approval(self):
+        confirmed_history = BASE_LEDGER.replace(
+            "distribution_history_confirmed=false", "distribution_history_confirmed=true"
+        ).replace(
+            "first_release_confirmed=false", "first_release_confirmed=true"
+        ).replace(
+            "first_release_confirmation_reference=",
+            "first_release_confirmation_reference=https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8090507235"
+        )
+        result = self.run_validator(confirmed_history, "--mode", "production", "--requested", "1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("next_approved_version_code must be a decimal integer", result.stderr)
+
     def test_first_direct_release_requires_explicit_owner_confirmation_and_approval(self):
         result = self.run_validator(FIRST_RELEASE_LEDGER, "--mode", "production", "--requested", "1")
         self.assertEqual(result.returncode, 0, result.stderr)
