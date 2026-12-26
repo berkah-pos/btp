@@ -19,11 +19,14 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.domain.model.Category
@@ -155,31 +158,47 @@ class ProductsScreenHppTest {
         composeRule.onNodeWithTag("products.add").performClick()
         composeRule.onNodeWithTag("product.name").performTextInput("Produk stok awal")
         composeRule.onNodeWithTag("product.price").performTextInput("3500")
+        // Move focus to Stock, then dismiss the numeric IME before tapping the stepper.
+        // This prevents the hosted emulator's IME resize animation from moving the dialog
+        // between consecutive pointer coordinates.
+        composeRule.onNodeWithTag("product.price").performImeAction()
+        composeRule.onNodeWithTag("product.stock").assertIsFocused().performImeAction()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            val insets = ViewCompat.getRootWindowInsets(composeRule.activity.window.decorView)
+            insets != null && !insets.isVisible(WindowInsetsCompat.Type.ime())
+        }
         composeRule.onNodeWithTag("product.stock.increase").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("product.stock.increase").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("product.stock").assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("1"))
-        )
+        fun awaitStockValue(expected: String) {
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                runCatching {
+                    composeRule.onNodeWithTag("product.stock").assert(
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.EditableText,
+                            AnnotatedString(expected)
+                        )
+                    )
+                }.isSuccess
+            }
+            composeRule.onNodeWithTag("product.stock").assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.EditableText,
+                    AnnotatedString(expected)
+                )
+            )
+        }
 
         composeRule.onNodeWithTag("product.stock.increase").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("product.stock").assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("2"))
-        )
+        awaitStockValue("1")
 
         composeRule.onNodeWithTag("product.stock.increase").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("product.stock").assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("3"))
-        )
+        awaitStockValue("2")
+
+        composeRule.onNodeWithTag("product.stock.increase").performClick()
+        awaitStockValue("3")
 
         composeRule.onNodeWithTag("product.stock.decrease").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("product.stock").assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("2"))
-        )
+        awaitStockValue("2")
 
         composeRule.onNodeWithTag("product.save").performClick()
 
