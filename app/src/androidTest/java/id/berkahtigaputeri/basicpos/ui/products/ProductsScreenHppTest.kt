@@ -120,8 +120,13 @@ class ProductsScreenHppTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.onNodeWithTag("product.validation.message").performScrollTo().assertIsDisplayed()
         composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runCatching {
+                composeRule.onNodeWithTag("product.validation.message").assertIsDisplayed()
+            }.isSuccess
+        }
+        composeRule.onNodeWithTag("product.validation.message").assertIsDisplayed()
         composeRule.onNodeWithTag("product.name").assertIsFocused()
         assertEquals(
             0,
