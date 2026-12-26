@@ -875,7 +875,7 @@ private fun formatTransactionDate(epochMillis: Long): String =
         .format(Date(epochMillis))
 
 private fun PaymentStatus.displayLabel(): String = when (this) {
-    PaymentStatus.PAID -> "PAID"
+    PaymentStatus.PAID -> "Lunas"
     PaymentStatus.PENDING_VERIFICATION -> "Menunggu verifikasi"
 }
 
