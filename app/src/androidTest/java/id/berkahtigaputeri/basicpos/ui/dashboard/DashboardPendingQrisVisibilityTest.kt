@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -108,7 +109,9 @@ class DashboardPendingQrisVisibilityTest {
         composeRule.waitUntil(timeoutMillis = 10_000L) {
             viewModel.summary.value != null
         }
-        composeRule.onNodeWithText("Ringkasan usaha").assertIsDisplayed()
+        composeRule.onNodeWithTag("common.top-app-bar")
+            .assertTextContains("Ringkasan usaha")
+            .assertIsDisplayed()
         composeRule.onNodeWithTag("dashboard.share-pdf-report").assertIsDisplayed()
 
         composeRule.onNodeWithTag("dashboard.list")
