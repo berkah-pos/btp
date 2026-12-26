@@ -1,6 +1,6 @@
 # Kesiapan Signed Direct APK dan Internal Version Gate
 
-**Status: BLOCKED — riwayat distribusi direct APK dan versionCode berikutnya belum dikonfirmasi di internal ledger. Tidak ada signed APK Production yang dibuktikan oleh source/CI pada checkpoint ini.**
+**Status: BLOCKED — owner confirms no prior Production/direct APK distribution; first-release history is recorded, but the first Production versionCode has not yet been separately approved. No signed APK Production is evidenced by source/CI.**
 
 ## 1. Keputusan distribusi
 
@@ -23,9 +23,11 @@ Sumber tunggal versionCode **Production** adalah release/version-ledger.properti
 
 Saat checkpoint ini:
 - ci_validation_version_code=1 hanya untuk unsigned quality candidate.
-- distribution_history_confirmed=false.
-- next_approved_version_code kosong.
-- Karena riwayat distribusi belum disahkan owner, Production release validator menolak input release. QA clean-install memakai QA-only versionCode=1, tidak mengklaim prior distribution, dan bukan baseline update/data-preservation test.
+- distribution_history_confirmed=true; first_release_confirmed=true.
+- first_release_confirmation_reference points to Issue #134 comment #8090507235.
+- All last_distributed_* fields remain empty because the owner confirmed there was no previous direct distribution.
+- next_approved_version_code and next_version_approval_reference remain blank pending separate reviewed owner approval of the first Production versionCode.
+- The Production release validator continues to reject a release request until that exact version approval is recorded. QA clean-install uses its separate QA-only versionCode and is not a customer release or update/data-preservation baseline.
 
 **Tidak boleh** menggunakan CI run number, nomor build, nomor AAB historis yang bukan distribution record, atau data Play Console sebagai sumber versionCode. Jangan mengisi atau menebak next code.
 
