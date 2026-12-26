@@ -1,6 +1,13 @@
 package id.berkahtigaputeri.basicpos.ui.dashboard
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -8,6 +15,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -24,6 +32,7 @@ import id.berkahtigaputeri.basicpos.domain.model.PaymentStatus
 import id.berkahtigaputeri.basicpos.domain.model.Product
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -53,6 +62,66 @@ class DashboardPendingQrisVisibilityTest {
     fun tearDown() {
         viewModelStore.clear()
         database.close()
+    }
+
+    @Test
+    fun dashboardFitsCompactPhoneViewportAtLargeFontScale() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val repository = PosRepositoryImpl(database)
+        val preferences = UserPreferencesRepository(
+            context = context,
+            dataStoreName = "dashboard-responsive-${UUID.randomUUID()}"
+        )
+        val viewModel = ViewModelProvider(
+            viewModelStore,
+            DashboardViewModel.Factory(repository, preferences)
+        )[DashboardViewModel::class.java]
+
+        composeRule.setContent {
+            val systemDensity = LocalDensity.current
+            Box(
+                Modifier
+                    .width(320.dp)
+                    .height(720.dp)
+                    .testTag("responsive.viewport")
+            ) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(
+                        density = systemDensity.density,
+                        fontScale = 1.4f
+                    )
+                ) {
+                    MaterialTheme {
+                        DashboardScreen(
+                            viewModel = viewModel,
+                            onAddFirstProduct = {},
+                            onOpenCashier = {},
+                            onOpenFinance = {},
+                            onOpenProfitIntelligence = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            viewModel.summary.value != null
+        }
+        composeRule.onNodeWithText("Ringkasan usaha").assertIsDisplayed()
+        composeRule.onNodeWithTag("dashboard.share-pdf-report").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("dashboard.list")
+            .performScrollToNode(hasTestTag("dashboard.pending-qris-count"))
+        composeRule.onNodeWithTag("dashboard.pending-qris-count").assertIsDisplayed()
+        composeRule.onNodeWithTag("dashboard.pending-qris-total").assertIsDisplayed()
+        composeRule.onNodeWithTag("dashboard.pending-qris-note").assertIsDisplayed()
+
+        val viewport = composeRule.onNodeWithTag("responsive.viewport")
+            .fetchSemanticsNode().boundsInRoot
+        listOf("dashboard.pending-qris-count", "dashboard.pending-qris-total").forEach { tag ->
+            val card = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            assertTrue("$tag must remain inside the 320dp viewport", card.left >= viewport.left && card.right <= viewport.right)
+        }
     }
 
     @Test
