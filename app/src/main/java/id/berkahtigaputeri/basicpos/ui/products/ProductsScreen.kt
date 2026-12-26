@@ -145,11 +145,16 @@ fun ProductsScreen(
             }
         }
     ) { innerPadding ->
+        val catalogModifier = Modifier
+            .fillMaxSize()
+            .padding(innerPadding)
+            .padding(horizontal = BerkahDimens.screenHorizontal)
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = BerkahDimens.screenHorizontal),
+            modifier = if (visibleProducts.isEmpty()) {
+                catalogModifier.verticalScroll(rememberScrollState())
+            } else {
+                catalogModifier
+            },
             verticalArrangement = Arrangement.spacedBy(BerkahDimens.sectionGap)
         ) {
             BerkahPosSectionHeader(
