@@ -475,7 +475,7 @@ fun CashierScreen(
                                     ) {
                                         Icon(
                                             Icons.Filled.DeleteOutline,
-                                            contentDescription = "Hapus",
+                                            contentDescription = null,
                                             tint = MaterialTheme.colorScheme.error
                                         )
                                     }
@@ -649,15 +649,22 @@ fun CashierScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
-                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .semantics(mergeDescendants = true) {}
+                                    .testTag("cashier.qris.confirmation"),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            ) {
                                 Checkbox(
                                     checked = qrisPaymentVerified,
                                     onCheckedChange = { qrisPaymentVerified = it },
-                                    modifier = Modifier.testTag("cashier.qris.confirmation"),
+                                    modifier = Modifier.testTag("cashier.qris.confirmation.control"),
                                     enabled = canSaveQris
                                 )
                                 Text(
                                     "Saya sudah memeriksa kanal resmi merchant dan memastikan dana dengan nominal ini diterima.",
+                                    modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
