@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +21,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Button
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -267,12 +269,16 @@ private fun PosNavigationContent(
                             Text(
                                 text = "Riwayat transaksi, laporan, ekspor, backup, dan restore tetap tersedia."
                             )
-                            TextButton(
+                            Button(
                                 onClick = {
                                     navController.navigate(PosRoute.LICENSING) {
                                         launchSingleTop = true
                                     }
-                                }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("cashier.lock.activate")
                             ) {
                                 Text("Buka aktivasi lisensi")
                             }
@@ -281,7 +287,8 @@ private fun PosNavigationContent(
                                     navController.navigate(PosRoute.TRANSACTIONS) {
                                         launchSingleTop = true
                                     }
-                                }
+                                },
+                                modifier = Modifier.testTag("cashier.lock.history")
                             ) {
                                 Text("Buka riwayat transaksi")
                             }
