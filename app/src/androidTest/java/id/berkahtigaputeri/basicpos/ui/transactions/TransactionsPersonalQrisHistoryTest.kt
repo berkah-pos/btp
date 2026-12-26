@@ -113,7 +113,8 @@ class TransactionsPersonalQrisHistoryTest {
             viewModel.transactions.value.singleOrNull()?.paymentStatus == PaymentStatus.PAID
         }
 
-        composeRule.onNodeWithText("Status pembayaran: PAID").assertIsDisplayed()
+        composeRule.onNodeWithText("Status pembayaran: Lunas").assertIsDisplayed()
+        composeRule.onAllNodesWithText("PAID").assertCountEquals(0)
         composeRule.onNodeWithTag("transactions.metric.total").assertTextEquals("1")
         composeRule.onNodeWithTag("transactions.metric.paid").assertTextEquals("1")
         composeRule.onNodeWithTag("transactions.metric.pending").assertTextEquals("0")
