@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
@@ -68,6 +69,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -652,13 +654,18 @@ fun CashierScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .semantics(mergeDescendants = true) {}
+                                    .toggleable(
+                                        value = qrisPaymentVerified,
+                                        enabled = canSaveQris,
+                                        role = Role.Checkbox,
+                                        onValueChange = { qrisPaymentVerified = it }
+                                    )
                                     .testTag("cashier.qris.confirmation"),
                                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                             ) {
                                 Checkbox(
                                     checked = qrisPaymentVerified,
-                                    onCheckedChange = { qrisPaymentVerified = it },
+                                    onCheckedChange = null,
                                     modifier = Modifier.testTag("cashier.qris.confirmation.control"),
                                     enabled = canSaveQris
                                 )
