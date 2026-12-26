@@ -725,9 +725,6 @@ private fun ProductEditorDialog(
                         label = { Text("Nama produk *") },
                         supportingText = { Text("Nama wajib diisi.") }
                     )
-                    if (invalidField == "name" && validationMessage != null) {
-                        
-                    }
                     OutlinedTextField(
                         value = sku,
                         onValueChange = { sku = it },
@@ -825,9 +822,6 @@ private fun ProductEditorDialog(
                             )
                         }
                     )
-                    if (invalidField == "averageCost" && validationMessage != null) {
-                        
-                    }
                     OutlinedTextField(
                         value = price,
                         onValueChange = {
@@ -853,9 +847,6 @@ private fun ProductEditorDialog(
                         label = { Text("Harga jual kasir *") },
                         supportingText = { Text("Harga yang digunakan pada transaksi kasir.") }
                     )
-                    if (invalidField == "price" && validationMessage != null) {
-                        
-                    }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             "STOK AWAL",
@@ -931,9 +922,6 @@ private fun ProductEditorDialog(
                             ) {
                                 Icon(Icons.Filled.Add, contentDescription = "Tambah stok awal")
                             }
-                        }
-                        if (invalidField == "stock" && validationMessage != null) {
-                            
                         }
                         if (product != null) {
                             BerkahPosStatusIndicator(
