@@ -2,6 +2,7 @@ package id.berkahtigaputeri.basicpos
 
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +51,48 @@ class PosCashierHappyPathTest {
     private val testApplication: BerkahPosTestApplication
         get() = InstrumentationRegistry.getInstrumentation()
             .targetContext.applicationContext as BerkahPosTestApplication
+
+    @Test
+    fun sharedAppBarContentIsPositionedBelowTheStatusBar() {
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("BERKAH POS").fetchSemanticsNodes().isNotEmpty()
+        }
+        val statusBarResource = composeRule.activity.resources.getIdentifier(
+            "status_bar_height",
+            "dimen",
+            "android"
+        )
+        assertTrue("Android status bar dimension must be available", statusBarResource != 0)
+        val statusBarHeight = composeRule.activity.resources.getDimensionPixelSize(statusBarResource)
+        val titleTop = composeRule.onNodeWithText("BERKAH POS")
+            .fetchSemanticsNode().boundsInRoot.top
+        assertTrue(
+            "App-bar title must begin below the status bar ($statusBarHeight px), was $titleTop px",
+            titleTop >= statusBarHeight
+        )
+    }
+
+    @Test
+    fun lockedCashierPromotesLicenseActivationAndKeepsHistoryAsSecondaryAction() {
+        composeRule.onNodeWithTag("nav.cashier").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("cashier.lock.activate")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("cashier.lock.activate")
+            .assertIsDisplayed()
+            .assertIsEnabled()
+        composeRule.onNodeWithTag("cashier.lock.history").assertIsDisplayed()
+    }
+
+    @Test
+    fun productAddActionHasOneAccessibleName() {
+        composeRule.onNodeWithTag("nav.products").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("products.add").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithContentDescription("Tambah produk").assertIsDisplayed()
+    }
 
     @Test
     fun experimentalPersonalTransferPaymentOptionFollowsTheBuildFlag() {
