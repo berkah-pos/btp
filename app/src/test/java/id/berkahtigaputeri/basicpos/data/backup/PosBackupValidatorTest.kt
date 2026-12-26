@@ -215,7 +215,7 @@ class PosBackupValidatorTest {
             paidRupiah = transaction.totalRupiah,
             changeRupiah = 0L,
             paymentMethod = "QRIS_STATIC",
-            paymentReference = "BRI-REF-001",
+            paymentReference = "QRIS-REF-001",
             paymentConfirmedAtEpochMillis = transaction.createdAtEpochMillis
         )
         PosBackupValidator.validate(
@@ -376,7 +376,7 @@ class PosBackupValidatorTest {
     fun acceptsBackupWithCompleteQrisStatementAndReconciliationLinks() {
         val batch = QrisStatementBatchEntity(
             id = 10,
-            provider = "BRI",
+            provider = "SAMPLE_PROVIDER",
             sourceType = "CSV",
             fileName = "statement.csv",
             contentHash = "a".repeat(64),
@@ -389,7 +389,7 @@ class PosBackupValidatorTest {
             id = 20,
             batchId = batch.id,
             provider = batch.provider,
-            providerTransactionReference = "BRI-REF-001",
+            providerTransactionReference = "QRIS-REF-001",
             amountRupiah = transaction.totalRupiah,
             currencyCode = "IDR",
             providerTransactionDateEpochMillis = 250,
@@ -427,7 +427,7 @@ class PosBackupValidatorTest {
     fun rejectsQrisReconciliationWithMissingBatchOrSaleRelationship() {
         val batch = QrisStatementBatchEntity(
             id = 10,
-            provider = "BRI",
+            provider = "SAMPLE_PROVIDER",
             sourceType = "MANUAL",
             importedAtEpochMillis = 150,
             totalEntries = 1,
@@ -437,8 +437,8 @@ class PosBackupValidatorTest {
         val entry = QrisStatementEntryEntity(
             id = 20,
             batchId = 999,
-            provider = "BRI",
-            providerTransactionReference = "BRI-REF-001",
+            provider = "SAMPLE_PROVIDER",
+            providerTransactionReference = "QRIS-REF-001",
             amountRupiah = transaction.totalRupiah,
             currencyCode = "IDR",
             providerTransactionDateEpochMillis = 250,
@@ -1056,7 +1056,7 @@ class PosBackupValidatorTest {
 
     private fun paidQrisSale(
         id: Long = transaction.id,
-        paymentReference: String = "BRI-REF-001"
+        paymentReference: String = "QRIS-REF-001"
     ) = transaction.copy(
         id = id,
         transactionNumber = if (id == transaction.id) {
@@ -1074,7 +1074,7 @@ class PosBackupValidatorTest {
 
     private fun qrisBatch(
         id: Long = 10L,
-        provider: String = "BRI",
+        provider: String = "SAMPLE_PROVIDER",
         sourceType: String = "CSV",
         totalEntries: Int = 1
     ) = QrisStatementBatchEntity(
@@ -1092,8 +1092,8 @@ class PosBackupValidatorTest {
     private fun qrisEntry(
         id: Long = 20L,
         batchId: Long = 10L,
-        provider: String = "BRI",
-        reference: String = "BRI-REF-001",
+        provider: String = "SAMPLE_PROVIDER",
+        reference: String = "QRIS-REF-001",
         amountRupiah: Long = transaction.totalRupiah,
         currencyCode: String? = "IDR",
         providerTransactionDateEpochMillis: Long = 250L,
