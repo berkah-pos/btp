@@ -680,7 +680,7 @@ fun CashierScreen(
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
-                                "Buat QR penerimaan baru di BRImo, atur nominal sama dengan total tagihan, lalu pindai menggunakan kamera POS.",
+                                "Buat QR penerimaan melalui aplikasi resmi penyedia pembayaran yang digunakan pemilik rekening penerima. Samakan nominal dengan total tagihan, lalu pindai menggunakan kamera POS.",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             if (
@@ -715,7 +715,7 @@ fun CashierScreen(
                                     modifier = Modifier.fillMaxWidth()
                                         .testTag("cashier.personal-qris.scan"),
                                     enabled = !isSubmitting && qrisTotalValid
-                                ) { Text("Pindai QR penerimaan BRImo") }
+                                ) { Text("Pindai QR penerimaan") }
                             }
                             Text(
                                 "Validasi hanya memeriksa struktur QR dan nominal. Ini bukan konfirmasi dana diterima. Setelah transaksi tersimpan, status tetap menunggu verifikasi.",
