@@ -9,9 +9,10 @@ on:
       - "gradle/**"
       - "scripts/**"
       - "docs/store-assets/**"
-      - ".github/workflows/android-ci.yml"
-      - ".github/workflows/qa-apk.yml"
-      - ".github/workflows/dependency-verification-refresh.yml"
+      - "AGENTS.md"
+      - ".github/allowed-actions.txt"
+      - ".github/scripts/**"
+      - ".github/workflows/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
       - "gradle.properties"
@@ -23,9 +24,10 @@ on:
       - "gradle/**"
       - "scripts/**"
       - "docs/store-assets/**"
-      - ".github/workflows/android-ci.yml"
-      - ".github/workflows/qa-apk.yml"
-      - ".github/workflows/dependency-verification-refresh.yml"
+      - "AGENTS.md"
+      - ".github/allowed-actions.txt"
+      - ".github/scripts/**"
+      - ".github/workflows/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
       - "gradle.properties"
@@ -79,6 +81,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Validate GitHub Actions security policy
+        run: python3 .github/scripts/check-actions-security.py
 
       - name: Set up JDK 17
         uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
