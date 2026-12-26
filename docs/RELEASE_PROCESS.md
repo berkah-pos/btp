@@ -82,3 +82,19 @@ Mode bootstrap adalah proses pembuatan kandidat, bukan izin distribusi. Pelangga
 Pekerjaan dokumen/source/CI tidak memberi izin untuk Production D1 write, secret/key changes, signing dispatch, APK hosting/publication, live payment/email, staging deploy, Worker upload/deployment/promotion, atau traffic changes. Semua tindakan tersebut memerlukan persetujuan owner terpisah dan evidence sendiri.
 
 QA Preview clean-install-only tidak boleh dipasang ketika aplikasi Production dengan Application ID yang sama masih terpasang. Jangan hapus instalasi Production atau data usaha nyata untuk memaksakan QA. Pakai perangkat uji tanpa package Production dan data sintetis. Untuk beralih ke Production, uninstall QA terlebih dahulu dan pahami bahwa data QA akan hilang.
+
+
+### Owner-confirmed first-distribution history — 26 December 2026
+
+The owner explicitly confirmed that BERKAH POS has **never distributed a Production/direct APK**. The confirmation is recorded in [Issue #134 comment #8090507235](https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8090507235).
+
+The internal ledger now records:
+- \`distribution_history_confirmed=true\`;
+- \`first_release_confirmed=true\`;
+- \`first_release_confirmation_reference\` points to the owner confirmation above;
+- all \`last_distributed_*\` fields remain empty because there was no previous release;
+- \`next_approved_version_code\` remains empty, and \`next_version_approval_reference\` remains empty.
+
+For a first release, the mathematically next value is 1. That value is **not yet assigned or approved** by this history confirmation. A separate reviewed owner approval must authorize exactly \`versionCode=1\` before a Production signing workflow can be dispatched. The CI-only value \`ci_validation_version_code=1\` is still not a release approval and cannot be used as customer version metadata.
+
+This update does not dispatch signing, read signing secrets, create an APK, publish/host a binary, modify Worker metadata, or change Production.
