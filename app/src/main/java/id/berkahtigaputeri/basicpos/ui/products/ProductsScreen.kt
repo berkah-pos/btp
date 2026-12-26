@@ -285,7 +285,8 @@ fun ProductsScreen(
                         .weight(1f)
                         .fillMaxWidth()
                         .testTag("products.list"),
-                    verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
+                    verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap),
+                    contentPadding = PaddingValues(bottom = 88.dp)
                 ) {
                     items(visibleProducts, key = { it.id }) { product ->
                         ProductCard(
