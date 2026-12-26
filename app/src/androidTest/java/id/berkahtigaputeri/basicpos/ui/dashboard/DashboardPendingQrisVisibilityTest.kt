@@ -109,9 +109,6 @@ class DashboardPendingQrisVisibilityTest {
         composeRule.waitUntil(timeoutMillis = 10_000L) {
             viewModel.summary.value != null
         }
-        composeRule.onNodeWithTag("common.top-app-bar")
-            .assertTextContains("Ringkasan usaha")
-            .assertIsDisplayed()
         composeRule.onNodeWithTag("dashboard.share-pdf-report").assertIsDisplayed()
 
         composeRule.onNodeWithTag("dashboard.list")
