@@ -492,7 +492,7 @@ class PosBackupServiceRoundTripTest {
 
         val batch = QrisStatementBatchEntity(
             id = 201L,
-            provider = "BRI",
+            provider = "SAMPLE_PROVIDER",
             sourceType = "CSV",
             fileName = "$prefix-statement.csv",
             contentHash = "a".repeat(64),
@@ -567,7 +567,7 @@ class PosBackupServiceRoundTripTest {
     ) {
         val batch = QrisStatementBatchEntity(
             id = 201L,
-            provider = "BRI",
+            provider = "SAMPLE_PROVIDER",
             sourceType = "CSV",
             fileName = "$label-statement.csv",
             contentHash = contentHash,
