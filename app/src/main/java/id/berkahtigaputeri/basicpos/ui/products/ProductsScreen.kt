@@ -629,7 +629,6 @@ private fun ProductEditorDialog(
     val priceFocusRequester = remember(product?.id) { FocusRequester() }
     val stockFocusRequester = remember(product?.id) { FocusRequester() }
     val nameBringIntoViewRequester = remember(product?.id) { BringIntoViewRequester() }
-    val validationBringIntoViewRequester = remember(product?.id) { BringIntoViewRequester() }
     val averageCostBringIntoViewRequester = remember(product?.id) { BringIntoViewRequester() }
     val priceBringIntoViewRequester = remember(product?.id) { BringIntoViewRequester() }
     val stockBringIntoViewRequester = remember(product?.id) { BringIntoViewRequester() }
@@ -662,7 +661,6 @@ private fun ProductEditorDialog(
                     stockBringIntoViewRequester.bringIntoView()
                 }
             }
-            validationBringIntoViewRequester.bringIntoView()
         }
     }
 
@@ -688,6 +686,9 @@ private fun ProductEditorDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
+                if (validationMessage != null) {
+                    ProductEditorValidationMessage(validationMessage!!)
+                }
             }
         },
         text = {
@@ -725,7 +726,7 @@ private fun ProductEditorDialog(
                         supportingText = { Text("Nama wajib diisi.") }
                     )
                     if (invalidField == "name" && validationMessage != null) {
-                        ProductEditorValidationMessage(validationMessage!!, validationBringIntoViewRequester)
+                        
                     }
                     OutlinedTextField(
                         value = sku,
@@ -825,7 +826,7 @@ private fun ProductEditorDialog(
                         }
                     )
                     if (invalidField == "averageCost" && validationMessage != null) {
-                        ProductEditorValidationMessage(validationMessage!!, validationBringIntoViewRequester)
+                        
                     }
                     OutlinedTextField(
                         value = price,
@@ -853,7 +854,7 @@ private fun ProductEditorDialog(
                         supportingText = { Text("Harga yang digunakan pada transaksi kasir.") }
                     )
                     if (invalidField == "price" && validationMessage != null) {
-                        ProductEditorValidationMessage(validationMessage!!, validationBringIntoViewRequester)
+                        
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
@@ -932,7 +933,7 @@ private fun ProductEditorDialog(
                             }
                         }
                         if (invalidField == "stock" && validationMessage != null) {
-                            ProductEditorValidationMessage(validationMessage!!, validationBringIntoViewRequester)
+                            
                         }
                         if (product != null) {
                             BerkahPosStatusIndicator(
@@ -1102,14 +1103,10 @@ private fun ProductEditorSection(
 }
 
 @Composable
-private fun ProductEditorValidationMessage(
-    message: String,
-    bringIntoViewRequester: BringIntoViewRequester
-) {
+private fun ProductEditorValidationMessage(message: String) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .bringIntoViewRequester(bringIntoViewRequester)
             .testTag("product.validation.message"),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.errorContainer
