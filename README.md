@@ -21,13 +21,22 @@ Fondasi MVP POS tersedia pada `main` melalui [PR #1](https://github.com/berkah-p
 - Katalog contoh dasar tiga produk yang tidak membuat transaksi palsu.
 - Interactive Demo Mode terisolasi dengan 24 produk, enam kategori, 120 hari kalender lengkap histori sintetis, lebih dari 500 transaksi demo, dan data yang memadai untuk memperlihatkan kesiapan analitik Sales Growth dan Predictive Intelligence. Mode ini memakai file Room, DataStore, repository, serta backup service terpisah; data usaha utama tidak dicampur. Lihat [docs/DEMO_MODE.md](docs/DEMO_MODE.md).
 
-## Validasi cloud terkini
+## Validasi cloud historis — snapshot 16 Desember 2026
 
 - **Snapshot Android `main` pada 16 Desember 2026:** commit [`638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6`](https://github.com/berkah-pos/btp/commit/638ab9b9ef777fe69d12e18b110fd5c5c7ecf3f6), tree `11a86a471a7517ed78011198e38a19667420e322`.
 - **Android CI #1101** pada push ke commit/tree tersebut: **success** — [workflow run](https://github.com/berkah-pos/btp/actions/runs/49700398424).
 - POS/Room Instrumentation berjalan pada pull request atau workflow dispatch, bukan pada setiap push ke main. Run #687 dan hasil Room v5 dari run #870 adalah bukti historis untuk snapshot sebelumnya; keduanya tidak membuktikan hasil pada source tree `11a86a471a7517ed78011198e38a19667420e322`.
 - Run #1101 adalah bukti historis untuk snapshot sumber yang disebutkan di atas, bukan bukti build pada HEAD saat ini. Build CI bukan pengganti APK Production bertanda tangan, checksum, uji instalasi/update, atau acceptance perangkat fisik. Distribusi yang dipilih adalah direct signed APK; tidak ada publikasi Google Play.
 
+
+## Validasi Android main terkini — 26 Desember 2026
+
+- Android `main` setelah merge PR #178: [`437c9182bda75022e26724b91db32f9559761ead`](https://github.com/berkah-pos/btp/commit/437c9182bda75022e26724b91db32f9559761ead).
+- Android post-merge CI [run 51937009172](https://github.com/berkah-pos/btp/actions/runs/51937009172): **SUCCESS** pada commit `437c9182bda75022e26724b91db32f9559761ead`.
+- Job unit tests, lint, release-bundle, Actions security-policy validation, runtime dependency inventory, unsigned AAB checks dan 16 KB alignment: **SUCCESS** ([job 160578765178](https://github.com/berkah-pos/btp/actions/runs/51937009172/job/160578765178)).
+- Clean strict dependency verification: **SUCCESS** ([job 160580873322](https://github.com/berkah-pos/btp/actions/runs/51937009172/job/160580873322)).
+- Room v1/v5 historical schema-generation steps and Room v3 baseline writer were **SKIPPED**; signed direct-APK candidate was **SKIPPED**. Skipped jobs are not PASS.
+- Hasil ini adalah bukti source/CI. Ini bukan Production Signed APK, bukan bukti sertifikat penanda tangan atau hosting HTTPS, dan bukan acceptance perangkat fisik. Jangan menyatakan APK Production telah dibuat atau dipublikasikan.
 
 ## Keputusan teknis
 
