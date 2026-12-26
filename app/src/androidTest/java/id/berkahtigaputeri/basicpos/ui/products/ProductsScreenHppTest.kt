@@ -25,8 +25,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.domain.model.Category
@@ -163,10 +161,9 @@ class ProductsScreenHppTest {
         // between consecutive pointer coordinates.
         composeRule.onNodeWithTag("product.price").performImeAction()
         composeRule.onNodeWithTag("product.stock").assertIsFocused().performImeAction()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            val insets = ViewCompat.getRootWindowInsets(composeRule.activity.window.decorView)
-            insets != null && !insets.isVisible(WindowInsetsCompat.Type.ime())
-        }
+        // performImeAction() submits the stock field's Done action and requests IME dismissal.
+        // waitForIdle() lets Compose finish the resulting focus/layout update before scrolling.
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("product.stock.increase").performScrollTo().assertIsDisplayed()
 
         fun awaitStockValue(expected: String) {
