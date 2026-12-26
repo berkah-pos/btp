@@ -141,7 +141,7 @@ fun ProductsScreen(
                         contentDescription = "Tambah produk"
                     }
             ) {
-                Icon(Icons.Filled.Add, contentDescription = "Tambah produk")
+                Icon(Icons.Filled.Add, contentDescription = null)
             }
         }
     ) { innerPadding ->
