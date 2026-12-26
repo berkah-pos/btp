@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
 
 data class BerkahPosNavigationItem(
     val route: String,
@@ -40,14 +41,15 @@ fun BerkahPosBottomNavigationBar(
                 icon = {
                     Icon(
                         imageVector = destination.icon,
-                        contentDescription = destination.label
+                        contentDescription = null
                     )
                 },
                 label = {
                     Text(
                         text = destination.label,
-                        maxLines = 1,
-                        softWrap = false,
+                        maxLines = 2,
+                        softWrap = true,
+                        textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.labelSmall
                     )
                 },
