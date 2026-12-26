@@ -7,7 +7,7 @@ import id.berkahtigaputeri.basicpos.domain.model.ValidatedPersonalQrisTransferAm
 /**
  * Validates an EMVCo Merchant-Presented QRIS payload for the experimental personal-transfer flow.
  *
- * This is a structural QRIS validator, not a BRImo/bank identifier and not a payment confirmation.
+ * This is a structural QRIS validator, not a bank/provider identifier and not a payment confirmation.
  * The supplied payload is processed only in memory. It is neither logged nor returned.
  */
 object EmvQrisTransferParser {
