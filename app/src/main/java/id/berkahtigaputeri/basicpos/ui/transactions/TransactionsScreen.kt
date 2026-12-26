@@ -145,7 +145,7 @@ fun TransactionsScreen(
                     ) {
                         TransactionSummaryMetric(
                             modifier = Modifier.weight(1f),
-                            label = "Hasil",
+                            label = "Total transaksi",
                             value = historyCounts.totalCount.toString(),
                             tag = "transactions.metric.total",
                             tone = MaterialTheme.colorScheme.primaryContainer,
@@ -153,7 +153,7 @@ fun TransactionsScreen(
                         )
                         TransactionSummaryMetric(
                             modifier = Modifier.weight(1f),
-                            label = "PAID",
+                            label = "Lunas",
                             value = historyCounts.paidCount.toString(),
                             tag = "transactions.metric.paid",
                             tone = MaterialTheme.colorScheme.surfaceVariant,
@@ -161,7 +161,7 @@ fun TransactionsScreen(
                         )
                         TransactionSummaryMetric(
                             modifier = Modifier.weight(1f),
-                            label = "Pending",
+                            label = "Menunggu verifikasi",
                             value = historyCounts.pendingCount.toString(),
                             tag = "transactions.metric.pending",
                             tone = MaterialTheme.colorScheme.secondaryContainer,
