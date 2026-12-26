@@ -1,6 +1,7 @@
 package id.berkahtigaputeri.basicpos.ui.transactions
 
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.PaddingValues
 
 import android.content.Intent
 import androidx.compose.foundation.clickable
