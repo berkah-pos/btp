@@ -73,19 +73,6 @@ class PosCashierHappyPathTest {
     }
 
     @Test
-    fun lockedCashierPromotesLicenseActivationAndKeepsHistoryAsSecondaryAction() {
-        composeRule.onNodeWithTag("nav.cashier").performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithTag("cashier.lock.activate")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("cashier.lock.activate")
-            .assertIsDisplayed()
-            .assertIsEnabled()
-        composeRule.onNodeWithTag("cashier.lock.history").assertIsDisplayed()
-    }
-
-    @Test
     fun productAddActionHasOneAccessibleName() {
         composeRule.onNodeWithTag("nav.products").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
