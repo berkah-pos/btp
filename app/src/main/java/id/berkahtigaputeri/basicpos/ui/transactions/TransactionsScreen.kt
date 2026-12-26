@@ -236,7 +236,8 @@ fun TransactionsScreen(
                     Spacer(Modifier.height(8.dp))
                     LazyColumn(
                         modifier = Modifier.fillMaxSize().testTag("transactions.list"),
-                        verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
+                        verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap),
+                        contentPadding = PaddingValues(bottom = 24.dp)
                     ) {
                     items(transactions, key = { it.id }) { sale ->
                         Card(
