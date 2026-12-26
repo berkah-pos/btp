@@ -21,6 +21,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -57,18 +59,15 @@ class PosCashierHappyPathTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("BERKAH POS").fetchSemanticsNodes().isNotEmpty()
         }
-        val statusBarResource = composeRule.activity.resources.getIdentifier(
-            "status_bar_height",
-            "dimen",
-            "android"
-        )
-        assertTrue("Android status bar dimension must be available", statusBarResource != 0)
-        val statusBarHeight = composeRule.activity.resources.getDimensionPixelSize(statusBarResource)
-        val titleTop = composeRule.onNodeWithText("BERKAH POS")
-            .fetchSemanticsNode().boundsInRoot.top
+        val windowInsets = ViewCompat.getRootWindowInsets(composeRule.activity.window.decorView)
+            ?: error("Root window insets must be available after the first screen is rendered")
+        val statusBarTopInset = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+        val titleTopInWindow = composeRule.onNodeWithText("BERKAH POS")
+            .fetchSemanticsNode().boundsInWindow.top
         assertTrue(
-            "App-bar title must begin below the status bar ($statusBarHeight px), was $titleTop px",
-            titleTop >= statusBarHeight
+            "App-bar title must begin below the actual status-bar inset " +
+                "($statusBarTopInset px), was $titleTopInWindow px in window coordinates",
+            titleTopInWindow >= statusBarTopInset
         )
     }
 
