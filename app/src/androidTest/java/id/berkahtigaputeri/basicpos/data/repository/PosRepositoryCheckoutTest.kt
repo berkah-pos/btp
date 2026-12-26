@@ -458,14 +458,14 @@ class PosRepositoryCheckoutTest {
                 lines = listOf(CheckoutLine(productId = product.id, quantity = 2)),
                 paidRupiah = 5_000,
                 paymentMethod = PaymentMethod.QRIS_STATIC,
-                paymentReference = "  BRI-REF-123  ",
+                paymentReference = "  QRIS-REF-123  ",
                 paymentConfirmedByCashier = true
             )
         )
 
         assertEquals(PaymentMethod.QRIS_STATIC, receipt.sale.paymentMethod)
         assertEquals(PaymentStatus.PAID, receipt.sale.paymentStatus)
-        assertEquals("BRI-REF-123", receipt.sale.paymentReference)
+        assertEquals("QRIS-REF-123", receipt.sale.paymentReference)
         assertNotNull(receipt.sale.paymentConfirmedAtEpochMillis)
         assertEquals(receipt.sale.createdAtEpochMillis, receipt.sale.paymentConfirmedAtEpochMillis)
         assertEquals(5_000L, receipt.sale.totalRupiah)
@@ -477,7 +477,7 @@ class PosRepositoryCheckoutTest {
         assertNotNull(stored)
         assertEquals("QRIS_STATIC", stored?.paymentMethod)
         assertEquals("PAID", stored?.paymentStatus)
-        assertEquals("BRI-REF-123", stored?.paymentReference)
+        assertEquals("QRIS-REF-123", stored?.paymentReference)
         assertEquals(receipt.sale.paymentConfirmedAtEpochMillis, stored?.paymentConfirmedAtEpochMillis)
     }
 
