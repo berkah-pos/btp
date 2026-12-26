@@ -62,7 +62,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Scanner for a newly generated receiving QR. The cashier must attest to its freshness
  * before the CameraX preview is created. This is a manual attestation, not an independent
- * verification of the source QR's BRImo generation timestamp.
+ * verification of the source QR's generation timestamp.
  */
 @Composable
 fun PersonalQrisTransferScannerDialog(
@@ -146,7 +146,7 @@ fun PersonalQrisTransferScannerDialog(
     val validConfiguration = expectedAmountRupiah > 0L &&
         (pendingTransactionId == null || pendingTransactionId > 0L)
     val attestationText =
-        "I confirm that this receiving QR was newly generated in BRImo within the last 30 seconds."
+        "I confirm that this receiving QR was newly generated in the recipient's official payment app within the last 30 seconds."
 
     val dismissScanner = {
         // User-initiated closure invalidates any partial or active temporary session.
@@ -162,8 +162,8 @@ fun PersonalQrisTransferScannerDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "1. Buka BRImo pada ponsel pemilik rekening penerima.\n" +
-                        "2. Buat QRIS Transfer penerimaan yang baru.\n" +
+                    "1. Buka aplikasi pembayaran resmi pada ponsel pemilik rekening penerima.\n" +
+                        "2. Buat QRIS penerimaan yang baru.\n" +
                         "3. Atur nominal agar sama dengan tagihan POS.\n" +
                         "4. Arahkan QR ke kamera BERKAH POS.\n" +
                         "5. BERKAH POS akan memvalidasi struktur QR dan nominalnya.",
@@ -182,7 +182,7 @@ fun PersonalQrisTransferScannerDialog(
                     Text(attestationText, style = MaterialTheme.typography.bodyMedium)
                 }
                 Text(
-                    "Konfirmasi ini merupakan pernyataan manual kasir. BERKAH POS tidak memverifikasi waktu pembuatan QR di BRImo.",
+                    "Konfirmasi ini merupakan pernyataan manual kasir. BERKAH POS tidak memverifikasi waktu pembuatan QR pada aplikasi sumber.",
                     style = MaterialTheme.typography.bodySmall
                 )
 
