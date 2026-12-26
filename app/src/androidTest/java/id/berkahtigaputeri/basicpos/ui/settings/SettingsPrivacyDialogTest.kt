@@ -163,4 +163,73 @@ class SettingsPrivacyDialogTest {
         assertNull(viewModel.message.value)
         assertEquals(0, darkThemeChangeCount)
     }
+
+    @Test
+    fun demoEntryDisclosureDoesNotPromiseUnlicensedCashierOrWriteAccess() {
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    viewModel = viewModel,
+                    isDemoMode = false,
+                    isDarkTheme = false,
+                    onDarkThemeChange = {},
+                    onEnterDemoMode = {},
+                    onResetDemoMode = {},
+                    onExitDemoMode = {},
+                    onOpenLicensing = {}
+                )
+            }
+        }
+
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            viewModel.profile.value?.storeName == profileBefore.storeName
+        }
+        composeRule.onNodeWithTag("settings.list")
+            .performScrollToNode(hasTestTag("settings.section.demo"))
+
+        composeRule.onNodeWithTag("settings.section.demo").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Jelajahi dashboard, katalog, dan histori transaksi sintetis serta AI Insight Level 1–2",
+            substring = true
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Akses Kasir, checkout, dan operasi tulis tetap memerlukan lisensi aktif serta jam tepercaya",
+            substring = true
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun activeDemoDisclosureKeepsTheRealLicenseGateVisible() {
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    viewModel = viewModel,
+                    isDemoMode = true,
+                    isDarkTheme = false,
+                    onDarkThemeChange = {},
+                    onEnterDemoMode = {},
+                    onResetDemoMode = {},
+                    onExitDemoMode = {},
+                    onOpenLicensing = {}
+                )
+            }
+        }
+
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            viewModel.profile.value?.storeName == profileBefore.storeName
+        }
+        composeRule.onNodeWithTag("settings.list")
+            .performScrollToNode(hasTestTag("settings.section.demo"))
+
+        composeRule.onNodeWithTag("settings.section.demo").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "database demo terpisah",
+            substring = true
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Akses Kasir, checkout, dan operasi tulis tetap mengikuti pemeriksaan lisensi aktif dan jam tepercaya",
+            substring = true
+        ).assertIsDisplayed()
+    }
+
 }

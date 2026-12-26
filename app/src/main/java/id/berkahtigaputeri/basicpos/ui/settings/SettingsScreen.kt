@@ -248,9 +248,9 @@ fun SettingsScreen(
                     )
                     Text(
                         if (isDemoMode) {
-                            "Anda sedang menggunakan database demo terpisah. Produk, transaksi, stok, profil, dan preferensi demo tidak bercampur dengan data usaha utama."
+                            "Anda sedang menggunakan database demo terpisah. Data sintetis produk, transaksi, stok, profil, dan preferensi tidak bercampur dengan usaha utama. Akses Kasir, checkout, dan operasi tulis tetap mengikuti pemeriksaan lisensi aktif dan jam tepercaya."
                         } else {
-                            "Coba seluruh alur POS dan AI Insight Level 1–2 menggunakan katalog 24 produk dan histori transaksi sintetis 120 hari. Data usaha utama tetap terpisah dan tidak diubah."
+                            "Jelajahi dashboard, katalog, dan histori transaksi sintetis serta AI Insight Level 1–2 dengan 24 produk dan 120 hari data contoh. Akses Kasir, checkout, dan operasi tulis tetap memerlukan lisensi aktif serta jam tepercaya; mode demo tidak melewati pemeriksaan tersebut. Data usaha utama tetap terpisah dan tidak diubah."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
