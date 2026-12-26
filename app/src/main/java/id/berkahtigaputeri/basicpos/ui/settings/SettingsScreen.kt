@@ -347,7 +347,10 @@ fun SettingsScreen(
                             )
                         }
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics(mergeDescendants = true) {}
+                                .testTag("settings.qris.enabled"),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
@@ -371,6 +374,7 @@ fun SettingsScreen(
                                         viewModel.setStaticQrisEnabled(false)
                                     }
                                 },
+                                modifier = Modifier.testTag("settings.qris.enabled.control"),
                                 enabled = !saving && !backupBusy && staticQris.isConfigured
                             )
                         }
