@@ -453,7 +453,13 @@ fun TransactionsScreen(
                             )
                         }
                     }
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics(mergeDescendants = true) {}
+                            .testTag("transactions.personal-qris.attestation.row.1"),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
                         Checkbox(
                             checked = 1 in personalQrisAttestations,
                             onCheckedChange = { checked ->
@@ -469,7 +475,13 @@ fun TransactionsScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics(mergeDescendants = true) {}
+                            .testTag("transactions.personal-qris.attestation.row.2"),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
                         Checkbox(
                             checked = 2 in personalQrisAttestations,
                             onCheckedChange = { checked ->
@@ -485,7 +497,13 @@ fun TransactionsScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics(mergeDescendants = true) {}
+                            .testTag("transactions.personal-qris.attestation.row.3"),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
                         Checkbox(
                             checked = 3 in personalQrisAttestations,
                             onCheckedChange = { checked ->
@@ -501,7 +519,13 @@ fun TransactionsScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics(mergeDescendants = true) {}
+                            .testTag("transactions.personal-qris.attestation.row.4"),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
                         Checkbox(
                             checked = 4 in personalQrisAttestations,
                             onCheckedChange = { checked ->
