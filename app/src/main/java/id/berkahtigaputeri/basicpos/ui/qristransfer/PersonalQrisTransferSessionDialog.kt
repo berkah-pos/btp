@@ -110,7 +110,7 @@ fun PersonalQrisTransferSessionDialog(
                             color = MaterialTheme.colorScheme.errorContainer
                         ) {
                             Text(
-                                "Sesi QR penerimaan telah kedaluwarsa. Buat QR penerimaan baru di BRImo sebelum memindai kembali.",
+                                "Sesi QR penerimaan telah kedaluwarsa. Buat QR penerimaan baru melalui aplikasi resmi penyedia pembayaran sebelum memindai kembali.",
                                 modifier = Modifier.padding(12.dp)
                                     .testTag("personal-qris-transfer-session-expired"),
                                 color = MaterialTheme.colorScheme.onErrorContainer
@@ -120,7 +120,7 @@ fun PersonalQrisTransferSessionDialog(
 
                     PersonalQrisTransferSessionState.INVALIDATED -> {
                         Text(
-                            "Sesi QR telah dibatalkan. Buat QR penerimaan baru di BRImo untuk melanjutkan."
+                            "Sesi QR telah dibatalkan. Buat QR penerimaan baru melalui aplikasi resmi penyedia pembayaran untuk melanjutkan."
                         )
                     }
 

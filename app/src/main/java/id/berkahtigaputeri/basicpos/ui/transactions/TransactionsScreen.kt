@@ -430,7 +430,7 @@ fun TransactionsScreen(
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
                             Text(
-                                "Lanjutkan hanya setelah pemilik rekening penerima memeriksa rekening BRImo yang sebenarnya.",
+                                "Lanjutkan hanya setelah pemilik rekening penerima memeriksa penerimaan dana melalui kanal resmi yang digunakannya.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
@@ -463,7 +463,7 @@ fun TransactionsScreen(
                             modifier = Modifier.testTag("transactions.personal-qris.attestation.1")
                         )
                         Text(
-                            "Pemilik rekening penerima telah memeriksa rekening BRImo penerima yang sebenarnya.",
+                            "Pemilik rekening penerima telah memeriksa penerimaan dana melalui kanal resmi yang digunakannya.",
                             modifier = Modifier.weight(1f)
                         )
                     }

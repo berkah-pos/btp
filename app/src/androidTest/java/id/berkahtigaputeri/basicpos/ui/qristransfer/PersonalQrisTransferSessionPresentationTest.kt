@@ -211,7 +211,7 @@ class PersonalQrisTransferSessionPresentationTest {
         const val EXPECTED_AMOUNT_RUPIAH = 25_000L
         const val FOUR_MINUTES_MILLIS = 4 * 60 * 1000L
         const val ATTESTATION_TEXT =
-            "I confirm that this receiving QR was newly generated in BRImo within the last 30 seconds."
+            "I confirm that this receiving QR was newly generated in the recipient's official payment app within the last 30 seconds."
         val VALID_PAYLOAD = createValidPayload()
 
         fun createValidPayload(): String {

@@ -122,10 +122,10 @@ class QrisReconciliationRulesTest {
     fun rejectsMerchantIdMismatchWhenBothSidesProvideMid() {
         val result = QrisReconciliationRules.validate(
             providerTransaction = providerTransaction(
-                merchantInformation = QrisMerchantInformation(merchantId = "BRI-MID-OTHER")
+                merchantInformation = QrisMerchantInformation(merchantId = "MERCHANT-OTHER")
             ),
             posTransaction = pendingQrisSale(),
-            expectedMerchantInformation = QrisMerchantInformation(merchantId = "BRI-MID-POS")
+            expectedMerchantInformation = QrisMerchantInformation(merchantId = "MERCHANT-POS")
         )
 
         assertTrue(
@@ -155,7 +155,7 @@ class QrisReconciliationRulesTest {
         val result = QrisReconciliationRules.validate(
             providerTransaction = providerTransaction(
                 merchantInformation = QrisMerchantInformation(
-                    merchantId = "BRI-MID-STATEMENT",
+                    merchantId = "MERCHANT-STATEMENT",
                     merchantName = "BERKAH POS"
                 )
             ),
@@ -179,7 +179,7 @@ class QrisReconciliationRulesTest {
             providerTransaction = providerTransaction(merchantInformation = null),
             posTransaction = pendingQrisSale(),
             expectedMerchantInformation = QrisMerchantInformation(
-                merchantId = "BRI-MID-POS",
+                merchantId = "MERCHANT-POS",
                 merchantName = "BERKAH POS"
             )
         )
@@ -247,9 +247,9 @@ class QrisReconciliationRulesTest {
 
     @Test
     fun exactReferenceIdentifiesCandidateButStillRequiresExplicitConfirmation() {
-        val sale = pendingQrisSale(paymentReference = "BRI-REF-1001")
+        val sale = pendingQrisSale(paymentReference = "QRIS-REF-1001")
         val result = QrisReconciliationRules.findCandidates(
-            providerTransaction = providerTransaction(reference = " BRI-REF-1001 "),
+            providerTransaction = providerTransaction(reference = " QRIS-REF-1001 "),
             posTransactions = listOf(sale),
             maxTimeDifferenceMillis = 5_000L
         )
@@ -312,7 +312,7 @@ class QrisReconciliationRulesTest {
     )
 
     private fun providerTransaction(
-        reference: String? = "BRI-REF-1001",
+        reference: String? = "QRIS-REF-1001",
         status: QrisProviderTransactionStatus = QrisProviderTransactionStatus.SUCCESS,
         amountRupiah: Long = 25_000L,
         currency: String? = "IDR",
@@ -359,7 +359,7 @@ class QrisReconciliationRulesTest {
         paidRupiah = 25_000L,
         changeRupiah = 0L,
         paymentMethod = paymentMethod,
-        paymentReference = "BRI-REF-PAID",
+        paymentReference = "QRIS-REF-PAID",
         paymentConfirmedAtEpochMillis = 100_001L,
         paymentStatus = PaymentStatus.PAID
     )

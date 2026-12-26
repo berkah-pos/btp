@@ -437,7 +437,7 @@ class BerkahPosDatabaseMigrationTest {
             val dao = migratedRoom.posDao()
             val manualBatchId = dao.insertQrisStatementBatch(
                 QrisStatementBatchEntity(
-                    provider = "BRI",
+                    provider = "SAMPLE_PROVIDER",
                     sourceType = "MANUAL",
                     importedAtEpochMillis = 700L,
                     totalEntries = 1,
@@ -456,8 +456,8 @@ class BerkahPosDatabaseMigrationTest {
                 listOf(
                     QrisStatementEntryEntity(
                         batchId = manualBatchId,
-                        provider = "BRI",
-                        providerTransactionReference = "BRI-MANUAL-REF-1",
+                        provider = "SAMPLE_PROVIDER",
+                        providerTransactionReference = "QRIS-MANUAL-REF-1",
                         amountRupiah = 15_000L,
                         currencyCode = "IDR",
                         providerTransactionDateEpochMillis = 650L,
@@ -469,7 +469,7 @@ class BerkahPosDatabaseMigrationTest {
             val csvHash = "a".repeat(64)
             dao.insertQrisStatementBatch(
                 QrisStatementBatchEntity(
-                    provider = "BRI",
+                    provider = "SAMPLE_PROVIDER",
                     sourceType = "CSV",
                     fileName = "statement.csv",
                     contentHash = csvHash,
@@ -482,7 +482,7 @@ class BerkahPosDatabaseMigrationTest {
             val duplicateProviderHashRejected = runCatching {
                 dao.insertQrisStatementBatch(
                     QrisStatementBatchEntity(
-                        provider = "BRI",
+                        provider = "SAMPLE_PROVIDER",
                         sourceType = "CSV",
                         fileName = "duplicate.csv",
                         contentHash = csvHash,
@@ -553,7 +553,7 @@ class BerkahPosDatabaseMigrationTest {
                     paidRupiah = 25_000L,
                     changeRupiah = 0L,
                     paymentMethod = "QRIS_STATIC",
-                    paymentReference = "BRI-V6-REF-0002",
+                    paymentReference = "QRIS-V6-REF-0002",
                     paymentConfirmedAtEpochMillis = 1_150L
                 )
             )
@@ -618,7 +618,7 @@ class BerkahPosDatabaseMigrationTest {
             ).use {
                 assertTrue(it.moveToFirst())
                 assertEquals("QRIS_STATIC", it.getString(0))
-                assertEquals("BRI-V6-REF-0002", it.getString(1))
+                assertEquals("QRIS-V6-REF-0002", it.getString(1))
                 assertEquals(1_150L, it.getLong(2))
                 assertEquals("PAID", it.getString(3))
                 assertEquals(25_000L, it.getLong(4))
@@ -720,7 +720,7 @@ class BerkahPosDatabaseMigrationTest {
 
             val batchId = dao.insertQrisStatementBatch(
                 QrisStatementBatchEntity(
-                    provider = "BRI",
+                    provider = "SAMPLE_PROVIDER",
                     sourceType = "MANUAL",
                     importedAtEpochMillis = 1_300L,
                     totalEntries = 2,
@@ -740,8 +740,8 @@ class BerkahPosDatabaseMigrationTest {
                     listOf(
                         QrisStatementEntryEntity(
                             batchId = Long.MAX_VALUE,
-                            provider = "BRI",
-                            providerTransactionReference = "BRI-ORPHAN-REF",
+                            provider = "SAMPLE_PROVIDER",
+                            providerTransactionReference = "QRIS-ORPHAN-REF",
                             amountRupiah = 18_000L,
                             currencyCode = "IDR",
                             providerTransactionDateEpochMillis = 1_310L,
@@ -756,8 +756,8 @@ class BerkahPosDatabaseMigrationTest {
                 listOf(
                     QrisStatementEntryEntity(
                         batchId = batchId,
-                        provider = "BRI",
-                        providerTransactionReference = "BRI-V6-ENTRY-1",
+                        provider = "SAMPLE_PROVIDER",
+                        providerTransactionReference = "QRIS-V6-ENTRY-1",
                         amountRupiah = 25_000L,
                         currencyCode = "IDR",
                         providerTransactionDateEpochMillis = 1_320L,
@@ -765,8 +765,8 @@ class BerkahPosDatabaseMigrationTest {
                     ),
                     QrisStatementEntryEntity(
                         batchId = batchId,
-                        provider = "BRI",
-                        providerTransactionReference = "BRI-V6-ENTRY-2",
+                        provider = "SAMPLE_PROVIDER",
+                        providerTransactionReference = "QRIS-V6-ENTRY-2",
                         amountRupiah = 18_000L,
                         currencyCode = "IDR",
                         providerTransactionDateEpochMillis = 1_330L,
@@ -780,8 +780,8 @@ class BerkahPosDatabaseMigrationTest {
                     listOf(
                         QrisStatementEntryEntity(
                             batchId = batchId,
-                            provider = "BRI",
-                            providerTransactionReference = "BRI-V6-ENTRY-1",
+                            provider = "SAMPLE_PROVIDER",
+                            providerTransactionReference = "QRIS-V6-ENTRY-1",
                             amountRupiah = 25_000L,
                             currencyCode = "IDR",
                             providerTransactionDateEpochMillis = 1_340L,
