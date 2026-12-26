@@ -28,7 +28,7 @@ fun BerkahPosBottomNavigationBar(
     modifier: Modifier = Modifier
 ) {
     NavigationBar(
-        modifier = modifier,
+        modifier = modifier.testTag("navigation.bottom-bar"),
         windowInsets = NavigationBarDefaults.windowInsets,
         containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp

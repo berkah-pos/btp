@@ -195,7 +195,7 @@ private fun PosNavigationContent(
         NavHost(
             navController = navController,
             startDestination = PosRoute.DASHBOARD,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier.padding(innerPadding).testTag("navigation.content")
         ) {
             composable(PosRoute.DASHBOARD) {
                 val dashboardViewModel: DashboardViewModel = viewModel(

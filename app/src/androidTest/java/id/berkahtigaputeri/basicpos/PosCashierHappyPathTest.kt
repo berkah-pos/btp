@@ -72,6 +72,54 @@ class PosCashierHappyPathTest {
     }
 
     @Test
+    fun bottomNavigationRespectsSystemNavigationInsetAndContentViewport() {
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("navigation.bottom-bar").fetchSemanticsNodes().isNotEmpty()
+        }
+        val rootInsets = ViewCompat.getRootWindowInsets(composeRule.activity.window.decorView)
+            ?: error("Root window insets must be available after the first screen is rendered")
+        val navigationInsetBottom =
+            rootInsets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+        val windowHeight = composeRule.activity.window.decorView.height
+        val navigationItemBottom = composeRule.onNodeWithTag("nav.settings")
+            .fetchSemanticsNode().boundsInWindow.bottom
+        assertTrue(
+            "Bottom navigation item content must remain above the Android navigation area " +
+                "($navigationInsetBottom px inset)",
+            navigationItemBottom <= windowHeight - navigationInsetBottom
+        )
+
+        val contentBounds = composeRule.onNodeWithTag("navigation.content")
+            .fetchSemanticsNode().boundsInWindow
+        val navigationBarBounds = composeRule.onNodeWithTag("navigation.bottom-bar")
+            .fetchSemanticsNode().boundsInWindow
+        assertTrue(
+            "Main destination viewport must end before the bottom navigation bar",
+            contentBounds.bottom <= navigationBarBounds.top
+        )
+    }
+
+    @Test
+    fun settingsCanScrollItsFinalSectionInsideTheDestinationViewport() {
+        composeRule.onNodeWithTag("nav.settings").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("settings.list").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("settings.list")
+            .performScrollToNode(hasTestTag("settings.section.legal"))
+        composeRule.onNodeWithTag("settings.section.legal").assertIsDisplayed()
+
+        val finalSectionBottom = composeRule.onNodeWithTag("settings.section.legal")
+            .fetchSemanticsNode().boundsInWindow.bottom
+        val destinationViewportBottom = composeRule.onNodeWithTag("navigation.content")
+            .fetchSemanticsNode().boundsInWindow.bottom
+        assertTrue(
+            "The final Settings section must be scrollable fully inside the area above bottom navigation",
+            finalSectionBottom <= destinationViewportBottom
+        )
+    }
+
+    @Test
     fun productAddActionHasOneAccessibleName() {
         composeRule.onNodeWithTag("nav.products").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
