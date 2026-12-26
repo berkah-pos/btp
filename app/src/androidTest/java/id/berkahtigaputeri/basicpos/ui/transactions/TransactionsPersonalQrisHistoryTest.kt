@@ -3,6 +3,8 @@ package id.berkahtigaputeri.basicpos.ui.transactions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -102,6 +104,21 @@ class TransactionsPersonalQrisHistoryTest {
             PaymentStatus.PENDING_VERIFICATION,
             viewModel.transactions.value.single().paymentStatus
         )
+
+        composeRule.onNodeWithTag("transactions.row").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag("transactions.receipt.title").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("transactions.personal-qris.confirm-open").performClick()
+        composeRule.onNodeWithTag("transactions.personal-qris.attestation.row.1")
+            .assertIsDisplayed()
+            .assertTextContains(
+                "Pemilik rekening penerima telah memeriksa penerimaan dana",
+                substring = true
+            )
+            .performClick()
+        composeRule.onNodeWithText("Batal").performClick()
+        composeRule.onNodeWithText("Tutup").performClick()
 
         val confirmedAt = System.currentTimeMillis() + 1_000L
         repository.confirmPersonalQrisTransferReceived(
