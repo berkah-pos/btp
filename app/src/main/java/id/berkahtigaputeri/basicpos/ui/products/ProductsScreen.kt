@@ -141,15 +141,20 @@ fun ProductsScreen(
                         contentDescription = "Tambah produk"
                     }
             ) {
-                Icon(Icons.Filled.Add, contentDescription = "Tambah produk")
+                Icon(Icons.Filled.Add, contentDescription = null)
             }
         }
     ) { innerPadding ->
+        val catalogModifier = Modifier
+            .fillMaxSize()
+            .padding(innerPadding)
+            .padding(horizontal = BerkahDimens.screenHorizontal)
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = BerkahDimens.screenHorizontal),
+            modifier = if (visibleProducts.isEmpty()) {
+                catalogModifier.verticalScroll(rememberScrollState())
+            } else {
+                catalogModifier
+            },
             verticalArrangement = Arrangement.spacedBy(BerkahDimens.sectionGap)
         ) {
             BerkahPosSectionHeader(
@@ -285,7 +290,8 @@ fun ProductsScreen(
                         .weight(1f)
                         .fillMaxWidth()
                         .testTag("products.list"),
-                    verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap)
+                    verticalArrangement = Arrangement.spacedBy(BerkahDimens.componentGap),
+                    contentPadding = PaddingValues(bottom = 88.dp)
                 ) {
                     items(visibleProducts, key = { it.id }) { product ->
                         ProductCard(

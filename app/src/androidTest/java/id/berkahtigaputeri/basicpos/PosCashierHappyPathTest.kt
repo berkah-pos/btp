@@ -2,6 +2,7 @@ package id.berkahtigaputeri.basicpos
 
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -20,6 +21,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -33,6 +36,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +53,32 @@ class PosCashierHappyPathTest {
     private val testApplication: BerkahPosTestApplication
         get() = InstrumentationRegistry.getInstrumentation()
             .targetContext.applicationContext as BerkahPosTestApplication
+
+    @Test
+    fun sharedAppBarContentIsPositionedBelowTheStatusBar() {
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("BERKAH POS").fetchSemanticsNodes().isNotEmpty()
+        }
+        val windowInsets = ViewCompat.getRootWindowInsets(composeRule.activity.window.decorView)
+            ?: error("Root window insets must be available after the first screen is rendered")
+        val statusBarTopInset = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+        val titleTopInWindow = composeRule.onNodeWithText("BERKAH POS")
+            .fetchSemanticsNode().boundsInWindow.top
+        assertTrue(
+            "App-bar title must begin below the actual status-bar inset " +
+                "($statusBarTopInset px), was $titleTopInWindow px in window coordinates",
+            titleTopInWindow >= statusBarTopInset
+        )
+    }
+
+    @Test
+    fun productAddActionHasOneAccessibleName() {
+        composeRule.onNodeWithTag("nav.products").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("products.add").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithContentDescription("Tambah produk").assertIsDisplayed()
+    }
 
     @Test
     fun experimentalPersonalTransferPaymentOptionFollowsTheBuildFlag() {

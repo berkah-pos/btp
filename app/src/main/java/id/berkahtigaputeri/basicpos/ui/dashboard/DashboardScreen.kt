@@ -100,7 +100,10 @@ fun DashboardScreen(
                 .padding(innerPadding)
                 .padding(horizontal = BerkahDimens.screenHorizontal)
                 .testTag("dashboard.list"),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = BerkahDimens.screenVertical),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                top = BerkahDimens.screenVertical,
+                bottom = BerkahDimens.screenVertical + 16.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(BerkahDimens.sectionGap)
         ) {
             item {

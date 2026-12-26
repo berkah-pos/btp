@@ -3,6 +3,7 @@ package id.berkahtigaputeri.basicpos.ui.components
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
@@ -11,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
 
 data class BerkahPosNavigationItem(
     val route: String,
@@ -27,6 +29,7 @@ fun BerkahPosBottomNavigationBar(
 ) {
     NavigationBar(
         modifier = modifier,
+        windowInsets = NavigationBarDefaults.windowInsets,
         containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp
     ) {
@@ -38,14 +41,15 @@ fun BerkahPosBottomNavigationBar(
                 icon = {
                     Icon(
                         imageVector = destination.icon,
-                        contentDescription = destination.label
+                        contentDescription = null
                     )
                 },
                 label = {
                     Text(
                         text = destination.label,
-                        maxLines = 1,
-                        softWrap = false,
+                        maxLines = 2,
+                        softWrap = true,
+                        textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.labelSmall
                     )
                 },

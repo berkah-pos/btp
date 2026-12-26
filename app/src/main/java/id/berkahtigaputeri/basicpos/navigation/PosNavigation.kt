@@ -51,6 +51,7 @@ import id.berkahtigaputeri.basicpos.ui.components.BerkahPosTopAppBar
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosBottomNavigationBar
 import id.berkahtigaputeri.basicpos.ui.components.BerkahPosNavigationItem
 import id.berkahtigaputeri.basicpos.ui.cashier.CashierScreen
+import id.berkahtigaputeri.basicpos.ui.cashier.CashierLockedScreen
 import id.berkahtigaputeri.basicpos.ui.cashier.CashierViewModel
 import id.berkahtigaputeri.basicpos.ui.dashboard.DashboardScreen
 import id.berkahtigaputeri.basicpos.ui.dashboard.DashboardViewModel
@@ -248,45 +249,19 @@ private fun PosNavigationContent(
                     )
                     CashierScreen(viewModel = cashierViewModel)
                 } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize().padding(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = "Kasir terkunci",
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                            Text(
-                                text = licenseEntitlement.message,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Text(
-                                text = "Riwayat transaksi, laporan, ekspor, backup, dan restore tetap tersedia."
-                            )
-                            TextButton(
-                                onClick = {
-                                    navController.navigate(PosRoute.LICENSING) {
-                                        launchSingleTop = true
-                                    }
-                                }
-                            ) {
-                                Text("Buka aktivasi lisensi")
+                    CashierLockedScreen(
+                        message = licenseEntitlement.message,
+                        onOpenLicensing = {
+                            navController.navigate(PosRoute.LICENSING) {
+                                launchSingleTop = true
                             }
-                            TextButton(
-                                onClick = {
-                                    navController.navigate(PosRoute.TRANSACTIONS) {
-                                        launchSingleTop = true
-                                    }
-                                }
-                            ) {
-                                Text("Buka riwayat transaksi")
+                        },
+                        onOpenHistory = {
+                            navController.navigate(PosRoute.TRANSACTIONS) {
+                                launchSingleTop = true
                             }
                         }
-                    }
+                    )
                 }
             }
             composable(PosRoute.TRANSACTIONS) {

@@ -1,6 +1,9 @@
 package id.berkahtigaputeri.basicpos.ui.transactions
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -45,6 +48,23 @@ class TransactionsScreenReturnSemanticsTest {
     @After fun tearDown() {
         composeRule.runOnIdle { viewModelStore.clear() }
         database.close()
+    }
+
+    @Test fun historyMetricLabelsRemainReadableAtLargeFontScale() {
+        composeRule.setContent {
+            val currentDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density = currentDensity.density,
+                    fontScale = 1.4f
+                )
+            ) {
+                MaterialTheme { TransactionsScreen(viewModel = viewModel) }
+            }
+        }
+        composeRule.onNodeWithText("Total transaksi").assertIsDisplayed()
+        composeRule.onNodeWithText("Lunas").assertIsDisplayed()
+        composeRule.onNodeWithText("Menunggu verifikasi").assertIsDisplayed()
     }
 
     @Test fun qrisReturnDialogExplainsCalculationWithoutClaimingCashPayout() {
