@@ -71,6 +71,40 @@ class SettingsBackupDisclosureTest {
     }
 
     @Test
+    fun qrisEnableSwitchMergesItsVisibleLabelAndHelpTextForAccessibility() {
+        composeRule.setContent {
+            MaterialTheme {
+                Box(Modifier.width(320.dp).fillMaxHeight()) {
+                    SettingsScreen(
+                        viewModel = viewModel,
+                        isDemoMode = false,
+                        isDarkTheme = false,
+                        onDarkThemeChange = {},
+                        onEnterDemoMode = {},
+                        onResetDemoMode = {},
+                        onExitDemoMode = {},
+                        onOpenLicensing = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("settings.list")
+            .performScrollToNode(hasTestTag("settings.qris.enabled"))
+        composeRule.onNodeWithTag("settings.qris.enabled")
+            .assertIsDisplayed()
+            .assertTextContains("Aktifkan QRIS di Kasir")
+            .assertTextContains(
+                "Unggah gambar QRIS dan nama merchant terlebih dahulu.",
+                substring = true
+            )
+        composeRule.onNodeWithTag(
+            "settings.qris.enabled.control",
+            useUnmergedTree = true
+        ).assertIsDisplayed()
+    }
+
+    @Test
     fun settingsAndInAppPrivacyClearlyDescribeEncryptedV10BackupAndLegacyJsonCompatibility() {
         composeRule.setContent {
             MaterialTheme {

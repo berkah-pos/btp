@@ -166,6 +166,8 @@ class PosCashierHappyPathTest {
             composeRule.onAllNodesWithTag("cashier.add.$sku").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("cashier.add.$sku").performClick()
+        composeRule.onNodeWithContentDescription("Hapus $productName dari keranjang")
+            .assertIsDisplayed()
         composeRule.onNodeWithTag("cashier.list").performScrollToNode(hasTestTag("cashier.paid"))
         composeRule.onNodeWithTag("cashier.paid").performTextInput("15000")
         composeRule.onNodeWithTag("cashier.checkout").performScrollTo().assertIsEnabled().performClick()
@@ -261,7 +263,12 @@ class PosCashierHappyPathTest {
 
         composeRule.onNodeWithTag("cashier.list")
             .performScrollToNode(hasTestTag("cashier.qris.confirmation"))
-        composeRule.onNodeWithTag("cashier.qris.confirmation").performClick()
+        composeRule.onNodeWithTag("cashier.qris.confirmation")
+            .assertTextContains(
+                "Saya sudah memeriksa kanal resmi merchant dan memastikan dana",
+                substring = true
+            )
+            .performClick()
         composeRule.onNodeWithTag("cashier.list")
             .performScrollToNode(hasTestTag("cashier.checkout"))
         composeRule.onNodeWithTag("cashier.checkout").assertIsEnabled().performClick()

@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -120,8 +121,13 @@ class ProductsScreenHppTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.onNodeWithTag("product.validation.message").performScrollTo().assertIsDisplayed()
         composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runCatching {
+                composeRule.onNodeWithTag("product.validation.message").assertIsDisplayed()
+            }.isSuccess
+        }
+        composeRule.onNodeWithTag("product.validation.message").assertIsDisplayed()
         composeRule.onNodeWithTag("product.name").assertIsFocused()
         assertEquals(
             0,
@@ -150,31 +156,46 @@ class ProductsScreenHppTest {
         composeRule.onNodeWithTag("products.add").performClick()
         composeRule.onNodeWithTag("product.name").performTextInput("Produk stok awal")
         composeRule.onNodeWithTag("product.price").performTextInput("3500")
+        // Move focus to Stock, then dismiss the numeric IME before tapping the stepper.
+        // This prevents the hosted emulator's IME resize animation from moving the dialog
+        // between consecutive pointer coordinates.
+        composeRule.onNodeWithTag("product.price").performImeAction()
+        composeRule.onNodeWithTag("product.stock").assertIsFocused().performImeAction()
+        // performImeAction() submits the stock field's Done action and requests IME dismissal.
+        // waitForIdle() lets Compose finish the resulting focus/layout update before scrolling.
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("product.stock.increase").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("product.stock.increase").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("product.stock").assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("1"))
-        )
+        fun awaitStockValue(expected: String) {
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                runCatching {
+                    composeRule.onNodeWithTag("product.stock").assert(
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.EditableText,
+                            AnnotatedString(expected)
+                        )
+                    )
+                }.isSuccess
+            }
+            composeRule.onNodeWithTag("product.stock").assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.EditableText,
+                    AnnotatedString(expected)
+                )
+            )
+        }
 
         composeRule.onNodeWithTag("product.stock.increase").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("product.stock").assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("2"))
-        )
+        awaitStockValue("1")
 
         composeRule.onNodeWithTag("product.stock.increase").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("product.stock").assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("3"))
-        )
+        awaitStockValue("2")
+
+        composeRule.onNodeWithTag("product.stock.increase").performClick()
+        awaitStockValue("3")
 
         composeRule.onNodeWithTag("product.stock.decrease").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("product.stock").assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("2"))
-        )
+        awaitStockValue("2")
 
         composeRule.onNodeWithTag("product.save").performClick()
 

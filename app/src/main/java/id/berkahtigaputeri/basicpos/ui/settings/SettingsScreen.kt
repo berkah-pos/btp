@@ -2,6 +2,7 @@ package id.berkahtigaputeri.basicpos.ui.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.selection.toggleable
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,6 +50,7 @@ import androidx.compose.ui.platform.testTag
 import id.berkahtigaputeri.basicpos.BuildConfig
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -347,7 +349,21 @@ fun SettingsScreen(
                             )
                         }
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .toggleable(
+                                    value = staticQris.enabled && staticQris.isConfigured,
+                                    enabled = !saving && !backupBusy && staticQris.isConfigured,
+                                    role = Role.Switch,
+                                    onValueChange = { enabled ->
+                                        if (enabled) {
+                                            showQrisEnableConfirmation = true
+                                        } else {
+                                            viewModel.setStaticQrisEnabled(false)
+                                        }
+                                    }
+                                )
+                                .testTag("settings.qris.enabled"),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
@@ -364,13 +380,8 @@ fun SettingsScreen(
                             }
                             Switch(
                                 checked = staticQris.enabled && staticQris.isConfigured,
-                                onCheckedChange = { enabled ->
-                                    if (enabled) {
-                                        showQrisEnableConfirmation = true
-                                    } else {
-                                        viewModel.setStaticQrisEnabled(false)
-                                    }
-                                },
+                                onCheckedChange = null,
+                                modifier = Modifier.testTag("settings.qris.enabled.control"),
                                 enabled = !saving && !backupBusy && staticQris.isConfigured
                             )
                         }
