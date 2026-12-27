@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "berkah-pos-android-pr-repair-staging",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-12-27",
+  "workers_dev": true,
+  "preview_urls": false,
+  "ai": {
+    "binding": "AI"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "COORDINATOR",
+        "class_name": "RunCoordinator"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RunCoordinator"]
+    }
+  ],
+  "vars": {
+    "DIAGNOSIS_ENABLED": "false",
+    "MODEL_ID": "@cf/google/gemma-4-26b-a4b-it",
+    "MAX_DAILY_ANALYSES": "3"
+  }
+}
