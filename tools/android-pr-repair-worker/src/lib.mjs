@@ -5,7 +5,7 @@ export const MAX_FAILED_JOBS = 3;
 export const MAX_LOG_DOWNLOAD_BYTES = 256 * 1024;
 export const MAX_LOG_CONTEXT_BYTES = 24 * 1024;
 export const MAX_ANALYSIS_CONTEXT_BYTES = 48 * 1024;
-export const MAX_REPAIR_ATTEMPTS = 2;
+export const MAX_PROCESSING_ATTEMPTS = 2;
 
 const CLASSIFICATIONS = new Set([
   "ANDROID_BUILD",
@@ -190,7 +190,7 @@ export function makeRunKey(runId, attempt) {
   return "run:" + runId + ":" + attempt;
 }
 
-export function decideClaim(existing, now, dailyUsed, dailyLimit, maxAttempts = MAX_REPAIR_ATTEMPTS) {
+export function decideClaim(existing, now, dailyUsed, dailyLimit, maxAttempts = MAX_PROCESSING_ATTEMPTS) {
   if (existing && (existing.status === "completed" || existing.status === "ignored")) {
     return { claimed: false, reason: "already_finished" };
   }
