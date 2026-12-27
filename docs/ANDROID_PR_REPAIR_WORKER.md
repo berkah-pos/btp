@@ -1,31 +1,53 @@
-# Android PR Diagnosis Worker
+# Android PR Auto-Repair Worker
 
-**Gate:** `ANDROID_PR_DIAGNOSIS_WORKER`  
-**Scope:** isolated Cloudflare staging Worker source, diagnosis-only.  
+**Gate:** `ANDROID_PR_AUTO_REPAIR_WORKER`  
+**Scope:** isolated Cloudflare Worker with bounded commits to eligible Android PR branches.  
 **Repository:** `berkah-pos/btp`.
 
-The implementation lives in [`tools/android-pr-repair-worker/`](../tools/android-pr-repair-worker/README.md). This path is tooling, not Android application code.
+Implementation: [`tools/android-pr-repair-worker/`](../tools/android-pr-repair-worker/README.md).
 
 ## Operating contract
 
-The Worker accepts only a valid HMAC-SHA-256 GitHub webhook for a completed, failed `Android CI` workflow run from a same-repository PR targeting `main`. It re-fetches and validates the run and PR, including the exact head SHA, then retrieves a maximum of three bounded failed-job logs and posts one structured diagnosis comment.
+The Worker receives a GitHub `workflow_run.completed` webhook for failed `Android CI` runs. It validates the raw-body HMAC, repository ID/name, event, installation, same-repository PR, open state, base branch `main`, and exact head SHA.
 
-It does not retrieve a PR diff or source contents. The GitHub App token is restricted to the Android repository and to Actions read, Pull requests read and Issues write. The Worker has no Contents permission and contains no source-commit, branch-ref, merge, approval, or settings API path.
+A SQLite Durable Object deduplicates and persists the repair job. Its alarm runs the bounded pipeline: re-fetch the run/PR, select up to three failed jobs, retrieve bounded/redacted logs, read only existing modified UI Kotlin or layout XML files allowed by the path policy, call Workers AI for a strict full-file replacement plan, validate it, then create a Git commit and perform a non-force ref update on that PR branch only.
 
-The diagnosis is advisory and must be checked by a maintainer. Payment, QRIS, licensing, authentication, financial calculations, database migrations, cryptography, release signing and Production configuration are human-review areas.
+It never writes to `main`, creates/deletes/renames files, changes tests/workflows/build files, edits sensitive business/security domains, bypasses branch protection, approves, or merges a PR. Up to two consecutive repair commits are allowed. Every repair commit re-triggers ordinary Android CI and must be reviewed before merge.
 
-## Isolation
+## GitHub App permissions
 
-The Wrangler name is `berkah-pos-android-pr-repair-staging`. The config has a Workers AI binding and a SQLite-backed Durable Object, but no custom route, custom domain, D1 binding, Production secrets or reference to the separate `berkah-pos-licensing` Worker.
+Dedicated App installed only on `berkah-pos/btp`:
 
-The Worker starts with `DIAGNOSIS_ENABLED=false`. The deployed service should remain disabled until the GitHub App, webhook secret, token permissions, log limits, deduplication and comment behavior have been verified in staging.
+- Actions: read
+- Pull requests: read
+- Contents: read/write
 
-## Evidence status
+No Administration, Issues, Actions write, branch-protection bypass, or other-repository access.
 
-- Source and offline tests: under PR review until the exact-head CI run completes.
-- GitHub App: not created or connected by this source change.
-- Cloudflare staging upload/deployment: not performed; no authenticated Cloudflare deployment capability was available during this task.
-- Production Worker, D1, secrets, routes and traffic: untouched.
-- Automatic patching and commits: intentionally excluded from this gate.
+Subscribe the App webhook to `workflow_run` / `completed`. Configure the App's webhook secret to match the Cloudflare Worker secret.
 
-See the package [README](../tools/android-pr-repair-worker/README.md) for the setup contract, limits and operator checklist.
+## Staging isolation
+
+Worker: `berkah-pos-android-pr-repair-staging`  
+Durable Object: SQLite-backed `RunCoordinator`, isolated to this Worker namespace.  
+Workers AI: binding `AI`.  
+Safe default: `REPAIR_ENABLED=false`.
+
+Required Cloudflare configuration:
+
+- Variable `GITHUB_APP_ID`
+- Variable `REPAIR_ENABLED`
+- Variable `MODEL_ID`
+- Variable `MAX_DAILY_REPAIRS`
+- Secret `GITHUB_WEBHOOK_SECRET`
+- Secret `GITHUB_APP_PRIVATE_KEY` (PKCS#8 PEM)
+
+The staging hostname is a public `workers.dev` endpoint used by the GitHub App webhook. There is no D1/licensing Worker binding, custom domain or Production route.
+
+## Evidence and owner actions
+
+- Source is being prepared on a dedicated PR branch; CI result will be recorded against the exact PR head.
+- GitHub App installation and webhook setup require the owner.
+- Cloudflare staging deploy/secret setup requires an authorized Cloudflare operator.
+- Keep `REPAIR_ENABLED=false` until the staging webhook, token scope, queue and branch-write checks are confirmed.
+- No Production licensing Worker, Production D1, secrets, keys, payments, emails, APK/signing, backups or POS data are part of this change.
