@@ -7,7 +7,7 @@ on:
 
 permissions:
   actions: read
-  contents: write
+  contents: read
   pull-requests: read
 
 concurrency:
@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: read
-      contents: write
+      contents: read
       pull-requests: read
     steps:
       - name: Check out trusted default-branch repair code only
@@ -43,4 +43,6 @@ jobs:
           GITHUB_EVENT_PATH: ${{ github.event_path }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_REPAIR_MODEL: ${{ vars.OPENAI_REPAIR_MODEL }}
+          BTP_REPAIR_GH_APP_ID: ${{ vars.BTP_REPAIR_GH_APP_ID }}
+          BTP_REPAIR_GH_APP_PRIVATE_KEY: ${{ secrets.BTP_REPAIR_GH_APP_PRIVATE_KEY }}
         run: node .github/scripts/repair/repair.mjs
