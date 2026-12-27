@@ -49,4 +49,4 @@ const ref='heads/'+encodeURIComponent(pr.head.ref).replaceAll('%2F','/');await g
 console.log('Repair commit created for PR #'+prNumber+': '+commit.sha);console.log('Changed paths: '+validation.paths.join(', '));console.log(diffStat);
 }finally{fs.rmSync(temp,{recursive:true,force:true});}
 }
-main().catch(e=>{if(e instanceof SafeStop){console.log('PR AI repair: '+e.message);return;}console.error('PR AI repair stopped safely: '+e.message);process.exitCode=1;});
+main().catch(e=>{if(e instanceof SafeStop){console.error('PR AI repair stopped safely: '+e.message);process.exitCode=1;return;}console.error('PR AI repair stopped safely: '+e.message);process.exitCode=1;});
