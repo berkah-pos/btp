@@ -1,6 +1,7 @@
 import test from 'node:test';
+import {generateKeyPairSync,verify} from 'node:crypto';
 import assert from 'node:assert/strict';
-import{isEligibleRun,isEligiblePullRequest,allowedPatchPath,validateNameStatus,countLeadingRepairCommits,capUtf8,sanitizeLog}from'./repair-lib.mjs';
+import{isEligibleRun,isEligiblePullRequest,allowedPatchPath,validateNameStatus,countLeadingRepairCommits,capUtf8,sanitizeLog,createGitHubAppJwt}from'./repair-lib.mjs';
 const sha='a'.repeat(40),run={repository:{full_name:'berkah-pos/btp'},event:'pull_request',conclusion:'failure',head_repository:{full_name:'berkah-pos/btp'},head_sha:sha,pull_requests:[{number:77}]};
 const pr={number:77,state:'open',base:{ref:'main',repo:{full_name:'berkah-pos/btp'}},head:{ref:'fix/ui',sha,repo:{full_name:'berkah-pos/btp'}}};
 test('only same-repository failed PR runs are eligible',()=>{assert.equal(isEligibleRun(run),true);for(const c of[{event:'push'},{conclusion:'success'},{head_repository:{full_name:'fork/btp'}},{repository:{full_name:'other/repo'}},{head_sha:'bad'},{pull_requests:[]}])assert.equal(isEligibleRun({...run,...c}),false);});
@@ -9,3 +10,17 @@ test('path allowlist permits UI/layout only and excludes sensitive domains',()=>
 test('patch metadata permits only up to eight modifications to existing allowed files',()=>{assert.deepEqual(validateNameStatus('M\tapp/src/main/java/example/ui/Foo.kt'),{ok:true,paths:['app/src/main/java/example/ui/Foo.kt']});for(const s of['A\tapp/src/main/java/example/ui/Foo.kt','D\tapp/src/main/java/example/ui/Foo.kt','R100\tapp/src/main/java/example/ui/Foo.kt\tapp/src/main/java/example/ui/Bar.kt','M\t.github/workflows/x.yml',Array.from({length:9},(_,i)=>'M\tapp/src/main/java/example/ui/F'+i+'.kt').join('\n')])assert.equal(validateNameStatus(s).ok,false);});
 test('repair limit counts only consecutive bot commits',()=>{assert.equal(countLeadingRepairCommits(['BTP-AI-REPAIR: one','BTP-AI-REPAIR: two','human']),2);assert.equal(countLeadingRepairCommits(['human','BTP-AI-REPAIR: old']),0);});
 test('UTF-8 cap and log redaction are enforced',()=>{assert.ok(Buffer.byteLength(capUtf8('ééé',4),'utf8')<=4);const s=sanitizeLog('Bearer abcdefghijklmnopqrstuvwxyz ghp_abcdefghijklmnopqrstuvwxyz123456 sk-abcdefghijklmnopqrstuvwxyz123456');assert.equal(s.includes('ghp_abcdefghijklmnopqrstuvwxyz123456'),false);assert.equal(s.includes('sk-abcdefghijklmnopqrstuvwxyz123456'),false);assert.equal(s.includes('Bearer abcdefghijklmnopqrstuvwxyz'),false);assert.match(sanitizeLog('API_KEY=supersecret password: hello'),/\[REDACTED\]/);assert.doesNotMatch(sanitizeLog('-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----'),/abc/);});
+test('GitHub App JWT uses RS256, bounded lifetime and validated app ID',()=>{
+ const pair=generateKeyPairSync('rsa',{modulusLength:2048});
+ const privatePem=pair.privateKey.export({type:'pkcs8',format:'pem'});
+ const publicKey=pair.publicKey;
+ const jwt=createGitHubAppJwt('123456',privatePem,1700000000);
+ const [header,payload,signature]=jwt.split('.');
+ assert.equal(JSON.parse(Buffer.from(header,'base64url').toString()).alg,'RS256');
+ const claims=JSON.parse(Buffer.from(payload,'base64url').toString());
+ assert.equal(claims.iss,'123456');
+ assert.equal(claims.iat,1699999940);
+ assert.equal(claims.exp,1700000540);
+ assert.equal(verify('RSA-SHA256',Buffer.from(header+'.'+payload),publicKey,Buffer.from(signature,'base64url')),true);
+ assert.throws(()=>createGitHubAppJwt('not-an-id',privatePem,1700000000));
+});
