@@ -124,13 +124,10 @@ async function createInstallationToken(installationId, env) {
     permissions.actions !== "read" ||
     permissions.contents !== "write" ||
     permissions.pull_requests !== "read" ||
-    Object.entries(permissions).some(([name, level]) =>
-      !["actions", "contents", "pull_requests", "metadata"].includes(name) ||
-      (name === "metadata" ? level !== "read" : !["read", "write"].includes(level))
+    Object.keys(permissions).some((name) =>
+      !["actions", "contents", "pull_requests", "metadata"].includes(name)
     ) ||
-    Object.entries(permissions).some(([name, level]) =>
-      !["actions", "contents", "pull_requests"].includes(name) && level === "write"
-    )
+    (permissions.metadata !== undefined && permissions.metadata !== "read")
   ) {
     throw new Error("INSTALLATION_TOKEN_PERMISSIONS_INVALID");
   }
@@ -203,17 +200,26 @@ async function listRepairablePullFiles(prNumber, token) {
   const files = await response.json();
   if (!Array.isArray(files)) throw new Error("PR_FILE_LIST_INVALID");
   return files
-    .filter((file) => file.status === "modified" && isRepairablePath(file.filename))
+    .filter((file) =>
+      file.status === "modified" &&
+      typeof file.sha === "string" &&
+      isRepairablePath(file.filename)
+    )
     .slice(0, 3);
 }
 
-async function fetchTextFile(path, headSha, token) {
+async function fetchTextFile(path, headSha, expectedSha, token) {
   const result = await githubJson(
     "/repos/" + REPOSITORY + "/contents/" + encodeRepositoryPath(path) + "?ref=" + encodeURIComponent(headSha),
     token
   );
-  if (result.type !== "file" || result.encoding !== "base64" || typeof result.content !== "string") {
-    throw new SafeStop("SOURCE_FILE_FORMAT_UNSUPPORTED");
+  if (
+    result.type !== "file" ||
+    result.encoding !== "base64" ||
+    typeof result.content !== "string" ||
+    (expectedSha && result.sha !== expectedSha)
+  ) {
+    throw new SafeStop("SOURCE_FILE_FORMAT_OR_SHA_MISMATCH");
   }
   const base64 = result.content.replace(/\s+/g, "");
   const binary = atob(base64);
@@ -249,6 +255,7 @@ function createRepairPrompt(run, pr, failedLogs, sourceFiles) {
     "If a safe correction cannot be proved from the supplied evidence, return {\"summary\":\"No safe UI-only repair identified.\",\"changes\":[]}.",
     "Every changed file must be a complete UTF-8 text replacement. Preserve unrelated content and existing project conventions.",
     "",
+    "Workflow: " + ANDROID_CI_WORKFLOW,
     "RUN: " + JSON.stringify({
       id: run.id,
       attempt: run.run_attempt,
@@ -297,10 +304,32 @@ async function getRecentCommitMessages(branch, token) {
 }
 
 async function getBranchRef(branch, token) {
-  return githubJson(
-    "/repos/" + REPOSITORY + "/git/ref/" + encodeURIComponent("heads/" + branch),
-    token
-  );
+  const encodedRef = encodeURIComponent("heads/" + branch).replaceAll("%2F", "/");
+  return githubJson("/repos/" + REPOSITORY + "/git/ref/" + encodedRef, token);
+}
+
+async function getTreeEntry(rootTreeSha, path, token) {
+  const parts = path.split("/");
+  let treeSha = rootTreeSha;
+
+  for (let index = 0; index < parts.length; index += 1) {
+    const tree = await githubJson(
+      "/repos/" + REPOSITORY + "/git/trees/" + treeSha,
+      token
+    );
+    if (tree.truncated || !Array.isArray(tree.tree)) {
+      throw new SafeStop("SOURCE_TREE_INCOMPLETE");
+    }
+    const entry = tree.tree.find((item) => item.path === parts[index]);
+    if (!entry) throw new SafeStop("SOURCE_FILE_NOT_IN_BASE_TREE");
+
+    if (index === parts.length - 1) return entry;
+    if (entry.type !== "tree" || typeof entry.sha !== "string") {
+      throw new SafeStop("SOURCE_PATH_COMPONENT_NOT_DIRECTORY");
+    }
+    treeSha = entry.sha;
+  }
+  throw new SafeStop("SOURCE_TREE_ENTRY_NOT_FOUND");
 }
 
 async function createGitCommit(run, pr, token, plan) {
@@ -308,6 +337,10 @@ async function createGitCommit(run, pr, token, plan) {
   if (!parent.tree?.sha) throw new Error("PARENT_TREE_MISSING");
 
   const blobs = await Promise.all(plan.changes.map(async (change) => {
+    const sourceEntry = await getTreeEntry(parent.tree.sha, change.path, token);
+    if (sourceEntry.type !== "blob" || sourceEntry.mode !== "100644") {
+      throw new SafeStop("SOURCE_FILE_MODE_NOT_ALLOWED");
+    }
     const result = await githubJson("/repos/" + REPOSITORY + "/git/blobs", token, {
       method: "POST",
       body: JSON.stringify({ content: change.content, encoding: "utf-8" })
@@ -355,7 +388,7 @@ async function createGitCommit(run, pr, token, plan) {
   return { commitSha: commit.sha, marker };
 }
 
-export async function processRepairRun(payload, env) {
+async function runRepairRun(payload, env) {
   const runId = Number(payload?.runId);
   const runAttempt = Number(payload?.runAttempt);
   const installationId = Number(payload?.installationId);
@@ -411,7 +444,7 @@ export async function processRepairRun(payload, env) {
   let totalSourceBytes = 0;
   for (const file of changedFiles) {
     try {
-      const source = await fetchTextFile(file.filename, run.head_sha, token);
+      const source = await fetchTextFile(file.filename, run.head_sha, file.sha, token);
       const sourceBytes = encoder.encode(source.content).byteLength;
       if (totalSourceBytes + sourceBytes > MAX_SOURCE_CONTEXT_BYTES) break;
       totalSourceBytes += sourceBytes;
@@ -438,4 +471,16 @@ export async function processRepairRun(payload, env) {
     changed_paths: plan.changes.map((change) => change.path),
     summary: plan.summary
   };
+}
+
+
+export async function processRepairRun(payload, env) {
+  try {
+    return await runRepairRun(payload, env);
+  } catch (error) {
+    if (error instanceof SafeStop) {
+      return { status: "ignored", reason: error.reason };
+    }
+    throw error;
+  }
 }
