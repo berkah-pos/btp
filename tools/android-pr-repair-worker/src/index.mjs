@@ -19,7 +19,7 @@ import {
 export { RunCoordinator };
 
 const API_BASE = "https://api.github.com";
-const API_VERSION = "2026-03-10";
+const API_VERSION = "2022-11-28";
 const REPOSITORY_ID = 1474087252;
 const MAX_WEBHOOK_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 12_000;
@@ -35,6 +35,34 @@ function jsonResponse(value, status = 200) {
       "referrer-policy": "no-referrer"
     }
   });
+}
+
+async function readBoundedBody(request, maximumBytes) {
+  if (!request.body) return new ArrayBuffer(0);
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maximumBytes) {
+        await reader.cancel();
+        throw new Error("WEBHOOK_BODY_TOO_LARGE");
+      }
+      chunks.push(part.value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch { /* stream already released */ }
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes.buffer;
 }
 
 function decodePkcs8Pem(pem) {
@@ -214,10 +242,12 @@ async function analyzeFailure(run, failedLogs, env) {
       },
       { role: "user", content: createPrompt(run, failedLogs) }
     ],
-    max_tokens: 700,
-    temperature: 0.1
+    max_completion_tokens: 700,
+    temperature: 0.1,
+    response_format: { type: "json_object" }
   });
-  const parsed = parseDiagnosisResponse(result?.response);
+  const modelText = result?.response ?? result?.choices?.[0]?.message?.content;
+  const parsed = parseDiagnosisResponse(modelText);
   if (!parsed) throw new Error("AI_DIAGNOSIS_SCHEMA_INVALID");
   return parsed;
 }
@@ -317,12 +347,16 @@ async function handleWebhook(request, env, ctx) {
   const event = request.headers.get("x-github-event");
   const signature = request.headers.get("x-hub-signature-256");
   const deliveryId = request.headers.get("x-github-delivery");
-  if (event !== "workflow_run" || !deliveryId) {
+  if (event !== "workflow_run" || !/^[0-9a-f-]{36}$/i.test(deliveryId || "")) {
     return jsonResponse({ ok: false, error: "UNSUPPORTED_EVENT" }, 400);
   }
 
-  const rawBody = await request.arrayBuffer();
-  if (rawBody.byteLength > MAX_WEBHOOK_BYTES) return jsonResponse({ ok: false, error: "PAYLOAD_TOO_LARGE" }, 413);
+  let rawBody;
+  try {
+    rawBody = await readBoundedBody(request, MAX_WEBHOOK_BYTES);
+  } catch {
+    return jsonResponse({ ok: false, error: "PAYLOAD_TOO_LARGE" }, 413);
+  }
   const signatureOk = await verifyWebhookSignature(rawBody, signature, env.GITHUB_WEBHOOK_SECRET);
   if (!signatureOk) return jsonResponse({ ok: false, error: "INVALID_SIGNATURE" }, 401);
 
