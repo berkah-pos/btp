@@ -1,3 +1,4 @@
+import {sign} from 'node:crypto';
 export const REPO='berkah-pos/btp';
 export const MAX_LOG_BYTES=256*1024;
 export const MAX_DIFF_BYTES=96*1024;
@@ -10,3 +11,12 @@ export function validateNameStatus(s){const lines=s.trim().split('\n').filter(Bo
 export function countLeadingRepairCommits(messages){let n=0;for(const m of messages){if(!m.startsWith('BTP-AI-REPAIR:'))break;n++;}return n;}
 export function capUtf8(t,max){const b=Buffer.from(String(t),'utf8');return(b.length<=max?b:b.subarray(0,max)).toString('utf8');}
 export function sanitizeLog(t){return String(t).replace(/\u001b\[[0-?]*[ -/]*[@-~]/g,'').replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi,'$1[REDACTED]').replace(/(gh[pousr]_[A-Za-z0-9]{20,})/g,'[REDACTED_GITHUB_TOKEN]').replace(/(sk-[A-Za-z0-9_-]{20,})/g,'[REDACTED_API_KEY]').replace(/(api[_-]?key|token|secret|password|passwd)(\s*[=:]\s*)[^\s,;]+/gi,'$1$2[REDACTED]').replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,'[REDACTED_PRIVATE_KEY]');}
+export function createGitHubAppJwt(appId,privateKey,nowSeconds=Math.floor(Date.now()/1000)){
+  const id=String(appId);
+  if(!/^\d+$/.test(id))throw new Error('Invalid GitHub App ID');
+  if(typeof privateKey!=='string'||!privateKey.includes('PRIVATE KEY'))throw new Error('Invalid GitHub App private key');
+  const header=Buffer.from(JSON.stringify({alg:'RS256',typ:'JWT'})).toString('base64url');
+  const payload=Buffer.from(JSON.stringify({iat:nowSeconds-60,exp:nowSeconds+540,iss:id})).toString('base64url');
+  const input=header+'.'+payload;
+  return input+'.'+sign('RSA-SHA256',Buffer.from(input),privateKey).toString('base64url');
+}
