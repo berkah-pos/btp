@@ -142,7 +142,8 @@ class ProductsScreenHppTest {
         composeRule.onNodeWithTag("product.save").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("product.validation.message").performScrollTo().assertIsDisplayed()
+        // Validation is rendered in the dialog's fixed title area, outside the scrollable form.
+        composeRule.onNodeWithTag("product.validation.message").assertIsDisplayed()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("product.price").assertIsFocused()
         assertEquals(

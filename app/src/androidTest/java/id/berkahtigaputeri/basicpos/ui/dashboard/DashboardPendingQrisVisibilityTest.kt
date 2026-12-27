@@ -110,11 +110,10 @@ class DashboardPendingQrisVisibilityTest {
         }
         composeRule.onNodeWithTag("dashboard.share-pdf-report").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("dashboard.list")
-            .performScrollToNode(hasTestTag("dashboard.pending-qris-count"))
+        val dashboardList = composeRule.onNodeWithTag("dashboard.list")
+        dashboardList.performScrollToNode(hasTestTag("dashboard.pending-qris-count"))
         composeRule.onNodeWithTag("dashboard.pending-qris-count").assertIsDisplayed()
         composeRule.onNodeWithTag("dashboard.pending-qris-total").assertIsDisplayed()
-        composeRule.onNodeWithTag("dashboard.pending-qris-note").assertIsDisplayed()
 
         val viewport = composeRule.onNodeWithTag("responsive.viewport")
             .fetchSemanticsNode().boundsInRoot
@@ -122,6 +121,10 @@ class DashboardPendingQrisVisibilityTest {
             val card = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
             assertTrue("$tag must remain inside the 320dp viewport", card.left >= viewport.left && card.right <= viewport.right)
         }
+
+        // The explanatory note follows the two metric cards and needs its own scroll position.
+        dashboardList.performScrollToNode(hasTestTag("dashboard.pending-qris-note"))
+        composeRule.onNodeWithTag("dashboard.pending-qris-note").assertIsDisplayed()
     }
 
     @Test
