@@ -1,0 +1,31 @@
+# Android PR AI Repair
+
+The workflow remains inactive until an owner configures the \`OPENAI_API_KEY\` Actions secret and \`OPENAI_REPAIR_MODEL\` repository variable. This change does not configure, request, or store credentials.
+
+## Trust boundary
+
+- Trigger: completed failure of the existing \`Android CI\` workflow only.
+- Only same-repository, open pull requests targeting \`main\` are eligible. Fork PRs are rejected.
+- The repair workflow checks out trusted \`main\` code. It fetches the PR ref as Git objects only and never executes PR scripts, build files, tests, or actions.
+- The model receives bounded, redacted failed-job logs and the PR diff as untrusted data. It is instructed to ignore embedded instructions.
+- Patches may modify at most eight existing Kotlin/XML files under \`app/src/main/java\`, \`app/src/main/kotlin\`, or \`app/src/main/res\`. Binary files, file-mode changes, tests, workflows, build files, release/signing files, and sensitive domain paths are rejected.
+- The patch must pass \`git apply --check\`; changed paths are checked again after application. The PR head SHA is rechecked immediately before the Git ref update. The update is non-force and has the exact run head as its parent.
+- At most two consecutive repair commits are allowed. Existing Android CI validates the resulting commit. No auto-merge is performed.
+
+## Required configuration (owner action; not performed)
+
+- Actions secret: \`OPENAI_API_KEY\`.
+- Actions variable: \`OPENAI_REPAIR_MODEL\` (an owner-selected model supported by the OpenAI API account).
+- The workflow uses the repository-provided \`GITHUB_TOKEN\` with job-scoped \`actions:read\`, \`pull-requests:read\`, and \`contents:write\` permissions. Repository/org policy may still prohibit Actions from pushing to protected PR branches; if so, the workflow stops without bypassing protection.
+
+## Diagnostic-only cases
+
+Failures involving tests, Gradle, workflow configuration, payment/QRIS, licensing, inventory, sales, database, authentication, cryptography, or release signing are outside the automatic patch allowlist and require human repair.
+
+## Local checks
+
+\`\`\`sh
+node --test .github/scripts/repair/repair-lib.test.mjs
+\`\`\`
+
+No API key is needed to run these tests.
