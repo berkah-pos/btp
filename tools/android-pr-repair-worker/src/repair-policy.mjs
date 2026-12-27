@@ -1,3 +1,5 @@
+import { sanitizeLog } from "./lib.mjs";
+
 export const MAX_REPAIR_FILES = 3;
 export const MAX_REPAIR_FILE_BYTES = 32 * 1024;
 export const MAX_REPAIR_OUTPUT_BYTES = 64 * 1024;
@@ -118,9 +120,16 @@ export function parseRepairPlan(responseText, availableFiles) {
     changes.push({ path, content });
   }
 
+  const summary = sanitizeLog(value.summary)
+    .replace(/[\\u0000-\\u001f\\u007f]/g, " ")
+    .replace(/\\s+/g, " ")
+    .trim()
+    .slice(0, 160);
+  if (!summary) return { ok: false, reason: "invalid_summary" };
+
   return {
     ok: true,
-    summary: value.summary.trim(),
+    summary,
     changes
   };
 }
