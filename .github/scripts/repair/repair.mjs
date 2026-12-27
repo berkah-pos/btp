@@ -2,12 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import{REPO,MAX_LOG_BYTES,MAX_DIFF_BYTES,MAX_REPAIR_COMMITS,isEligibleRun,isEligiblePullRequest,validateNameStatus,countLeadingRepairCommits,capUtf8,sanitizeLog}from'./repair-lib.mjs';
+import{REPO,MAX_LOG_BYTES,MAX_DIFF_BYTES,MAX_REPAIR_COMMITS,isEligibleRun,isEligiblePullRequest,validateNameStatus,countLeadingRepairCommits,capUtf8,sanitizeLog,createGitHubAppJwt}from'./repair-lib.mjs';
 const token=process.env.GITHUB_TOKEN,api='https://api.github.com',eventPath=process.env.GITHUB_EVENT_PATH,key=process.env.OPENAI_API_KEY,model=process.env.OPENAI_REPAIR_MODEL;
 class SafeStop extends Error{}
 function stop(s){throw new SafeStop(s);}
 function git(args){return execFileSync('git',args,{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();}
-async function gh(url,options={}){const r=await fetch(api+url,{...options,headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28',...(options.headers||{})}});if(!r.ok)throw new Error('GitHub API '+r.status+' for '+url);if(r.status===204)return null;return r.json();}
+async function gh(url,options={},authToken=token){const r=await fetch(api+url,{...options,headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+authToken,'X-GitHub-Api-Version':'2022-11-28',...(options.headers||{})}});if(!r.ok)throw new Error('GitHub API '+r.status+' for '+url);if(r.status===204)return null;return r.json();}
 async function getLog(id){const r=await fetch(api+'/repos/'+REPO+'/actions/jobs/'+id+'/logs',{headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},redirect:'follow'});if(!r.ok||!r.body)throw new Error('Failed to retrieve job log '+id);const reader=r.body.getReader(),chunks=[];let size=0;while(true){const x=await reader.read();if(x.done)break;size+=x.value.byteLength;if(size>MAX_LOG_BYTES){await reader.cancel();break;}chunks.push(x.value);}return sanitizeLog(Buffer.concat(chunks).toString('utf8'));}
 async function askOpenAI(run,pr,logs,diff){const system=[
 'You are a constrained Android UI bug repair assistant.',
@@ -39,12 +39,12 @@ const patchFile=path.join(temp,'repair.patch');fs.writeFileSync(patchFile,patch,
 git(['-C',temp,'apply','--whitespace=error',patchFile]);const validation=validateNameStatus(git(['-C',temp,'diff','--name-status']));if(git(['-C',temp,'diff','--summary']))stop('File mode, rename, or metadata change rejected.');if(!validation.ok)stop('Patch rejected by path policy: '+validation.reason);
 const diffStat=git(['-C',temp,'diff','--stat']);if(Buffer.byteLength(git(['-C',temp,'diff','--binary']),'utf8')>64*1024)stop('Patch exceeds size limit.');
 const current=await gh('/repos/'+REPO+'/pulls/'+prNumber);if(current.head.sha!==run.head_sha||current.state!=='open'||current.head.ref!==pr.head.ref)stop('PR head changed during analysis; patch discarded.');
-const parent=await gh('/repos/'+REPO+'/git/commits/'+run.head_sha),treeItems=[];
-for(const file of validation.paths){const content=fs.readFileSync(path.join(temp,file));if(content.includes(0)||Buffer.from(content.toString('utf8'),'utf8').compare(content)!==0)stop('Binary or invalid UTF-8 source patch rejected.');const blob=await gh('/repos/'+REPO+'/git/blobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:content.toString('base64'),encoding:'base64'})});treeItems.push({path:file,mode:'100644',type:'blob',sha:blob.sha});}
-const tree=await gh('/repos/'+REPO+'/git/trees',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_tree:parent.tree.sha,tree:treeItems})});
-const commit=await gh('/repos/'+REPO+'/git/commits',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:'BTP-AI-REPAIR: bounded UI fix for PR #'+prNumber,tree:tree.sha,parents:[run.head_sha]})});
+const appId=process.env.BTP_REPAIR_GH_APP_ID,appPrivateKey=process.env.BTP_REPAIR_GH_APP_PRIVATE_KEY;if(!appId||!appPrivateKey)stop('GitHub App ID/private key is not configured; no write token minted.');const appJwt=createGitHubAppJwt(appId,appPrivateKey);const installation=await gh('/repos/'+REPO+'/installation',{},appJwt);const installationToken=await gh('/app/installations/'+installation.id+'/access_tokens',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({repositories:['btp'],permissions:{actions:'read',contents:'write',pull_requests:'read'}})},appJwt);const appToken=installationToken.token;if(!appToken)throw new Error('GitHub App installation token was not returned.');\nconst parent=await gh('/repos/'+REPO+'/git/commits/'+run.head_sha),treeItems=[];
+for(const file of validation.paths){const content=fs.readFileSync(path.join(temp,file));if(content.includes(0)||Buffer.from(content.toString('utf8'),'utf8').compare(content)!==0)stop('Binary or invalid UTF-8 source patch rejected.');const blob=await gh('/repos/'+REPO+'/git/blobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:content.toString('base64'),encoding:'base64'})},appToken);treeItems.push({path:file,mode:'100644',type:'blob',sha:blob.sha});}
+const tree=await gh('/repos/'+REPO+'/git/trees',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_tree:parent.tree.sha,tree:treeItems})},appToken);
+const commit=await gh('/repos/'+REPO+'/git/commits',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:'BTP-AI-REPAIR: bounded UI fix for PR #'+prNumber,tree:tree.sha,parents:[run.head_sha]})},appToken);
 const latest=await gh('/repos/'+REPO+'/pulls/'+prNumber);if(latest.head.sha!==run.head_sha||latest.state!=='open')stop('PR head changed before ref update; generated commit left unreferenced.');
-const ref='heads/'+encodeURIComponent(pr.head.ref).replaceAll('%2F','/');await gh('/repos/'+REPO+'/git/refs/'+ref,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({sha:commit.sha,force:false})});
+const ref='heads/'+encodeURIComponent(pr.head.ref).replaceAll('%2F','/');await gh('/repos/'+REPO+'/git/refs/'+ref,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({sha:commit.sha,force:false})},appToken);
 console.log('Repair commit created for PR #'+prNumber+': '+commit.sha);console.log('Changed paths: '+validation.paths.join(', '));console.log(diffStat);
 }finally{fs.rmSync(temp,{recursive:true,force:true});}
 }
