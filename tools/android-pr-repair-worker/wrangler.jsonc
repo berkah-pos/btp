@@ -23,8 +23,8 @@
     }
   ],
   "vars": {
-    "DIAGNOSIS_ENABLED": "false",
+    "REPAIR_ENABLED": "false",
     "MODEL_ID": "@cf/google/gemma-4-26b-a4b-it",
-    "MAX_DAILY_ANALYSES": "3"
+    "MAX_DAILY_REPAIRS": "3"
   }
 }
