@@ -1,0 +1,12 @@
+export const REPO='berkah-pos/btp';
+export const MAX_LOG_BYTES=256*1024;
+export const MAX_DIFF_BYTES=96*1024;
+export const MAX_REPAIR_COMMITS=2;
+const BLOCKED=/(^|\/)(\.github|gradle|release|keystore|signing|payment|qris|license|licence|billing|pricing|settlement|signature|crypto|auth|security|inventory|stock|sales|transaction|database|migration)(\/|$)/i;
+export function isEligibleRun(r){return Boolean(r&&r.repository?.full_name===REPO&&r.event==='pull_request'&&r.conclusion==='failure'&&r.head_repository?.full_name===REPO&&/^[a-f0-9]{40}$/i.test(r.head_sha||'')&&Array.isArray(r.pull_requests)&&r.pull_requests.length===1);}
+export function isEligiblePullRequest(p,r){return Boolean(p&&p.state==='open'&&p.base?.ref==='main'&&p.base?.repo?.full_name===REPO&&p.head?.repo?.full_name===REPO&&p.head?.ref&&p.head.ref!=='main'&&p.head.sha===r.head_sha&&p.number===r.pull_requests?.[0]?.number);}
+export function allowedPatchPath(p){if(typeof p!=='string'||p.length>240||!/^app\/src\/main\/(java|kotlin|res)\//.test(p)||p.includes('..')||p.startsWith('/')||p.includes('\\'))return false;if(BLOCKED.test(p)||/(payment|qris|licen[cs]e|billing|pricing|settlement|signature|crypto|auth|security|inventory|stock|sales|transaction|database|migration)/i.test(p))return false;return /\.(kt|xml)$/.test(p);}
+export function validateNameStatus(s){const lines=s.trim().split('\n').filter(Boolean);if(!lines.length||lines.length>8)return{ok:false,reason:'empty_or_too_many_files'};const paths=[];for(const line of lines){const[status,p,extra]=line.split('\t');if(status!=='M'||!p||extra||!allowedPatchPath(p)||paths.includes(p))return{ok:false,reason:'forbidden_change'};paths.push(p);}return{ok:true,paths};}
+export function countLeadingRepairCommits(messages){let n=0;for(const m of messages){if(!m.startsWith('BTP-AI-REPAIR:'))break;n++;}return n;}
+export function capUtf8(t,max){const b=Buffer.from(String(t),'utf8');return(b.length<=max?b:b.subarray(0,max)).toString('utf8');}
+export function sanitizeLog(t){return String(t).replace(/\u001b\[[0-?]*[ -/]*[@-~]/g,'').replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi,'$1[REDACTED]').replace(/(gh[pousr]_[A-Za-z0-9]{20,})/g,'[REDACTED_GITHUB_TOKEN]').replace(/(sk-[A-Za-z0-9_-]{20,})/g,'[REDACTED_API_KEY]').replace(/(api[_-]?key|token|secret|password|passwd)(\s*[=:]\s*)[^\s,;]+/gi,'$1$2[REDACTED]').replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,'[REDACTED_PRIVATE_KEY]');}
