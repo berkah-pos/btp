@@ -1,4 +1,4 @@
-import { decideClaim, makeRunKey, MAX_REPAIR_ATTEMPTS } from "./lib.mjs";
+import { decideClaim, makeRunKey, MAX_PROCESSING_ATTEMPTS } from "./lib.mjs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PROCESSING_LEASE_MS = 2 * 60 * 1000;
@@ -59,7 +59,7 @@ export class RunCoordinator {
       ).toArray()[0] || null;
       const quotaRow = this.sql.exec("SELECT used FROM daily_quota WHERE day = ?", day).toArray()[0];
       const dailyUsed = Number(quotaRow?.used || 0);
-      const decision = decideClaim(current, now, dailyUsed, dailyLimit, MAX_REPAIR_ATTEMPTS);
+      const decision = decideClaim(current, now, dailyUsed, dailyLimit, MAX_PROCESSING_ATTEMPTS);
       if (!decision.claimed) return decision;
 
       this.sql.exec(
