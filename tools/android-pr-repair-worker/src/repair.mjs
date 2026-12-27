@@ -377,8 +377,9 @@ async function createGitCommit(run, pr, token, plan) {
     throw new SafeStop("PR_HEAD_CHANGED_BEFORE_REPAIR_PUSH");
   }
 
+  const encodedBranchRef = encodeURIComponent("heads/" + pr.head.ref).replaceAll("%2F", "/");
   await githubJson(
-    "/repos/" + REPOSITORY + "/git/refs/" + encodeURIComponent("heads/" + pr.head.ref),
+    "/repos/" + REPOSITORY + "/git/refs/" + encodedBranchRef,
     token,
     {
       method: "PATCH",
