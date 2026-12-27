@@ -1,6 +1,6 @@
 # Android PR AI Repair
 
-The workflow remains inactive until an owner configures the `OPENAI_API_KEY` Actions secret and `OPENAI_REPAIR_MODEL` repository variable. This change does not configure, request, or store credentials.
+The workflow remains inactive until an owner configures `OPENAI_API_KEY`, `BTP_REPAIR_GH_APP_PRIVATE_KEY`, `OPENAI_REPAIR_MODEL`, and `BTP_REPAIR_GH_APP_ID`. This change does not configure, request, or store credential values.
 
 ## Trust boundary
 
