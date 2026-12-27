@@ -1,7 +1,7 @@
 import test from 'node:test';
 import {generateKeyPairSync,verify} from 'node:crypto';
 import assert from 'node:assert/strict';
-import{isEligibleRun,isEligiblePullRequest,allowedPatchPath,validateNameStatus,countLeadingRepairCommits,capUtf8,sanitizeLog,createGitHubAppJwt}from'./repair-lib.mjs';
+import{isEligibleRun,isEligiblePullRequest,allowedPatchPath,validateNameStatus,countLeadingRepairCommits,capUtf8,sanitizeLog,createGitHubAppJwt,hasNoUntrackedFiles,isRegularSourceMode}from'./repair-lib.mjs';
 const sha='a'.repeat(40),run={repository:{full_name:'berkah-pos/btp'},event:'pull_request',conclusion:'failure',head_repository:{full_name:'berkah-pos/btp'},head_sha:sha,pull_requests:[{number:77}]};
 const pr={number:77,state:'open',base:{ref:'main',repo:{full_name:'berkah-pos/btp'}},head:{ref:'fix/ui',sha,repo:{full_name:'berkah-pos/btp'}}};
 test('only same-repository failed PR runs are eligible',()=>{assert.equal(isEligibleRun(run),true);for(const c of[{event:'push'},{conclusion:'success'},{head_repository:{full_name:'fork/btp'}},{repository:{full_name:'other/repo'}},{head_sha:'bad'},{pull_requests:[]}])assert.equal(isEligibleRun({...run,...c}),false);});
@@ -23,4 +23,11 @@ test('GitHub App JWT uses RS256, bounded lifetime and validated app ID',()=>{
  assert.equal(claims.exp,1700000540);
  assert.equal(verify('RSA-SHA256',Buffer.from(header+'.'+payload),publicKey,Buffer.from(signature,'base64url')),true);
  assert.throws(()=>createGitHubAppJwt('not-an-id',privatePem,1700000000));
+});
+
+test('patch publisher rejects untracked additions and non-regular source modes',()=>{
+ assert.equal(hasNoUntrackedFiles(''),true);
+ assert.equal(hasNoUntrackedFiles('app/src/main/java/example/ui/New.kt'),false);
+ assert.equal(isRegularSourceMode('100644'),true);
+ for(const mode of ['100755','120000','160000','040000'])assert.equal(isRegularSourceMode(mode),false);
 });
