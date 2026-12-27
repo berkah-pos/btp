@@ -13,9 +13,12 @@ const BLOCKED_PATH_SEGMENTS = new Set([
   "database", "migration", "product", "products", "purchase", "purchases",
   "cashier", "checkout", "history", "receipt", "receipts", "refund",
   "refunds", "reversal", "reversals", "profit", "profits", "finance",
-  "report", "reports", "hpp", "price", "tax", "discount", "omzet",
-  "revenue", "bank", "wallet", "merchant", "dashboard", "backup"
+  "financial", "report", "reports", "hpp", "price", "tax", "discount",
+  "omzet", "revenue", "bank", "wallet", "merchant", "dashboard", "backup"
 ]);
+
+const SENSITIVE_PATH_TOKEN =
+  /(?:payment|qris|licen[cs]e|billing|pricing|settlement|signature|crypto|auth|security|inventory|stock|sales|transaction|database|migration|products?|purchases?|cashier|checkout|receipt|refund|reversal|profit|financ|hpp|price|tax|discount|omzet|revenue|bank|wallet|merchant|dashboard|backup|session|identity)/i;
 
 const BLOCKED_SOURCE_TYPE =
   /(?:ViewModel|Repository|Dao|UseCase|Validator|Calculator|Parser|Service|Manager|Provider|Engine|Policy|Model|Entity|State|DataSource)\.kt$/i;
@@ -31,7 +34,12 @@ export function isRepairablePath(path) {
   }
 
   const segments = path.split("/");
-  if (segments.some((part) => BLOCKED_PATH_SEGMENTS.has(part.toLowerCase()))) return false;
+  const namesWithoutExtensions = segments.map((part) => part.replace(/\.[^.]+$/, ""));
+  if (namesWithoutExtensions.some((part) =>
+    BLOCKED_PATH_SEGMENTS.has(part.toLowerCase()) || SENSITIVE_PATH_TOKEN.test(part)
+  )) {
+    return false;
+  }
 
   const isUiSource =
     /^app\/src\/main\/(?:java|kotlin)\//.test(path) &&
@@ -121,8 +129,8 @@ export function parseRepairPlan(responseText, availableFiles) {
   }
 
   const summary = sanitizeLog(value.summary)
-    .replace(/[\\u0000-\\u001f\\u007f]/g, " ")
-    .replace(/\\s+/g, " ")
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
     .trim()
     .slice(0, 160);
   if (!summary) return { ok: false, reason: "invalid_summary" };
