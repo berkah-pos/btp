@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
-  REPOSITORY, buildComment, capUtf8Tail, constantTimeEqual, decideClaim,
+  ANDROID_CI_WORKFLOW_ID, REPOSITORY, buildComment, capUtf8Tail, constantTimeEqual, decideClaim,
   isEligiblePullRequest, isEligibleRun, makeRunKey, parseDiagnosisResponse,
   readCappedLog, sanitizeCommentText, sanitizeLog, selectFailedJobs,
   verifyWebhookSignature
@@ -12,6 +12,7 @@ function makeRun(overrides = {}) {
   return {
     id: 987654321,
     name: "Android CI",
+    workflow_id: ANDROID_CI_WORKFLOW_ID,
     run_attempt: 1,
     event: "pull_request",
     conclusion: "failure",
@@ -59,6 +60,9 @@ test("only failed Android CI runs from same-repository PRs are eligible", () => 
   assert.equal(isEligibleRun(makeRun({ conclusion: "success" })), false);
   assert.equal(isEligibleRun(makeRun({ event: "push" })), false);
   assert.equal(isEligibleRun(makeRun({ name: "Dependency Verification" })), false);
+  assert.equal(ANDROID_CI_WORKFLOW_ID, 432452966);
+  assert.equal(isEligibleRun(makeRun({ workflow_id: 432452967 })), false);
+  assert.equal(isEligibleRun(makeRun({ workflow_id: undefined })), false);
   assert.equal(isEligibleRun(makeRun({ head_repository: { full_name: "someone/fork" } })), false);
   assert.equal(isEligibleRun(makeRun({ pull_requests: [{ number: 1 }, { number: 2 }] })), false);
   assert.equal(isEligibleRun(makeRun({ head_sha: "not-a-sha" })), false);
