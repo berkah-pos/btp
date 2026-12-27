@@ -116,6 +116,26 @@ export class RunCoordinator {
     });
 
     if (!decision.claimed) {
+      if (decision.reason === "already_processing") {
+        const existingJob = this.sql.exec(
+          "SELECT status FROM repair_jobs WHERE run_key = ?",
+          runKey
+        ).toArray()[0];
+        const scheduledAlarm = await this.ctx.storage.getAlarm();
+
+        // A first delivery can persist the queue row and then fail while
+        // scheduling its alarm. A GitHub redelivery safely re-arms only a
+        // still-queued job with no alarm; an active processing job is not duplicated.
+        if (existingJob?.status === "queued" && scheduledAlarm === null) {
+          await this.ctx.storage.setAlarm(Date.now() + 50);
+          return jsonResponse({
+            ok: true,
+            accepted: true,
+            rearmed: true,
+            run_key: runKey
+          }, 202);
+        }
+      }
       return jsonResponse({ ok: true, accepted: false, reason: decision.reason || "duplicate" }, 202);
     }
 
