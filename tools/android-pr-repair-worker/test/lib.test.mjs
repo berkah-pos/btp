@@ -92,7 +92,7 @@ test("failed job selection is capped and excludes non-failing jobs", () => {
 
 test("log reading enforces a byte cap and returns a bounded tail", async () => {
   const captured = await readCappedLog(new Response("x".repeat(120)), 64);
-  assert.equal(new TextEncoder().encode(captured).byteLength, 24 * 1024 < 64 ? 64 : 64);
+  assert.equal(new TextEncoder().encode(captured).byteLength, 64);
   assert.equal(capUtf8Tail("abcdef", 3), "def");
 });
 
