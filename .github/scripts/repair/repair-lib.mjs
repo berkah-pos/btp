@@ -2,7 +2,7 @@ import {sign} from 'node:crypto';
 export const REPO='berkah-pos/btp';
 export const MAX_LOG_BYTES=32*1024;
 export const MAX_LOG_DOWNLOAD_BYTES=5*1024*1024;
-export const MAX_DIFF_BYTES=96*1024;
+export const MAX_DIFF_BYTES=48*1024;
 export const MAX_REPAIR_COMMITS=2;
 const BLOCKED=/(^|\/)(\.github|gradle|release|keystore|signing|payment|qris|license|licence|billing|pricing|settlement|signature|crypto|auth|security|inventory|stock|sales|transaction|database|migration)(\/|$)/i;
 export function isEligibleRun(r){return Boolean(r&&r.repository?.full_name===REPO&&r.event==='pull_request'&&r.conclusion==='failure'&&r.head_repository?.full_name===REPO&&/^[a-f0-9]{40}$/i.test(r.head_sha||'')&&Array.isArray(r.pull_requests)&&r.pull_requests.length===1);}
