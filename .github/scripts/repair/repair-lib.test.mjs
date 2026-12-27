@@ -1,7 +1,7 @@
 import test from 'node:test';
 import {generateKeyPairSync,verify} from 'node:crypto';
 import assert from 'node:assert/strict';
-import{isEligibleRun,isEligiblePullRequest,allowedPatchPath,validateNameStatus,countLeadingRepairCommits,capUtf8,sanitizeLog,createGitHubAppJwt,hasNoUntrackedFiles,isRegularSourceMode}from'./repair-lib.mjs';
+import{isEligibleRun,isEligiblePullRequest,allowedPatchPath,validateNameStatus,countLeadingRepairCommits,capUtf8,sanitizeLog,createGitHubAppJwt,hasNoUntrackedFiles,isRegularSourceMode,tailUtf8,MAX_LOG_BYTES,MAX_LOG_DOWNLOAD_BYTES}from'./repair-lib.mjs';
 const sha='a'.repeat(40),run={repository:{full_name:'berkah-pos/btp'},event:'pull_request',conclusion:'failure',head_repository:{full_name:'berkah-pos/btp'},head_sha:sha,pull_requests:[{number:77}]};
 const pr={number:77,state:'open',base:{ref:'main',repo:{full_name:'berkah-pos/btp'}},head:{ref:'fix/ui',sha,repo:{full_name:'berkah-pos/btp'}}};
 test('only same-repository failed PR runs are eligible',()=>{assert.equal(isEligibleRun(run),true);for(const c of[{event:'push'},{conclusion:'success'},{head_repository:{full_name:'fork/btp'}},{repository:{full_name:'other/repo'}},{head_sha:'bad'},{pull_requests:[]}])assert.equal(isEligibleRun({...run,...c}),false);});
@@ -30,4 +30,13 @@ test('patch publisher rejects untracked additions and non-regular source modes',
  assert.equal(hasNoUntrackedFiles('app/src/main/java/example/ui/New.kt'),false);
  assert.equal(isRegularSourceMode('100644'),true);
  for(const mode of ['100755','120000','160000','040000'])assert.equal(isRegularSourceMode(mode),false);
+});
+
+test('diagnostic log retention keeps the tail within strict byte limits',()=>{
+ const source='EARLY_DIAGNOSTIC '.repeat(10000)+'FINAL_ASSERTION_FAILURE';
+ const tail=tailUtf8(source,64);
+ assert.ok(Buffer.byteLength(tail,'utf8')<=64);
+ assert.ok(tail.includes('FINAL_ASSERTION_FAILURE'));
+ assert.equal(MAX_LOG_BYTES,32*1024);
+ assert.equal(MAX_LOG_DOWNLOAD_BYTES,5*1024*1024);
 });
