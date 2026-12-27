@@ -1,0 +1,28 @@
+name: Android PR Repair Worker Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "tools/android-pr-repair-worker/**"
+      - "docs/ANDROID_PR_REPAIR_WORKER.md"
+      - ".github/workflows/android-pr-repair-worker-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify-worker:
+    name: Verify diagnosis Worker source and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Run offline source and security tests
+        working-directory: tools/android-pr-repair-worker
+        run: npm run verify
