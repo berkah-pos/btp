@@ -19,7 +19,7 @@ import {
 export { RunCoordinator };
 
 const API_BASE = "https://api.github.com";
-const API_VERSION = "2022-11-28";
+const API_VERSION = "2026-03-10";
 const REPOSITORY_ID = 1474087252;
 const MAX_WEBHOOK_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 12_000;
@@ -142,7 +142,7 @@ async function createInstallationToken(installationId, env) {
       }
     })
   });
-  if (typeof response.token !== "string" || response.repository_selection !== "selected") {
+  if (typeof response.token !== "string" || response.token.length < 20) {
     throw new Error("INSTALLATION_TOKEN_SCOPE_INVALID");
   }
   const repositories = Array.isArray(response.repositories) ? response.repositories : [];
