@@ -138,7 +138,7 @@ export function sanitizeLog(value) {
 }
 
 export function sanitizeCommentText(value, maxLength = 240) {
-  return String(value ?? "")
+  return sanitizeLog(String(value ?? ""))
     .replace(/[\u0000-\u001f\u007f]/g, " ")
     .replace(/https?:\/\/\S+/gi, "[link omitted]")
     .replace(/@([A-Za-z0-9-]+)/g, "＠$1")
