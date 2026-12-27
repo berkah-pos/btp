@@ -188,4 +188,7 @@ test("comment sanitizer suppresses mentions, links and Markdown control characte
   const safe = sanitizeCommentText("@owner [click](https://example.test) **bold** <tag>");
   assert.doesNotMatch(safe, /@owner|https:|<tag>|\*\*/);
   assert.match(safe, /＠owner/);
+  const withCredential = sanitizeCommentText("diagnostic says GITHUB_TOKEN=ghp_" + "A".repeat(36));
+  assert.doesNotMatch(withCredential, /ghp_A{36}/);
+  assert.match(withCredential, /REDACTED/);
 });
