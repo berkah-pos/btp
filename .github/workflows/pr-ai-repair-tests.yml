@@ -1,0 +1,30 @@
+name: Android PR AI Repair Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/scripts/repair/**"
+      - ".github/workflows/pr-ai-repair.yml"
+      - ".github/workflows/pr-ai-repair-tests.yml"
+      - "docs/ANDROID_PR_AI_REPAIR.md"
+
+permissions:
+  contents: read
+
+jobs:
+  repair-source-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out pull request source for read-only tests
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Check JavaScript syntax
+        run: |
+          node --check .github/scripts/repair/repair-lib.mjs
+          node --check .github/scripts/repair/repair.mjs
+      - name: Run repair security tests
+        run: node --test .github/scripts/repair/repair-lib.test.mjs
