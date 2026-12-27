@@ -20,3 +20,5 @@ export function createGitHubAppJwt(appId,privateKey,nowSeconds=Math.floor(Date.n
   const input=header+'.'+payload;
   return input+'.'+sign('RSA-SHA256',Buffer.from(input),privateKey).toString('base64url');
 }
+export function hasNoUntrackedFiles(output){return String(output).trim()==='';}
+export function isRegularSourceMode(mode){return mode==='100644';}
