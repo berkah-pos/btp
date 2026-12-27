@@ -15,8 +15,11 @@ The workflow remains inactive until an owner configures the `OPENAI_API_KEY` Act
 ## Required configuration (owner action; not performed)
 
 - Actions secret: `OPENAI_API_KEY`.
+- Actions secret: `BTP_REPAIR_GH_APP_PRIVATE_KEY`.
+- Actions variable: `BTP_REPAIR_GH_APP_ID`.
+- Install a dedicated GitHub App only on `berkah-pos/btp` with `actions:read`, `pull_requests:read`, and `contents:write`. Do not add it as a branch-protection bypass actor.
 - Actions variable: `OPENAI_REPAIR_MODEL` (an owner-selected model supported by the OpenAI API account).
-- The workflow uses the repository-provided `GITHUB_TOKEN` with job-scoped `actions:read`, `pull-requests:read`, and `contents:write` permissions. Repository/org policy may still prohibit Actions from pushing to protected PR branches; if so, the workflow stops without bypassing protection.
+- The workflow keeps `GITHUB_TOKEN` read-only (`actions:read`, `contents:read`, `pull-requests:read`). Only after PR/SHA and patch validation does trusted workflow code mint a short-lived GitHub App installation token scoped to this repository. The app token has only `actions:read`, `pull_requests:read`, and `contents:write`; it is never exposed to PR code. Do not configure the App as a branch-protection bypass actor. Protected PR branches may still reject its update; the workflow stops rather than bypassing protection.
 
 ## Diagnostic-only cases
 
