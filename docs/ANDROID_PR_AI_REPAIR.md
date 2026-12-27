@@ -19,6 +19,7 @@ The workflow only triggers after this workflow file is present on the repository
 - Actions variable: `BTP_REPAIR_GH_APP_ID`.
 - Install a dedicated GitHub App only on `berkah-pos/btp` with the single repository permission `contents:write`. It does not need Actions or Pull requests permissions. Do not add it as a branch-protection bypass actor.
 - Actions variable: `OPENAI_REPAIR_MODEL` (an owner-selected model supported by the OpenAI API account).
+- Missing credentials or a rejected/no-safe patch make the repair job fail visibly; a skipped repair is never reported as a successful repair.
 - The workflow keeps `GITHUB_TOKEN` read-only (`actions:read`, `contents:read`, `pull-requests:read`). Only after PR/SHA and patch validation does trusted workflow code mint a short-lived GitHub App installation token scoped to this repository. The app token has only `contents:write`; it is never exposed to PR code. Do not configure the App as a branch-protection bypass actor. Protected PR branches may still reject its update; the workflow stops rather than bypassing protection.
 
 ## Diagnostic-only cases
