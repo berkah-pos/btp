@@ -176,12 +176,26 @@ test("deduplication keys and claim decisions enforce idempotency, retry and dail
   assert.deepEqual(decideClaim(null, 300, 3, 3), { claimed: false, reason: "daily_limit" });
 });
 
-test("Worker source exposes no GitHub source-write or merge endpoint", async () => {
+test("Worker repair writes are bounded to validated PR-branch commits and never merge", async () => {
   const source = await readFile(new URL("../src/index.mjs", import.meta.url), "utf8");
-  assert.match(source, /issues\/" \+ prNumber \+ "\/comments/);
-  assert.doesNotMatch(source, /contents\s*:\s*["']write["']/i);
-  assert.doesNotMatch(source, /\/git\/(?:refs|commits|trees|blobs)|\/contents\//i);
-  assert.doesNotMatch(source, /git\s+push|createPullRequest|updateRef|mergePullRequest/i);
+  const repair = await readFile(new URL("../src/repair.mjs", import.meta.url), "utf8");
+  const policy = await readFile(new URL("../src/repair-policy.mjs", import.meta.url), "utf8");
+
+  assert.match(source, /REPAIR_ENABLED/);
+  assert.match(repair, /parseRepairPlan/);
+  assert.match(repair, /\/pulls\//);
+  assert.match(repair, /\/git\/blobs/);
+  assert.match(repair, /\/git\/trees/);
+  assert.match(repair, /\/git\/commits/);
+  assert.match(repair, /\/git\/refs\//);
+  assert.match(repair, /force:\s*false/);
+  assert.match(repair, /latestPr\.head\?\.sha !== run\.head_sha/);
+  assert.match(repair, /latestRef\.object\?\.sha !== run\.head_sha/);
+  assert.match(policy, /MAX_REPAIR_FILES/);
+  assert.match(policy, /isRepairablePath/);
+  assert.match(policy, /BLOCKED_PATH_SEGMENTS/);
+  assert.doesNotMatch(repair, /git\\s+push|mergePullRequest|createPullRequest|updatePullRequest/i);
+  assert.doesNotMatch(repair, /\/git\/refs\/heads\/main/i);
 });
 
 test("comment sanitizer suppresses mentions, links and Markdown control characters", () => {
