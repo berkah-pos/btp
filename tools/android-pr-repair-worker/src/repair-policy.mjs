@@ -16,7 +16,7 @@ const BLOCKED_PATH_SEGMENTS = new Set([
 ]);
 
 const BLOCKED_SOURCE_TYPE =
-  /(?:ViewModel|Repository|Dao|UseCase|Validator|Calculator|Parser|Service|Manager|Provider|Engine|Policy|Model|Entity|State|DataSource)\\.kt$/i;
+  /(?:ViewModel|Repository|Dao|UseCase|Validator|Calculator|Parser|Service|Manager|Provider|Engine|Policy|Model|Entity|State|DataSource)\.kt$/i;
 
 function utf8Bytes(value) {
   return new TextEncoder().encode(value).byteLength;
@@ -24,7 +24,7 @@ function utf8Bytes(value) {
 
 export function isRepairablePath(path) {
   if (typeof path !== "string" || path.length === 0 || path.length > 240) return false;
-  if (path.startsWith("/") || path.includes("\\\\") || path.split("/").some((part) => !part || part === "." || part === "..")) {
+  if (path.startsWith("/") || path.includes("\\") || path.split("/").some((part) => !part || part === "." || part === "..")) {
     return false;
   }
 
@@ -32,12 +32,12 @@ export function isRepairablePath(path) {
   if (segments.some((part) => BLOCKED_PATH_SEGMENTS.has(part.toLowerCase()))) return false;
 
   const isUiSource =
-    /^app\\/src\\/main\\/(?:java|kotlin)\\//.test(path) &&
-    /\\/(?:ui|presentation|screens)\\//.test(path) &&
-    /\\.kt$/.test(path);
+    /^app\/src\/main\/(?:java|kotlin)\//.test(path) &&
+    /\/(?:ui|presentation|screens)\//.test(path) &&
+    /\.kt$/.test(path);
 
   const isLayout =
-    /^app\\/src\\/main\\/res\\/layout(?:-[A-Za-z0-9-]+)?\\/[^/]+\\.xml$/.test(path);
+    /^app\/src\/main\/res\/layout(?:-[A-Za-z0-9-]+)?\/[^/]+\.xml$/.test(path);
 
   if (!isUiSource && !isLayout) return false;
   if (BLOCKED_SOURCE_TYPE.test(path)) return false;
@@ -101,7 +101,7 @@ export function parseRepairPlan(responseText, availableFiles) {
     if (seen.has(path)) return { ok: false, reason: "duplicate_path" };
     seen.add(path);
 
-    if (typeof content !== "string" || content.includes("\\u0000")) {
+    if (typeof content !== "string" || content.includes("\u0000")) {
       return { ok: false, reason: "invalid_content" };
     }
     const size = utf8Bytes(content);
