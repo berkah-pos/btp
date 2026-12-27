@@ -1,5 +1,6 @@
 export const REPOSITORY = "berkah-pos/btp";
 export const ANDROID_CI_WORKFLOW = "Android CI";
+export const ANDROID_CI_WORKFLOW_ID = 432452966;
 export const DEFAULT_MODEL_ID = "@cf/google/gemma-4-26b-a4b-it";
 export const MAX_FAILED_JOBS = 3;
 export const MAX_LOG_DOWNLOAD_BYTES = 256 * 1024;
@@ -49,6 +50,7 @@ export function isEligibleRun(run) {
   return Boolean(
     run &&
     run.name === ANDROID_CI_WORKFLOW &&
+    run.workflow_id === ANDROID_CI_WORKFLOW_ID &&
     run.repository?.full_name === REPOSITORY &&
     run.head_repository?.full_name === REPOSITORY &&
     run.event === "pull_request" &&
