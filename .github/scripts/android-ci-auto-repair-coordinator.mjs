@@ -720,15 +720,17 @@ async function repair(inputs, env = process.env) {
       !ALLOWED_WORKFLOWS.some((item) => item.id === Number(origin.workflow_id) && item.name === origin.name)) {
     throw new Error("ORIGIN_RUN_NOT_ALLOWED");
   }
-  const originPR = await resolvePR(ghToken, origin);
-  if (originPR.number !== number || originPR.head.ref !== origin.head_branch ||
-      inputs.session_id !== createSessionId(number, origin.head_sha, originId)) {
-    throw new Error("REPAIR_SESSION_ORIGIN_IDENTITY_MISMATCH");
+  const associatedPRs = origin.pull_requests ?? [];
+  if (associatedPRs.length && !associatedPRs.some((item) => Number(item.number) === number)) {
+    throw new Error("ORIGIN_RUN_PULL_REQUEST_MISMATCH");
   }
   const currentPR = validatePR(
     await api(ghToken, "GET", "/repos/" + REPOSITORY + "/pulls/" + number),
     { number, branch: origin.head_branch }
   );
+  if (inputs.session_id !== createSessionId(number, origin.head_sha, originId)) {
+    throw new Error("REPAIR_SESSION_ORIGIN_IDENTITY_MISMATCH");
+  }
   if (resumeEvent === "pull_request") {
     if (resumeSha !== origin.head_sha) throw new Error("INITIAL_SESSION_HEAD_MISMATCH");
   } else {
