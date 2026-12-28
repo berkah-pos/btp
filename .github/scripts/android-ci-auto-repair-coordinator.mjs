@@ -104,7 +104,7 @@ async function api(token, method, path, body) {
   if (token) headers.authorization = "Bearer " + token;
   if (body !== undefined) headers["content-type"] = "application/json";
   let delay = 1000;
-  while (true) {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
     let response;
     try {
       response = await fetch(API + path, {
@@ -112,7 +112,8 @@ async function api(token, method, path, body) {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(30000),
       });
-    } catch {
+    } catch (error) {
+      if (attempt === 5) throw new Error("GITHUB_API_NETWORK_RETRIES_EXHAUSTED");
       await sleep(delay);
       delay = Math.min(delay * 2, 60000);
       continue;
@@ -120,6 +121,7 @@ async function api(token, method, path, body) {
     if (response.status === 204) return {};
     if ([429, 500, 502, 503, 504].includes(response.status) ||
         (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0")) {
+      if (attempt === 5) throw new Error("GITHUB_API_TRANSIENT_RETRIES_EXHAUSTED");
       const retry = Number(response.headers.get("retry-after") || 0) * 1000;
       await sleep(Math.max(delay, retry));
       delay = Math.min(delay * 2, 60000);
@@ -129,6 +131,7 @@ async function api(token, method, path, body) {
     const text = await response.text();
     return text ? JSON.parse(text) : {};
   }
+  throw new Error("GITHUB_API_RETRIES_EXHAUSTED");
 }
 
 function token(env) {
@@ -510,16 +513,19 @@ function combineProposals(proposals) {
 async function callWorker(payload, env) {
   if (!env.BTP_REPAIR_WORKER_URL || !env.BTP_REPAIR_HMAC_SECRET ||
       env.BTP_REPAIR_HMAC_SECRET.length < 32) throw new Error("WORKER_URL_OR_HMAC_SECRET_NOT_CONFIGURED");
+  // One logical request keeps one delivery ID, timestamp, body and signature across retries.
+  // If the first attempt already consumed the replay nonce, a retry receives 409 and stops:
+  // never create a fresh ID that could trigger duplicate paid model inference.
+  const request = {
+    ...payload,
+    delivery_id: "btp-" + randomUUID().replace(/-/g, ""),
+    sent_at: Date.now(),
+  };
+  const body = JSON.stringify(request);
+  if (Buffer.byteLength(body, "utf8") > WORKER_LIMIT) throw new Error("WORKER_REQUEST_TOO_LARGE");
+  const signature = await signRawBody(body, env.BTP_REPAIR_HMAC_SECRET);
   let delay = 2000;
-  while (true) {
-    const request = {
-      ...payload,
-      delivery_id: "btp-" + randomUUID().replace(/-/g, ""),
-      sent_at: Date.now(),
-    };
-    const body = JSON.stringify(request);
-    if (Buffer.byteLength(body, "utf8") > WORKER_LIMIT) throw new Error("WORKER_REQUEST_TOO_LARGE");
-    const signature = await signRawBody(body, env.BTP_REPAIR_HMAC_SECRET);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
     let response;
     try {
       response = await fetch(env.BTP_REPAIR_WORKER_URL.replace(/\/$/, "") + "/v1/diagnose", {
@@ -534,11 +540,16 @@ async function callWorker(payload, env) {
         signal: AbortSignal.timeout(120000),
       });
     } catch {
+      if (attempt === 4) throw new Error("WORKER_NETWORK_RETRIES_EXHAUSTED");
       await sleep(delay);
       delay = Math.min(delay * 2, 60000);
       continue;
     }
-    if (response.status === 409 || response.status === 429 || response.status >= 500) {
+    if (response.status === 409) {
+      throw new Error("WORKER_REPLAY_DETECTED_OR_PRIOR_RESPONSE_UNAVAILABLE");
+    }
+    if (response.status === 429 || response.status >= 500) {
+      if (attempt === 4) throw new Error("WORKER_TRANSIENT_RETRIES_EXHAUSTED");
       await sleep(delay);
       delay = Math.min(delay * 2, 60000);
       continue;
@@ -548,6 +559,7 @@ async function callWorker(payload, env) {
     if (result.delivery_id !== request.delivery_id) throw new Error("WORKER_DELIVERY_ID_MISMATCH");
     return validateProposal(result);
   }
+  throw new Error("WORKER_RETRIES_EXHAUSTED");
 }
 
 async function analyzeFailure(ghToken, pr, runs, env) {
