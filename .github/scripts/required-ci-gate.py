@@ -48,8 +48,11 @@ POLICY: dict[str, list[dict[str, Any]]] = {
             ".github/scripts/android-ci-auto-repair-preflight.mjs",
             ".github/scripts/android-ci-auto-repair-coordinator.mjs",
             ".github/scripts/android-ci-auto-repair-coordinator.test.mjs",
+            ".github/scripts/android-ci-auto-repair-coordinator-workflow.test.mjs",
             ".github/workflows/android-ci-auto-repair-worker-tests.yml",
             ".github/workflows/android-ci-auto-repair-preflight.yml",
+            ".github/workflows/android-ci-auto-repair-coordinator.yml",
+            ".github/workflows/android-ci-auto-repair-worker-deploy.yml",
         ]},
         {"name": "Owner-approved historical artifact cleanup", "path": ".github/workflows/prune-historical-artifacts.yml", "patterns": [
             ".github/workflows/prune-historical-artifacts.yml",

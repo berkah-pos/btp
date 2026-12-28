@@ -1,6 +1,6 @@
 # BTP Android CI Auto-Repair Worker
 
-**Status:** source-only implementation. Not deployed. Repair is disabled.
+**Status:** trusted coordinator and staging deployment source added in the activation PR. Cloudflare staging is not deployed from this session; production remains disabled.
 
 This package is a fresh implementation for the Prompt 22 CI/developer-tooling exception. It is intentionally separate from the historical `tools/android-pr-repair-worker/` package. The historical PRs #185, #187 and #188 are not used as source or architecture.
 
@@ -9,7 +9,7 @@ This package is a fresh implementation for the Prompt 22 CI/developer-tooling ex
 - The Worker accepts only a signed HTTPS request from the trusted BTP GitHub Actions workflow.
 - HMAC-SHA-256 covers the exact raw UTF-8 request body. Timestamp, delivery ID, repository ID/name, workflow identity and PR identity are checked independently.
 - A SQLite-backed Durable Object uses its synchronous KV API inside `transactionSync` to store only delivery IDs and expiry timestamps. Its single-purpose atomic ledger rejects replayed/concurrent duplicate requests. It does not store source, logs, customer data, model prompts or repair history.
-- Cloudflare Workers AI is the only intended inference provider. The model ID is not hardcoded; it must be checked against the owner's actual Cloudflare plan and current catalogue before a separately approved activation.
+- Cloudflare Workers AI is the only inference provider. Staging uses @cf/google/gemma-4-26b-a4b-it, which Cloudflare lists as available on Workers Free. Keep the account on Workers Free; the 10,000 Neurons/day limit is a hard ceiling. No paid plan, credits or overage is authorized.
 - The Worker has no GitHub token, GitHub API client, repository-write capability, GitHub App, PAT or OpenAI API dependency.
 - Model output is untrusted structured proposal data. It is not executed or applied by this Worker.
 - The Android POS app, Room data, customer/merchant data, payments, licensing Worker, signing and release paths are outside this package.
@@ -39,7 +39,7 @@ The Worker never commits, dispatches CI, approves, merges, writes Git refs or re
 
 `src/patch-validator.mjs` permits repository-wide paths, including ordinary source, tests, Gradle/build files, workflow files and tooling. It rejects traversal, absolute paths, `.git`, NUL/control bytes and duplicate source operations. It also prevents deleting a test file, removing a discovered existing test case, or reducing the assertion count in a changed test file. This is a prefilter, not a substitute for the trusted repository security checks and the complete Android CI suite.
 
-The candidate trusted coordinator controller is present as source in `.github/scripts/android-ci-auto-repair-coordinator.mjs`, with focused guard and runtime-helper tests. It has not yet been connected to an Actions workflow. Its repair path uses the defined PR file reader, explicit enablement checks, and an owner attestation for live ruleset bypass values hidden from the runtime token. No write-capable coordinator workflow is present or enabled at this branch checkpoint. The controller source is not executable from GitHub Actions until a separately reviewed workflow is added. The Worker remains undeployed and has no configured HMAC secret or model ID. Do not infer that a proposal has been applied or that live repair is enabled.
+The trusted coordinator is connected through `.github/workflows/android-ci-auto-repair-coordinator.yml`. Detection runs only after completed failures from same-repository PR workflow runs. A separate workflow_dispatch repair job is the only job with contents:write; it never receives pull-requests:write and never merges or targets main. Both public main rulesets are re-read anonymously, with the owner-merged attestation supplying the bypass-list values omitted by anonymous API responses. In default staging mode, only synthetic PR branches under auto-repair-canary/ are repairable. Ordinary PRs are ignored. The manual Cloudflare deploy workflow targets only wrangler.staging.toml; production remains disabled. No Worker deployment or live repair is claimed.
 
 ## Local verification
 
@@ -54,24 +54,27 @@ These tests use Node's built-in test runner and mock Workers AI/replay bindings.
 
 ## Activation state and prerequisites
 
-The committed Wrangler configuration deliberately sets:
+Production configuration remains inert: `REPAIR_ENABLED=false`, `workers_dev=false`, no production route and no production HMAC secret.
 
-- `REPAIR_ENABLED = "false"`
-- `workers_dev = false`
-- no HMAC secret
-- no model ID
-- no deployment workflow or deployment credential
+The owner-confirmed staging endpoint is:
 
-The repository's read-only workflow is only an activation/PR-eligibility preflight. It does not send logs or source to Cloudflare. The coordinator controller is source-only and has no invoking workflow at this branch checkpoint. Any future workflow must be separately reviewed for job-level write scopes and remain disabled by default. The system remains fail-closed unless:
+`https://berkah-pos-btp-android-ci-auto-repair-staging.berkahtigaputeri.workers.dev`
 
-1. Both canonical repositories have active `main` rulesets requiring PR changes, blocking deletion/force-push, and requiring `BERKAH POS Required CI Gate` from GitHub Actions `integration_id=15368`, with empty bypass lists. Direct ruleset API readback is recorded in Issue #134.
-2. Owner confirms both repositories' Actions General settings: read-only default workflow permissions, approval for all external contributors, full-SHA pinning, existing allowlist retained, and create/approve-PR permission OFF. The connector cannot independently read all inherited organization settings, so the owner confirmation remains explicitly identified as such.
-3. The owner separately authorizes any activation, credential/model configuration, Cloudflare deployment/inference and staging repair cycle. This source PR does not authorize those actions.
-4. The actual Cloudflare plan, Workers AI model availability, Neuron quota, Durable Objects limits and cost controls have been checked. SQLite-backed Durable Objects are available on Cloudflare Workers Free, but exceeding free daily limits causes operations to fail; Paid usage can be billable. See the official [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) and [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/).
-5. Only after source review and explicit owner staging approval may the disabled workflow be enabled through owner-controlled repository variables and secrets. The coordinator keeps `GITHUB_TOKEN` inside Actions and revalidates both protections, PR identity and exact head immediately before every non-force PR-branch update. The HMAC secret is used only to sign the request and is never placed in its body or sent to Cloudflare. Before inference, it requires `BTP_REPAIR_MAX_INPUT_BYTES`, a positive integer no greater than 7 MiB. This is a conservative serialized-request byte ceiling, not a tokenizer or exact model-context measurement; the owner must calibrate it for the selected model after reserving system-prompt and output-token capacity. Missing or exceeded budgets fail closed; evidence is never split into extra paid requests.
+Set repository variable `BTP_REPAIR_WORKER_URL` to that exact URL. Set `BTP_REPAIR_MAX_INPUT_BYTES=49152` (48 KiB) as an explicit repository variable. This is a conservative serialized-request budget, approximately 16,384 tokens using the rough 3 UTF-8 bytes/token planning assumption. It is an application budget, not the model context limit. Cloudflare's model card advertises 256,000 tokens; a Cloudflare documentation issue reports an observed 131,072-token API limit. The 48 KiB application budget deliberately remains far below either figure.
 
-As of 28 December 2026, the owner configured both canonical repository rulesets and direct API readback confirms that each is Active on the default branch, requires `BERKAH POS Required CI Gate` from GitHub Actions integration `15368`, retains an empty bypass list, and preserves PR/deletion/non-fast-forward rules. The owner also confirmed that Actions General settings were saved in both repositories: read-only default workflow permissions, approval for all external contributors, full-SHA pinning, and the separate create/approve-PR permission kept OFF. The latter Actions General settings are owner-confirmed from screenshots/confirmation, not independently API-readable by the current connector. These settings close the previous owner-configuration checklist; they do not prove staging acceptance or authorize deployment. Do not set enablement variables, add secrets, deploy, or perform staging/live repair cycles until the coordinator source has passed its separate review, the Cloudflare account/model/quota is verified, and staging is explicitly authorized.
+Complete this order:
 
+1. Create `berkah-pos-btp-android-ci-auto-repair-staging` in Cloudflare, enable `workers.dev`, and leave custom routes/domains unattached.
+2. Create a Cloudflare API token scoped to this Worker only, with Workers Editor permission. Do not grant account-wide Admin, DNS, Routes, D1 or unrelated permissions.
+3. Add repository variable `CLOUDFLARE_ACCOUNT_ID` and secrets `CLOUDFLARE_API_TOKEN` and `BTP_REPAIR_HMAC_SECRET` (random secret, at least 32 bytes). Add variables `BTP_REPAIR_WORKER_URL` (exact URL above) and `BTP_REPAIR_MAX_INPUT_BYTES=49152`. Keep `BTP_ANDROID_CI_AUTO_REPAIR_ENABLED=false` and `BTP_ANDROID_CI_AUTO_REPAIR_MODE=staging`.
+4. Run **Deploy Android CI Auto-Repair Worker (staging)** as repository owner, choose `worker_phase=probe`, and confirm staging deployment. It deploys `wrangler.staging-probe.toml` with `REPAIR_ENABLED=false`, then installs the HMAC secret. No model inference is possible in this phase.
+5. Create/use a synthetic canary PR under `auto-repair-canary/` with a completed failed run from an allowlisted BTP CI workflow. Manually run **Android CI Auto-Repair Coordinator** with `operation=probe`, that PR number and the exact failed run ID. The probe sends a small signed eligible envelope without CI logs or source files. It must report `PROBE_INGRESS_HMAC_REPLAY_VERIFIED` and HTTP `404` with exact body `{"error":"REPAIR_DISABLED"}`. This proves the first delivery passed HMAC, payload validation and replay consumption; it never calls Workers AI. A repeated delivery ID returns `409 REPLAY_DETECTED`.
+6. Only after recording that probe result in Issue #134, run the deployment workflow again as owner with `worker_phase=active` and `confirm_probe_passed=true`. It deploys the staging config with `REPAIR_ENABLED=true`. Then set `BTP_ANDROID_CI_AUTO_REPAIR_ENABLED=true` and `BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED=true`, while leaving mode `staging`; only synthetic canary branches remain eligible.
+7. Complete two distinct reversible synthetic failure/repair/CI cycles on separate canary PRs. Confirm the stable required check passes on each exact final SHA and append both cycles to Issue #134. Do not change `BTP_ANDROID_CI_AUTO_REPAIR_MODE` to `active` until both cycles are evidenced and the owner explicitly approves broadening the scope.
+
+The selected model's official catalogue lists a 256,000-token context window. A Cloudflare documentation issue records an observed 131,072-token API limit, so the application uses the conservative 48 KiB input budget rather than approaching either limit. No paid plan upgrade, prepaid credits or overage is authorized.
+
+The HMAC secret signs/verifies the request but is never placed in the body or sent to the model. The first disabled probe consumes one replay nonce and never reaches Workers AI. GitHub `GITHUB_TOKEN` stays inside Actions and is never sent to Cloudflare. Licensing/QRIS Workers, D1 and Pages remain out of scope.
 
 ## Owner protection attestation (runtime prerequisite)
 
@@ -104,4 +107,4 @@ Other HTTP 429 responses remain `PENDING_PROVIDER_THROTTLE`; unclassified Worker
 - `PENDING_PROVIDER_CAPACITY` and unclassified throttling expose a bounded provider `Retry-After` hint when one is supplied. Otherwise the intended next continuation uses exponential backoff with jitter and a new delivery ID.
 - `BLOCKED_MODEL_REQUIRES_PAID_PLAN` requires owner review of the selected model. There is no automatic plan upgrade, credit purchase, paid-model fallback or billing change.
 
-The coordinator returns these states as structured results; its executable entry point writes the result to the GitHub Actions step summary when it is invoked. **Automatic scheduling/resumption is not yet active:** the trusted coordinator invocation workflow is still absent from `main`. This source change does not create that workflow, wait for a quota reset, dispatch a continuation, invoke Workers AI, configure credentials or deploy the Worker. Do not treat this as live quota monitoring or an operational repair service.
+The coordinator returns these states as structured results and writes them to the GitHub Actions step summary. The trusted invocation workflow is now present in PR #204, with a failed-workflow detector and a separate resumable workflow_dispatch repair job. It is not yet merged into main, and no Cloudflare staging Worker, HMAC secret, or live inference endpoint has been deployed. Quota exhaustion is surfaced as PENDING_QUOTA; it does not trigger paid fallback, automatic plan upgrade, or duplicate inference. Do not treat this source/CI state as live quota monitoring or operational repair.

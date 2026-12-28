@@ -3,7 +3,7 @@
 **Repository:** berkah-pos/btp only  
 **Requirements / sole tracker:** [canonical Issue #134](https://github.com/berkah-pos/Berkahtigaputeri/issues/134), especially [owner correction and v1.3.1 alignment](https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8133658568)  
 **Prompt baseline:** Prompt 22, continuation pack v1.3.2  
-**State:** owner-approved design; fresh implementation and live activation are not yet evidenced.
+**State:** fresh coordinator/Worker source and disabled-ingress probe are implemented in PR #204; Cloudflare staging deployment, probe execution, live repair cycles and Production activation are not evidenced.
 
 This is a repository-tooling service for Android CI failures. It is not part of the Android application and must not add runtime AI, telemetry, cloud POS synchronization, customer/merchant data collection, or a new Android INTERNET permission.
 
@@ -118,12 +118,12 @@ Keep GitHub standard hosted runners and their existing quality gates. Artifact s
 
 ## 8. Fresh implementation sequence
 
-1. Baseline/no-repeat audit: read BTP AGENTS.md, README, Android architecture docs, CI, current PRs and runs. Confirm no old Worker listener is active before deploying a replacement. Inspect old source only to avoid duplicate activation; do not extend it. Verify owner-established server-side main protection in both canonical repositories; if it is missing or cannot be verified, stop before granting write permissions or enabling any write-capable coordinator.
+1. Baseline/no-repeat audit: complete. The fresh source is isolated from historical PR #185/#187/#188 designs and the old listener. Both active main rulesets were owner-authenticated and re-read at 2026-12-28T16:45:27Z; each requires the stable CI gate and has an empty bypass list. The owner attestation is carried in PR #204 and must be merged by Andisatriawan before runtime verification can pass.
 2. Threat model and design: write the webhook schema, sequence/state model, data flow, permissions, retry/continuation behavior, model/context strategy, redaction and measured cost plan.
-3. Fresh source implementation: new branch, new workflow(s), new Worker directory, request/response schema, validator, patch applier, dispatch/poll coordinator, continuation/resume and concise runbook. No application runtime changes.
-4. Source and CI validation: test signatures/replay, workflow event identity, PR/head races, all-job log pagination, redaction, chunking, prompt injection, full-repository patch operations, path safety, add/delete/rename, secrets/binaries, duplicate/no-op patches, concurrency, branch protection, permission denial, workflow dispatch, workflow-run chain detachment, continuation and multi-cycle recovery. Run existing BTP quality/security checks without removing them.
+3. Fresh source implementation: added in PR #204 from the current main baseline. It connects workflow_run failure detection to a separate workflow_dispatch coordinator, scopes staging repairs to auto-repair-canary/ branches, adds owner-merged ruleset attestation, isolated Cloudflare Wrangler staging config, owner-only staging deployment workflow, and tests/docs. No Android app or licensing/QRIS runtime changes.
+4. Source and CI validation: PR #204 adds workflow-boundary and staging-scope regression coverage. On its latest head, the isolated Worker/controller test suite and CI admission/security-policy checks pass; Android CI and the stable required CI gate are still pending at this checkpoint. Merge only after all required checks pass on the exact final PR SHA.
 5. Staging E2E: use synthetic, reversible failures on a same-repository test PR. Demonstrate at least two successive failure/repair/CI cycles from different failure classes, including a non-UI defect, then a final all-required-checks-green CI run on the exact final SHA. Prove there is no duplicate coordinator, no arbitrary repair-count cap, no credential transfer to Cloudflare, and no security/test weakening.
-6. Handoff: keep the new Worker disabled until the separately approved staging deployment/webhook setup and acceptance steps are ready. Document only the new HMAC secret and Worker AI binding/configuration. Never request GitHub App creation, PAT, OpenAI API key or payment.
+6. Staging handoff: after PR #204 is merged by the owner, create the isolated staging Worker with workers.dev enabled and no custom route/domain; configure the Worker-scoped Cloudflare API token and HMAC secret through GitHub Actions secrets; run the owner-only manual staging deploy workflow; then set the worker URL and explicit enable/protection variables. The staging Worker is isolated from Production and uses Workers Free only. Production Worker deployment and active all-PR mode remain off pending two successful synthetic cycles and separate approval. Never request GitHub App creation, PAT, OpenAI API key or payment.
 
 ## 9. Acceptance criteria
 
@@ -150,3 +150,7 @@ Keep GitHub standard hosted runners and their existing quality gates. Artifact s
 Append every material checkpoint to the existing canonical [Issue #134](https://github.com/berkah-pos/Berkahtigaputeri/issues/134), following Prompt 21. Do not create a BTP issue. Record WIB timestamp, BTP main/feature SHA, PR, workflow/run IDs, exact job conclusions, model ID, new Worker name/deployment ID, webhook delivery IDs, repair commit SHAs, cycle evidence, token permission scope, actual plan/Neuron usage/cost, blockers and Production impact. Redact secrets and private data.
 
 Keep source implementation, source tests, GitHub CI, staging Worker deployment, live webhook, actual repair commit, repeated cycle, final all-green CI and operational acceptance as separate evidence classes. A merged PR is not proof of deployment; a proposed patch is not proof of repair; a green source test is not proof of a live end-to-end cycle.
+
+### Probe-first staging sequence
+
+The first deployed staging configuration is `wrangler.staging-probe.toml` with `REPAIR_ENABLED=false`. The Worker must authenticate the signed request, validate the envelope and consume the first replay nonce before returning HTTP 404 with exactly `{"error":"REPAIR_DISABLED"}`. It must not invoke Workers AI. The read-only manual probe uses a real completed failed run from an allowlisted workflow and an exact-head synthetic canary PR, but intentionally sends no CI logs or repository source. Only after this result is recorded in Issue #134 may the owner deploy the inference-enabled staging config. The explicit coordinator input budget is 49,152 bytes (48 KiB); default and required configuration are documented in the Worker runbook.

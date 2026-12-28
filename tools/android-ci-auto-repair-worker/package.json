@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.test.mjs ../../.github/scripts/android-ci-auto-repair-coordinator.test.mjs",
-    "check": "node --check src/protocol.mjs && node --check src/replay-guard.mjs && node --check src/patch-validator.mjs && node --check src/index.mjs && node --check ../../.github/scripts/android-ci-auto-repair-preflight.mjs && node --check ../../.github/scripts/android-ci-auto-repair-coordinator.mjs && node --check ../../.github/scripts/android-ci-auto-repair-coordinator.test.mjs"
+    "test": "node --test test/*.test.mjs ../../.github/scripts/android-ci-auto-repair-coordinator.test.mjs ../../.github/scripts/android-ci-auto-repair-coordinator-workflow.test.mjs",
+    "check": "node --check src/protocol.mjs && node --check src/replay-guard.mjs && node --check src/patch-validator.mjs && node --check src/index.mjs && node --check ../../.github/scripts/android-ci-auto-repair-preflight.mjs && node --check ../../.github/scripts/android-ci-auto-repair-coordinator.mjs && node --check ../../.github/scripts/android-ci-auto-repair-coordinator.test.mjs && node --check ../../.github/scripts/android-ci-auto-repair-coordinator-workflow.test.mjs"
   }
 }

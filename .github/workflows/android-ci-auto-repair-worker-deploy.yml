@@ -1,0 +1,67 @@
+name: Deploy Android CI Auto-Repair Worker (staging)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_staging_deploy:
+        description: Confirm the staging Worker exists with workers.dev enabled, no custom route/domain, Workers Free verified, and a Worker-scoped Editor token.
+        required: true
+        type: boolean
+        default: false
+      worker_phase:
+        description: Start with the HMAC/replay ingress probe; select active only after the probe passes.
+        required: true
+        type: choice
+        options: [probe, active]
+        default: probe
+      confirm_probe_passed:
+        description: Required acknowledgement before deploying the inference-enabled staging config.
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-staging:
+    if: ${{ github.actor == 'Andisatriawan' && inputs.confirm_staging_deploy == true && (inputs.worker_phase == 'probe' || inputs.confirm_probe_passed == true) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Validate deployment inputs without printing credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          BTP_REPAIR_HMAC_SECRET: ${{ secrets.BTP_REPAIR_HMAC_SECRET }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${#CLOUDFLARE_API_TOKEN}" -ge 30
+          [[ "${CLOUDFLARE_ACCOUNT_ID}" =~ ^[A-Fa-f0-9]{32}$ ]]
+          test "${#BTP_REPAIR_HMAC_SECRET}" -ge 32
+          echo "Staging deployment prerequisites are present."
+      - name: Deploy selected staging phase and install HMAC secret
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          BTP_REPAIR_HMAC_SECRET: ${{ secrets.BTP_REPAIR_HMAC_SECRET }}
+          WORKER_PHASE: ${{ inputs.worker_phase }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$WORKER_PHASE" in
+            probe) config="tools/android-ci-auto-repair-worker/wrangler.staging-probe.toml" ;;
+            active) config="tools/android-ci-auto-repair-worker/wrangler.staging.toml" ;;
+            *) echo "Invalid staging phase." >&2; exit 2 ;;
+          esac
+          npx --yes wrangler@4.177.0 deploy --config "$config"
+          printf '%s' "$BTP_REPAIR_HMAC_SECRET" | npx --yes wrangler@4.177.0 secret put BTP_REPAIR_HMAC_SECRET --config "$config"
+          echo "Staging Worker deployed in $WORKER_PHASE phase; HMAC secret value was not printed."
+          echo "Worker URL: https://berkah-pos-btp-android-ci-auto-repair-staging.berkahtigaputeri.workers.dev"
