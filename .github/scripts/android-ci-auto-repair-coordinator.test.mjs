@@ -191,7 +191,7 @@ test("combined log evidence is lossless and marks part boundaries", () => {
   const combined = formatLogEvidence(input, 113);
   assert.ok(combined.includes("<<< LOG PART 1/"));
   assert.ok(combined.includes("<<< LOG PART 2/"));
-  for (const part of splitTextLossless(input)) assert.ok(combined.includes(part));
+  for (const part of parts) assert.ok(combined.includes(part));
 });
 
 test("repair source uses defined PR file reader and contains no changedFiles helper", () => {
