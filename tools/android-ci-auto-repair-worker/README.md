@@ -84,3 +84,24 @@ It is accepted only when the latest file-changing commit is associated with a sa
 Completed `cancelled` workflows are not diagnosed as failures. A changed PR head is reported as superseded; cancellation at the same head stops without AI diagnosis. The stable required-check evaluator keeps cancelled runs pending until replacement CI completes.
 
 Inference now uses one logical Worker request per failed job per analysis round. Log parts are recombined losslessly with explicit markers and one source set is included in each request. The source-group × log-part cross-product has been removed. Every job payload is preflighted against the configured model-input budget before the first inference request, preventing partial model spend when a later job is oversized. Up to two bounded `need_context` follow-up rounds are allowed.
+
+## Workers AI quota and provider-error handling
+
+The Worker classifies only these documented Workers AI provider codes and returns a sanitized machine-readable result. Raw provider messages, prompts, source, logs and model output are never copied into an error response.
+
+| Provider code | Meaning | Worker response | Coordinator state |
+| --- | --- | --- | --- |
+| `3036` | Daily free Neurons allocation exhausted | HTTP 429 / `AI_DAILY_QUOTA_EXHAUSTED` | `PENDING_QUOTA` |
+| `3040` | Temporary inference capacity unavailable | HTTP 429 / `AI_CAPACITY_UNAVAILABLE` | `PENDING_PROVIDER_CAPACITY` |
+| `5035` | Selected model requires Workers Paid | HTTP 403 / `AI_MODEL_REQUIRES_PAID_PLAN` | `BLOCKED_MODEL_REQUIRES_PAID_PLAN` |
+
+Other HTTP 429 responses remain `PENDING_PROVIDER_THROTTLE`; unclassified Worker 5xx responses become `PENDING_PROVIDER_UNAVAILABLE`. They are not relabelled as daily quota exhaustion.
+
+**Replay and retry safety:** the signed delivery ID is consumed by the replay guard before the Worker invokes Workers AI. Once an HTTP response has been received, the coordinator does not resend that same delivery ID or perform another immediate model request. It surfaces the classified state instead. Network retries retain the same delivery ID; the replay guard prevents duplicate inference if the first response was lost after the request had already been consumed.
+
+**Resume policy:**
+- `PENDING_QUOTA` stops further inference. Resume only after the provider/account confirms that inference is available again. The source does not assume that a clock-based reset always restores access.
+- `PENDING_PROVIDER_CAPACITY` and unclassified throttling expose a bounded provider `Retry-After` hint when one is supplied. Otherwise the intended next continuation uses exponential backoff with jitter and a new delivery ID.
+- `BLOCKED_MODEL_REQUIRES_PAID_PLAN` requires owner review of the selected model. There is no automatic plan upgrade, credit purchase, paid-model fallback or billing change.
+
+The coordinator returns these states as structured results; its executable entry point writes the result to the GitHub Actions step summary when it is invoked. **Automatic scheduling/resumption is not yet active:** the trusted coordinator invocation workflow is still absent from `main`. This source change does not create that workflow, wait for a quota reset, dispatch a continuation, invoke Workers AI, configure credentials or deploy the Worker. Do not treat this as live quota monitoring or an operational repair service.
