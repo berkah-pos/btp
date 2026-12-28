@@ -97,7 +97,8 @@ jobs:
         run: node .github/scripts/android-ci-auto-repair-coordinator.mjs probe
 
   repair-coordinator:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.operation != 'probe' }}    runs-on: ubuntu-24.04
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.operation != 'probe' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 360
     permissions:
       actions: write
