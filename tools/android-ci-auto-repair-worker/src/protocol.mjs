@@ -148,12 +148,18 @@ export function validateEnvelope(payload, expected = {}, now = Date.now()) {
   }
 
   const workflow = payload.workflow;
-  if (!workflow || workflow.name !== (expected.workflowName ?? "Android CI")) {
-    throw new TypeError("Unexpected workflow identity.");
+  if (!workflow || typeof workflow !== "object") {
+    throw new TypeError("workflow identity is required.");
   }
   requireInteger(workflow.id, "workflow.id");
-  if (expected.workflowId !== undefined && workflow.id !== expected.workflowId) {
-    throw new TypeError("Android CI workflow ID does not match the configured workflow.");
+  requireString(workflow.name, "workflow.name", 256);
+  const allowedWorkflows = Array.isArray(expected.workflows)
+    ? expected.workflows
+    : [{ id: expected.workflowId, name: expected.workflowName ?? "Android CI" }];
+  if (!allowedWorkflows.some((item) =>
+    Number(item?.id) === workflow.id && item?.name === workflow.name
+  )) {
+    throw new TypeError("Workflow name and ID are not in the exact configured BTP CI allowlist.");
   }
   const run = payload.run;
   if (!run || typeof run !== "object") throw new TypeError("run is required.");
