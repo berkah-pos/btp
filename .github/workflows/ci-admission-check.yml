@@ -8,6 +8,7 @@ on:
       - ".github/workflows/**"
       - ".github/allowed-actions.txt"
       - ".github/scripts/check-actions-security.py"
+      - ".github/scripts/required-ci-gate.py"
       - "AGENTS.md"
   workflow_dispatch:
 

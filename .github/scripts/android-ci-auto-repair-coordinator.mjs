@@ -12,6 +12,8 @@ export const REPOSITORY_ID = 1474087252;
 export const REQUIRED_CONTEXT = "BERKAH POS Required CI Gate";
 export const REQUIRED_INTEGRATION_ID = 15368;
 export const COORDINATOR_WORKFLOW_PATH = ".github/workflows/android-ci-auto-repair-coordinator.yml";
+export const ATTESTATION_PATH = "tools/android-ci-auto-repair-worker/attestations/main-protection.json";
+export const ATTESTATION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const ALLOWED_WORKFLOWS = [
   { id: 432452966, name: "Android CI", path: ".github/workflows/android-ci.yml" },
   { id: 432668438, name: "POS and Room v1 to v8 Instrumentation Tests", path: ".github/workflows/room-migration-tests.yml" },
@@ -24,10 +26,138 @@ export const ALLOWED_WORKFLOWS = [
 
 const API = "https://api.github.com";
 const WORKER_LIMIT = 7 * 1024 * 1024;
-const SOURCE_GROUP_LIMIT = 2 * 1024 * 1024;
+const WEBSITE_REPOSITORY = "berkah-pos/Berkahtigaputeri";
+const ATTESTATION_OWNER = "Andisatriawan";
+const EVIDENCE_URL_RE = /^https:\/\/github\.com\/berkah-pos\/Berkahtigaputeri\/issues\/134#issuecomment-\d+$/;
 const LOG_PART_SIZE = 40_000;
+const MAX_CONTEXT_REQUEST_ROUNDS = 2;
 const SESSION_WINDOW_MS = 330 * 60 * 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+
+export function isRepairEnabled(env = {}) {
+  return env.BTP_ANDROID_CI_AUTO_REPAIR_ENABLED === "true" &&
+    env.BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED === "true";
+}
+
+export function assertEnabled(env = {}) {
+  if (env.BTP_ANDROID_CI_AUTO_REPAIR_ENABLED !== "true") {
+    throw new Error("REPAIR_DISABLED_BY_DEFAULT");
+  }
+  if (env.BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED !== "true") {
+    throw new Error("MAIN_PROTECTION_NOT_VERIFIED");
+  }
+}
+
+export function validateAttestation(record, expectedRulesets, now = Date.now()) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) return ["ATTESTATION_UNREADABLE"];
+  if (!Array.isArray(expectedRulesets)) return ["ATTESTATION_EXPECTED_RULESETS_INVALID"];
+  if (!expectedRulesets.length) return [];
+
+  const problems = [];
+  if (record.schema_version !== 1) problems.push("ATTESTATION_SCHEMA_VERSION_INVALID");
+  if (record.repository !== REPOSITORY) problems.push("ATTESTATION_REPOSITORY_MISMATCH");
+  if (record.owner !== ATTESTATION_OWNER) problems.push("ATTESTATION_OWNER_MISMATCH");
+
+  const checkedAt = typeof record.checked_at === "string" ? Date.parse(record.checked_at) : NaN;
+  if (!Number.isFinite(checkedAt) ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(record.checked_at)) {
+    problems.push("ATTESTATION_TIMESTAMP_INVALID");
+  } else {
+    if (checkedAt > now + 5 * 60 * 1000) problems.push("ATTESTATION_TIMESTAMP_IN_FUTURE");
+    if (now - checkedAt > ATTESTATION_MAX_AGE_MS) problems.push("ATTESTATION_STALE");
+  }
+
+  if (typeof record.evidence_url !== "string" || !EVIDENCE_URL_RE.test(record.evidence_url)) {
+    problems.push("ATTESTATION_EVIDENCE_REFERENCE_INVALID");
+  }
+  if (!Array.isArray(record.rulesets) || !record.rulesets.length) {
+    problems.push("ATTESTATION_RULESETS_MISSING");
+    return [...new Set(problems)];
+  }
+
+  const allowedRepositories = new Set([REPOSITORY, WEBSITE_REPOSITORY]);
+  const entries = new Map();
+  for (const item of record.rulesets) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      problems.push("ATTESTATION_RULESET_INVALID");
+      continue;
+    }
+    if (!allowedRepositories.has(item.repository)) {
+      problems.push("ATTESTATION_RULESET_REPOSITORY_INVALID");
+      continue;
+    }
+    if (!Number.isSafeInteger(item.id) || item.id <= 0) {
+      problems.push("ATTESTATION_RULESET_ID_INVALID");
+      continue;
+    }
+    if (typeof item.name !== "string" || !item.name.trim()) {
+      problems.push("ATTESTATION_RULESET_NAME_MISSING:" + item.id);
+      continue;
+    }
+    const key = item.repository + "#" + item.id;
+    if (entries.has(key)) {
+      problems.push("ATTESTATION_RULESET_DUPLICATE:" + key);
+      continue;
+    }
+    if (item.bypass_actors_empty !== true) problems.push("ATTESTATION_BYPASS_NOT_EMPTY:" + key);
+    entries.set(key, item);
+  }
+
+  const expected = new Map();
+  for (const item of expectedRulesets) {
+    if (!item || !allowedRepositories.has(item.repository) ||
+        !Number.isSafeInteger(item.id) || typeof item.name !== "string" || !item.name) {
+      problems.push("ATTESTATION_EXPECTED_RULESET_INVALID");
+      continue;
+    }
+    expected.set(item.repository + "#" + item.id, item);
+  }
+  for (const [key, item] of expected) {
+    const attested = entries.get(key);
+    if (!attested) problems.push("ATTESTATION_RULESET_MISSING:" + key);
+    else if (attested.name !== item.name) problems.push("ATTESTATION_RULESET_NAME_MISMATCH:" + key);
+  }
+  return [...new Set(problems)];
+}
+
+export function measureModelInputBytes(payload) {
+  const request = {
+    ...payload,
+    delivery_id: "btp-" + "0".repeat(32),
+    sent_at: 1798453924000,
+  };
+  return Buffer.byteLength(JSON.stringify(request), "utf8");
+}
+
+function assertModelInputBudget(bodyBytes, env) {
+  const inputBudget = Number(env.BTP_REPAIR_MAX_INPUT_BYTES);
+  if (!Number.isSafeInteger(inputBudget) || inputBudget < 1024 || inputBudget > WORKER_LIMIT) {
+    throw new Error("WORKER_INPUT_BUDGET_NOT_CONFIGURED");
+  }
+  if (bodyBytes > inputBudget) {
+    throw new Error("WORKER_MODEL_INPUT_BUDGET_EXCEEDED:" + bodyBytes + ":" + inputBudget);
+  }
+}
+
+export function classifyWorkflowOutcomes(values) {
+  const completed = values.filter((run) => run?.status === "completed");
+  return {
+    failed: completed.filter((run) => ["failure", "timed_out"].includes(run.conclusion)),
+    cancelled: completed.filter((run) => run.conclusion === "cancelled"),
+    other: completed.filter((run) =>
+      !["success", "failure", "timed_out", "cancelled"].includes(run.conclusion)
+    ),
+  };
+}
+
+export function formatLogEvidence(logs, size = LOG_PART_SIZE) {
+  const parts = splitTextLossless(logs, size);
+  if (parts.length === 1) return parts[0];
+  return parts.map((part, index) =>
+    "<<< LOG PART " + (index + 1) + "/" + parts.length + " >>>\n" + part
+  ).join("\n");
+}
 
 export function validateUpstream(event) {
   const run = event?.workflow_run;
@@ -85,7 +215,15 @@ export function splitTextLossless(text, size = LOG_PART_SIZE) {
   }
   if (!text.length) return [""];
   const parts = [];
-  for (let offset = 0; offset < text.length; offset += size) parts.push(text.slice(offset, offset + size));
+  for (let offset = 0; offset < text.length;) {
+    let end = Math.min(offset + size, text.length);
+    if (end < text.length && end > offset &&
+        text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff &&
+        text.charCodeAt(end) >= 0xdc00 && text.charCodeAt(end) <= 0xdfff) end -= 1;
+    if (end === offset) end = Math.min(offset + 2, text.length);
+    parts.push(text.slice(offset, end));
+    offset = end;
+  }
   if (parts.join("") !== text) throw new Error("LOG_CHUNK_INTEGRITY_FAILURE");
   return parts;
 }
@@ -177,15 +315,21 @@ function rulesTargetMain(ruleset) {
     (names.includes("~DEFAULT_BRANCH") || names.includes("refs/heads/main") || names.includes("main"));
 }
 
-function rulesetBlockers(details, repo) {
+function rulesetBlockers(details, repo, attestation) {
   const active = details.filter((r) => r.enforcement === "active" && rulesTargetMain(r));
   const blockers = [];
   if (!active.length) blockers.push(repo + ":NO_ACTIVE_MAIN_RULESET");
   const types = new Set();
   let required = false;
   for (const ruleSet of active) {
-    if (!Array.isArray(ruleSet.bypass_actors) || ruleSet.bypass_actors.length) {
-      blockers.push(repo + ":BYPASS_NOT_EMPTY_OR_UNREADABLE");
+    if (Array.isArray(ruleSet.bypass_actors)) {
+      if (ruleSet.bypass_actors.length) blockers.push(repo + ":BYPASS_NOT_EMPTY:" + ruleSet.id);
+    } else {
+      const attested = (attestation?.rulesets ?? []).some((item) =>
+        item.repository === repo && item.id === ruleSet.id &&
+        item.name === ruleSet.name && item.bypass_actors_empty === true
+      );
+      if (!attested) blockers.push(repo + ":BYPASS_NOT_ATTESTED:" + ruleSet.id);
     }
     for (const rule of ruleSet.rules ?? []) {
       types.add(rule.type);
@@ -212,13 +356,115 @@ async function readProtection(ghToken, repo) {
       details.push(await api(accessToken, "GET", "/repos/" + repo + "/rulesets/" + item.id));
     }
   }
-  return rulesetBlockers(details, repo);
+  return details;
+}
+
+export function decodeAttestationFile(file) {
+  if (!file || file.type !== "file" || file.encoding !== "base64" ||
+      typeof file.content !== "string") {
+    throw new TypeError("Invalid GitHub attestation file response.");
+  }
+  const encoded = file.content.replace(/\s/g, "");
+  if (!encoded || encoded.length % 4 === 1 ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}(?:==)?|[A-Za-z0-9+/]{3}=?)?$/.test(encoded)) {
+    throw new TypeError("Invalid Base64 attestation content.");
+  }
+  const bytes = Buffer.from(encoded, "base64");
+  if (bytes.toString("base64").replace(/=+$/, "") !== encoded.replace(/=+$/, "")) {
+    throw new TypeError("Non-canonical Base64 attestation content.");
+  }
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  return JSON.parse(text);
+}
+
+async function readAttestation(ghToken) {
+  let file;
+  try {
+    file = await api(ghToken, "GET",
+      "/repos/" + REPOSITORY + "/contents/" + pathUrl(ATTESTATION_PATH) + "?ref=main");
+  } catch (error) {
+    if (String(error).includes("GITHUB_API_HTTP_404")) throw new Error("BLOCKED_BYPASS_ATTESTATION_MISSING");
+    throw new Error("BLOCKED_BYPASS_ATTESTATION_UNREADABLE");
+  }
+  try {
+    return decodeAttestationFile(file);
+  } catch {
+    throw new Error("BLOCKED_BYPASS_ATTESTATION_INVALID");
+  }
+}
+
+export async function verifyAttestationOwnerMerge(ghToken, request = api) {
+  const commits = await request(ghToken, "GET",
+    "/repos/" + REPOSITORY + "/commits?path=" +
+    encodeURIComponent(ATTESTATION_PATH) + "&sha=main&per_page=1");
+  if (!Array.isArray(commits) || !commits.length ||
+      typeof commits[0]?.sha !== "string" || !/^[0-9a-f]{40}$/i.test(commits[0].sha)) {
+    throw new Error("BLOCKED_BYPASS_ATTESTATION_MISSING");
+  }
+
+  const linkedPRs = await request(ghToken, "GET",
+    "/repos/" + REPOSITORY + "/commits/" + commits[0].sha + "/pulls?per_page=100");
+  if (!Array.isArray(linkedPRs)) {
+    throw new Error("BLOCKED_BYPASS_ATTESTATION_OWNER_PR_REQUIRED");
+  }
+
+  const candidates = linkedPRs.filter((pr) =>
+    Number.isSafeInteger(pr?.number) && pr.number > 0 &&
+    pr.user?.login === ATTESTATION_OWNER &&
+    pr.base?.ref === "main" &&
+    pr.base?.repo?.full_name === REPOSITORY &&
+    pr.head?.repo?.full_name === REPOSITORY
+  );
+
+  for (const candidate of candidates) {
+    const detail = await request(ghToken, "GET",
+      "/repos/" + REPOSITORY + "/pulls/" + candidate.number);
+    if (detail?.number === candidate.number &&
+        detail.merged === true &&
+        detail.user?.login === ATTESTATION_OWNER &&
+        detail.merged_by?.login === ATTESTATION_OWNER &&
+        detail.base?.ref === "main" &&
+        detail.base?.repo?.full_name === REPOSITORY &&
+        detail.head?.repo?.full_name === REPOSITORY) {
+      return;
+    }
+  }
+
+  throw new Error("BLOCKED_BYPASS_ATTESTATION_OWNER_PR_REQUIRED");
 }
 
 async function assertProtection(ghToken) {
+  const [btpDetails, websiteDetails] = await Promise.all([
+    readProtection(ghToken, REPOSITORY),
+    readProtection(null, WEBSITE_REPOSITORY),
+  ]);
+  const activeBtp = btpDetails.filter((r) => r.enforcement === "active" && rulesTargetMain(r));
+  const activeWebsite = websiteDetails.filter((r) => r.enforcement === "active" && rulesTargetMain(r));
+  const attestationTargets = [
+    ...activeBtp.filter((r) => !Array.isArray(r.bypass_actors))
+      .map((r) => ({ repository: REPOSITORY, id: r.id, name: r.name })),
+    ...activeWebsite.filter((r) => !Array.isArray(r.bypass_actors))
+      .map((r) => ({ repository: WEBSITE_REPOSITORY, id: r.id, name: r.name })),
+  ];
+  let attestation = { rulesets: [] };
+  if (attestationTargets.length) {
+    attestation = await readAttestation(ghToken);
+    const problems = validateAttestation(attestation, attestationTargets);
+    if (problems.length) {
+      if (problems.includes("ATTESTATION_STALE")) {
+        throw new Error("BLOCKED_BYPASS_ATTESTATION_STALE:" + problems.join(","));
+      }
+      if (problems.includes("ATTESTATION_RULESETS_MISSING") ||
+          problems.some((item) => item.startsWith("ATTESTATION_RULESET_MISSING:"))) {
+        throw new Error("BLOCKED_BYPASS_ATTESTATION_MISSING:" + problems.join(","));
+      }
+      throw new Error("BLOCKED_BYPASS_ATTESTATION_INVALID:" + problems.join(","));
+    }
+    await verifyAttestationOwnerMerge(ghToken);
+  }
   const blockers = [
-    ...await readProtection(ghToken, REPOSITORY),
-    ...await readProtection(null, "berkah-pos/Berkahtigaputeri"),
+    ...rulesetBlockers(btpDetails, REPOSITORY, attestation),
+    ...rulesetBlockers(websiteDetails, WEBSITE_REPOSITORY, attestation),
   ];
   if (blockers.length) throw new Error("BLOCKED_MAIN_PROTECTION_NOT_VERIFIED:" + blockers.join(","));
 }
@@ -288,10 +534,7 @@ async function dispatchCoordinator(ghToken, pr, run, resumeEvent) {
 }
 
 export async function startCoordinator(event, env = process.env) {
-  if (env.BTP_ANDROID_CI_AUTO_REPAIR_ENABLED !== "true" ||
-      env.BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED !== "true") {
-    return { state: "REPAIR_DISABLED_BY_DEFAULT" };
-  }
+  if (!isRepairEnabled(env)) return { state: "REPAIR_DISABLED_BY_DEFAULT" };
   const { run } = validateUpstream(event);
   const ghToken = token(env);
   const pr = await resolvePR(ghToken, run);
@@ -346,18 +589,24 @@ async function waitForGate(ghToken, number, expected, sha, eventType, startedAt)
   while (true) {
     const pr = validatePR(
       await api(ghToken, "GET", "/repos/" + REPOSITORY + "/pulls/" + number),
-      { number, sha }
+      { number }
     );
+    if (pr.head.sha !== sha) return { state: "superseded", pr };
     const runs = await listWorkflowRuns(ghToken, sha, eventType);
     const selected = chooseRuns(expected, runs, pr, sha, eventType);
     const values = [...selected.values()];
     const complete = values.every((run) => run && run.status === "completed");
-    const failed = values.filter((run) => run?.status === "completed" && run.conclusion !== "success");
+    const outcomes = classifyWorkflowOutcomes(values);
     const status = await gateStatus(ghToken, sha);
-    if (complete && failed.length && status?.state === "failure") {
-      return { state: "failure", pr, failures: failed };
+    if (complete && outcomes.cancelled.length && !outcomes.failed.length && !outcomes.other.length) {
+      return { state: "cancelled", pr, cancelled: outcomes.cancelled };
     }
-    if (complete && !failed.length && status?.state === "success") return { state: "success", pr };
+    if (complete && outcomes.other.length) return { state: "non_diagnostic", pr, outcomes: outcomes.other };
+    if (complete && outcomes.failed.length && status?.state === "failure") {
+      return { state: "failure", pr, failures: outcomes.failed };
+    }
+    if (complete && !outcomes.failed.length && !outcomes.cancelled.length &&
+        !outcomes.other.length && status?.state === "success") return { state: "success", pr };
     if (Date.now() - startedAt >= SESSION_WINDOW_MS) return { state: "continue", pr };
     await sleep(delay);
     delay = Math.min(Math.round(delay * 1.5), 45_000);
@@ -452,24 +701,6 @@ async function collectSources(ghToken, sha, paths) {
   return { files, omitted };
 }
 
-function groupSources(files) {
-  const groups = [];
-  let group = [];
-  let bytes = 0;
-  for (const file of files) {
-    const size = Buffer.byteLength(JSON.stringify({ path: file.path, content: file.content }), "utf8");
-    if (size > SOURCE_GROUP_LIMIT) throw new Error("SOURCE_FILE_EXCEEDS_WORKER_BATCH_LIMIT:" + file.path);
-    if (group.length && bytes + size > SOURCE_GROUP_LIMIT) {
-      groups.push(group);
-      group = [];
-      bytes = 0;
-    }
-    group.push({ path: file.path, content: file.content });
-    bytes += size;
-  }
-  if (group.length || !groups.length) groups.push(group);
-  return groups;
-}
 
 function combineProposals(proposals) {
   const contexts = new Set();
@@ -530,7 +761,9 @@ async function callWorker(payload, env) {
     sent_at: Date.now(),
   };
   const body = JSON.stringify(request);
-  if (Buffer.byteLength(body, "utf8") > WORKER_LIMIT) throw new Error("WORKER_REQUEST_TOO_LARGE");
+  const bodyBytes = Buffer.byteLength(body, "utf8");
+  if (bodyBytes > WORKER_LIMIT) throw new Error("WORKER_REQUEST_TOO_LARGE");
+  assertModelInputBudget(bodyBytes, env);
   const signature = await signRawBody(body, env.BTP_REPAIR_HMAC_SECRET);
   let delay = 2000;
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -574,50 +807,76 @@ async function analyzeFailure(ghToken, pr, runs, env) {
   const jobs = [];
   for (const run of runs) jobs.push(...await failedJobLogs(ghToken, run));
   if (!jobs.length) throw new Error("FAILED_WORKFLOW_WITHOUT_FAILED_JOB_LOGS");
-  const changed = await changedFiles(ghToken, pr.number);
+  const changed = await findPRFiles(ghToken, pr.number);
   const sources = await collectSources(ghToken, pr.head.sha,
     [...new Set([...changed, ...logPaths(jobs)])]);
+  const sourceFiles = [...sources.files.values()].map((file) => ({
+    path: file.path, content: file.content,
+  }));
   const requested = new Set();
+  let contextRounds = 0;
+
   while (true) {
-    const groups = groupSources([...sources.files.values()]);
     const proposals = [];
-    for (const job of jobs) {
-      const parts = splitTextLossless(job.logs);
-      for (const part of parts) {
-        for (const group of groups) {
-          const payload = {
-            schema_version: 1,
-            delivery_id: "pending",
-            sent_at: Date.now(),
-            repository: { id: String(REPOSITORY_ID), full_name: REPOSITORY },
-            workflow: { id: job.workflow_id, name: job.workflow_name },
-            run: { id: job.run_id, attempt: job.run_attempt, event: job.event, conclusion: "failure" },
-            pull_request: {
-              number: pr.number,
-              state: "open",
-              base_ref: "main",
-              head_ref: pr.head.ref,
-              head_sha: pr.head.sha,
-              head_repository_full_name: REPOSITORY,
-            },
-            failed_jobs: [{ name: job.name, conclusion: job.conclusion, logs: part }],
-            source_files: group,
-            source_context_omissions: sources.omitted,
-          };
-          proposals.push(await callWorker(redactTree(payload), env));
-        }
+    const jobPayloads = jobs.map((job) => {
+      const payload = {
+        schema_version: 1,
+        delivery_id: "pending",
+        sent_at: Date.now(),
+        repository: { id: String(REPOSITORY_ID), full_name: REPOSITORY },
+        workflow: { id: job.workflow_id, name: job.workflow_name },
+        run: { id: job.run_id, attempt: job.run_attempt, event: job.event, conclusion: "failure" },
+        pull_request: {
+          number: pr.number, state: "open", base_ref: "main",
+          head_ref: pr.head.ref, head_sha: pr.head.sha,
+          head_repository_full_name: REPOSITORY,
+        },
+        failed_jobs: [{
+          name: job.name, conclusion: job.conclusion, logs: formatLogEvidence(job.logs),
+        }],
+        source_files: sourceFiles,
+        source_context_omissions: sources.omitted,
+      };
+      return redactTree(payload);
+    });
+    try {
+      for (const payload of jobPayloads) assertModelInputBudget(measureModelInputBytes(payload), env);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "unknown";
+      if (message.startsWith("WORKER_MODEL_INPUT_BUDGET_EXCEEDED:")) {
+        return {
+          decision: "non_actionable",
+          summary: "Diagnostic evidence exceeds the configured model input budget.",
+          diagnosis: "All job payloads were checked before inference. No model request was sent and no evidence was truncated or split into extra inference requests. Reduce the deterministic source/log evidence set or review the selected model budget before retrying.",
+          patch: [], context_requests: [], regression_test_plan: [],
+        };
       }
+      throw error;
     }
+    for (const payload of jobPayloads) proposals.push(await callWorker(payload, env));
+
     const combined = combineProposals(proposals);
     if (combined.decision !== "need_context") return combined;
+    if (contextRounds >= MAX_CONTEXT_REQUEST_ROUNDS) {
+      return {
+        decision: "non_actionable",
+        summary: "Additional context request limit reached.",
+        diagnosis: "The model requested more context beyond the bounded follow-up budget. No additional inference calls were made.",
+        patch: [], context_requests: [], regression_test_plan: [],
+      };
+    }
     const newPaths = combined.context_requests.filter((path) =>
       isSafeRepositoryPath(path) && !sources.files.has(path) && !requested.has(path)
     );
     if (!newPaths.length) throw new Error("WORKER_CONTEXT_NO_NEW_SAFE_SOURCE");
     newPaths.forEach((path) => requested.add(path));
     const more = await collectSources(ghToken, pr.head.sha, newPaths);
-    for (const [path, file] of more.files) sources.files.set(path, file);
+    for (const [path, file] of more.files) {
+      sources.files.set(path, file);
+      sourceFiles.push({ path: file.path, content: file.content });
+    }
     sources.omitted.push(...more.omitted);
+    contextRounds += 1;
   }
 }
 
@@ -747,11 +1006,26 @@ async function repair(inputs, env = process.env) {
   while (true) {
     await assertProtection(ghToken);
     const pr = validatePR(await api(ghToken, "GET", "/repos/" + REPOSITORY + "/pulls/" + number),
-      { number, sha });
-    const files = await changedFiles(ghToken, number);
+      { number });
+    if (pr.head.sha !== sha) {
+      return { state: "SUPERSEDED_BY_NEWER_COMMIT", pr_number: number,
+        expected_head_sha: sha, current_head_sha: pr.head.sha };
+    }
+    const files = await findPRFiles(ghToken, number);
     const expected = expectedChecks(pr.head.ref, files, Number(pr.changed_files) > 300);
     const gate = await waitForGate(ghToken, number, expected, sha, eventType, started);
     if (gate.state === "success") return { state: "REPAIR_SESSION_SUCCESS", pr_number: number, final_head_sha: sha };
+    if (gate.state === "superseded") {
+      return { state: "SUPERSEDED_BY_NEWER_COMMIT", pr_number: number, current_head_sha: gate.pr.head.sha };
+    }
+    if (gate.state === "cancelled") {
+      return { state: "CI_RUN_CANCELLED_NO_AI_DIAGNOSIS", pr_number: number, head_sha: sha,
+        cancelled_run_ids: gate.cancelled.map((run) => run.id) };
+    }
+    if (gate.state === "non_diagnostic") {
+      return { state: "CI_OUTCOME_NOT_DIAGNOSABLE", pr_number: number, head_sha: sha,
+        conclusions: gate.outcomes.map((run) => run.conclusion) };
+    }
     if (gate.state === "continue") {
       await continueSession(ghToken, gate.pr, inputs, eventType);
       return { state: "SESSION_CONTINUED", pr_number: number, head_sha: sha };
@@ -768,7 +1042,7 @@ async function repair(inputs, env = process.env) {
     sha = commit.sha;
     const updated = validatePR(await api(ghToken, "GET", "/repos/" + REPOSITORY + "/pulls/" + number),
       { number, branch: commit.branch, sha });
-    const updatedFiles = await changedFiles(ghToken, number);
+    const updatedFiles = await findPRFiles(ghToken, number);
     const nextChecks = expectedChecks(updated.head.ref, updatedFiles, Number(updated.changed_files) > 300);
     await dispatchChecks(ghToken, updated, nextChecks);
     eventType = "workflow_dispatch";
@@ -780,27 +1054,7 @@ async function repair(inputs, env = process.env) {
 }
 
 export async function handleWorkflowRun(event, env = process.env) {
-  if (env.BTP_ANDROID_CI_AUTO_REPAIR_ENABLED !== "true" ||
-      env.BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED !== "true") {
-    return { state: "REPAIR_DISABLED_BY_DEFAULT" };
-  }
-  const { run } = validateUpstream(event);
-  const ghToken = token(env);
-  const pr = await resolvePR(ghToken, run);
-  await assertProtection(ghToken);
-  const workflow = await workflowDefinition(ghToken, {
-    name: "Android CI Auto-Repair Coordinator",
-    path: COORDINATOR_WORKFLOW_PATH,
-  });
-  const session = createSessionId(pr.number, pr.head.sha, run.id);
-  await dispatch(ghToken, workflow.id, "main", {
-    pr_number: String(pr.number),
-    origin_run_id: String(run.id),
-    session_id: session,
-    resume_head_sha: pr.head.sha,
-    resume_event: "pull_request",
-  });
-  return { state: "COORDINATOR_DISPATCHED", pr_number: pr.number, head_sha: pr.head.sha, session_id: session };
+  return startCoordinator(event, env);
 }
 
 async function main() {

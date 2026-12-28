@@ -229,6 +229,8 @@ def evaluate(expected: list[dict[str, Any]], found: dict[str, dict[str, Any] | N
             waiting.append(item["name"] + " (approval required)")
         elif run.get("conclusion") == "success":
             passed += 1
+        elif run.get("conclusion") == "cancelled":
+            waiting.append(item["name"] + " (cancelled; rerun required)")
         else:
             failures.append(item["name"] + " (" + str(run.get("conclusion") or "unknown") + ")")
     if failures:
@@ -328,6 +330,13 @@ class GateTests(unittest.TestCase):
             "Required CI Gate Signal", "Android CI",
             "POS and Room v1 to v8 Instrumentation Tests",
         })
+
+    def test_required_gate_policy_script_change_requires_admission(self):
+        names = {x["name"] for x in expected_checks(
+            "berkah-pos/btp", "security/gate", [".github/scripts/required-ci-gate.py"]
+        )}
+        self.assertIn("CI Admission Check", names)
+        self.assertIn("Required CI Gate Signal", names)
 
     def test_btp_workflow_change_requires_android_and_admission(self):
         names = {x["name"] for x in expected_checks(
@@ -452,6 +461,14 @@ class GateTests(unittest.TestCase):
         self.assertEqual(evaluate(item, {
             "android-ci.yml": {"status": "completed", "conclusion": "failure"}
         })[0], "failure")
+
+    def test_cancelled_run_remains_pending_not_failure(self):
+        item = [{"name": "Android CI", "path": "android-ci.yml"}]
+        state, description = evaluate(item, {
+            "android-ci.yml": {"status": "completed", "conclusion": "cancelled"}
+        })
+        self.assertEqual(state, "pending")
+        self.assertIn("cancelled; rerun required", description)
 
     def test_success_requires_every_applicable_workflow(self):
         item = [{"name": "A", "path": "a"}, {"name": "B", "path": "b"}]
