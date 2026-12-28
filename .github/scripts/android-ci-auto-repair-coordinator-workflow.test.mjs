@@ -10,6 +10,7 @@ const prod = readFileSync(new URL("../../tools/android-ci-auto-repair-worker/wra
 const stage = readFileSync(new URL("../../tools/android-ci-auto-repair-worker/wrangler.staging.toml", import.meta.url), "utf8");
 const attestation = JSON.parse(readFileSync(new URL("../../tools/android-ci-auto-repair-worker/attestations/main-protection.json", import.meta.url), "utf8"));
 const security = readFileSync(new URL("./check-actions-security.py", import.meta.url), "utf8");
+const controllerSource = readFileSync(new URL("./android-ci-auto-repair-coordinator.mjs", import.meta.url), "utf8");
 
 test("trusted workflow listens to workflow_run and workflow_dispatch only", () => {
   assert.match(coordinator, /workflow_run:/);
@@ -18,6 +19,15 @@ test("trusted workflow listens to workflow_run and workflow_dispatch only", () =
   assert.doesNotMatch(coordinator, /pull_request_target|^  pull_request:/m);
   assert.match(coordinator, /ref: main/);
   assert.match(coordinator, /persist-credentials: false/);
+});
+
+
+test("both public ruleset list and detail reads are anonymous; no undeclared credential is used", () => {
+  const begin = controllerSource.indexOf("async function readProtection(repo)");
+  const end = controllerSource.indexOf("export function decodeAttestationFile", begin);
+  const body = controllerSource.slice(begin, end);
+  assert.match(body, /api\(null, "GET", "\/repos\/" \+ repo \+ "\/rulesets/);
+  assert.doesNotMatch(body, /accessToken/);
 });
 
 test("write scopes are job-scoped; no approval, merge or main write path exists", () => {
