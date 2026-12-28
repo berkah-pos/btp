@@ -39,7 +39,7 @@ The Worker never commits, dispatches CI, approves, merges, writes Git refs or re
 
 `src/patch-validator.mjs` permits repository-wide paths, including ordinary source, tests, Gradle/build files, workflow files and tooling. It rejects traversal, absolute paths, `.git`, NUL/control bytes and duplicate source operations. It also prevents deleting a test file, removing a discovered existing test case, or reducing the assertion count in a changed test file. This is a prefilter, not a substitute for the trusted repository security checks and the complete Android CI suite.
 
-The trusted Actions coordinator is present as source in `.github/scripts/android-ci-auto-repair-coordinator.mjs` with a separate workflow definition. Its start job only accepts failed same-repository PR runs from the exact workflow allowlist; its repair job checks out trusted `main` only and never checks out or executes PR source. A patch is applied through the Git Data API to that same PR branch using a non-force update after re-reading both main rulesets and the exact PR/head. The coordinator dispatches every path-applicable check and waits for the exact-head source-bound aggregate before a repair cycle is considered complete. All coordinator jobs remain disabled by default through repository variables; the Worker is undeployed and has no configured HMAC secret or model ID. Do not infer that a proposal has been applied or that live repair is enabled.
+The candidate trusted coordinator controller is present as source in `.github/scripts/android-ci-auto-repair-coordinator.mjs`, with focused guard tests. It has not yet been connected to an Actions workflow. No write-capable coordinator workflow is present or enabled at this branch checkpoint. The controller source is not executable from GitHub Actions until a separately reviewed workflow is added. The Worker remains undeployed and has no configured HMAC secret or model ID. Do not infer that a proposal has been applied or that live repair is enabled.
 
 ## Local verification
 
@@ -62,7 +62,7 @@ The committed Wrangler configuration deliberately sets:
 - no model ID
 - no deployment workflow or deployment credential
 
-The repository's read-only workflow is only an activation/PR-eligibility preflight. It does not send logs or source to Cloudflare. It remains fail-closed unless:
+The repository's read-only workflow is only an activation/PR-eligibility preflight. It does not send logs or source to Cloudflare. The coordinator controller is source-only and has no invoking workflow at this branch checkpoint. Any future workflow must be separately reviewed for job-level write scopes and remain disabled by default. The system remains fail-closed unless:
 
 1. Both canonical repositories have active `main` rulesets requiring PR changes, blocking deletion/force-push, and requiring `BERKAH POS Required CI Gate` from GitHub Actions `integration_id=15368`, with empty bypass lists. Direct ruleset API readback is recorded in Issue #134.
 2. Owner confirms both repositories' Actions General settings: read-only default workflow permissions, approval for all external contributors, full-SHA pinning, existing allowlist retained, and create/approve-PR permission OFF. The connector cannot independently read all inherited organization settings, so the owner confirmation remains explicitly identified as such.
