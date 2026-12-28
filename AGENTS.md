@@ -74,6 +74,8 @@ Before any one-time deletion, inventory artifact name, size, workflow/run, sourc
 
 ## 4. Repository and branch protection
 
+**Owner setup and verification procedure:** follow [docs/MAIN_BRANCH_PROTECTION_RUNBOOK.md](docs/MAIN_BRANCH_PROTECTION_RUNBOOK.md) for the exact two-repository ruleset and Actions-security steps. The runbook is guidance only; never claim protection is active until the owner/admin evidence is read back.
+
 Apply a ruleset to `main` in each repository with these goals:
 
 - Require pull requests for changes to `main`.
