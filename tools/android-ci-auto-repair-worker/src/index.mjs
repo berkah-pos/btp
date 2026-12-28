@@ -122,6 +122,7 @@ export default {
         repositoryId: expectedRepositoryId,
         repositoryName: expectedRepositoryName,
         workflowName: env.EXPECTED_WORKFLOW_NAME ?? "Android CI",
+        workflowId: Number(env.EXPECTED_WORKFLOW_ID),
         maxAgeMs,
       });
     } catch {
