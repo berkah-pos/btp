@@ -1,0 +1,22 @@
+name: Required CI Gate Signal
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: required-ci-signal-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  signal:
+    name: Emit required CI gate trigger
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Notify trusted workflow-run aggregator
+        run: echo "The trusted workflow_run aggregator evaluates all applicable PR workflows."
