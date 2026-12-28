@@ -5,6 +5,7 @@ import {
   validateUpstream, validatePR, splitTextLossless, matchesRun, createSessionId,
   assertEnabled, isRepairEnabled, validateAttestation, ATTESTATION_MAX_AGE_MS,
   classifyWorkflowOutcomes, formatLogEvidence, measureModelInputBytes,
+  verifyAttestationOwnerMerge, decodeAttestationFile, REPOSITORY, ATTESTATION_PATH,
 } from "./android-ci-auto-repair-coordinator.mjs";
 
 const sha = "a".repeat(40);
@@ -209,4 +210,100 @@ test("model request byte estimator includes exact envelope overhead", () => {
     ...payload, delivery_id: "btp-" + "0".repeat(32), sent_at: 1798453924000,
   }), "utf8");
   assert.equal(measureModelInputBytes(payload), expected);
+});
+
+
+test("owner attestation resolves simple associated PR then verifies full merged PR details", async () => {
+  const sha = "b".repeat(40);
+  const simplePR = {
+    number: 202,
+    user: { login: "Andisatriawan" },
+    base: { ref: "main", repo: { full_name: REPOSITORY } },
+    head: { repo: { full_name: REPOSITORY } },
+  };
+  assert.equal("merged" in simplePR, false);
+  assert.equal("merged_by" in simplePR, false);
+  const detailPR = {
+    ...simplePR,
+    state: "closed",
+    merged: true,
+    merged_by: { login: "Andisatriawan" },
+  };
+  const calls = [];
+  const request = async (_token, method, path) => {
+    calls.push({ method, path });
+    if (path.includes("/commits?path=")) return [{ sha }];
+    if (path === "/repos/" + REPOSITORY + "/commits/" + sha + "/pulls?per_page=100") {
+      return [simplePR];
+    }
+    if (path === "/repos/" + REPOSITORY + "/pulls/202") return detailPR;
+    throw new Error("Unexpected API path: " + path);
+  };
+
+  await verifyAttestationOwnerMerge("test-token", request);
+  assert.deepEqual(calls.map((call) => call.path), [
+    "/repos/" + REPOSITORY + "/commits?path=" +
+      encodeURIComponent(ATTESTATION_PATH) + "&sha=main&per_page=1",
+    "/repos/" + REPOSITORY + "/commits/" + sha + "/pulls?per_page=100",
+    "/repos/" + REPOSITORY + "/pulls/202",
+  ]);
+});
+
+test("owner attestation rejects a full PR detail not merged by the owner", async () => {
+  const sha = "c".repeat(40);
+  const simplePR = {
+    number: 203,
+    user: { login: "Andisatriawan" },
+    base: { ref: "main", repo: { full_name: REPOSITORY } },
+    head: { repo: { full_name: REPOSITORY } },
+  };
+  const detailPR = {
+    ...simplePR,
+    state: "closed",
+    merged: true,
+    merged_by: { login: "another-maintainer" },
+  };
+  const request = async (_token, _method, path) => {
+    if (path.includes("/commits?path=")) return [{ sha }];
+    if (path.endsWith("/pulls?per_page=100")) return [simplePR];
+    if (path.endsWith("/pulls/203")) return detailPR;
+    throw new Error("Unexpected API path: " + path);
+  };
+  await assert.rejects(
+    verifyAttestationOwnerMerge("test-token", request),
+    /BLOCKED_BYPASS_ATTESTATION_OWNER_PR_REQUIRED/,
+  );
+});
+
+test("attestation decoder accepts GitHub Base64 wrapped with newlines", () => {
+  const record = { schema_version: 1, owner: "Andisatriawan", rulesets: [] };
+  const base64 = Buffer.from(JSON.stringify(record), "utf8").toString("base64");
+  const wrapped = base64.match(/.{1,12}/g).join("\n");
+  assert.deepEqual(decodeAttestationFile({
+    type: "file", encoding: "base64", content: wrapped,
+  }), record);
+});
+
+test("attestation decoder rejects malformed Base64, invalid UTF-8 and invalid JSON", () => {
+  assert.throws(() => decodeAttestationFile({
+    type: "file", encoding: "base64", content: "not@base64!",
+  }));
+  assert.throws(() => decodeAttestationFile({
+    type: "file", encoding: "base64", content: "/w==",
+  }));
+  assert.throws(() => decodeAttestationFile({
+    type: "file", encoding: "base64",
+    content: Buffer.from("not JSON", "utf8").toString("base64"),
+  }));
+});
+
+test("attestation decoder strips actual whitespace but rejects literal backslash-s", () => {
+  const record = { allowed: true };
+  const base64 = Buffer.from(JSON.stringify(record), "utf8").toString("base64");
+  assert.deepEqual(decodeAttestationFile({
+    type: "file", encoding: "base64", content: base64.slice(0, 4) + " \n\t" + base64.slice(4),
+  }), record);
+  assert.throws(() => decodeAttestationFile({
+    type: "file", encoding: "base64", content: base64.slice(0, 4) + "\\s" + base64.slice(4),
+  }));
 });
