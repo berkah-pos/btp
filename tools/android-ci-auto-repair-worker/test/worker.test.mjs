@@ -1,0 +1,151 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../src/index.mjs";
+import { signRawBody } from "../src/protocol.mjs";
+
+const SECRET = "test-only-webhook-secret-material-0123456789";
+const NOW = Date.now();
+
+function envelope(overrides = {}) {
+  return {
+    schema_version: 1,
+    delivery_id: "delivery-worker-0123456789",
+    sent_at: NOW,
+    repository: { id: "1474087252", full_name: "berkah-pos/btp" },
+    workflow: { id: 432452966, name: "Android CI" },
+    run: { id: 9001, attempt: 1, event: "pull_request", conclusion: "failure" },
+    pull_request: {
+      number: 42,
+      state: "open",
+      base_ref: "main",
+      head_ref: "fix/example",
+      head_sha: "a".repeat(40),
+      head_repository_full_name: "berkah-pos/btp",
+    },
+    failed_jobs: [{ name: "quality", conclusion: "failure", logs: "compile failed" }],
+    source_files: [{ path: "app/src/main/Example.kt", content: "class Example" }],
+    ...overrides,
+  };
+}
+
+function createEnvironment(options = {}) {
+  const accepted = new Set();
+  let inferenceCalls = 0;
+  const proposal = {
+    schema_version: 1,
+    decision: "patch",
+    summary: "Fix the compile error.",
+    diagnosis: "A null value is dereferenced.",
+    patch: [{ operation: "replace", path: "app/src/main/Example.kt", content: "class Example { }" }],
+    context_requests: [],
+    regression_test_plan: ["Add a null input test."],
+  };
+  return {
+    env: {
+      REPAIR_ENABLED: options.enabled === false ? "false" : "true",
+      BTP_REPAIR_HMAC_SECRET: SECRET,
+      EXPECTED_REPOSITORY_ID: "1474087252",
+      EXPECTED_REPOSITORY: "berkah-pos/btp",
+      EXPECTED_WORKFLOW_NAME: "Android CI",
+      MODEL_ID: "@cf/test/model",
+      REPLAY_GUARD: {
+        idFromName: (name) => name,
+        get: () => ({
+          fetch: async (_url, init) => {
+            const body = JSON.parse(init.body);
+            if (accepted.has(body.delivery_id)) return new Response("Replay", { status: 409 });
+            accepted.add(body.delivery_id);
+            return new Response(null, { status: 204 });
+          },
+        }),
+      },
+      AI: {
+        run: async () => {
+          inferenceCalls += 1;
+          return { response: JSON.stringify(proposal) };
+        },
+      },
+    },
+    inferenceCalls: () => inferenceCalls,
+  };
+}
+
+async function makeRequest(body, secret = SECRET, signatureOverride = null) {
+  const raw = JSON.stringify(body);
+  const signature = signatureOverride ?? await signRawBody(raw, secret);
+  return new Request("https://worker.example/v1/diagnose", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-btp-timestamp": String(body.sent_at),
+      "x-btp-delivery-id": body.delivery_id,
+      "x-btp-signature": signature,
+    },
+    body: raw,
+  });
+}
+
+test("returns disabled without touching the model when the feature flag is off", async () => {
+  const { env, inferenceCalls } = createEnvironment({ enabled: false });
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error, "REPAIR_DISABLED");
+  assert.equal(inferenceCalls(), 0);
+});
+
+test("returns a structured proposal after signature, eligibility and replay checks", async () => {
+  const { env, inferenceCalls } = createEnvironment();
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.decision, "patch");
+  assert.equal(body.delivery_id, "delivery-worker-0123456789");
+  assert.equal(inferenceCalls(), 1);
+});
+
+test("rejects a bad signature before replay consumption or AI inference", async () => {
+  const { env, inferenceCalls } = createEnvironment();
+  const response = await worker.fetch(await makeRequest(envelope(), SECRET, "sha256=" + "0".repeat(64)), env);
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "SIGNATURE_INVALID");
+  assert.equal(inferenceCalls(), 0);
+});
+
+test("rejects an old delivery timestamp before inference", async () => {
+  const { env, inferenceCalls } = createEnvironment();
+  const body = envelope({ sent_at: NOW - 10 * 60 * 1000 });
+  const response = await worker.fetch(await makeRequest(body), env);
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "SIGNATURE_TIMESTAMP_INVALID");
+  assert.equal(inferenceCalls(), 0);
+});
+
+test("rejects repository mismatch and duplicate deliveries", async () => {
+  const { env, inferenceCalls } = createEnvironment();
+  const wrongRepo = envelope({ repository: { id: "1", full_name: "attacker/repo" } });
+  const rejected = await worker.fetch(await makeRequest(wrongRepo), env);
+  assert.equal(rejected.status, 422);
+
+  const body = envelope();
+  const first = await worker.fetch(await makeRequest(body), env);
+  const replay = await worker.fetch(await makeRequest(body), env);
+  assert.equal(first.status, 200);
+  assert.equal(replay.status, 409);
+  assert.equal(inferenceCalls(), 1);
+});
+
+test("rejects an invalid AI response without leaking provider details", async () => {
+  const { env } = createEnvironment();
+  env.AI.run = async () => ({ response: "private provider diagnostics" });
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  assert.equal(response.status, 503);
+  assert.doesNotMatch(await response.text(), /private provider diagnostics/);
+});
+
+test("rejects oversize requests before parsing or inference", async () => {
+  const { env, inferenceCalls } = createEnvironment();
+  env.MAX_BODY_BYTES = "32";
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  assert.equal(response.status, 413);
+  assert.equal(inferenceCalls(), 0);
+});
