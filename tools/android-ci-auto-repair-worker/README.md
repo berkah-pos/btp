@@ -25,7 +25,7 @@ POST `/v1/diagnose` with:
 | `X-BTP-Delivery-Id` | unique delivery ID, matching `delivery_id` |
 | `X-BTP-Signature` | `sha256=<64 lowercase hex characters>` over the exact raw request body |
 
-The schema uses `schema_version: 1`, exact repository metadata, open same-repository PR identity, the exact full head SHA, Android CI workflow name and pinned workflow ID `432452966`, run identity/conclusion, all supplied failed jobs/logs, and relevant source files. Source and logs must be redacted by the trusted Actions sender before transmission; the Worker performs a second defensive redaction pass.
+The schema uses `schema_version: 1`, exact repository metadata, open same-repository PR identity, the exact full head SHA, and a workflow identity that must match both name and ID in `EXPECTED_WORKFLOWS_JSON`. The allowlist is limited to Android CI, POS/Room instrumentation, CI Admission, required-gate signal, the two offline Worker test workflows and artifact-manifest validation. Each failed run is sent with its own exact workflow identity. Source and logs must be redacted by the trusted Actions sender before transmission; the Worker performs a second defensive redaction pass.
 
 The Worker returns one of:
 
@@ -39,7 +39,7 @@ The Worker never commits, dispatches CI, approves, merges, writes Git refs or re
 
 `src/patch-validator.mjs` permits repository-wide paths, including ordinary source, tests, Gradle/build files, workflow files and tooling. It rejects traversal, absolute paths, `.git`, NUL/control bytes and duplicate source operations. It also prevents deleting a test file, removing a discovered existing test case, or reducing the assertion count in a changed test file. This is a prefilter, not a substitute for the trusted repository security checks and the complete Android CI suite.
 
-The current PR does not yet contain the write-capable Actions coordinator or patch applier to Git refs. Do not infer that a validated proposal has been applied.
+The candidate trusted coordinator controller is present as source in `.github/scripts/android-ci-auto-repair-coordinator.mjs`, with focused guard tests. It has not yet been connected to an Actions workflow. No write-capable coordinator workflow is present or enabled at this branch checkpoint. The controller source is not executable from GitHub Actions until a separately reviewed workflow is added. The Worker remains undeployed and has no configured HMAC secret or model ID. Do not infer that a proposal has been applied or that live repair is enabled.
 
 ## Local verification
 
@@ -62,12 +62,12 @@ The committed Wrangler configuration deliberately sets:
 - no model ID
 - no deployment workflow or deployment credential
 
-The repository's read-only workflow is only an activation/PR-eligibility preflight. It does not send logs or source to Cloudflare. It remains fail-closed unless:
+The repository's read-only workflow is only an activation/PR-eligibility preflight. It does not send logs or source to Cloudflare. The coordinator controller is source-only and has no invoking workflow at this branch checkpoint. Any future workflow must be separately reviewed for job-level write scopes and remain disabled by default. The system remains fail-closed unless:
 
-1. Both canonical repositories have owner/admin-verified active `main` rulesets requiring PR changes, blocking deletion/force-push, and requiring `BERKAH POS Required CI Gate` from GitHub Actions `integration_id=15368`, with no bypass actors.
-2. Owner/admin independently verifies inherited organization rules and GitHub Actions settings and records exact evidence in canonical Issue #134.
-3. The owner separately authorizes the next implementation/activation checkpoint.
+1. Both canonical repositories have active `main` rulesets requiring PR changes, blocking deletion/force-push, and requiring `BERKAH POS Required CI Gate` from GitHub Actions `integration_id=15368`, with empty bypass lists. Direct ruleset API readback is recorded in Issue #134.
+2. Owner confirms both repositories' Actions General settings: read-only default workflow permissions, approval for all external contributors, full-SHA pinning, existing allowlist retained, and create/approve-PR permission OFF. The connector cannot independently read all inherited organization settings, so the owner confirmation remains explicitly identified as such.
+3. The owner separately authorizes any activation, credential/model configuration, Cloudflare deployment/inference and staging repair cycle. This source PR does not authorize those actions.
 4. The actual Cloudflare plan, Workers AI model availability, Neuron quota, Durable Objects limits and cost controls have been checked. SQLite-backed Durable Objects are available on Cloudflare Workers Free, but exceeding free daily limits causes operations to fail; Paid usage can be billable. See the official [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) and [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/).
-5. Only then may a separately reviewed change add the trusted write-capable coordinator, HMAC secret and Worker configuration. The coordinator must keep `GITHUB_TOKEN` inside Actions and revalidate the PR/head immediately before every non-force PR-branch write.
+5. Only after source review and explicit owner staging approval may the disabled workflow be enabled through owner-controlled repository variables and secrets. The coordinator keeps `GITHUB_TOKEN` inside Actions and revalidates both protections, PR identity and exact head immediately before every non-force PR-branch update. The HMAC secret is used only to sign the request and is never placed in its body or sent to Cloudflare.
 
 As of 28 December 2026, the owner configured both canonical repository rulesets and direct API readback confirms that each is Active on the default branch, requires `BERKAH POS Required CI Gate` from GitHub Actions integration `15368`, retains an empty bypass list, and preserves PR/deletion/non-fast-forward rules. The owner also confirmed that Actions General settings were saved in both repositories: read-only default workflow permissions, approval for all external contributors, full-SHA pinning, and the separate create/approve-PR permission kept OFF. The latter Actions General settings are owner-confirmed from screenshots/confirmation, not independently API-readable by the current connector. These settings close the previous owner-configuration checklist; they do not prove staging acceptance or authorize deployment. Do not set enablement variables, add secrets, deploy, or perform staging/live repair cycles until the coordinator source has passed its separate review, the Cloudflare account/model/quota is verified, and staging is explicitly authorized.

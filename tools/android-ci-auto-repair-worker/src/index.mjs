@@ -117,12 +117,19 @@ export default {
       return json({ error: "SIGNATURE_INVALID" }, 401);
     }
 
+    let expectedWorkflows;
     try {
+      expectedWorkflows = JSON.parse(env.EXPECTED_WORKFLOWS_JSON ?? "[]");
+      if (!Array.isArray(expectedWorkflows) || expectedWorkflows.length === 0 ||
+          expectedWorkflows.some((item) =>
+            !Number.isSafeInteger(item?.id) || typeof item?.name !== "string" || item.name.length === 0
+          )) {
+        throw new TypeError("EXPECTED_WORKFLOWS_JSON is invalid.");
+      }
       validateEnvelope(payload, {
         repositoryId: expectedRepositoryId,
         repositoryName: expectedRepositoryName,
-        workflowName: env.EXPECTED_WORKFLOW_NAME ?? "Android CI",
-        workflowId: Number(env.EXPECTED_WORKFLOW_ID),
+        workflows: expectedWorkflows,
         maxAgeMs,
       });
     } catch {
