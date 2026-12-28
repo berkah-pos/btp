@@ -43,6 +43,12 @@ POLICY: dict[str, list[dict[str, Any]]] = {
             "tools/android-pr-repair-worker/**", "docs/ANDROID_PR_REPAIR_WORKER.md",
             ".github/workflows/android-pr-repair-worker-tests.yml",
         ]},
+        {"name": "Android CI Auto-Repair Worker Tests", "path": ".github/workflows/android-ci-auto-repair-worker-tests.yml", "patterns": [
+            "tools/android-ci-auto-repair-worker/**",
+            ".github/scripts/android-ci-auto-repair-preflight.mjs",
+            ".github/workflows/android-ci-auto-repair-worker-tests.yml",
+            ".github/workflows/android-ci-auto-repair-preflight.yml",
+        ]},
         {"name": "Owner-approved historical artifact cleanup", "path": ".github/workflows/prune-historical-artifacts.yml", "patterns": [
             ".github/workflows/prune-historical-artifacts.yml",
             "scripts/prune_historical_artifacts.py",
@@ -309,6 +315,27 @@ class GateTests(unittest.TestCase):
         self.assertIn("Android CI", names)
         self.assertIn("CI Admission Check", names)
         self.assertNotIn("POS and Room v1 to v8 Instrumentation Tests", names)
+
+    def test_fresh_auto_repair_worker_changes_require_worker_tests(self):
+        names = {x["name"] for x in expected_checks(
+            "berkah-pos/btp", "fix/auto-repair-worker",
+            ["tools/android-ci-auto-repair-worker/src/index.mjs"]
+        )}
+        self.assertEqual(names, {
+            "Required CI Gate Signal",
+            "Android CI Auto-Repair Worker Tests",
+        })
+
+    def test_preflight_source_change_requires_worker_tests_and_admission(self):
+        names = {x["name"] for x in expected_checks(
+            "berkah-pos/btp", "fix/auto-repair-preflight",
+            [".github/scripts/android-ci-auto-repair-preflight.mjs"]
+        )}
+        self.assertEqual(names, {
+            "Required CI Gate Signal",
+            "CI Admission Check",
+            "Android CI Auto-Repair Worker Tests",
+        })
 
     def test_dependency_refresh_is_maintenance_branch_only(self):
         normal = {x["name"] for x in expected_checks("berkah-pos/btp", "feature/x", ["README.md"])}
