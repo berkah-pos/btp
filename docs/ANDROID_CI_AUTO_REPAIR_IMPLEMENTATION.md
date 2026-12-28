@@ -13,8 +13,8 @@ This checkpoint creates a fresh branch from BTP `main` at `ad45cf0ddeab2c7ff9b2e
 
 ## Source included in this checkpoint
 
-- `tools/android-ci-auto-repair-worker/src/protocol.mjs`: exact-body HMAC, timestamp, repository/PR/run eligibility, redaction and structured AI proposal validation.
-- `tools/android-ci-auto-repair-worker/src/replay-guard.mjs`: atomic, SQLite-backed delivery-ID replay ledger with expiry cleanup. It stores nonce metadata only.
+- `tools/android-ci-auto-repair-worker/src/protocol.mjs`: exact-body HMAC, timestamp, repository/PR/run eligibility including the exact Android CI workflow ID, redaction and structured AI proposal validation.
+- `tools/android-ci-auto-repair-worker/src/replay-guard.mjs`: atomic SQLite-backed delivery-ID replay ledger using synchronous KV operations inside a synchronous transaction, with expiry cleanup. It stores nonce metadata only.
 - `tools/android-ci-auto-repair-worker/src/index.mjs`: disabled-by-default Cloudflare Worker endpoint using the native Workers AI binding; no GitHub credential or write API.
 - `tools/android-ci-auto-repair-worker/src/patch-validator.mjs`: repository-wide text path validation, add/replace/delete/rename validation and regression-test preservation checks.
 - `tools/android-ci-auto-repair-worker/test/`: offline protocol, HMAC, replay, proposal, patch and branch-protection preflight tests.
