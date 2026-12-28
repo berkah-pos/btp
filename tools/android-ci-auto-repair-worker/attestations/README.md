@@ -32,6 +32,6 @@ Required JSON shape:
 
 The IDs above are the most recent authenticated readback during the source audit. Re-read both live rulesets before creating the record and update IDs/names if necessary. Use the actual UTC readback timestamp; never copy the placeholder.
 
-The coordinator validates the record against live active main rulesets, rejects missing, extra, duplicate, stale or mismatched entries, and checks that the latest file change was made by a same-repository PR targeting `main`, authored and merged by `Andisatriawan`.
+The coordinator validates the record against live active main rulesets and rejects missing, duplicate, stale or mismatched required entries. Each active ruleset whose live API response hides `bypass_actors` must have an exact matching repository, ruleset ID and name entry. Additional valid historical entries never authorize a different or newly created live ruleset. The coordinator also checks that the latest file change was made by a same-repository PR targeting `main`, authored and merged by `Andisatriawan`.
 
 No positive attestation is included in the runtime-fix PR. Until the owner creates and merges the record, protection verification remains fail-closed. Issue #134 remains the canonical evidence register.

@@ -331,6 +331,13 @@ class GateTests(unittest.TestCase):
             "POS and Room v1 to v8 Instrumentation Tests",
         })
 
+    def test_required_gate_policy_script_change_requires_admission(self):
+        names = {x["name"] for x in expected_checks(
+            "berkah-pos/btp", "security/gate", [".github/scripts/required-ci-gate.py"]
+        )}
+        self.assertIn("CI Admission Check", names)
+        self.assertIn("Required CI Gate Signal", names)
+
     def test_btp_workflow_change_requires_android_and_admission(self):
         names = {x["name"] for x in expected_checks(
             "berkah-pos/btp", "security/gate", [".github/workflows/android-ci.yml"]
