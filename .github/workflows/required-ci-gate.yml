@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   publish-required-ci-status:
-    if: ${{ github.event.workflow_run.event == 'pull_request' }}
+    if: ${{ github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'workflow_dispatch' }}
     name: Publish stable required CI status
     runs-on: ubuntu-24.04
     timeout-minutes: 10

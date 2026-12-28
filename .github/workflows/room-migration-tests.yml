@@ -71,7 +71,7 @@ jobs:
         with:
           gradle-version: "9.7.0"
           cache-provider: basic
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Bootstrap verified Gradle wrapper
         run: |

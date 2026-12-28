@@ -107,6 +107,19 @@ def verify_owner_approval():
         raise RuntimeError("Deleted-ref events are not valid cleanup triggers.")
 
 
+def missing_retained_artifact_ids(retained_by_id, live_by_id):
+    """Return retained snapshot IDs no longer present in the current artifact inventory."""
+    return [artifact_id for artifact_id in retained_by_id if artifact_id not in live_by_id]
+
+
+def enforce_retained_artifact_presence(retained_by_id, live_by_id, apply: bool):
+    """Dry-run reports expired retained IDs; destructive apply stays fail-closed."""
+    missing = missing_retained_artifact_ids(retained_by_id, live_by_id)
+    if missing and apply:
+        raise RuntimeError(f"Retained artifact(s) disappeared before cleanup: {missing[:10]}")
+    return missing
+
+
 def write_summary(value: str):
     print(value)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -153,9 +166,9 @@ def main():
             and run.get("head_sha") == expected.get("head_sha")
         )
 
-    missing_retained = [aid for aid in retained_by_id if aid not in live_by_id]
-    if missing_retained:
-        raise RuntimeError(f"Retained artifact(s) disappeared before cleanup: {missing_retained[:10]}")
+    missing_retained = enforce_retained_artifact_presence(
+        retained_by_id, live_by_id, apply=args.apply
+    )
     mismatched = [
         aid for aid, expected in {**retained_by_id, **targets_by_id}.items()
         if aid in live_by_id and not matches(live_by_id[aid], expected)
@@ -187,7 +200,8 @@ def main():
             else f"- Snapshot inventory: {manifest.get('active_count')} active artifacts"
         ),
         f"- Manifest records: {manifest_records}",
-        f"- Retained: {len(retained)} artifacts ({int(manifest.get('retained_bytes') or 0) / 1048576:.2f} MiB)",
+        f"- Retained: {len(retained)} snapshot artifacts ({int(manifest.get('retained_bytes') or 0) / 1048576:.2f} MiB)",
+        f"- Retained snapshot IDs absent from the live inventory: {len(missing_retained)} (reported only in dry-run; never treated as preserved or targeted for deletion)",
         f"- Historical artifacts listed for deletion: {len(targets)}",
         f"- Still active at execution: {len(pending)} ({bytes_to_delete / 1048576:.2f} MiB)",
         f"- Mode: {'APPLY' if args.apply else 'DRY RUN'}",

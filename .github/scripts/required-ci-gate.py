@@ -143,7 +143,7 @@ def associated_pr_numbers(run: dict[str, Any]) -> set[int]:
     }
 
 
-def resolve_pr(repo: str, run: dict[str, Any], sha: str) -> int:
+def resolve_pr(repo: str, run: dict[str, Any], sha: str) -> int | None:
     numbers = associated_pr_numbers(run)
     if len(numbers) == 1:
         return next(iter(numbers))
@@ -154,9 +154,12 @@ def resolve_pr(repo: str, run: dict[str, Any], sha: str) -> int:
         p for p in prs
         if p.get("state") == "open" and p.get("base", {}).get("ref") == BASE
         and p.get("head", {}).get("sha") == sha
+        and p.get("head", {}).get("repo", {}).get("full_name") == repo
     ]
+    if not matches:
+        return None
     if len(matches) != 1:
-        raise RuntimeError("Could not uniquely resolve the open main-targeting PR.")
+        raise RuntimeError("Could not uniquely resolve the open same-repository main-targeting PR.")
     return int(matches[0]["number"])
 
 
@@ -182,10 +185,15 @@ def run_path(run: dict[str, Any]) -> str:
     return str(run.get("path", "")).split("@", 1)[0]
 
 
-def related_to_pr(run: dict[str, Any], sha: str, branch: str, number: int) -> bool:
-    if run.get("event") != "pull_request" or run.get("head_sha") != sha:
+def related_to_pr(run: dict[str, Any], repo: str, sha: str, branch: str, number: int) -> bool:
+    if run.get("event") not in {"pull_request", "workflow_dispatch"}:
         return False
-    if run.get("head_branch") != branch:
+    if run.get("head_sha") != sha or run.get("head_branch") != branch:
+        return False
+    if run.get("repository", {}).get("full_name") != repo:
+        return False
+    head_repository = run.get("head_repository") or {}
+    if head_repository and head_repository.get("full_name") != repo:
         return False
     related = run.get("pull_requests") or []
     return not related or any(int(p.get("number", -1)) == number for p in related)
@@ -193,12 +201,16 @@ def related_to_pr(run: dict[str, Any], sha: str, branch: str, number: int) -> bo
 
 def all_runs(repo: str, sha: str) -> list[dict[str, Any]]:
     found = []
-    for page in range(1, 6):
-        result = api("GET", f"/repos/{repo}/actions/runs?head_sha={sha}&event=pull_request&per_page=100&page={page}")
-        batch = result.get("workflow_runs", [])
-        found.extend(batch)
-        if len(batch) < 100:
-            break
+    for event_type in ("pull_request", "workflow_dispatch"):
+        for page in range(1, 6):
+            result = api(
+                "GET",
+                f"/repos/{repo}/actions/runs?head_sha={sha}&event={event_type}&per_page=100&page={page}",
+            )
+            batch = result.get("workflow_runs", [])
+            found.extend(batch)
+            if len(batch) < 100:
+                break
     return found
 
 
@@ -240,8 +252,8 @@ def main() -> int:
     with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
         event = json.load(f)
     run = event.get("workflow_run") or {}
-    if run.get("event") != "pull_request":
-        print("Ignoring non-PR workflow_run event; no status written.")
+    if run.get("event") not in {"pull_request", "workflow_dispatch"}:
+        print("Ignoring non-PR/non-dispatch workflow_run event; no status written.")
         return 0
 
     sha = str(run.get("head_sha") or "")
@@ -250,9 +262,16 @@ def main() -> int:
         raise RuntimeError("Missing or invalid PR head SHA/branch.")
 
     number = resolve_pr(repo, run, sha)
+    if number is None:
+        print("Ignoring workflow run with no unique open same-repository PR at this exact head.")
+        return 0
     pr = api("GET", f"/repos/{repo}/pulls/{number}")
     if pr.get("state") != "open" or pr.get("base", {}).get("ref") != BASE:
         print("PR is closed or no longer targets main; no status written.")
+        return 0
+    if (pr.get("base", {}).get("repo", {}).get("full_name") != repo or
+            pr.get("head", {}).get("repo", {}).get("full_name") != repo):
+        print("PR is not a same-repository pull request; no status written.")
         return 0
     if pr.get("head", {}).get("sha") != sha:
         print("PR head advanced; ignoring stale workflow_run event.")
@@ -272,7 +291,7 @@ def main() -> int:
         candidates = [
             r for r in runs
             if run_path(r) == item["path"] and r.get("name") == item["name"]
-            and related_to_pr(r, sha, branch, number)
+            and related_to_pr(r, repo, sha, branch, number)
         ]
         selected[item["path"]] = max(
             candidates,
@@ -369,6 +388,53 @@ class GateTests(unittest.TestCase):
             ["docs/CHILD-07-ACCEPTANCE-MATRIX.json"]
         )}
         self.assertIn("Child 07 acceptance matrix validation", names)
+
+    def test_workflow_dispatch_run_is_scoped_to_exact_same_repository_pr_head(self):
+        run = {
+            "event": "workflow_dispatch",
+            "head_sha": "a" * 40,
+            "head_branch": "fix/repair-cycle",
+            "repository": {"full_name": "berkah-pos/btp"},
+            "head_repository": {"full_name": "berkah-pos/btp"},
+        }
+        self.assertTrue(related_to_pr(
+            run, "berkah-pos/btp", "a" * 40, "fix/repair-cycle", 73
+        ))
+        self.assertFalse(related_to_pr(
+            run, "berkah-pos/btp", "b" * 40, "fix/repair-cycle", 73
+        ))
+        self.assertFalse(related_to_pr(
+            run, "berkah-pos/btp", "a" * 40, "other-branch", 73
+        ))
+        fork_run = {
+            **run,
+            "head_repository": {"full_name": "fork-owner/btp"},
+        }
+        self.assertFalse(related_to_pr(
+            fork_run, "berkah-pos/btp", "a" * 40, "fix/repair-cycle", 73
+        ))
+        push_run = {**run, "event": "push"}
+        self.assertFalse(related_to_pr(
+            push_run, "berkah-pos/btp", "a" * 40, "fix/repair-cycle", 73
+        ))
+
+    def test_dispatch_runs_are_only_considered_for_named_applicable_workflows(self):
+        dispatch = {
+            "event": "workflow_dispatch",
+            "head_sha": "a" * 40,
+            "head_branch": "fix/repair-cycle",
+            "repository": {"full_name": "berkah-pos/btp"},
+            "head_repository": {"full_name": "berkah-pos/btp"},
+            "name": "Android CI",
+            "path": ".github/workflows/android-ci.yml",
+        }
+        self.assertTrue(related_to_pr(
+            dispatch, "berkah-pos/btp", "a" * 40, "fix/repair-cycle", 73
+        ))
+        wrong_repo = {**dispatch, "repository": {"full_name": "berkah-pos/other"}}
+        self.assertFalse(related_to_pr(
+            wrong_repo, "berkah-pos/btp", "a" * 40, "fix/repair-cycle", 73
+        ))
 
     def test_stale_workflow_run_keeps_associated_pr_identity(self):
         event = {
