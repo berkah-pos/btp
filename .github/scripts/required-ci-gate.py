@@ -326,13 +326,25 @@ class GateTests(unittest.TestCase):
             "Android CI Auto-Repair Worker Tests",
         })
 
-    def test_preflight_source_change_requires_worker_tests_and_admission(self):
+    def test_preflight_source_change_requires_android_and_worker_tests(self):
         names = {x["name"] for x in expected_checks(
             "berkah-pos/btp", "fix/auto-repair-preflight",
             [".github/scripts/android-ci-auto-repair-preflight.mjs"]
         )}
         self.assertEqual(names, {
             "Required CI Gate Signal",
+            "Android CI",
+            "Android CI Auto-Repair Worker Tests",
+        })
+
+    def test_preflight_workflow_change_requires_admission_and_worker_tests(self):
+        names = {x["name"] for x in expected_checks(
+            "berkah-pos/btp", "fix/auto-repair-preflight",
+            [".github/workflows/android-ci-auto-repair-preflight.yml"]
+        )}
+        self.assertEqual(names, {
+            "Required CI Gate Signal",
+            "Android CI",
             "CI Admission Check",
             "Android CI Auto-Repair Worker Tests",
         })
