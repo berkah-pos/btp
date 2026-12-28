@@ -68,6 +68,7 @@ test("production Worker remains disabled; staging has AI binding and SQLite repl
 
 test("Cloudflare deployment is manual and staging-only", () => {
   assert.match(deploy, /workflow_dispatch:/);
+  assert.match(deploy, /github.actor == 'Andisatriawan'/);
   assert.match(deploy, /wrangler\.staging\.toml/);
   assert.doesNotMatch(deploy, /--config tools\/android-ci-auto-repair-worker\/wrangler\.toml/);
   assert.match(deploy, /CLOUDFLARE_API_TOKEN/);
