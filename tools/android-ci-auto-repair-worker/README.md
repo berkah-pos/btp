@@ -8,7 +8,7 @@ This package is a fresh implementation for the Prompt 22 CI/developer-tooling ex
 
 - The Worker accepts only a signed HTTPS request from the trusted BTP GitHub Actions workflow.
 - HMAC-SHA-256 covers the exact raw UTF-8 request body. Timestamp, delivery ID, repository ID/name, workflow identity and PR identity are checked independently.
-- A SQLite-backed Durable Object stores only delivery IDs and expiry timestamps. Its single-purpose atomic ledger rejects replayed/concurrent duplicate requests. It does not store source, logs, customer data, model prompts or repair history.
+- A SQLite-backed Durable Object uses its synchronous KV API inside `transactionSync` to store only delivery IDs and expiry timestamps. Its single-purpose atomic ledger rejects replayed/concurrent duplicate requests. It does not store source, logs, customer data, model prompts or repair history.
 - Cloudflare Workers AI is the only intended inference provider. The model ID is not hardcoded; it must be checked against the owner's actual Cloudflare plan and current catalogue before a separately approved activation.
 - The Worker has no GitHub token, GitHub API client, repository-write capability, GitHub App, PAT or OpenAI API dependency.
 - Model output is untrusted structured proposal data. It is not executed or applied by this Worker.
@@ -25,7 +25,7 @@ POST `/v1/diagnose` with:
 | `X-BTP-Delivery-Id` | unique delivery ID, matching `delivery_id` |
 | `X-BTP-Signature` | `sha256=<64 lowercase hex characters>` over the exact raw request body |
 
-The schema uses `schema_version: 1`, exact repository metadata, open same-repository PR identity, the exact full head SHA, Android CI run identity/conclusion, all supplied failed jobs/logs, and relevant source files. Source and logs must be redacted by the trusted Actions sender before transmission; the Worker performs a second defensive redaction pass.
+The schema uses `schema_version: 1`, exact repository metadata, open same-repository PR identity, the exact full head SHA, Android CI workflow name and pinned workflow ID `432452966`, run identity/conclusion, all supplied failed jobs/logs, and relevant source files. Source and logs must be redacted by the trusted Actions sender before transmission; the Worker performs a second defensive redaction pass.
 
 The Worker returns one of:
 
