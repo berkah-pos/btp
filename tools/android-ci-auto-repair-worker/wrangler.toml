@@ -1,0 +1,23 @@
+name = "berkah-pos-btp-android-ci-auto-repair"
+main = "src/index.mjs"
+compatibility_date = "2026-12-28"
+workers_dev = false
+
+[ai]
+binding = "AI"
+
+[vars]
+REPAIR_ENABLED = "false"
+EXPECTED_REPOSITORY = "berkah-pos/btp"
+EXPECTED_REPOSITORY_ID = "1474087252"
+EXPECTED_WORKFLOW_NAME = "Android CI"
+MAX_BODY_BYTES = "8388608"
+SIGNATURE_MAX_AGE_MS = "300000"
+
+[[durable_objects.bindings]]
+name = "REPLAY_GUARD"
+class_name = "ReplayGuard"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ReplayGuard"]
