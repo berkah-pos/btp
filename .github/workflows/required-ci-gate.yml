@@ -8,6 +8,7 @@ on:
       - POS and Room v1 to v8 Instrumentation Tests
       - CI Admission Check
       - Android PR Repair Worker Tests
+      - Android CI Auto-Repair Worker Tests
       - Owner-approved historical artifact cleanup
       - Dependency Verification Metadata Refresh
     types: [completed]
