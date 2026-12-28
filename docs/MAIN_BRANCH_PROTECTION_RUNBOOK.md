@@ -139,3 +139,59 @@ Only after both repository evidence records are complete may the owner authorize
 - [Manage repository rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/managing-rulesets-for-your-repository)
 - [Manage GitHub Actions settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository)
 - [About protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
+
+## 6. Stable required CI status — `BERKAH POS Required CI Gate`
+
+The two repositories use the same final commit-status context:
+
+`BERKAH POS Required CI Gate`
+
+This context is published by `.github/workflows/required-ci-gate.yml` from trusted default-branch workflow code. It is a Git commit status (not a hand-created Check Run) because the aggregator uses the repository-scoped `GITHUB_TOKEN`. The publisher job's only write permission is `statuses: write`; workflow-level permissions remain read-only. No `contents: write`, `actions: write`, App, PAT, deployment token or bypass is granted.
+
+### Execution and trust boundary
+
+- BTP uses `required-ci-gate-signal.yml` to emit a PR event for every PR targeting `main`. Website uses its existing unfiltered `pull-request-check.yml` and `website.yml` PR workflows.
+- The aggregator listens for completion of the named PR workflows. It checks the current open PR, exact head SHA, base branch, changed file list, and the corresponding GitHub Actions workflow runs.
+- The aggregator checks out only the trusted default-branch commit associated with the `workflow_run` event. It does not check out a PR branch, download workflow artifacts, execute PR code, inspect diffs, or use untrusted cache contents.
+- It reads only PR metadata, changed file paths and workflow-run metadata. It posts the status to the exact PR head commit through the GitHub commit-status API.
+- Every completion event recomputes the status for that exact head. A missing or running applicable workflow is `pending`; any applicable workflow whose conclusion is not `success` produces `failure`; `success` is published only when all applicable workflow runs for that head are complete and successful.
+- If the PR head changes while an older workflow event is processed, the stale event is ignored. A new PR head receives its own status evaluation.
+- External-contributor workflows remain subject to the repository's all-external-contributor approval setting. Until an expected run is approved and completes, the aggregate remains pending.
+
+### Workflow applicability
+
+**BTP (`berkah-pos/btp`)**
+- Every PR: required-CI signal.
+- Android code/build/workflow/security paths: Android CI.
+- Room, POS repository/domain/UI/navigation, Android test, schema and related build paths: POS and Room v1–v8 instrumentation.
+- Workflow/allowlist/security-policy paths: CI Admission Check.
+- Android PR Repair Worker source/docs/workflow paths: Android PR Repair Worker Tests.
+- Historical artifact cleanup script/manifest/workflow paths: Owner-approved historical artifact cleanup.
+- The dedicated `maintenance/dependency-verification-refresh` branch additionally requires Dependency Verification Metadata Refresh.
+- Manual, push-only, feature-branch-only and signed-release workflows are not generic PR checks.
+
+**Website (`berkah-pos/Berkahtigaputeri`)**
+- Every PR: Pull request website validation and Website CI.
+- Child 07 matrix/report/validator paths: Child 07 acceptance matrix validation.
+- Historical artifact cleanup script/manifest/workflow paths: Owner-approved historical artifact cleanup.
+- Worker 79/80 fingerprint workflow and approved-action list paths: its fingerprint dry-run workflow.
+- Worker 76 content-byte workflow and approved-action list paths: its dry-run workflow. The PR trigger includes `synchronize` so it revalidates a changed PR head.
+- Manual D1, Production migration, backup/restore, Worker release/upload and other manual-only workflows are not generic PR checks. Cloudflare Pages preview remains a separate deployment-preview check, not part of this code-quality status.
+
+The path policy is stored in `.github/scripts/required-ci-gate.py` in each repository and has self-tests run by the regular CI validation workflow. If a PR has more than 300 changed files (the API listing ceiling), the aggregator conservatively requires all path-scoped child workflows rather than silently omitting one.
+
+### Activation procedure after merge
+
+1. Merge the implementation PR only after the normal applicable PR checks pass and the owner reviews the diff.
+2. Open representative follow-up PRs to exercise at least:
+   - BTP documentation-only changes;
+   - BTP Android/Room source changes;
+   - BTP workflow/security configuration changes;
+   - Website documentation-only changes;
+   - Website Child 07 / worker-specific paths.
+3. For each exact PR head, inspect the commit status API and confirm the context `BERKAH POS Required CI Gate` transitions from pending to success only after all applicable child workflows are successful. Introduce/observe a failed child workflow only through a genuine test failure; never weaken a gate to simulate a pass.
+4. Confirm the context is emitted by GitHub Actions on the PR head and is visible in the repository ruleset required-check picker.
+5. An authorized repository administrator then selects **Require status checks to pass**, chooses the exact context `BERKAH POS Required CI Gate` (and GitHub Actions as the source app if GitHub offers the source selector), saves each ruleset, and leaves bypass actors empty. Do not require the path-filtered child jobs directly.
+6. Re-read each ruleset via GitHub API and verify the required context/source, Active enforcement, main target, PR requirement, deletion restriction, force-push block and empty bypass list. Do not claim required-check enforcement before this readback.
+
+**Current implementation PRs are not proof of effective ruleset enforcement.** The required-check selection remains deferred until the aggregator has been merged, exercised on representative PRs, and independently read back from both rulesets. Keep Prompt 22 write-capable automation disabled until this is complete.
