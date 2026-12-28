@@ -1,0 +1,73 @@
+# BTP Android CI Auto-Repair Worker
+
+**Status:** source-only implementation. Not deployed. Repair is disabled.
+
+This package is a fresh implementation for the Prompt 22 CI/developer-tooling exception. It is intentionally separate from the historical `tools/android-pr-repair-worker/` package. The historical PRs #185, #187 and #188 are not used as source or architecture.
+
+## Trust boundaries
+
+- The Worker accepts only a signed HTTPS request from the trusted BTP GitHub Actions workflow.
+- HMAC-SHA-256 covers the exact raw UTF-8 request body. Timestamp, delivery ID, repository ID/name, workflow identity and PR identity are checked independently.
+- A SQLite-backed Durable Object stores only delivery IDs and expiry timestamps. Its single-purpose atomic ledger rejects replayed/concurrent duplicate requests. It does not store source, logs, customer data, model prompts or repair history.
+- Cloudflare Workers AI is the only intended inference provider. The model ID is not hardcoded; it must be checked against the owner's actual Cloudflare plan and current catalogue before a separately approved activation.
+- The Worker has no GitHub token, GitHub API client, repository-write capability, GitHub App, PAT or OpenAI API dependency.
+- Model output is untrusted structured proposal data. It is not executed or applied by this Worker.
+- The Android POS app, Room data, customer/merchant data, payments, licensing Worker, signing and release paths are outside this package.
+
+## Request protocol
+
+POST `/v1/diagnose` with:
+
+| Header | Required value |
+| --- | --- |
+| `Content-Type` | `application/json` |
+| `X-BTP-Timestamp` | 13-digit Unix milliseconds, matching `sent_at` |
+| `X-BTP-Delivery-Id` | unique delivery ID, matching `delivery_id` |
+| `X-BTP-Signature` | `sha256=<64 lowercase hex characters>` over the exact raw request body |
+
+The schema uses `schema_version: 1`, exact repository metadata, open same-repository PR identity, the exact full head SHA, Android CI run identity/conclusion, all supplied failed jobs/logs, and relevant source files. Source and logs must be redacted by the trusted Actions sender before transmission; the Worker performs a second defensive redaction pass.
+
+The Worker returns one of:
+
+- `patch`: validated text-file operations for the trusted Actions-side validator to consider.
+- `need_context`: requests additional source/log evidence.
+- `non_actionable`: a reasoned, explicit non-actionable result.
+
+The Worker never commits, dispatches CI, approves, merges, writes Git refs or reports a CI pass.
+
+## Patch safety
+
+`src/patch-validator.mjs` permits repository-wide paths, including ordinary source, tests, Gradle/build files, workflow files and tooling. It rejects traversal, absolute paths, `.git`, NUL/control bytes and duplicate source operations. It also prevents deleting a test file, removing a discovered existing test case, or reducing the assertion count in a changed test file. This is a prefilter, not a substitute for the trusted repository security checks and the complete Android CI suite.
+
+The current PR does not yet contain the write-capable Actions coordinator or patch applier to Git refs. Do not infer that a validated proposal has been applied.
+
+## Local verification
+
+Run:
+
+```sh
+npm test
+npm run check
+```
+
+These tests use Node's built-in test runner and mock Workers AI/replay bindings. They do not contact Cloudflare, invoke a live model, deploy a Worker, or consume Workers AI Neurons.
+
+## Activation state and prerequisites
+
+The committed Wrangler configuration deliberately sets:
+
+- `REPAIR_ENABLED = "false"`
+- `workers_dev = false`
+- no HMAC secret
+- no model ID
+- no deployment workflow or deployment credential
+
+The repository's read-only workflow is only an activation/PR-eligibility preflight. It does not send logs or source to Cloudflare. It remains fail-closed unless:
+
+1. Both canonical repositories have owner/admin-verified active `main` rulesets requiring PR changes, blocking deletion/force-push, and requiring `BERKAH POS Required CI Gate` from GitHub Actions `integration_id=15368`, with no bypass actors.
+2. Owner/admin independently verifies inherited organization rules and GitHub Actions settings and records exact evidence in canonical Issue #134.
+3. The owner separately authorizes the next implementation/activation checkpoint.
+4. The actual Cloudflare plan, Workers AI model availability, Neuron quota, Durable Objects limits and cost controls have been checked. SQLite-backed Durable Objects are available on Cloudflare Workers Free, but exceeding free daily limits causes operations to fail; Paid usage can be billable. See the official [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) and [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/).
+5. Only then may a separately reviewed change add the trusted write-capable coordinator, HMAC secret and Worker configuration. The coordinator must keep `GITHUB_TOKEN` inside Actions and revalidate the PR/head immediately before every non-force PR-branch write.
+
+The current repository rulesets do not meet item 1. Do not set the enablement variables, add secrets, deploy, or perform staging/live repair cycles from this source-only branch.
