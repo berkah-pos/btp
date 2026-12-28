@@ -1,6 +1,7 @@
 name: Android CI Auto-Repair Worker Tests
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
     paths:
