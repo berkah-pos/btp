@@ -69,4 +69,8 @@ test("fails closed for missing core rules, disabled rulesets and bypass actors",
 
   const bypass = ruleset({ bypass_actors: [{ actor_id: 1, actor_type: "Integration", bypass_mode: "always" }] });
   assert.equal(evaluateRulesets([bypass]).ready, false);
+
+  const unknownBypass = ruleset();
+  delete unknownBypass.bypass_actors;
+  assert.equal(evaluateRulesets([unknownBypass]).ready, false);
 });
