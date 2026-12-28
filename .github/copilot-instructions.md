@@ -8,3 +8,6 @@ Do not inspect-and-edit selectively: read `AGENTS.md` first, then the relevant R
 
 
 **Browser automation is prohibited.** Read the complete root AGENTS.md before any repository work. Use authorized GitHub APIs, Git CLI, official CLI tools, or documented service APIs only. If an operation cannot be completed without browser automation, stop and report the limitation.
+
+
+For BTP Android PR Auto-Repair tasks, read docs/ANDROID_AUTONOMOUS_PR_AUTO_REPAIR.md in addition to AGENTS.md. The historical tools/android-pr-repair-worker package and PRs #185/#187/#188 are not the new implementation baseline.
