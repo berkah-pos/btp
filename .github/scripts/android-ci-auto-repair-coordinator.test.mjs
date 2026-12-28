@@ -58,9 +58,7 @@ test("requires an open same-repository PR targeting main at exact branch/head", 
 });
 
 test("log chunking preserves all long Unicode text without truncation", () => {
-  const input = "first line
-" + "λ😀".repeat(2000) + "
-last line";
+  const input = "first line\n" + "λ😀".repeat(2000) + "\nlast line";
   const parts = splitTextLossless(input, 113);
   assert.ok(parts.length > 1);
   assert.equal(parts.join(""), input);
@@ -77,7 +75,6 @@ test("workflow_dispatch run correlates only to exact same-repository PR branch/h
   assert.equal(matchesRun({ ...run, head_sha: "b".repeat(40) }, pr, sha, "workflow_dispatch"), false);
   assert.equal(matchesRun({ ...run, head_branch: "other" }, pr, sha, "workflow_dispatch"), false);
   assert.equal(matchesRun({ ...run, event: "push" }, pr, sha, "workflow_dispatch"), false);
-  assert.equal(matchesRun({
-    ...run, head_repository: { full_name: "fork-owner/btp" },
-  }, pr, sha, "workflow_dispatch"), false);
+  assert.equal(matchesRun({ ...run, head_repository: { full_name: "fork-owner/btp" } },
+    pr, sha, "workflow_dispatch"), false);
 });
