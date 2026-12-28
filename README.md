@@ -94,6 +94,7 @@ BTP_SAAS_URL tetap kosong secara default. Nilai ini hanya mengatur tautan ekster
 - [Agent Prompt Releases — termasuk kajian Android Developer Verification Prompt 11](docs/AGENT_PROMPT_RELEASES.md)
 
 - [Fresh autonomous Android PR Auto-Repair design — BTP only](docs/ANDROID_AUTONOMOUS_PR_AUTO_REPAIR.md)
+- [Owner runbook: main-branch protection and GitHub Actions security — both repositories](docs/MAIN_BRANCH_PROTECTION_RUNBOOK.md)
 - [Historical Auto-Repair Worker note — superseded, do not deploy](docs/ANDROID_PR_REPAIR_WORKER.md)
 
 ## Backup dan privasi
