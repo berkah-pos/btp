@@ -463,10 +463,35 @@ class GateTests(unittest.TestCase):
         })[0], "failure")
 
 
+def expected_checks_cli() -> int:
+    try:
+        request = json.load(sys.stdin)
+        repo = request.get("repository")
+        branch = request.get("branch")
+        files = request.get("files")
+        all_paths = request.get("all_paths", False)
+        if not isinstance(repo, str) or not isinstance(branch, str):
+            raise ValueError("repository and branch must be strings")
+        if not isinstance(files, list) or any(not isinstance(path, str) for path in files):
+            raise ValueError("files must be an array of repository-relative paths")
+        if not isinstance(all_paths, bool):
+            raise ValueError("all_paths must be boolean")
+        selected = expected_checks(repo, branch, files, all_paths=all_paths)
+        if not selected:
+            raise ValueError("no applicable checks")
+        print(json.dumps(selected, separators=(",", ":")))
+        return 0
+    except Exception as error:
+        print("expected-checks evaluation failed: " + str(error), file=sys.stderr)
+        return 2
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1] == "--self-test":
         result = unittest.TextTestRunner(verbosity=2).run(
             unittest.defaultTestLoader.loadTestsFromTestCase(GateTests)
         )
         raise SystemExit(0 if result.wasSuccessful() else 1)
+    if len(sys.argv) == 2 and sys.argv[1] == "--expected-checks-json":
+        raise SystemExit(expected_checks_cli())
     raise SystemExit(main())
