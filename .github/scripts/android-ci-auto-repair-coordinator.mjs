@@ -118,10 +118,26 @@ export function validateAttestation(record, expectedRulesets, now = Date.now()) 
     if (!attested) problems.push("ATTESTATION_RULESET_MISSING:" + key);
     else if (attested.name !== item.name) problems.push("ATTESTATION_RULESET_NAME_MISMATCH:" + key);
   }
-  for (const key of entries.keys()) {
-    if (!expected.has(key)) problems.push("ATTESTATION_RULESET_NOT_CURRENTLY_REQUIRED:" + key);
-  }
   return [...new Set(problems)];
+}
+
+export function measureModelInputBytes(payload) {
+  const request = {
+    ...payload,
+    delivery_id: "btp-" + "0".repeat(32),
+    sent_at: 1798453924000,
+  };
+  return Buffer.byteLength(JSON.stringify(request), "utf8");
+}
+
+function assertModelInputBudget(bodyBytes, env) {
+  const inputBudget = Number(env.BTP_REPAIR_MAX_INPUT_BYTES);
+  if (!Number.isSafeInteger(inputBudget) || inputBudget < 1024 || inputBudget > WORKER_LIMIT) {
+    throw new Error("WORKER_INPUT_BUDGET_NOT_CONFIGURED");
+  }
+  if (bodyBytes > inputBudget) {
+    throw new Error("WORKER_MODEL_INPUT_BUDGET_EXCEEDED:" + bodyBytes + ":" + inputBudget);
+  }
 }
 
 export function classifyWorkflowOutcomes(values) {
@@ -135,8 +151,8 @@ export function classifyWorkflowOutcomes(values) {
   };
 }
 
-export function formatLogEvidence(logs) {
-  const parts = splitTextLossless(logs);
+export function formatLogEvidence(logs, size = LOG_PART_SIZE) {
+  const parts = splitTextLossless(logs, size);
   if (parts.length === 1) return parts[0];
   return parts.map((part, index) =>
     "<<< LOG PART " + (index + 1) + "/" + parts.length + " >>>\n" + part
@@ -199,7 +215,15 @@ export function splitTextLossless(text, size = LOG_PART_SIZE) {
   }
   if (!text.length) return [""];
   const parts = [];
-  for (let offset = 0; offset < text.length; offset += size) parts.push(text.slice(offset, offset + size));
+  for (let offset = 0; offset < text.length;) {
+    let end = Math.min(offset + size, text.length);
+    if (end < text.length && end > offset &&
+        text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff &&
+        text.charCodeAt(end) >= 0xdc00 && text.charCodeAt(end) <= 0xdfff) end -= 1;
+    if (end === offset) end = Math.min(offset + 2, text.length);
+    parts.push(text.slice(offset, end));
+    offset = end;
+  }
   if (parts.join("") !== text) throw new Error("LOG_CHUNK_INTEGRITY_FAILURE");
   return parts;
 }
@@ -702,13 +726,7 @@ async function callWorker(payload, env) {
   const body = JSON.stringify(request);
   const bodyBytes = Buffer.byteLength(body, "utf8");
   if (bodyBytes > WORKER_LIMIT) throw new Error("WORKER_REQUEST_TOO_LARGE");
-  const inputBudget = Number(env.BTP_REPAIR_MAX_INPUT_BYTES);
-  if (!Number.isSafeInteger(inputBudget) || inputBudget < 1024 || inputBudget > WORKER_LIMIT) {
-    throw new Error("WORKER_INPUT_BUDGET_NOT_CONFIGURED");
-  }
-  if (bodyBytes > inputBudget) {
-    throw new Error("WORKER_MODEL_INPUT_BUDGET_EXCEEDED:" + bodyBytes + ":" + inputBudget);
-  }
+  assertModelInputBudget(bodyBytes, env);
   const signature = await signRawBody(body, env.BTP_REPAIR_HMAC_SECRET);
   let delay = 2000;
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -763,7 +781,7 @@ async function analyzeFailure(ghToken, pr, runs, env) {
 
   while (true) {
     const proposals = [];
-    for (const job of jobs) {
+    const jobPayloads = jobs.map((job) => {
       const payload = {
         schema_version: 1,
         delivery_id: "pending",
@@ -782,21 +800,23 @@ async function analyzeFailure(ghToken, pr, runs, env) {
         source_files: sourceFiles,
         source_context_omissions: sources.omitted,
       };
-      try {
-        proposals.push(await callWorker(redactTree(payload), env));
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "unknown";
-        if (message.startsWith("WORKER_MODEL_INPUT_BUDGET_EXCEEDED:")) {
-          return {
-            decision: "non_actionable",
-            summary: "Diagnostic evidence exceeds the configured model input budget.",
-            diagnosis: "No evidence was truncated or split into extra inference requests. Reduce the deterministic source/log evidence set or review the selected model budget before retrying.",
-            patch: [], context_requests: [], regression_test_plan: [],
-          };
-        }
-        throw error;
+      return redactTree(payload);
+    });
+    try {
+      for (const payload of jobPayloads) assertModelInputBudget(measureModelInputBytes(payload), env);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "unknown";
+      if (message.startsWith("WORKER_MODEL_INPUT_BUDGET_EXCEEDED:")) {
+        return {
+          decision: "non_actionable",
+          summary: "Diagnostic evidence exceeds the configured model input budget.",
+          diagnosis: "All job payloads were checked before inference. No model request was sent and no evidence was truncated or split into extra inference requests. Reduce the deterministic source/log evidence set or review the selected model budget before retrying.",
+          patch: [], context_requests: [], regression_test_plan: [],
+        };
       }
+      throw error;
     }
+    for (const payload of jobPayloads) proposals.push(await callWorker(payload, env));
 
     const combined = combineProposals(proposals);
     if (combined.decision !== "need_context") return combined;

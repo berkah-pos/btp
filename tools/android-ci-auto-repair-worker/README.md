@@ -83,4 +83,4 @@ It is accepted only when the latest file-changing commit is associated with a sa
 
 Completed `cancelled` workflows are not diagnosed as failures. A changed PR head is reported as superseded; cancellation at the same head stops without AI diagnosis. The stable required-check evaluator keeps cancelled runs pending until replacement CI completes.
 
-Inference now uses one logical Worker request per failed job per analysis round. Log parts are recombined losslessly with explicit markers and one source set is included in each request. The source-group × log-part cross-product has been removed. Up to two bounded `need_context` follow-up rounds are allowed.
+Inference now uses one logical Worker request per failed job per analysis round. Log parts are recombined losslessly with explicit markers and one source set is included in each request. The source-group × log-part cross-product has been removed. Every job payload is preflighted against the configured model-input budget before the first inference request, preventing partial model spend when a later job is oversized. Up to two bounded `need_context` follow-up rounds are allowed.

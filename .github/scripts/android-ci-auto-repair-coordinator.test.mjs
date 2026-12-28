@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   validateUpstream, validatePR, splitTextLossless, matchesRun, createSessionId,
   assertEnabled, isRepairEnabled, validateAttestation, ATTESTATION_MAX_AGE_MS,
-  classifyWorkflowOutcomes, formatLogEvidence,
+  classifyWorkflowOutcomes, formatLogEvidence, measureModelInputBytes,
 } from "./android-ci-auto-repair-coordinator.mjs";
 
 const sha = "a".repeat(40);
@@ -183,7 +183,12 @@ test("mixed cancelled and failed runs diagnose only actual failure outcomes", ()
 
 test("combined log evidence is lossless and marks part boundaries", () => {
   const input = "first line\n" + "λ😀".repeat(2000) + "\nlast line";
-  const combined = formatLogEvidence(input);
+  const parts = splitTextLossless(input, 113);
+  assert.ok(parts.every((part) => {
+    const last = part.charCodeAt(part.length - 1);
+    return !(last >= 0xd800 && last <= 0xdbff);
+  }));
+  const combined = formatLogEvidence(input, 113);
   assert.ok(combined.includes("<<< LOG PART 1/"));
   assert.ok(combined.includes("<<< LOG PART 2/"));
   for (const part of splitTextLossless(input)) assert.ok(combined.includes(part));
@@ -195,4 +200,13 @@ test("repair source uses defined PR file reader and contains no changedFiles hel
   assert.doesNotMatch(source, /\bchangedFiles\s*\(/);
   assert.match(source, /function assertEnabled\(/);
   assert.doesNotMatch(source, /function groupSources\(/);
+});
+
+
+test("model request byte estimator includes exact envelope overhead", () => {
+  const payload = { schema_version: 1, repository: { full_name: "berkah-pos/btp" } };
+  const expected = Buffer.byteLength(JSON.stringify({
+    ...payload, delivery_id: "btp-" + "0".repeat(32), sent_at: 1798453924000,
+  }), "utf8");
+  assert.equal(measureModelInputBytes(payload), expected);
 });
