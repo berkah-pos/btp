@@ -91,13 +91,19 @@ test("rejects fork PRs, closed PRs, non-main PRs and malformed SHAs", () => {
 test("rejects push runs even when a matching PR number is supplied", () => {
   const pushRun = envelope();
   pushRun.run.event = "push";
-  assert.throws(() => validateEnvelope(pushRun, { repositoryId: "1474087252" }, now), /workflow_dispatch/);
+  assert.throws(() => validateEnvelope(pushRun, {
+    repositoryId: "1474087252",
+    workflows: [{ id: 432452966, name: "Android CI" }],
+  }, now), /workflow_dispatch/);
 });
 
 test("rejects workflow identity mismatch and non-failed CI runs", () => {
   const otherWorkflow = envelope();
   otherWorkflow.workflow.name = "Release";
-  assert.throws(() => validateEnvelope(otherWorkflow, { repositoryId: "1474087252" }, now), /workflow identity/);
+  assert.throws(() => validateEnvelope(otherWorkflow, {
+    repositoryId: "1474087252",
+    workflows: [{ id: 432452966, name: "Android CI" }],
+  }, now), /allowlist/);
   const wrongWorkflowId = envelope();
   wrongWorkflowId.workflow.id = 432452967;
   assert.throws(() => validateEnvelope(wrongWorkflowId, {
@@ -112,16 +118,25 @@ test("rejects workflow identity mismatch and non-failed CI runs", () => {
   }, now), /allowlist/);
   const success = envelope();
   success.run.conclusion = "success";
-  assert.throws(() => validateEnvelope(success, { repositoryId: "1474087252" }, now), /failed Android CI/);
+  assert.throws(() => validateEnvelope(success, {
+    repositoryId: "1474087252",
+    workflows: [{ id: 432452966, name: "Android CI" }],
+  }, now), /failed Android CI/);
 });
 
 test("rejects unsafe repository paths in source context", () => {
   const traversal = envelope();
   traversal.source_files[0].path = "../../etc/passwd";
-  assert.throws(() => validateEnvelope(traversal, { repositoryId: "1474087252" }, now), /unsafe/);
+  assert.throws(() => validateEnvelope(traversal, {
+    repositoryId: "1474087252",
+    workflows: [{ id: 432452966, name: "Android CI" }],
+  }, now), /unsafe/);
   const binary = envelope();
   binary.source_files[0].content = "a\0b";
-  assert.throws(() => validateEnvelope(binary, { repositoryId: "1474087252" }, now), /NUL/);
+  assert.throws(() => validateEnvelope(binary, {
+    repositoryId: "1474087252",
+    workflows: [{ id: 432452966, name: "Android CI" }],
+  }, now), /NUL/);
 });
 
 test("redacts tokens, bearer credentials, private keys and secret assignments", () => {
