@@ -359,6 +359,24 @@ async function readProtection(ghToken, repo) {
   return details;
 }
 
+export function decodeAttestationFile(file) {
+  if (!file || file.type !== "file" || file.encoding !== "base64" ||
+      typeof file.content !== "string") {
+    throw new TypeError("Invalid GitHub attestation file response.");
+  }
+  const encoded = file.content.replace(/\s/g, "");
+  if (!encoded || encoded.length % 4 === 1 ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}(?:==)?|[A-Za-z0-9+/]{3}=?)?$/.test(encoded)) {
+    throw new TypeError("Invalid Base64 attestation content.");
+  }
+  const bytes = Buffer.from(encoded, "base64");
+  if (bytes.toString("base64").replace(/=+$/, "") !== encoded.replace(/=+$/, "")) {
+    throw new TypeError("Non-canonical Base64 attestation content.");
+  }
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  return JSON.parse(text);
+}
+
 async function readAttestation(ghToken) {
   let file;
   try {
@@ -368,32 +386,51 @@ async function readAttestation(ghToken) {
     if (String(error).includes("GITHUB_API_HTTP_404")) throw new Error("BLOCKED_BYPASS_ATTESTATION_MISSING");
     throw new Error("BLOCKED_BYPASS_ATTESTATION_UNREADABLE");
   }
-  if (file.type !== "file" || file.encoding !== "base64") {
-    throw new Error("BLOCKED_BYPASS_ATTESTATION_INVALID");
-  }
   try {
-    const text = new TextDecoder("utf-8", { fatal: true })
-      .decode(Buffer.from(file.content.replace(/\\s/g, ""), "base64"));
-    return JSON.parse(text);
+    return decodeAttestationFile(file);
   } catch {
     throw new Error("BLOCKED_BYPASS_ATTESTATION_INVALID");
   }
 }
 
-async function verifyAttestationOwnerMerge(ghToken) {
-  const commits = await api(ghToken, "GET",
-    "/repos/" + REPOSITORY + "/commits?path=" + encodeURIComponent(ATTESTATION_PATH) + "&per_page=1");
-  if (!Array.isArray(commits) || !commits.length) throw new Error("BLOCKED_BYPASS_ATTESTATION_MISSING");
-  const linkedPRs = await api(ghToken, "GET",
-    "/repos/" + REPOSITORY + "/commits/" + commits[0].sha + "/pulls");
-  if (!Array.isArray(linkedPRs) || !linkedPRs.some((pr) =>
-    pr.merged === true &&
+export async function verifyAttestationOwnerMerge(ghToken, request = api) {
+  const commits = await request(ghToken, "GET",
+    "/repos/" + REPOSITORY + "/commits?path=" +
+    encodeURIComponent(ATTESTATION_PATH) + "&sha=main&per_page=1");
+  if (!Array.isArray(commits) || !commits.length ||
+      typeof commits[0]?.sha !== "string" || !/^[0-9a-f]{40}$/i.test(commits[0].sha)) {
+    throw new Error("BLOCKED_BYPASS_ATTESTATION_MISSING");
+  }
+
+  const linkedPRs = await request(ghToken, "GET",
+    "/repos/" + REPOSITORY + "/commits/" + commits[0].sha + "/pulls?per_page=100");
+  if (!Array.isArray(linkedPRs)) {
+    throw new Error("BLOCKED_BYPASS_ATTESTATION_OWNER_PR_REQUIRED");
+  }
+
+  const candidates = linkedPRs.filter((pr) =>
+    Number.isSafeInteger(pr?.number) && pr.number > 0 &&
     pr.user?.login === ATTESTATION_OWNER &&
-    pr.merged_by?.login === ATTESTATION_OWNER &&
     pr.base?.ref === "main" &&
     pr.base?.repo?.full_name === REPOSITORY &&
     pr.head?.repo?.full_name === REPOSITORY
-  )) throw new Error("BLOCKED_BYPASS_ATTESTATION_OWNER_PR_REQUIRED");
+  );
+
+  for (const candidate of candidates) {
+    const detail = await request(ghToken, "GET",
+      "/repos/" + REPOSITORY + "/pulls/" + candidate.number);
+    if (detail?.number === candidate.number &&
+        detail.merged === true &&
+        detail.user?.login === ATTESTATION_OWNER &&
+        detail.merged_by?.login === ATTESTATION_OWNER &&
+        detail.base?.ref === "main" &&
+        detail.base?.repo?.full_name === REPOSITORY &&
+        detail.head?.repo?.full_name === REPOSITORY) {
+      return;
+    }
+  }
+
+  throw new Error("BLOCKED_BYPASS_ATTESTATION_OWNER_PR_REQUIRED");
 }
 
 async function assertProtection(ghToken) {
