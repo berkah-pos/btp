@@ -9,13 +9,14 @@ import { ReplayGuard } from "./replay-guard.mjs";
 
 export { ReplayGuard };
 
-function json(body, status = 200) {
+function json(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
+      ...extraHeaders,
     },
   });
 }
@@ -23,6 +24,90 @@ function json(body, status = 200) {
 function configuredInteger(value, fallback) {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const WORKERS_AI_PROVIDER_CODES = new Set([3036, 3040, 5035]);
+
+function safeRetryAfterSeconds(error) {
+  let current = error;
+  for (let depth = 0; current && depth < 3; depth += 1) {
+    const candidates = [
+      current.retryAfterSeconds,
+      current.retry_after_seconds,
+      current.retryAfter,
+      current.response?.headers?.get?.("retry-after"),
+      current.headers?.get?.("retry-after"),
+    ];
+    for (const candidate of candidates) {
+      const text = typeof candidate === "number" ? String(candidate) :
+        typeof candidate === "string" ? candidate.trim() : "";
+      if (!/^\\d{1,5}$/.test(text)) continue;
+      const seconds = Number(text);
+      if (Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 86400) return seconds;
+    }
+    current = current.cause;
+  }
+  return null;
+}
+
+function workersAIProviderCode(error) {
+  let current = error;
+  for (let depth = 0; current && depth < 3; depth += 1) {
+    for (const candidate of [current.code, current.internalCode, current.error_code]) {
+      const text = typeof candidate === "number" ? String(candidate) :
+        typeof candidate === "string" ? candidate.trim() : "";
+      if (/^\\d{4}$/.test(text)) {
+        const code = Number(text);
+        if (WORKERS_AI_PROVIDER_CODES.has(code)) return code;
+      }
+    }
+
+    const message = typeof current.message === "string" ? current.message : "";
+    const match = message.match(/\\b(?:internal\\s+)?(?:error\\s+)?code\\s*[:=]?\\s*(3036|3040|5035)\\b/i);
+    if (match) return Number(match[1]);
+    current = current.cause;
+  }
+  return null;
+}
+
+export function classifyWorkersAIError(error) {
+  const providerCode = workersAIProviderCode(error);
+  const retryAfterSeconds = safeRetryAfterSeconds(error);
+
+  if (providerCode === 3036) {
+    return {
+      error: "AI_DAILY_QUOTA_EXHAUSTED",
+      provider_code: 3036,
+      retryable: false,
+      resume_condition: "PROVIDER_QUOTA_AVAILABILITY_RECONFIRMED",
+      retry_policy: "DO_NOT_RETRY_UNTIL_PROVIDER_AVAILABILITY_IS_CONFIRMED",
+    };
+  }
+
+  if (providerCode === 3040) {
+    return {
+      error: "AI_CAPACITY_UNAVAILABLE",
+      provider_code: 3040,
+      retryable: true,
+      retry_policy: "EXPONENTIAL_BACKOFF_WITH_JITTER_ON_SEPARATE_CONTINUATION",
+      ...(retryAfterSeconds ? { retry_after_seconds: retryAfterSeconds } : {}),
+    };
+  }
+
+  if (providerCode === 5035) {
+    return {
+      error: "AI_MODEL_REQUIRES_PAID_PLAN",
+      provider_code: 5035,
+      retryable: false,
+      action_required: "OWNER_MODEL_CONFIGURATION_REVIEW",
+      retry_policy: "NO_AUTOMATIC_PLAN_OR_MODEL_CHANGE",
+    };
+  }
+
+  return {
+    error: "INFERENCE_UNAVAILABLE_OR_INVALID",
+    retryable: false,
+  };
 }
 
 async function consumeDelivery(env, deliveryId, sentAt, maxAgeMs) {
@@ -157,9 +242,18 @@ export default {
         context_requests: proposal.context_requests,
         regression_test_plan: proposal.regression_test_plan,
       });
-    } catch {
-      // Do not return provider diagnostics, request bodies, or model content to callers.
-      return json({ error: "INFERENCE_UNAVAILABLE_OR_INVALID" }, 503);
+    } catch (error) {
+      // Return only an allowlisted provider state; never expose raw diagnostics or model content.
+      const failure = classifyWorkersAIError(error);
+      const status = failure.provider_code === 3036 || failure.provider_code === 3040
+        ? 429
+        : failure.provider_code === 5035
+          ? 403
+          : 503;
+      const headers = failure.retry_after_seconds
+        ? { "retry-after": String(failure.retry_after_seconds) }
+        : {};
+      return json(failure, status, headers);
     }
   },
 };
