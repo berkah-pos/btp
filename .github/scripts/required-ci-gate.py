@@ -269,6 +269,10 @@ def main() -> int:
     if pr.get("state") != "open" or pr.get("base", {}).get("ref") != BASE:
         print("PR is closed or no longer targets main; no status written.")
         return 0
+    if (pr.get("base", {}).get("repo", {}).get("full_name") != repo or
+            pr.get("head", {}).get("repo", {}).get("full_name") != repo):
+        print("PR is not a same-repository pull request; no status written.")
+        return 0
     if pr.get("head", {}).get("sha") != sha:
         print("PR head advanced; ignoring stale workflow_run event.")
         return 0
