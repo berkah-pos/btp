@@ -1,9 +1,15 @@
 package id.berkahtigaputeri.basicpos.ui.transactions
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -23,6 +29,7 @@ import id.berkahtigaputeri.basicpos.domain.model.Product
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -53,18 +60,33 @@ class TransactionsScreenReturnSemanticsTest {
     @Test fun historyMetricLabelsRemainReadableAtLargeFontScale() {
         composeRule.setContent {
             val currentDensity = LocalDensity.current
-            CompositionLocalProvider(
-                LocalDensity provides Density(
-                    density = currentDensity.density,
-                    fontScale = 1.4f
-                )
+            Box(
+                Modifier
+                    .width(320.dp)
+                    .height(720.dp)
+                    .testTag("responsive.viewport")
             ) {
-                MaterialTheme { TransactionsScreen(viewModel = viewModel) }
+                CompositionLocalProvider(
+                    LocalDensity provides Density(
+                        density = currentDensity.density,
+                        fontScale = 1.4f
+                    )
+                ) {
+                    MaterialTheme { TransactionsScreen(viewModel = viewModel) }
+                }
             }
         }
-        composeRule.onNodeWithText("Total transaksi").assertIsDisplayed()
-        composeRule.onNodeWithText("Lunas").assertIsDisplayed()
-        composeRule.onNodeWithText("Menunggu verifikasi").assertIsDisplayed()
+        val labels = listOf("Total transaksi", "Lunas", "Menunggu verifikasi")
+        labels.forEach { composeRule.onNodeWithText(it).assertIsDisplayed() }
+        val viewport = composeRule.onNodeWithTag("responsive.viewport")
+            .fetchSemanticsNode().boundsInRoot
+        labels.forEach { label ->
+            val bounds = composeRule.onNodeWithText(label).fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "$label must fit inside the compact 320dp viewport",
+                bounds.left >= viewport.left && bounds.right <= viewport.right
+            )
+        }
     }
 
     @Test fun qrisReturnDialogExplainsCalculationWithoutClaimingCashPayout() {
