@@ -41,7 +41,7 @@ function safeRetryAfterSeconds(error) {
     for (const candidate of candidates) {
       const text = typeof candidate === "number" ? String(candidate) :
         typeof candidate === "string" ? candidate.trim() : "";
-      if (!/^\\d{1,5}$/.test(text)) continue;
+      if (!/^\d{1,5}$/.test(text)) continue;
       const seconds = Number(text);
       if (Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 86400) return seconds;
     }
@@ -56,14 +56,14 @@ function workersAIProviderCode(error) {
     for (const candidate of [current.code, current.internalCode, current.error_code]) {
       const text = typeof candidate === "number" ? String(candidate) :
         typeof candidate === "string" ? candidate.trim() : "";
-      if (/^\\d{4}$/.test(text)) {
+      if (/^\d{4}$/.test(text)) {
         const code = Number(text);
         if (WORKERS_AI_PROVIDER_CODES.has(code)) return code;
       }
     }
 
     const message = typeof current.message === "string" ? current.message : "";
-    const match = message.match(/\\b(?:internal\\s+)?(?:error\\s+)?code\\s*[:=]?\\s*(3036|3040|5035)\\b/i);
+    const match = message.match(/\b(?:internal\s+)?(?:error\s+)?code\s*[:=]?\s*(3036|3040|5035)\b/i);
     if (match) return Number(match[1]);
     current = current.cause;
   }
