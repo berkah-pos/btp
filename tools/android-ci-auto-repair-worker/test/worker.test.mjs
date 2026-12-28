@@ -121,6 +121,15 @@ test("rejects an old delivery timestamp before inference", async () => {
   assert.equal(inferenceCalls(), 0);
 });
 
+test("rejects an Android CI workflow ID mismatch before replay consumption or inference", async () => {
+  const { env, inferenceCalls } = createEnvironment();
+  const wrongWorkflow = envelope({ workflow: { id: 432452967, name: "Android CI" } });
+  const response = await worker.fetch(await makeRequest(wrongWorkflow), env);
+  assert.equal(response.status, 422);
+  assert.equal((await response.json()).error, "PAYLOAD_NOT_ELIGIBLE");
+  assert.equal(inferenceCalls(), 0);
+});
+
 test("rejects repository mismatch and duplicate deliveries", async () => {
   const { env, inferenceCalls } = createEnvironment();
   const wrongRepo = envelope({ repository: { id: "1", full_name: "attacker/repo" } });
