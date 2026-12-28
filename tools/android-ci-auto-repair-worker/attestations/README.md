@@ -1,0 +1,37 @@
+# Main-protection owner attestation
+
+The runtime coordinator requires an owner attestation only for active main rulesets whose API response does not expose `bypass_actors` to the read-only runtime token.
+
+Create `main-protection.json` through an owner-controlled pull request only after a fresh authorized readback confirms bypass lists are empty. Do not assume a prior empty list remains current.
+
+Required JSON shape:
+
+```json
+{
+  "schema_version": 1,
+  "repository": "berkah-pos/btp",
+  "checked_at": "REPLACE_WITH_ACTUAL_UTC_READBACK_TIME",
+  "owner": "Andisatriawan",
+  "evidence_url": "https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8151488206",
+  "rulesets": [
+    {
+      "repository": "berkah-pos/btp",
+      "id": 30666344,
+      "name": "BERKAH POS - Protect main",
+      "bypass_actors_empty": true
+    },
+    {
+      "repository": "berkah-pos/Berkahtigaputeri",
+      "id": 30667929,
+      "name": "BERKAH POS - Protect main",
+      "bypass_actors_empty": true
+    }
+  ]
+}
+```
+
+The IDs above are the most recent authenticated readback during the source audit. Re-read both live rulesets before creating the record and update IDs/names if necessary. Use the actual UTC readback timestamp; never copy the placeholder.
+
+The coordinator validates the record against live active main rulesets, rejects missing, extra, duplicate, stale or mismatched entries, and checks that the latest file change was made by a same-repository PR targeting `main`, authored and merged by `Andisatriawan`.
+
+No positive attestation is included in the runtime-fix PR. Until the owner creates and merges the record, protection verification remains fail-closed. Issue #134 remains the canonical evidence register.

@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   validateUpstream, validatePR, splitTextLossless, matchesRun, createSessionId,
+  assertEnabled, isRepairEnabled, validateAttestation, ATTESTATION_MAX_AGE_MS,
+  classifyWorkflowOutcomes, formatLogEvidence,
 } from "./android-ci-auto-repair-coordinator.mjs";
 
 const sha = "a".repeat(40);
@@ -87,4 +90,109 @@ test("workflow_dispatch run correlates only to exact same-repository PR branch/h
   assert.equal(matchesRun({ ...run, event: "push" }, pr, sha, "workflow_dispatch"), false);
   assert.equal(matchesRun({ ...run, head_repository: { full_name: "fork-owner/btp" } },
     pr, sha, "workflow_dispatch"), false);
+});
+
+
+test("repair enablement requires both explicit flags", () => {
+  assert.equal(isRepairEnabled({}), false);
+  assert.throws(() => assertEnabled({}), /REPAIR_DISABLED_BY_DEFAULT/);
+  assert.throws(() => assertEnabled({ BTP_ANDROID_CI_AUTO_REPAIR_ENABLED: "true" }), /MAIN_PROTECTION_NOT_VERIFIED/);
+  const env = {
+    BTP_ANDROID_CI_AUTO_REPAIR_ENABLED: "true",
+    BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED: "true",
+  };
+  assert.equal(isRepairEnabled(env), true);
+  assert.doesNotThrow(() => assertEnabled(env));
+});
+
+test("attestation binds both repositories to exact active ruleset identities", () => {
+  const now = Date.parse("2026-12-28T13:00:00.000Z");
+  const expected = [
+    { repository: "berkah-pos/btp", id: 30666344, name: "BERKAH POS - Protect main" },
+    { repository: "berkah-pos/Berkahtigaputeri", id: 30667929, name: "BERKAH POS - Protect main" },
+  ];
+  const record = {
+    schema_version: 1, repository: "berkah-pos/btp",
+    checked_at: new Date(now).toISOString(), owner: "Andisatriawan",
+    evidence_url: "https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8151488206",
+    rulesets: expected.map((item) => ({ ...item, bypass_actors_empty: true })),
+  };
+  assert.deepEqual(validateAttestation(record, expected, now), []);
+  assert.ok(validateAttestation({ ...record, rulesets: [record.rulesets[0]] }, expected, now)
+    .some((item) => item.startsWith("ATTESTATION_RULESET_MISSING:berkah-pos/Berkahtigaputeri#30667929")));
+  assert.ok(validateAttestation({ ...record, rulesets: record.rulesets.map((item) =>
+    item.repository === "berkah-pos/Berkahtigaputeri" ? { ...item, id: 99 } : item
+  ) }, expected, now).some((item) => item.startsWith("ATTESTATION_RULESET_MISSING:")));
+});
+
+test("attestation expires and rejects non-empty bypass claims", () => {
+  const now = Date.parse("2026-12-28T13:00:00.000Z");
+  const expected = [{ repository: "berkah-pos/btp", id: 30666344, name: "BERKAH POS - Protect main" }];
+  const record = {
+    schema_version: 1, repository: "berkah-pos/btp",
+    checked_at: new Date(now - ATTESTATION_MAX_AGE_MS - 1).toISOString(),
+    owner: "Andisatriawan",
+    evidence_url: "https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8151488206",
+    rulesets: [{ ...expected[0], bypass_actors_empty: true }],
+  };
+  assert.ok(validateAttestation(record, expected, now).includes("ATTESTATION_STALE"));
+  assert.ok(validateAttestation({ ...record, checked_at: new Date(now).toISOString(),
+    rulesets: [{ ...record.rulesets[0], bypass_actors_empty: false }] }, expected, now)
+    .includes("ATTESTATION_BYPASS_NOT_EMPTY:berkah-pos/btp#30666344"));
+});
+
+test("attestation rejects malformed, future, wrong-owner and unrelated evidence", () => {
+  const now = Date.parse("2026-12-28T13:00:00.000Z");
+  const expected = [{ repository: "berkah-pos/btp", id: 30666344, name: "BERKAH POS - Protect main" }];
+  const record = {
+    schema_version: 1, repository: "berkah-pos/btp",
+    checked_at: new Date(now).toISOString(), owner: "Andisatriawan",
+    evidence_url: "https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8151488206",
+    rulesets: [{ ...expected[0], bypass_actors_empty: true }],
+  };
+  assert.deepEqual(validateAttestation(null, expected, now), ["ATTESTATION_UNREADABLE"]);
+  assert.ok(validateAttestation({ ...record, checked_at: "not-a-date" }, expected, now)
+    .includes("ATTESTATION_TIMESTAMP_INVALID"));
+  assert.ok(validateAttestation({ ...record, checked_at: new Date(now + 6 * 60 * 1000).toISOString() }, expected, now)
+    .includes("ATTESTATION_TIMESTAMP_IN_FUTURE"));
+  assert.ok(validateAttestation({ ...record, owner: "other-user" }, expected, now)
+    .includes("ATTESTATION_OWNER_MISMATCH"));
+  assert.ok(validateAttestation({ ...record, evidence_url: "https://example.com" }, expected, now)
+    .includes("ATTESTATION_EVIDENCE_REFERENCE_INVALID"));
+});
+
+test("cancelled workflow runs are separate from failures", () => {
+  const result = classifyWorkflowOutcomes([
+    { status: "completed", conclusion: "success" },
+    { status: "completed", conclusion: "cancelled", id: 10 },
+  ]);
+  assert.equal(result.failed.length, 0);
+  assert.equal(result.cancelled.length, 1);
+  assert.equal(result.other.length, 0);
+});
+
+test("mixed cancelled and failed runs diagnose only actual failure outcomes", () => {
+  const result = classifyWorkflowOutcomes([
+    { status: "completed", conclusion: "cancelled", id: 10 },
+    { status: "completed", conclusion: "failure", id: 11 },
+    { status: "completed", conclusion: "timed_out", id: 12 },
+  ]);
+  assert.deepEqual(result.failed.map((item) => item.id), [11, 12]);
+  assert.deepEqual(result.cancelled.map((item) => item.id), [10]);
+});
+
+test("combined log evidence is lossless and marks part boundaries", () => {
+  const input = "first line\n" + "λ😀".repeat(2000) + "\nlast line";
+  const combined = formatLogEvidence(input);
+  assert.ok(combined.includes("<<< LOG PART 1/"));
+  assert.ok(combined.includes("<<< LOG PART 2/"));
+  for (const part of splitTextLossless(input)) assert.ok(combined.includes(part));
+});
+
+test("repair source uses defined PR file reader and contains no changedFiles helper", () => {
+  const source = readFileSync(new URL("./android-ci-auto-repair-coordinator.mjs", import.meta.url), "utf8");
+  assert.match(source, /async function findPRFiles\(/);
+  assert.doesNotMatch(source, /\bchangedFiles\s*\(/);
+  assert.match(source, /function assertEnabled\(/);
+  assert.doesNotMatch(source, /function groupSources\(/);
 });
