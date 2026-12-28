@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   deploy-staging:
-    if: ${{ inputs.confirm_staging_deploy == true }}
+    if: ${{ github.actor == 'Andisatriawan' && inputs.confirm_staging_deploy == true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
