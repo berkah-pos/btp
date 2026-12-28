@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  validateUpstream, validatePR, splitTextLossless, matchesRun,
+  validateUpstream, validatePR, splitTextLossless, matchesRun, createSessionId,
 } from "./android-ci-auto-repair-coordinator.mjs";
 
 const sha = "a".repeat(40);
@@ -55,6 +55,16 @@ test("requires an open same-repository PR targeting main at exact branch/head", 
   wrongBase.base.ref = "release";
   assert.throws(() => validatePR(wrongBase), /INELIGIBLE/);
   assert.throws(() => validatePR(pull(), { sha: "b".repeat(40) }), /HEAD_CHANGED/);
+});
+
+test("repair session identity binds the exact PR, initial head and failed run", () => {
+  const id = createSessionId(73, sha, 9001);
+  assert.equal(id, "btp-73-" + sha.slice(0, 12) + "-9001");
+  assert.equal(createSessionId(73, sha, 9001), id);
+  assert.notEqual(createSessionId(74, sha, 9001), id);
+  assert.notEqual(createSessionId(73, "b".repeat(40), 9001), id);
+  assert.notEqual(createSessionId(73, sha, 9002), id);
+  assert.throws(() => createSessionId(73, "bad", 9001), /Invalid/);
 });
 
 test("log chunking preserves all long Unicode text without truncation", () => {
