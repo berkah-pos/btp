@@ -125,6 +125,8 @@ class DashboardPendingQrisVisibilityTest {
         // The explanatory note follows the two metric cards and needs its own scroll position.
         dashboardList.performScrollToNode(hasTestTag("dashboard.pending-qris-note"))
         composeRule.onNodeWithTag("dashboard.pending-qris-note").assertIsDisplayed()
+
+        Unit
     }
 
     @Test
