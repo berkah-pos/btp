@@ -78,6 +78,12 @@ test("rejects fork PRs, closed PRs, non-main PRs and malformed SHAs", () => {
   assert.throws(() => validateEnvelope(shortSha, { repositoryId: "1474087252" }, now), /full commit SHA/);
 });
 
+test("rejects push runs even when a matching PR number is supplied", () => {
+  const pushRun = envelope();
+  pushRun.run.event = "push";
+  assert.throws(() => validateEnvelope(pushRun, { repositoryId: "1474087252" }, now), /workflow_dispatch/);
+});
+
 test("rejects workflow identity mismatch and non-failed CI runs", () => {
   const otherWorkflow = envelope();
   otherWorkflow.workflow.name = "Release";
