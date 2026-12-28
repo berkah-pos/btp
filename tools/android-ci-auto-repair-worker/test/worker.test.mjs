@@ -70,6 +70,7 @@ function createEnvironment(options = {}) {
       AI: {
         run: async () => {
           inferenceCalls += 1;
+          if (options.aiError) throw options.aiError;
           return { response: JSON.stringify(proposal) };
         },
       },
@@ -179,4 +180,56 @@ test("rejects oversize requests before parsing or inference", async () => {
   const response = await worker.fetch(await makeRequest(envelope()), env);
   assert.equal(response.status, 413);
   assert.equal(inferenceCalls(), 0);
+});
+
+
+test("classifies daily Workers AI quota exhaustion without exposing provider diagnostics", async () => {
+  const privateDiagnostic = "private provider details and account usage";
+  const aiError = Object.assign(new Error(privateDiagnostic), { code: 3036, status: 429 });
+  const { env, inferenceCalls } = createEnvironment({ aiError });
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  const body = await response.json();
+
+  assert.equal(response.status, 429);
+  assert.equal(body.error, "AI_DAILY_QUOTA_EXHAUSTED");
+  assert.equal(body.provider_code, 3036);
+  assert.equal(body.retryable, false);
+  assert.equal(body.resume_condition, "PROVIDER_QUOTA_AVAILABILITY_RECONFIRMED");
+  assert.equal(body.retry_policy, "DO_NOT_RETRY_UNTIL_PROVIDER_AVAILABILITY_IS_CONFIRMED");
+  assert.doesNotMatch(JSON.stringify(body), /private provider details|account usage/i);
+  assert.equal(inferenceCalls(), 1);
+});
+
+test("classifies temporary provider capacity separately and preserves a bounded Retry-After", async () => {
+  const aiError = new Error("Workers AI error code 3040: private capacity diagnostics");
+  aiError.retryAfterSeconds = 27;
+  const { env, inferenceCalls } = createEnvironment({ aiError });
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  const body = await response.json();
+
+  assert.equal(response.status, 429);
+  assert.equal(body.error, "AI_CAPACITY_UNAVAILABLE");
+  assert.equal(body.provider_code, 3040);
+  assert.equal(body.retryable, true);
+  assert.equal(body.retry_policy, "EXPONENTIAL_BACKOFF_WITH_JITTER_ON_SEPARATE_CONTINUATION");
+  assert.equal(body.retry_after_seconds, 27);
+  assert.equal(response.headers.get("retry-after"), "27");
+  assert.doesNotMatch(JSON.stringify(body), /private capacity diagnostics/i);
+  assert.equal(inferenceCalls(), 1);
+});
+
+test("classifies paid-model requirements as an owner configuration blocker, never a quota retry", async () => {
+  const aiError = Object.assign(new Error("private paid model diagnostic"), { code: 5035, status: 403 });
+  const { env, inferenceCalls } = createEnvironment({ aiError });
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  const body = await response.json();
+
+  assert.equal(response.status, 403);
+  assert.equal(body.error, "AI_MODEL_REQUIRES_PAID_PLAN");
+  assert.equal(body.provider_code, 5035);
+  assert.equal(body.retryable, false);
+  assert.equal(body.action_required, "OWNER_MODEL_CONFIGURATION_REVIEW");
+  assert.equal(body.retry_policy, "NO_AUTOMATIC_PLAN_OR_MODEL_CHANGE");
+  assert.doesNotMatch(JSON.stringify(body), /private paid model diagnostic/i);
+  assert.equal(inferenceCalls(), 1);
 });

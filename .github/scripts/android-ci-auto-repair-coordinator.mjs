@@ -151,6 +151,133 @@ export function classifyWorkflowOutcomes(values) {
   };
 }
 
+function boundedRetryAfterSeconds(value) {
+  const text = typeof value === "number" ? String(value) :
+    typeof value === "string" ? value.trim() : "";
+  if (!/^\d{1,5}$/.test(text)) return null;
+  const seconds = Number(text);
+  return Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 86400
+    ? seconds
+    : null;
+}
+
+export function classifyWorkerFailureResponse(status, body, retryAfterHeader = null) {
+  const retryAfter = boundedRetryAfterSeconds(body?.retry_after_seconds) ??
+    boundedRetryAfterSeconds(retryAfterHeader);
+
+  if (status === 429 && body?.error === "AI_DAILY_QUOTA_EXHAUSTED" &&
+      body?.provider_code === 3036) {
+    return {
+      state: "PENDING_QUOTA",
+      provider_code: 3036,
+      retryable: false,
+      resume_condition: "PROVIDER_QUOTA_AVAILABILITY_RECONFIRMED",
+      retry_policy: "DO_NOT_RETRY_UNTIL_PROVIDER_AVAILABILITY_IS_CONFIRMED",
+    };
+  }
+
+  if (status === 429 && body?.error === "AI_CAPACITY_UNAVAILABLE" &&
+      body?.provider_code === 3040) {
+    return {
+      state: "PENDING_PROVIDER_CAPACITY",
+      provider_code: 3040,
+      retryable: true,
+      retry_policy: "EXPONENTIAL_BACKOFF_WITH_JITTER_ON_SEPARATE_CONTINUATION",
+      ...(retryAfter ? { retry_after_seconds: retryAfter } : {}),
+    };
+  }
+
+  if (status === 403 && body?.error === "AI_MODEL_REQUIRES_PAID_PLAN" &&
+      body?.provider_code === 5035) {
+    return {
+      state: "BLOCKED_MODEL_REQUIRES_PAID_PLAN",
+      provider_code: 5035,
+      retryable: false,
+      action_required: "OWNER_MODEL_CONFIGURATION_REVIEW",
+      retry_policy: "NO_AUTOMATIC_PLAN_OR_MODEL_CHANGE",
+    };
+  }
+
+  if (status === 429) {
+    return {
+      state: "PENDING_PROVIDER_THROTTLE",
+      provider_code: null,
+      retryable: true,
+      retry_policy: "EXPONENTIAL_BACKOFF_WITH_JITTER_ON_SEPARATE_CONTINUATION",
+      ...(retryAfter ? { retry_after_seconds: retryAfter } : {}),
+    };
+  }
+
+  if (status >= 500 && status <= 599) {
+    return {
+      state: "PENDING_PROVIDER_UNAVAILABLE",
+      provider_code: null,
+      retryable: true,
+      retry_policy: "BACKOFF_AND_REASSESS_ON_SEPARATE_CONTINUATION",
+      ...(retryAfter ? { retry_after_seconds: retryAfter } : {}),
+    };
+  }
+
+  return null;
+}
+
+export function buildWorkerPauseProposal(workerState) {
+  const common = {
+    decision: "non_actionable",
+    provider_code: workerState.provider_code ?? null,
+    retryable: workerState.retryable === true,
+    retry_policy: workerState.retry_policy,
+    patch: [],
+    context_requests: [],
+    regression_test_plan: [],
+  };
+
+  switch (workerState.state) {
+    case "PENDING_QUOTA":
+      return {
+        ...common,
+        service_state: "PENDING_QUOTA",
+        resume_condition: "PROVIDER_QUOTA_AVAILABILITY_RECONFIRMED",
+        summary: "Workers AI daily quota is exhausted; inference is paused.",
+        diagnosis: "Cloudflare provider code 3036 indicates the daily free Neurons allocation is exhausted. No further model request was sent after this response. Resume only after the provider/account reports that inference is available again; do not assume a fixed reset time.",
+      };
+    case "PENDING_PROVIDER_CAPACITY":
+      return {
+        ...common,
+        service_state: "PENDING_PROVIDER_CAPACITY",
+        retry_after_seconds: workerState.retry_after_seconds ?? null,
+        summary: "Workers AI capacity is temporarily unavailable; inference is paused.",
+        diagnosis: "Cloudflare provider code 3040 indicates temporary capacity exhaustion, not daily quota exhaustion. Resume through a separate continuation using bounded exponential backoff with jitter; honor a valid provider Retry-After hint when present. Do not resend the consumed delivery ID.",
+      };
+    case "PENDING_PROVIDER_THROTTLE":
+      return {
+        ...common,
+        service_state: "PENDING_PROVIDER_THROTTLE",
+        retry_after_seconds: workerState.retry_after_seconds ?? null,
+        summary: "The inference endpoint is throttling requests; inference is paused.",
+        diagnosis: "The HTTP 429 response did not contain a recognized Workers AI provider code. Do not label it as daily quota exhaustion. Reassess availability and resume only through a separate continuation with bounded backoff; do not resend the consumed delivery ID.",
+      };
+    case "PENDING_PROVIDER_UNAVAILABLE":
+      return {
+        ...common,
+        service_state: "PENDING_PROVIDER_UNAVAILABLE",
+        retry_after_seconds: workerState.retry_after_seconds ?? null,
+        summary: "The inference service is unavailable; the repair session is paused.",
+        diagnosis: "The Worker returned a server error without a recognized quota/capacity classification. Raw provider diagnostics are intentionally not exposed. Reassess the service before a separate continuation; do not resend the consumed delivery ID.",
+      };
+    case "BLOCKED_MODEL_REQUIRES_PAID_PLAN":
+      return {
+        ...common,
+        service_state: "BLOCKED_MODEL_REQUIRES_PAID_PLAN",
+        action_required: "OWNER_MODEL_CONFIGURATION_REVIEW",
+        summary: "The configured Workers AI model is not available on the current plan.",
+        diagnosis: "Cloudflare provider code 5035 means the selected model requires Workers Paid. No plan upgrade, credit purchase, paid-model fallback or billing change was attempted. The owner must review the model configuration separately.",
+      };
+    default:
+      throw new TypeError("Unrecognized Worker pause state.");
+  }
+}
+
 export function formatLogEvidence(logs, size = LOG_PART_SIZE) {
   const parts = splitTextLossless(logs, size);
   if (parts.length === 1) return parts[0];
@@ -789,13 +916,25 @@ async function callWorker(payload, env) {
     if (response.status === 409) {
       throw new Error("WORKER_REPLAY_DETECTED_OR_PRIOR_RESPONSE_UNAVAILABLE");
     }
-    if (response.status === 429 || response.status >= 500) {
-      if (attempt === 4) throw new Error("WORKER_TRANSIENT_RETRIES_EXHAUSTED");
-      await sleep(delay);
-      delay = Math.min(delay * 2, 60000);
-      continue;
+    if (!response.ok) {
+      let responseBody = null;
+      try {
+        responseBody = await response.json();
+      } catch {
+        // Non-JSON gateway responses are classified by status only.
+      }
+      const workerState = classifyWorkerFailureResponse(
+        response.status,
+        responseBody,
+        response.headers.get("retry-after"),
+      );
+      if (workerState) {
+        const pause = new Error(workerState.state);
+        pause.workerState = workerState;
+        throw pause;
+      }
+      throw new Error("WORKER_HTTP_" + response.status);
     }
-    if (!response.ok) throw new Error("WORKER_HTTP_" + response.status);
     const result = await response.json();
     if (result.delivery_id !== request.delivery_id) throw new Error("WORKER_DELIVERY_ID_MISMATCH");
     return validateProposal(result);
@@ -853,7 +992,12 @@ async function analyzeFailure(ghToken, pr, runs, env) {
       }
       throw error;
     }
-    for (const payload of jobPayloads) proposals.push(await callWorker(payload, env));
+    try {
+      for (const payload of jobPayloads) proposals.push(await callWorker(payload, env));
+    } catch (error) {
+      if (error?.workerState) return buildWorkerPauseProposal(error.workerState);
+      throw error;
+    }
 
     const combined = combineProposals(proposals);
     if (combined.decision !== "need_context") return combined;
@@ -1031,6 +1175,20 @@ async function repair(inputs, env = process.env) {
       return { state: "SESSION_CONTINUED", pr_number: number, head_sha: sha };
     }
     const proposal = await analyzeFailure(ghToken, gate.pr, gate.failures, env);
+    if (proposal.service_state) {
+      return {
+        state: proposal.service_state,
+        pr_number: number,
+        head_sha: sha,
+        provider_code: proposal.provider_code,
+        retry_after_seconds: proposal.retry_after_seconds ?? null,
+        retry_policy: proposal.retry_policy,
+        resume_condition: proposal.resume_condition,
+        action_required: proposal.action_required,
+        summary: proposal.summary,
+        diagnosis: proposal.diagnosis,
+      };
+    }
     if (proposal.decision !== "patch") {
       return { state: "NON_ACTIONABLE", pr_number: number, head_sha: sha,
         summary: proposal.summary, diagnosis: proposal.diagnosis };

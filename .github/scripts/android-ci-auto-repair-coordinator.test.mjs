@@ -6,6 +6,7 @@ import {
   assertEnabled, isRepairEnabled, validateAttestation, ATTESTATION_MAX_AGE_MS,
   classifyWorkflowOutcomes, formatLogEvidence, measureModelInputBytes,
   verifyAttestationOwnerMerge, decodeAttestationFile, REPOSITORY, ATTESTATION_PATH,
+  classifyWorkerFailureResponse, buildWorkerPauseProposal,
 } from "./android-ci-auto-repair-coordinator.mjs";
 
 const sha = "a".repeat(40);
@@ -306,4 +307,81 @@ test("attestation decoder strips actual whitespace but rejects literal backslash
   assert.throws(() => decodeAttestationFile({
     type: "file", encoding: "base64", content: base64.slice(0, 4) + "\\s" + base64.slice(4),
   }));
+});
+
+
+test("daily Workers AI quota exhaustion becomes a visible pending state, not a retry", () => {
+  const state = classifyWorkerFailureResponse(429, {
+    error: "AI_DAILY_QUOTA_EXHAUSTED",
+    provider_code: 3036,
+    retryable: false,
+  });
+  assert.equal(state.state, "PENDING_QUOTA");
+  assert.equal(state.provider_code, 3036);
+  assert.equal(state.retryable, false);
+  assert.equal(state.resume_condition, "PROVIDER_QUOTA_AVAILABILITY_RECONFIRMED");
+
+  const proposal = buildWorkerPauseProposal(state);
+  assert.equal(proposal.decision, "non_actionable");
+  assert.equal(proposal.service_state, "PENDING_QUOTA");
+  assert.equal(proposal.patch.length, 0);
+  assert.match(proposal.diagnosis, /do not assume a fixed reset time/i);
+});
+
+test("temporary Workers AI capacity is distinct and honors only a bounded Retry-After", () => {
+  const state = classifyWorkerFailureResponse(429, {
+    error: "AI_CAPACITY_UNAVAILABLE",
+    provider_code: 3040,
+    retryable: true,
+    retry_after_seconds: 60,
+  });
+  assert.equal(state.state, "PENDING_PROVIDER_CAPACITY");
+  assert.equal(state.provider_code, 3040);
+  assert.equal(state.retry_after_seconds, 60);
+  assert.match(state.retry_policy, /EXPONENTIAL_BACKOFF_WITH_JITTER/);
+  assert.equal(buildWorkerPauseProposal(state).service_state, "PENDING_PROVIDER_CAPACITY");
+
+  const invalidHint = classifyWorkerFailureResponse(429, {
+    error: "AI_CAPACITY_UNAVAILABLE", provider_code: 3040,
+    retry_after_seconds: 100000,
+  }, "999999");
+  assert.equal("retry_after_seconds" in invalidHint, false);
+});
+
+test("paid-model requirement is blocked for owner review without changing plan or model", () => {
+  const state = classifyWorkerFailureResponse(403, {
+    error: "AI_MODEL_REQUIRES_PAID_PLAN",
+    provider_code: 5035,
+    retryable: false,
+  });
+  assert.equal(state.state, "BLOCKED_MODEL_REQUIRES_PAID_PLAN");
+  assert.equal(state.action_required, "OWNER_MODEL_CONFIGURATION_REVIEW");
+  assert.equal(state.retryable, false);
+  assert.equal(state.retry_policy, "NO_AUTOMATIC_PLAN_OR_MODEL_CHANGE");
+});
+
+test("unclassified 429 is throttling, not falsely labeled as daily quota", () => {
+  const state = classifyWorkerFailureResponse(429, { error: "RATE_LIMITED" });
+  assert.equal(state.state, "PENDING_PROVIDER_THROTTLE");
+  assert.equal(state.provider_code, null);
+  assert.notEqual(state.state, "PENDING_QUOTA");
+});
+
+test("generic provider 5xx becomes a paused state without exposing response text", () => {
+  const state = classifyWorkerFailureResponse(503, { error: "INFERENCE_UNAVAILABLE_OR_INVALID" });
+  const proposal = buildWorkerPauseProposal(state);
+  assert.equal(proposal.service_state, "PENDING_PROVIDER_UNAVAILABLE");
+  assert.equal(proposal.provider_code, null);
+  assert.match(proposal.diagnosis, /raw provider diagnostics are intentionally not exposed/i);
+  assert.doesNotMatch(proposal.diagnosis, /provider-private-detail|token-secret|prompt-body/i);
+});
+
+test("Worker failure classifier ignores mismatched HTTP and provider-code pairs", () => {
+  assert.equal(classifyWorkerFailureResponse(403, {
+    error: "AI_DAILY_QUOTA_EXHAUSTED", provider_code: 3036,
+  }), null);
+  assert.equal(classifyWorkerFailureResponse(429, {
+    error: "AI_MODEL_REQUIRES_PAID_PLAN", provider_code: 5035,
+  }).state, "PENDING_PROVIDER_THROTTLE");
+  assert.equal(classifyWorkerFailureResponse(400, { error: "BAD_REQUEST" }), null);
 });
