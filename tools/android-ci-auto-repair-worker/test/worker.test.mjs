@@ -201,11 +201,8 @@ test("classifies daily Workers AI quota exhaustion without exposing provider dia
 });
 
 test("classifies temporary provider capacity separately and preserves a bounded Retry-After", async () => {
-  const aiError = Object.assign(new Error("private capacity diagnostics"), {
-    message: "Workers AI error code 3040: private capacity diagnostics",
-    code: 3040,
-    retryAfterSeconds: 27,
-  });
+  const aiError = new Error("Workers AI error code 3040: private capacity diagnostics");
+  aiError.retryAfterSeconds = 27;
   const { env, inferenceCalls } = createEnvironment({ aiError });
   const response = await worker.fetch(await makeRequest(envelope()), env);
   const body = await response.json();
