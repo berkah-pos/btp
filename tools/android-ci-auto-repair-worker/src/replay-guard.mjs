@@ -2,8 +2,12 @@ const DELIVERY_ID_PATTERN = /^[A-Za-z0-9._:-]{16,128}$/;
 
 export class ReplayGuard {
   constructor(state) {
-    this.state = state;
     this.storage = state.storage;
+    if (typeof this.storage.transactionSync !== "function" ||
+        typeof this.storage.kv?.get !== "function" ||
+        typeof this.storage.kv?.put !== "function") {
+      throw new Error("SQLite-backed Durable Object synchronous KV storage is required.");
+    }
   }
 
   async fetch(request) {
@@ -25,10 +29,13 @@ export class ReplayGuard {
     }
 
     const key = "delivery:" + body.delivery_id;
-    const accepted = await this.storage.transaction(async (transaction) => {
-      const existing = await transaction.get(key);
+    // SQLite-backed DOs expose synchronous KV methods. Keep the read/decision/write
+    // in one synchronous SQLite transaction so concurrent duplicate deliveries
+    // cannot both win.
+    const accepted = this.storage.transactionSync(() => {
+      const existing = this.storage.kv.get(key);
       if (Number.isSafeInteger(existing) && existing > Date.now()) return false;
-      await transaction.put(key, body.expires_at);
+      this.storage.kv.put(key, body.expires_at);
       return true;
     });
 
@@ -42,7 +49,6 @@ export class ReplayGuard {
   async alarm() {
     const now = Date.now();
     const entries = await this.storage.list({ prefix: "delivery:", limit: 1000 });
-    // Continue paging through the ledger on later alarms when the page is full.
     let remaining = entries.size === 1000;
     for (const [key, expiresAt] of entries) {
       if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) {

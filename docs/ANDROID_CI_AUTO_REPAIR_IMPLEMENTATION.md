@@ -13,8 +13,8 @@ This checkpoint creates a fresh branch from BTP `main` at `ad45cf0ddeab2c7ff9b2e
 
 ## Source included in this checkpoint
 
-- `tools/android-ci-auto-repair-worker/src/protocol.mjs`: exact-body HMAC, timestamp, repository/PR/run eligibility, redaction and structured AI proposal validation.
-- `tools/android-ci-auto-repair-worker/src/replay-guard.mjs`: atomic, SQLite-backed delivery-ID replay ledger with expiry cleanup. It stores nonce metadata only.
+- `tools/android-ci-auto-repair-worker/src/protocol.mjs`: exact-body HMAC, timestamp, repository/PR/run eligibility including the exact Android CI workflow ID, redaction and structured AI proposal validation.
+- `tools/android-ci-auto-repair-worker/src/replay-guard.mjs`: atomic SQLite-backed delivery-ID replay ledger using synchronous KV operations inside a synchronous transaction, with expiry cleanup. It stores nonce metadata only.
 - `tools/android-ci-auto-repair-worker/src/index.mjs`: disabled-by-default Cloudflare Worker endpoint using the native Workers AI binding; no GitHub credential or write API.
 - `tools/android-ci-auto-repair-worker/src/patch-validator.mjs`: repository-wide text path validation, add/replace/delete/rename validation and regression-test preservation checks.
 - `tools/android-ci-auto-repair-worker/test/`: offline protocol, HMAC, replay, proposal, patch and branch-protection preflight tests.
@@ -50,3 +50,15 @@ These are incomplete acceptance items, not PASS. Source tests and repository CI 
 ## Owner action required before the next write-capable phase
 
 Have an authorized admin configure and independently read back both main rulesets so that they require `BERKAH POS Required CI Gate` from GitHub Actions integration `15368`, with PR requirement, force-push/deletion protection and no bypass actors; record both repositories' evidence in Issue #134. Do not enable Auto-Repair variables or secrets yet.
+
+
+## Post-merge correctness follow-up — 28 December 2026
+
+The original source checkpoint above was merged through [PR #195](https://github.com/berkah-pos/btp/pull/195) at merge SHA `2f32735cedb8c5da43847652f83ae31164a562a5`. A separate review correction now:
+
+- Requires the exact Android CI workflow ID `432452966` in addition to the workflow name. The Worker rejects a mismatch before consuming the replay ID or invoking Workers AI.
+- Uses the SQLite-backed Durable Object's synchronous key-value API inside `transactionSync` for the replay guard's read/decision/write. This follows Cloudflare's current SQLite-backed storage contract and makes duplicate-delivery acceptance one atomic synchronous transaction.
+- Adds direct tests for a mismatched workflow ID and the SQLite transaction API contract.
+- Keeps `REPAIR_ENABLED=false`, `workers_dev=false`, no HMAC secret/model ID, and the separate read-only preflight workflow. This correction does not add a GitHub write-capable coordinator.
+
+Official Cloudflare API references: [SQLite-backed Durable Object Storage](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/) and [Workers AI bindings](https://developers.cloudflare.com/workers-ai/configuration/bindings/). No Cloudflare account, billing or inference operation was performed by this source change.

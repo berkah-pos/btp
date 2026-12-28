@@ -152,6 +152,9 @@ export function validateEnvelope(payload, expected = {}, now = Date.now()) {
     throw new TypeError("Unexpected workflow identity.");
   }
   requireInteger(workflow.id, "workflow.id");
+  if (expected.workflowId !== undefined && workflow.id !== expected.workflowId) {
+    throw new TypeError("Android CI workflow ID does not match the configured workflow.");
+  }
   const run = payload.run;
   if (!run || typeof run !== "object") throw new TypeError("run is required.");
   requireInteger(run.id, "run.id");

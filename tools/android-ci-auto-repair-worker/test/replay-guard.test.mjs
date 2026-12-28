@@ -6,18 +6,21 @@ class FakeStorage {
   constructor() {
     this.values = new Map();
     this.alarm = null;
-    this.queue = Promise.resolve();
+    this.kv = {
+      get: (key) => this.values.get(key),
+      put: (key, value) => { this.values.set(key, value); },
+    };
   }
-  async transaction(callback) {
-    const operation = this.queue.then(() => callback(this));
-    this.queue = operation.catch(() => undefined);
-    return operation;
+  transactionSync(callback) {
+    return callback();
   }
-  async get(key) { return this.values.get(key); }
-  async put(key, value) { this.values.set(key, value); }
-  async delete(key) { this.values.delete(key); }
-  async list({ prefix }) {
-    return new Map([...this.values.entries()].filter(([key]) => key.startsWith(prefix)));
+  async delete(key) { return this.values.delete(key); }
+  async list({ prefix, limit = 1000 }) {
+    return new Map(
+      [...this.values.entries()]
+        .filter(([key]) => key.startsWith(prefix))
+        .slice(0, limit),
+    );
   }
   async getAlarm() { return this.alarm; }
   async setAlarm(value) { this.alarm = value; }
@@ -43,8 +46,8 @@ test("accepts a delivery once and rejects its replay", async () => {
   assert.equal((await guard.fetch(request(delivery, expires))).status, 409);
 });
 
-test("serializes concurrent duplicate deliveries atomically", async () => {
-  const { guard } = makeGuard();
+test("uses one synchronous SQLite transaction for duplicate delivery decisions", async () => {
+  const { guard, storage } = makeGuard();
   const delivery = "delivery-concurrent-012345";
   const expires = Date.now() + 60_000;
   const responses = await Promise.all([
@@ -54,21 +57,26 @@ test("serializes concurrent duplicate deliveries atomically", async () => {
   ]);
   assert.equal(responses.filter((response) => response.status === 204).length, 1);
   assert.equal(responses.filter((response) => response.status === 409).length, 2);
+  assert.equal(storage.values.get("delivery:" + delivery), expires);
 });
 
 test("expires old nonces and rejects malformed delivery IDs", async () => {
   const { guard, storage } = makeGuard();
   const delivery = "delivery-expired-012345678";
-  await storage.put("delivery:" + delivery, Date.now() - 1);
+  storage.kv.put("delivery:" + delivery, Date.now() - 1);
   assert.equal((await guard.fetch(request(delivery, Date.now() + 60_000))).status, 204);
   assert.equal((await guard.fetch(request("bad id", Date.now() + 60_000))).status, 400);
 });
 
 test("alarm removes expired entries and schedules cleanup while entries remain", async () => {
   const { guard, storage } = makeGuard();
-  await storage.put("delivery:expired-012345678", Date.now() - 1);
-  await storage.put("delivery:live-01234567890", Date.now() + 60_000);
+  storage.kv.put("delivery:expired-012345678", Date.now() - 1);
+  storage.kv.put("delivery:live-01234567890", Date.now() + 60_000);
   await guard.alarm();
   assert.equal(storage.values.has("delivery:expired-012345678"), false);
   assert.equal(storage.alarm > Date.now(), true);
+});
+
+test("refuses a non-SQLite storage binding", () => {
+  assert.throws(() => new ReplayGuard({ storage: {} }), /synchronous KV storage is required/);
 });
