@@ -47,6 +47,7 @@ function createEnvironment(options = {}) {
       EXPECTED_REPOSITORY_ID: "1474087252",
       EXPECTED_REPOSITORY: "berkah-pos/btp",
       EXPECTED_WORKFLOW_NAME: "Android CI",
+      EXPECTED_WORKFLOW_ID: "432452966",
       MODEL_ID: "@cf/test/model",
       REPLAY_GUARD: {
         idFromName: (name) => name,
