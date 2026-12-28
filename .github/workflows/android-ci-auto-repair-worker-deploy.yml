@@ -26,6 +26,8 @@ permissions:
 jobs:
   deploy-staging:
     if: ${{ github.actor == 'Andisatriawan' && inputs.confirm_staging_deploy == true && (inputs.worker_phase == 'probe' || inputs.confirm_probe_passed == true) }}
+    environment:
+      name: cloudflare-staging
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
