@@ -93,6 +93,9 @@ BTP_SAAS_URL tetap kosong secara default. Nilai ini hanya mengatur tautan ekster
 - [Android signed direct-APK readiness dan internal version gate](docs/ANDROID_SIGNED_RELEASE_READINESS.md)
 - [Agent Prompt Releases — termasuk kajian Android Developer Verification Prompt 11](docs/AGENT_PROMPT_RELEASES.md)
 
+- [Fresh autonomous Android PR Auto-Repair design — BTP only](docs/ANDROID_AUTONOMOUS_PR_AUTO_REPAIR.md)
+- [Historical Auto-Repair Worker note — superseded, do not deploy](docs/ANDROID_PR_REPAIR_WORKER.md)
+
 ## Backup dan privasi
 
 Payload JSON schema versi 10 diekspor ke file `.btpbackup` terenkripsi AES-256-GCM. Kunci diturunkan melalui PBKDF2-HMAC-SHA256 600.000 iterasi dari kata sandi 12–128 karakter yang dipilih pengguna; aplikasi tidak menyimpan atau memulihkan kata sandi. Payload memuat profil toko, kategori, produk, stok/nilai persediaan, transaksi beserta status pembayaran, pembelian, biaya, penyesuaian, retur, batch/entri statement QRIS yang dinormalisasi, catatan rekonsiliasi, dan ambang stok rendah. Restore menerima backup versi 2–10; transaksi legacy tanpa `paymentStatus` dipulihkan sebagai `PAID`. File JSON plaintext lama masih dapat dipulihkan tetapi tidak dienkripsi. Data QRIS dan transaksi demo tetap dipisahkan dari data produksi. Rekonsiliasi QRIS V1 menggunakan pencatatan statement manual; aplikasi tidak mengimpor file laporan atau menyimpan kredensial bank. Automatic Android backup dan transfer perangkat dikecualikan melalui manifest serta aturan backup legacy/Android 12+. File backup dan kata sandi harus disimpan secara terpisah.

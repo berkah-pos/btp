@@ -1,53 +1,19 @@
-# Android PR Auto-Repair Worker
+# Historical Android PR Repair Worker — superseded
 
-**Gate:** `ANDROID_PR_AUTO_REPAIR_WORKER`  
-**Scope:** isolated Cloudflare Worker with bounded commits to eligible Android PR branches.  
-**Repository:** `berkah-pos/btp`.
+**Status:** Historical implementation documentation only. Not the approved Auto-Repair specification and not the baseline for the fresh implementation.  
+**Repository:** berkah-pos/btp  
+**Sole tracker:** [canonical Issue #134](https://github.com/berkah-pos/Berkahtigaputeri/issues/134)
 
-Implementation: [`tools/android-pr-repair-worker/`](../tools/android-pr-repair-worker/README.md).
+The source under tools/android-pr-repair-worker/ was introduced by historical PRs #187 and #188. The owner has explicitly rejected its architecture and constraints as requirements for the new autonomous repair service.
 
-## Operating contract
+Do not deploy, enable, extend, copy or reactivate this old Worker as a shortcut. Its old source configuration contains REPAIR_ENABLED=false, but repository configuration alone does not prove the actual Cloudflare runtime state. Before any future deployment, an authorized operator must inspect the real Cloudflare account and ensure the old listener cannot duplicate or compete with the new service.
 
-The Worker receives a GitHub `workflow_run.completed` webhook for failed `Android CI` runs. It validates the raw-body HMAC, repository ID/name, event, installation, same-repository PR, open state, base branch `main`, and exact head SHA.
+The old UI/presentation-only path allowlist, fixed job/file/output/commit/daily quotas, GitHub App token flow and old Durable Object queue are superseded. Do not copy them into the fresh design.
 
-A SQLite Durable Object deduplicates and persists the repair job. Its alarm runs the bounded pipeline: re-fetch the run/PR, select up to three failed jobs, retrieve bounded/redacted logs, read only existing modified UI Kotlin or layout XML files allowed by the path policy, call Workers AI for a strict full-file replacement plan, validate it, then create a Git commit and perform a non-force ref update on that PR branch only.
+The old package and its tests remain in Git history and in the repository for historical traceability. Do not delete them as part of this documentation correction. Removal, archival or decommissioning requires a separate reviewed change after runtime duplication risk is checked.
 
-It never writes to `main`, creates/deletes/renames files, changes tests/workflows/build files, edits sensitive business/security domains, bypasses branch protection, approves, or merges a PR. Up to two consecutive repair commits are allowed. Every repair commit re-triggers ordinary Android CI and must be reviewed before merge.
+## Current approved design
 
-## GitHub App permissions
+Use [Fresh autonomous Android PR auto-repair](ANDROID_AUTONOMOUS_PR_AUTO_REPAIR.md), based on Prompt 22 v1.3.1 and canonical Issue #134. The fresh design uses GitHub Actions for repository authorization and CI orchestration, a new Cloudflare Worker for signed webhook verification and Cloudflare Workers AI inference, and repeated explicit Android CI dispatch/observation. It does not use a GitHub App, PAT, OpenAI API, UI-only allowlist or fixed repair-attempt ceiling.
 
-Dedicated App installed only on `berkah-pos/btp`:
-
-- Actions: read
-- Pull requests: read
-- Contents: read/write
-
-No Administration, Issues, Actions write, branch-protection bypass, or other-repository access.
-
-Subscribe the App webhook to `workflow_run` / `completed`. Configure the App's webhook secret to match the Cloudflare Worker secret.
-
-## Staging isolation
-
-Worker: `berkah-pos-android-pr-repair-staging`  
-Durable Object: SQLite-backed `RunCoordinator`, isolated to this Worker namespace.  
-Workers AI: binding `AI`.  
-Safe default: `REPAIR_ENABLED=false`.
-
-Required Cloudflare configuration:
-
-- Variable `GITHUB_APP_ID`
-- Variable `REPAIR_ENABLED`
-- Variable `MODEL_ID`
-- Variable `MAX_DAILY_REPAIRS`
-- Secret `GITHUB_WEBHOOK_SECRET`
-- Secret `GITHUB_APP_PRIVATE_KEY` (PKCS#8 PEM)
-
-The staging hostname is a public `workers.dev` endpoint used by the GitHub App webhook. There is no D1/licensing Worker binding, custom domain or Production route.
-
-## Evidence and owner actions
-
-- Source is being prepared on a dedicated PR branch; CI result will be recorded against the exact PR head.
-- GitHub App installation and webhook setup require the owner.
-- Cloudflare staging deploy/secret setup requires an authorized Cloudflare operator.
-- Keep `REPAIR_ENABLED=false` until the staging webhook, token scope, queue and branch-write checks are confirmed.
-- No Production licensing Worker, Production D1, secrets, keys, payments, emails, APK/signing, backups or POS data are part of this change.
+No source, workflow, Cloudflare resource, secret, billing plan, Production system or runtime was changed by this documentation update.

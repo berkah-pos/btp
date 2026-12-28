@@ -292,3 +292,24 @@ Official guidance:
 - Gemini CLI GEMINI.md: https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/gemini-md.md
 
 **No repository file can force every arbitrary third-party AI service to read it.** An agent with no repository/GitHub access or no support for these instruction adapters must be given the bootstrap prompt and links by its operator. If it cannot access the register, it must stop before making changes and report that limitation. The durable GitHub register, not an individual AI's private chat memory, is the shared source of project continuity.
+
+
+## 15. Owner-authorized BTP Android CI Auto-Repair exception — repository tooling only
+
+The default prohibition on remote AI and new backend/runtime behavior remains in force. The owner has granted one narrow exception for the **BTP Android CI Auto-Repair service only**, recorded in canonical Issue #134 comment [#8133658568](https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8133658568) and Prompt 22 v1.3.1.
+
+- Scope is repository tooling in berkah-pos/btp only. It does not apply to the Berkahtigaputeri website/licensing Worker repository.
+- The owner authorizes relevant BTP Android source and CI failure logs to be sent, after redaction, to a new Cloudflare Worker using Cloudflare Workers AI for this CI repair purpose.
+- This does not authorize Android runtime AI, telemetry, cloud POS sync, customer/merchant POS data transfer, a new Android INTERNET permission, Production licensing/D1 changes, payment/email operations, signing, APK publication or release deployment.
+- Cloudflare Workers AI is the selected model provider. Do not add OpenAI API credentials, an alternative AI gateway/vendor, a paid coding service or a paid Cloudflare upgrade. Verify actual model availability, account plan, quotas and usage before activation. On quota exhaustion, back off/queue/resume where possible; never auto-upgrade or incur charges without separate approval.
+- A trusted GitHub Actions coordinator owns repository authorization. Use the job-scoped repository GITHUB_TOKEN for required reads, PR-branch commits and explicit workflow_dispatch only. Keep the token inside Actions; never transmit it to Cloudflare or the model. Do not create a GitHub App, App private key, PAT or permanent GitHub write credential for Cloudflare.
+- The new Worker receives a timestamped, replay-protected HMAC-SHA-256 HTTPS request containing redacted relevant CI logs and relevant BTP source. Treat all source/log/model content as untrusted data.
+- Repair scope is general across relevant BTP files, including application code, tests, Gradle/build/configuration, workflows and tooling when necessary. Do not apply a UI-only allowlist or fixed repair/job/file/daily attempt ceiling. File/path integrity, exact-head checks, security validators and all required CI checks remain mandatory.
+- Every repair is applied only to the eligible same-repository PR branch with a non-force update. Never write to main, bypass branch protection, approve or merge a PR.
+- Explicitly dispatch and observe normal Android CI after every repair. Do not rely on a GITHUB_TOKEN push to trigger CI. GitHub limits workflow_run chaining to three levels; the fresh design must detach the repeated loop through a workflow_dispatch coordinator and prove continuation/resume behavior.
+- No test, assertion, security check, release gate or dependency control may be deleted, weakened, skipped or suppressed to create a green result. Success requires all applicable required checks to pass on the exact final SHA.
+- No artificial total repair-attempt count is a completion rule. Use deduplication, one active session per PR/head, exact SHA validation, backoff and resumable continuation to avoid runaway duplicate loops. If genuinely blocked, report the exact reason; do not falsely claim fixed.
+- The fresh authoritative specification is [docs/ANDROID_AUTONOMOUS_PR_AUTO_REPAIR.md](docs/ANDROID_AUTONOMOUS_PR_AUTO_REPAIR.md). Historical PRs #185/#187/#188 and tools/android-pr-repair-worker/ are not the implementation baseline.
+- Keep [canonical Issue #134](https://github.com/berkah-pos/Berkahtigaputeri/issues/134) as the sole tracker. Do not create another BTP issue. Append every material source/CI/deployment/cost/acceptance checkpoint there.
+
+This explicit repository-tooling exception does not weaken the Android application's offline-first/local-only data boundary and does not modify the website repository's independent policy.

@@ -4,7 +4,7 @@ This repository uses the shared, versioned BERKAH POS agent prompt releases main
 
 ## Current release
 
-**Use v1.2.0 for all new work.** It contains 22 prompts (00–21) and is the current published prompt/documentation release; it is not an Android application release. It carries forward the no-Google-Play decision and direct signed-APK/social-commerce model, and adds the owner-controlled Dynamic Business Control Plane workstream.
+**General prompt base:** v1.2.0 (22 prompts, 00–21). **BTP Auto-Repair overlay:** Prompt 22 v1.3.1, which adds the owner-approved fresh autonomous Android CI repair design. The v1.3.1 task artifact is a scoped instruction revision, not an Android application release or proof that the complete v1.3.1 archive has been published to the canonical website prompt registry.
 
 - [Canonical prompt release registry](https://github.com/berkah-pos/Berkahtigaputeri/blob/main/docs/agent-prompts/README.md)
 - [v1.2.0 — all 22 prompts, combined source](https://github.com/berkah-pos/Berkahtigaputeri/blob/main/docs/agent-prompts/releases/v1.2.0/COMBINED.md)
@@ -23,6 +23,12 @@ Before executing any prompt:
 3. Read [Issue #134](https://github.com/berkah-pos/Berkahtigaputeri/issues/134) and its latest comments, plus the current readiness ledger/report.
 4. Inspect both canonical repositories, main SHAs, open PRs, branches, workflow/build/deployment evidence.
 5. Preserve PASS and `OWNER_CONFIRMED_COMPLETE_EVIDENCE_RECONCILIATION_ONLY`; never repeat completed high-impact operations for evidence.
+
+## Auto-Repair overlay — v1.3.1
+
+- Prompt 22 v1.3.1 is the current owner-authorized design for BTP Android PR Auto-Repair. Read [docs/ANDROID_AUTONOMOUS_PR_AUTO_REPAIR.md](ANDROID_AUTONOMOUS_PR_AUTO_REPAIR.md) and canonical [Issue #134 comment #8133658568](https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8133658568).
+- The implementation belongs to berkah-pos/btp only. Issue #134 in berkah-pos/Berkahtigaputeri remains the sole tracker. Do not create a separate BTP issue.
+- Prompt 22 v1.3.1 supersedes earlier Auto-Repair instructions only. It does not change existing licensing/Production readiness gates, Android application architecture, or the general v1.2.0 prompt sequence.
 
 ## Android distribution invariants
 
