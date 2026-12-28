@@ -1,4 +1,6 @@
-import { appendFile } from "node:fs/promises";
+import { appendFile, readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const EXPECTED_REPOSITORY = "berkah-pos/btp";
 const WEBSITE_REPOSITORY = "berkah-pos/Berkahtigaputeri";
@@ -62,13 +64,17 @@ async function githubGet(path, token, authenticated = true) {
 }
 
 async function inspectRepositoryRules(owner, repository, token, authenticated) {
-  const base = "/repos/" + owner + "/" + repository + "/rulesets?per_page=100";
-  const summaries = await githubGet(base, token, authenticated);
+  const path = "/repos/" + owner + "/" + repository + "/rulesets?per_page=100";
+  const summaries = await githubGet(path, token, authenticated);
   if (!Array.isArray(summaries)) throw new Error("Ruleset list was not an array.");
   const details = [];
   for (const summary of summaries) {
     if (!Number.isSafeInteger(summary.id)) continue;
-    details.push(await githubGet("/repos/" + owner + "/" + repository + "/rulesets/" + summary.id, token, authenticated));
+    details.push(await githubGet(
+      "/repos/" + owner + "/" + repository + "/rulesets/" + summary.id,
+      token,
+      authenticated,
+    ));
   }
   return evaluateRulesets(details);
 }
@@ -94,35 +100,53 @@ function markdownSummary(result) {
     lines.push("", "### Blockers");
     for (const blocker of result.blockers) lines.push("- " + blocker);
   }
-  lines.push("", "No source from the pull request was checked out or executed. No logs, source, secrets, or artifacts were sent to Cloudflare.");
+  lines.push(
+    "",
+    "No pull-request source was checked out or executed. No logs, source, secrets, or artifacts were sent to Cloudflare.",
+  );
   return lines.join("\n") + "\n";
 }
 
 export async function runPreflight(env = process.env) {
   const eventPath = env.GITHUB_EVENT_PATH;
   if (!eventPath) throw new Error("GITHUB_EVENT_PATH is missing.");
-  const event = JSON.parse(await (await import("node:fs/promises")).readFile(eventPath, "utf8"));
+  const event = JSON.parse(await readFile(eventPath, "utf8"));
   const upstream = event.workflow_run;
   if (!upstream || upstream.conclusion !== "failure" || upstream.event !== "pull_request") {
-    return { state: "IGNORED_INELIGIBLE_RUN", blockers: ["Only a failed pull_request Android CI run is eligible in this source-only phase."] };
+    return {
+      state: "IGNORED_INELIGIBLE_RUN",
+      blockers: ["Only a failed pull_request Android CI run is eligible in this source-only phase."],
+    };
   }
   if (event.repository?.full_name !== EXPECTED_REPOSITORY ||
       upstream.repository?.full_name !== EXPECTED_REPOSITORY ||
       upstream.head_repository?.full_name !== EXPECTED_REPOSITORY) {
-    return { state: "IGNORED_INELIGIBLE_RUN", blockers: ["The workflow run is not from the same BTP repository."] };
+    return {
+      state: "IGNORED_INELIGIBLE_RUN",
+      blockers: ["The workflow run is not from the same BTP repository."],
+    };
   }
 
   const token = env.GITHUB_TOKEN;
   if (!token) throw new Error("The read-only GitHub token is missing.");
-  const workflow = await githubGet("/repos/" + EXPECTED_REPOSITORY + "/actions/workflows/android-ci.yml", token);
+  const workflow = await githubGet(
+    "/repos/" + EXPECTED_REPOSITORY + "/actions/workflows/android-ci.yml",
+    token,
+  );
   if (upstream.workflow_id !== workflow.id || workflow.name !== "Android CI") {
-    return { state: "IGNORED_INELIGIBLE_RUN", blockers: ["The upstream workflow identity does not match the current Android CI workflow."] };
+    return {
+      state: "IGNORED_INELIGIBLE_RUN",
+      blockers: ["The upstream workflow identity does not match the current Android CI workflow."],
+    };
   }
 
   const branch = upstream.head_branch;
   const headSha = upstream.head_sha;
   if (typeof branch !== "string" || !/^[0-9a-f]{40}$/i.test(headSha ?? "")) {
-    return { state: "IGNORED_INELIGIBLE_RUN", blockers: ["The upstream branch or full head SHA is missing."] };
+    return {
+      state: "IGNORED_INELIGIBLE_RUN",
+      blockers: ["The upstream branch or full head SHA is missing."],
+    };
   }
 
   const query = new URLSearchParams({
@@ -131,7 +155,10 @@ export async function runPreflight(env = process.env) {
     head: "berkah-pos:" + branch,
     per_page: "100",
   });
-  const pulls = await githubGet("/repos/" + EXPECTED_REPOSITORY + "/pulls?" + query.toString(), token);
+  const pulls = await githubGet(
+    "/repos/" + EXPECTED_REPOSITORY + "/pulls?" + query.toString(),
+    token,
+  );
   const matching = pulls.filter((pr) =>
     pr.state === "open" &&
     pr.base?.ref === "main" &&
@@ -153,17 +180,28 @@ export async function runPreflight(env = process.env) {
   try {
     protection[EXPECTED_REPOSITORY] = await inspectRepositoryRules("berkah-pos", "btp", token, true);
   } catch (error) {
-    protection[EXPECTED_REPOSITORY] = { ready: false, blockers: [error.message] };
+    protection[EXPECTED_REPOSITORY] = {
+      ready: false,
+      blockers: [error instanceof Error ? error.message : "BTP ruleset read failed."],
+    };
   }
   try {
-    // The website repository is outside the repair scope; its public ruleset read is gate evidence only.
+    // Website is gate evidence only; it is not an Auto-Repair implementation or write target.
     protection[WEBSITE_REPOSITORY] = await inspectRepositoryRules("berkah-pos", "Berkahtigaputeri", null, false);
   } catch (error) {
-    protection[WEBSITE_REPOSITORY] = { ready: false, blockers: [error.message] };
+    protection[WEBSITE_REPOSITORY] = {
+      ready: false,
+      blockers: [error instanceof Error ? error.message : "Website ruleset read failed."],
+    };
   }
 
   for (const [repository, check] of Object.entries(protection)) {
     if (!check.ready) blockers.push(repository + " main protection is not fully verified.");
+  }
+
+  const protectionReady = Object.values(protection).every((check) => check.ready);
+  if (!protectionReady) {
+    blockers.push("Owner/admin must complete the required-check/source-bound ruleset setup and independently verify both repositories.");
   }
   if (env.BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED !== "true") {
     blockers.push("Owner/admin confirmation variable BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED is not true.");
@@ -172,16 +210,23 @@ export async function runPreflight(env = process.env) {
     blockers.push("BTP_ANDROID_CI_AUTO_REPAIR_ENABLED is not true; repair remains disabled by default.");
   }
 
-  const state = blockers.length > 0
-    ? "BLOCKED_MAIN_PROTECTION_NOT_VERIFIED"
-    : "SOURCE_ONLY_NO_WRITE_COORDINATOR";
+  let state = "SOURCE_ONLY_NO_WRITE_COORDINATOR";
+  if (!protectionReady) state = "BLOCKED_MAIN_PROTECTION_NOT_VERIFIED";
+  else if (env.BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED !== "true") {
+    state = "OWNER_ADMIN_CONFIRMATION_REQUIRED";
+  } else if (env.BTP_ANDROID_CI_AUTO_REPAIR_ENABLED !== "true") {
+    state = "REPAIR_DISABLED_BY_DEFAULT";
+  } else {
+    blockers.push("This PR contains no write-capable coordinator; a separate reviewed activation change is still required.");
+  }
+
   return {
     state,
     run_id: upstream.id,
     pr_number: matching[0].number,
     head_sha: headSha,
     protection,
-    blockers: blockers.length ? blockers : ["Protection preflight passed, but write-capable coordination is not part of this source-only PR."],
+    blockers,
   };
 }
 
@@ -203,6 +248,6 @@ async function main() {
   if (result.state === "PREFLIGHT_UNAVAILABLE") process.exitCode = 1;
 }
 
-if (import.meta.url === "file://" + process.argv[1]) {
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   await main();
 }
