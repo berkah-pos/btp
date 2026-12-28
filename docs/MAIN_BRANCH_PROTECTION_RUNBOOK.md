@@ -174,8 +174,8 @@ This context is published by `.github/workflows/required-ci-gate.yml` from trust
 - Every PR: Pull request website validation and Website CI.
 - Child 07 matrix/report/validator paths: Child 07 acceptance matrix validation.
 - Historical artifact cleanup script/manifest/workflow paths: Owner-approved historical artifact cleanup.
-- Worker 79/80 fingerprint workflow and approved-action list paths: its fingerprint dry-run workflow.
-- Worker 76 content-byte workflow and approved-action list paths: its dry-run workflow. The PR trigger includes `synchronize` so it revalidates a changed PR head.
+- Worker 79/80 fingerprint and Worker 76 byte-rebuild dry-run workflows are **diagnostic-only**, not required CI gates. Their current comparison steps may report `NO_MATCH_INCONCLUSIVE` while the workflow concludes green; that outcome is not proof of content equivalence and must not be counted as a required-check PASS.
+- Their runs remain separate diagnostics and must not block ordinary source PRs or be represented by the aggregate as successful validation.
 - Manual D1, Production migration, backup/restore, Worker release/upload and other manual-only workflows are not generic PR checks. Cloudflare Pages preview remains a separate deployment-preview check, not part of this code-quality status.
 
 The path policy is stored in `.github/scripts/required-ci-gate.py` in each repository and has self-tests run by the regular CI validation workflow. If a PR has more than 300 changed files (the API listing ceiling), the aggregator conservatively requires all path-scoped child workflows rather than silently omitting one.
