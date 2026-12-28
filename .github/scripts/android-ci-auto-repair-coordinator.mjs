@@ -154,7 +154,7 @@ export function classifyWorkflowOutcomes(values) {
 function boundedRetryAfterSeconds(value) {
   const text = typeof value === "number" ? String(value) :
     typeof value === "string" ? value.trim() : "";
-  if (!/^\\d{1,5}$/.test(text)) return null;
+  if (!/^\d{1,5}$/.test(text)) return null;
   const seconds = Number(text);
   return Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 86400
     ? seconds
