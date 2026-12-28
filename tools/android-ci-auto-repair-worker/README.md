@@ -54,22 +54,27 @@ These tests use Node's built-in test runner and mock Workers AI/replay bindings.
 
 ## Activation state and prerequisites
 
-Production config remains inert: REPAIR_ENABLED=false, workers_dev=false, no production route and no production HMAC secret.
+Production configuration remains inert: `REPAIR_ENABLED=false`, `workers_dev=false`, no production route and no production HMAC secret.
 
-A separate wrangler.staging.toml enables only the isolated staging Worker on workers.dev. Complete these owner-side steps before staging deployment:
+The owner-confirmed staging endpoint is:
 
-1. Create berkah-pos-btp-android-ci-auto-repair-staging in Cloudflare, enable workers.dev, and leave custom routes/domains unattached.
-2. Create a Cloudflare API token scoped to that single Worker with Workers Editor permission. Do not grant account-wide Admin, DNS, Routes, D1 or unrelated permissions.
-3. Add GitHub repository variable CLOUDFLARE_ACCOUNT_ID, secrets CLOUDFLARE_API_TOKEN and BTP_REPAIR_HMAC_SECRET. Use a random HMAC secret of at least 32 bytes. The manual deploy workflow installs it into the staging Worker without printing it.
-4. Run Deploy Android CI Auto-Repair Worker (staging) manually after confirming Workers Free and the staging Worker has no route/domain. Set BTP_REPAIR_WORKER_URL to its HTTPS workers.dev endpoint.
-5. After this attestation is merged by Andisatriawan and the staging secret is installed, set repository variables BTP_ANDROID_CI_AUTO_REPAIR_ENABLED=true and BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED=true. Keep BTP_ANDROID_CI_AUTO_REPAIR_MODE=staging. Ordinary PR branches remain ignored. The default serialized model-input budget is 500,000 bytes and fails closed when exceeded.
-6. Run at least two distinct reversible synthetic repair/CI cycles on PR branches beginning auto-repair-canary/. Confirm all required checks pass on each exact final SHA. Preserve evidence in Issue #134. Do not use existing historical PR #194 as a test.
+`https://berkah-pos-btp-android-ci-auto-repair-staging.berkahtigaputeri.workers.dev`
 
-Do not switch BTP_ANDROID_CI_AUTO_REPAIR_MODE to active or deploy the production Worker as part of staging acceptance. That requires separate explicit Production approval. No plan upgrade, paid credits or overage is authorized.
+Set repository variable `BTP_REPAIR_WORKER_URL` to that exact URL. Set `BTP_REPAIR_MAX_INPUT_BYTES=49152` (48 KiB) as an explicit repository variable. This is a conservative serialized-request budget, approximately 16,384 tokens using the rough 3 UTF-8 bytes/token planning assumption. It is an application budget, not the model context limit. Cloudflare's model card advertises 256,000 tokens; a Cloudflare documentation issue reports an observed 131,072-token API limit. The 48 KiB application budget deliberately remains far below either figure.
 
-Cloudflare lists the selected Gemma model as available on Workers Free. Workers AI Free includes 10,000 Neurons/day; quota exhaustion fails closed rather than automatically upgrading the plan. Verify the actual account plan/quota before enabling inference.
+Complete this order:
 
-The HMAC secret signs/verifies the request but is never placed in the body or sent to the model. GitHub GITHUB_TOKEN stays in Actions and is never sent to Cloudflare. Licensing/QRIS Workers, D1 and Pages remain outside scope.
+1. Create `berkah-pos-btp-android-ci-auto-repair-staging` in Cloudflare, enable `workers.dev`, and leave custom routes/domains unattached.
+2. Create a Cloudflare API token scoped to this Worker only, with Workers Editor permission. Do not grant account-wide Admin, DNS, Routes, D1 or unrelated permissions.
+3. Add repository variable `CLOUDFLARE_ACCOUNT_ID` and secrets `CLOUDFLARE_API_TOKEN` and `BTP_REPAIR_HMAC_SECRET` (random secret, at least 32 bytes). Add variables `BTP_REPAIR_WORKER_URL` (exact URL above) and `BTP_REPAIR_MAX_INPUT_BYTES=49152`. Keep `BTP_ANDROID_CI_AUTO_REPAIR_ENABLED=false` and `BTP_ANDROID_CI_AUTO_REPAIR_MODE=staging`.
+4. Run **Deploy Android CI Auto-Repair Worker (staging)** as repository owner, choose `worker_phase=probe`, and confirm staging deployment. It deploys `wrangler.staging-probe.toml` with `REPAIR_ENABLED=false`, then installs the HMAC secret. No model inference is possible in this phase.
+5. Create/use a synthetic canary PR under `auto-repair-canary/` with a completed failed run from an allowlisted BTP CI workflow. Manually run **Android CI Auto-Repair Coordinator** with `operation=probe`, that PR number and the exact failed run ID. The probe sends a small signed eligible envelope without CI logs or source files. It must report `PROBE_INGRESS_HMAC_REPLAY_VERIFIED` and HTTP `404` with exact body `{"error":"REPAIR_DISABLED"}`. This proves the first delivery passed HMAC, payload validation and replay consumption; it never calls Workers AI. A repeated delivery ID returns `409 REPLAY_DETECTED`.
+6. Only after recording that probe result in Issue #134, run the deployment workflow again as owner with `worker_phase=active` and `confirm_probe_passed=true`. It deploys the staging config with `REPAIR_ENABLED=true`. Then set `BTP_ANDROID_CI_AUTO_REPAIR_ENABLED=true` and `BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED=true`, while leaving mode `staging`; only synthetic canary branches remain eligible.
+7. Complete two distinct reversible synthetic failure/repair/CI cycles on separate canary PRs. Confirm the stable required check passes on each exact final SHA and append both cycles to Issue #134. Do not change `BTP_ANDROID_CI_AUTO_REPAIR_MODE` to `active` until both cycles are evidenced and the owner explicitly approves broadening the scope.
+
+The selected model's official catalogue lists a 256,000-token context window. A Cloudflare documentation issue records an observed 131,072-token API limit, so the application uses the conservative 48 KiB input budget rather than approaching either limit. No paid plan upgrade, prepaid credits or overage is authorized.
+
+The HMAC secret signs/verifies the request but is never placed in the body or sent to the model. The first disabled probe consumes one replay nonce and never reaches Workers AI. GitHub `GITHUB_TOKEN` stays inside Actions and is never sent to Cloudflare. Licensing/QRIS Workers, D1 and Pages remain out of scope.
 
 ## Owner protection attestation (runtime prerequisite)
 

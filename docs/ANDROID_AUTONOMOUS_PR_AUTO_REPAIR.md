@@ -3,7 +3,7 @@
 **Repository:** berkah-pos/btp only  
 **Requirements / sole tracker:** [canonical Issue #134](https://github.com/berkah-pos/Berkahtigaputeri/issues/134), especially [owner correction and v1.3.1 alignment](https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8133658568)  
 **Prompt baseline:** Prompt 22, continuation pack v1.3.2  
-**State:** fresh coordinator/Worker staging source is implemented in PR #204; Android source/CI verification is in progress. Cloudflare staging deployment, live repair cycles and Production activation are not evidenced.
+**State:** fresh coordinator/Worker source and disabled-ingress probe are implemented in PR #204; Cloudflare staging deployment, probe execution, live repair cycles and Production activation are not evidenced.
 
 This is a repository-tooling service for Android CI failures. It is not part of the Android application and must not add runtime AI, telemetry, cloud POS synchronization, customer/merchant data collection, or a new Android INTERNET permission.
 
@@ -150,3 +150,7 @@ Keep GitHub standard hosted runners and their existing quality gates. Artifact s
 Append every material checkpoint to the existing canonical [Issue #134](https://github.com/berkah-pos/Berkahtigaputeri/issues/134), following Prompt 21. Do not create a BTP issue. Record WIB timestamp, BTP main/feature SHA, PR, workflow/run IDs, exact job conclusions, model ID, new Worker name/deployment ID, webhook delivery IDs, repair commit SHAs, cycle evidence, token permission scope, actual plan/Neuron usage/cost, blockers and Production impact. Redact secrets and private data.
 
 Keep source implementation, source tests, GitHub CI, staging Worker deployment, live webhook, actual repair commit, repeated cycle, final all-green CI and operational acceptance as separate evidence classes. A merged PR is not proof of deployment; a proposed patch is not proof of repair; a green source test is not proof of a live end-to-end cycle.
+
+### Probe-first staging sequence
+
+The first deployed staging configuration is `wrangler.staging-probe.toml` with `REPAIR_ENABLED=false`. The Worker must authenticate the signed request, validate the envelope and consume the first replay nonce before returning HTTP 404 with exactly `{"error":"REPAIR_DISABLED"}`. It must not invoke Workers AI. The read-only manual probe uses a real completed failed run from an allowlisted workflow and an exact-head synthetic canary PR, but intentionally sends no CI logs or repository source. Only after this result is recorded in Issue #134 may the owner deploy the inference-enabled staging config. The explicit coordinator input budget is 49,152 bytes (48 KiB); default and required configuration are documented in the Worker runbook.

@@ -1,0 +1,24 @@
+name = "berkah-pos-btp-android-ci-auto-repair-staging"
+main = "src/index.mjs"
+compatibility_date = "2026-12-28"
+workers_dev = true
+
+[ai]
+binding = "AI"
+
+[vars]
+REPAIR_ENABLED = "false"
+EXPECTED_REPOSITORY = "berkah-pos/btp"
+EXPECTED_REPOSITORY_ID = "1474087252"
+MODEL_ID = "@cf/google/gemma-4-26b-a4b-it"
+EXPECTED_WORKFLOWS_JSON = '[{"id":432452966,"name":"Android CI"},{"id":432668438,"name":"POS and Room v1 to v8 Instrumentation Tests"},{"id":432655592,"name":"CI Admission Check"},{"id":471062158,"name":"Required CI Gate Signal"},{"id":471142392,"name":"Android CI Auto-Repair Worker Tests"},{"id":469782971,"name":"Android PR Repair Worker Tests"}]'
+MAX_BODY_BYTES = "8388608"
+SIGNATURE_MAX_AGE_MS = "300000"
+
+[[durable_objects.bindings]]
+name = "REPLAY_GUARD"
+class_name = "ReplayGuard"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ReplayGuard"]

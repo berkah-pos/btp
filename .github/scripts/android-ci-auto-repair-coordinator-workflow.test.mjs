@@ -8,6 +8,8 @@ const workerTests = readFileSync(new URL("../workflows/android-ci-auto-repair-wo
 const pkg = JSON.parse(readFileSync(new URL("../../tools/android-ci-auto-repair-worker/package.json", import.meta.url), "utf8"));
 const prod = readFileSync(new URL("../../tools/android-ci-auto-repair-worker/wrangler.toml", import.meta.url), "utf8");
 const stage = readFileSync(new URL("../../tools/android-ci-auto-repair-worker/wrangler.staging.toml", import.meta.url), "utf8");
+const probeStage = readFileSync(new URL("../../tools/android-ci-auto-repair-worker/wrangler.staging-probe.toml", import.meta.url), "utf8");
+const coordinatorSource = readFileSync(new URL("./android-ci-auto-repair-coordinator.mjs", import.meta.url), "utf8");
 const attestation = JSON.parse(readFileSync(new URL("../../tools/android-ci-auto-repair-worker/attestations/main-protection.json", import.meta.url), "utf8"));
 const security = readFileSync(new URL("./check-actions-security.py", import.meta.url), "utf8");
 const controllerSource = readFileSync(new URL("./android-ci-auto-repair-coordinator.mjs", import.meta.url), "utf8");
@@ -39,6 +41,25 @@ test("write scopes are job-scoped; no approval, merge or main write path exists"
   assert.doesNotMatch(coordinator, /pull-requests: write|git push|gh pr merge|merge_pull_request/i);
   assert.match(security, /"start-coordinator": \{"actions": "write"\}/);
   assert.match(security, /"repair-coordinator": \{"actions": "write", "contents": "write"\}/);
+});
+
+
+test("disabled ingress probe is read-only and must return the authenticated disabled response", () => {
+  const [probeJob] = coordinator.split("  repair-coordinator:", 2);
+  assert.match(coordinator, /operation:[\s\S]*?options: \[repair, probe\]/);
+  assert.match(probeJob, /probe-staging-ingress:[\s\S]*?actions: read[\s\S]*?contents: read[\s\S]*?pull-requests: read/);
+  assert.doesNotMatch(probeJob, /contents: write|pull-requests: write/);
+  assert.match(probeJob, /BTP_REPAIR_MAX_INPUT_BYTES: .*49152/);
+  assert.match(coordinatorSource, /export async function probeWorkerIngress/);
+  assert.match(coordinatorSource, /PROBE_REQUIRES_GITHUB_REPAIR_DISABLED/);
+  assert.match(coordinatorSource, /PROBE_INGRESS_HMAC_REPLAY_VERIFIED/);
+  assert.match(coordinatorSource, /No CI logs or repository source are included/);
+  assert.match(probeStage, /REPAIR_ENABLED = "false"/);
+  assert.match(stage, /REPAIR_ENABLED = "true"/);
+  assert.match(deploy, /default: probe/);
+  assert.match(deploy, /confirm_probe_passed/);
+  assert.match(deploy, /berkah-pos-btp-android-ci-auto-repair-staging\.berkahtigaputeri\.workers\.dev/);
+  assert.match(deploy, /github.actor == 'Andisatriawan'/);
 });
 
 test("staging defaults to synthetic canary branches; active mode is explicit", () => {

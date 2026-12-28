@@ -76,3 +76,12 @@ Official Cloudflare API references: [SQLite-backed Durable Object Storage](https
 - Selected @cf/google/gemma-4-26b-a4b-it, which Cloudflare lists for Workers Free. Owner must confirm current account plan/quota before inference. No upgrade or paid overage is authorized.
 - Cloudflare token and HMAC secret cannot be installed by this GitHub-only connection. Owner installs them as repository secrets/variables; secret values are not committed.
 - Still outstanding: owner merge of attestation PR, staging Worker creation/deployment and HTTPS readback, HMAC installation, two distinct successful synthetic repair cycles with exact-head required CI passes, and any separate Production approval.
+
+## Probe-first staging activation update
+
+- Cloudflare owner confirmed the exact staging URL: https://berkah-pos-btp-android-ci-auto-repair-staging.berkahtigaputeri.workers.dev. No Worker has been deployed by this GitHub-only session.
+- Gemma 4 26B A4B catalogue lists 256,000 context tokens; a Cloudflare documentation issue reports an observed 131,072-token endpoint limit. The application serialized-input budget is explicitly 49,152 bytes (48 KiB), approximately 16,384 tokens at a rough 3 bytes/token assumption. It fails closed before the Worker request.
+- Added `wrangler.staging-probe.toml` with `REPAIR_ENABLED=false`; the active staging config remains separately enabled. The owner-only deployment workflow defaults to probe phase and requires a second explicit confirmation before active phase.
+- Worker disabled response now occurs after HMAC verification, payload eligibility and first replay-nonce consumption. A valid first probe gets exact HTTP 404 `{"error":"REPAIR_DISABLED"}` without AI; the same delivery ID returns HTTP 409 `REPLAY_DETECTED`.
+- Added a read-only `probe-staging-ingress` workflow job and `probeWorkerIngress` CLI path. It binds to a real completed failed allowlisted workflow and exact open synthetic canary PR head, but sends no CI logs or source files. It refuses to run when GitHub repair enablement is true or mode is not staging.
+- After a successful probe is recorded in Issue #134, owner can deploy the active staging config, enable GitHub repair while retaining staging-only canary scope, and complete two distinct exact-final-SHA synthetic repair cycles before considering any broadening to `active` mode.
