@@ -30,6 +30,7 @@ function envelope(overrides = {}) {
 
 function createEnvironment(options = {}) {
   const accepted = new Set();
+  let replayCalls = 0;
   let inferenceCalls = 0;
   const proposal = {
     schema_version: 1,
@@ -59,6 +60,7 @@ function createEnvironment(options = {}) {
         idFromName: (name) => name,
         get: () => ({
           fetch: async (_url, init) => {
+            replayCalls += 1;
             const body = JSON.parse(init.body);
             if (accepted.has(body.delivery_id)) return new Response("Replay", { status: 409 });
             accepted.add(body.delivery_id);
@@ -75,6 +77,7 @@ function createEnvironment(options = {}) {
       },
     },
     inferenceCalls: () => inferenceCalls,
+    replayCalls: () => replayCalls,
   };
 }
 
@@ -93,11 +96,19 @@ async function makeRequest(body, secret = SECRET, signatureOverride = null) {
   });
 }
 
-test("returns disabled without touching the model when the feature flag is off", async () => {
-  const { env, inferenceCalls } = createEnvironment({ enabled: false });
-  const response = await worker.fetch(await makeRequest(envelope()), env);
+test("disabled ingress probe verifies HMAC and first replay consumption without invoking AI", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
+  const body = envelope();
+  const response = await worker.fetch(await makeRequest(body), env);
   assert.equal(response.status, 404);
-  assert.equal((await response.json()).error, "REPAIR_DISABLED");
+  assert.deepEqual(await response.json(), { error: "REPAIR_DISABLED" });
+  assert.equal(replayCalls(), 1);
+  assert.equal(inferenceCalls(), 0);
+
+  const replay = await worker.fetch(await makeRequest(body), env);
+  assert.equal(replay.status, 409);
+  assert.deepEqual(await replay.json(), { error: "REPLAY_DETECTED" });
+  assert.equal(replayCalls(), 2);
   assert.equal(inferenceCalls(), 0);
 });
 

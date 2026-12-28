@@ -150,10 +150,6 @@ export default {
     if (url.pathname !== "/v1/diagnose") return json({ error: "NOT_FOUND" }, 404);
     if (request.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
 
-    if (env.REPAIR_ENABLED !== "true") {
-      return json({ error: "REPAIR_DISABLED" }, 404);
-    }
-
     const secret = env.BTP_REPAIR_HMAC_SECRET;
     const expectedRepositoryId = env.EXPECTED_REPOSITORY_ID;
     const expectedRepositoryName = env.EXPECTED_REPOSITORY ?? "berkah-pos/btp";
@@ -229,6 +225,12 @@ export default {
     }
     if (replayStatus === 409) return json({ error: "REPLAY_DETECTED" }, 409);
     if (replayStatus !== 204) return json({ error: "REPLAY_GUARD_REJECTED" }, 503);
+
+    // Disabled staging probes still validate HMAC, payload eligibility and first-use
+    // replay consumption. This branch always returns before Workers AI inference.
+    if (env.REPAIR_ENABLED !== "true") {
+      return json({ error: "REPAIR_DISABLED" }, 404);
+    }
 
     try {
       const proposal = await runInference(env, redactTree(payload));
