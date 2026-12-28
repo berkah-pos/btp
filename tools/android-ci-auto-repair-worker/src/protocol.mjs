@@ -156,6 +156,9 @@ export function validateEnvelope(payload, expected = {}, now = Date.now()) {
   if (!run || typeof run !== "object") throw new TypeError("run is required.");
   requireInteger(run.id, "run.id");
   requireInteger(run.attempt, "run.attempt");
+  if (!["pull_request", "workflow_dispatch"].includes(run.event)) {
+    throw new TypeError("Only pull_request or explicitly correlated workflow_dispatch runs are eligible.");
+  }
   if (run.conclusion !== "failure") {
     throw new TypeError("Only failed Android CI runs can be diagnosed.");
   }
