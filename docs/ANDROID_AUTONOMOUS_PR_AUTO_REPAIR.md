@@ -2,7 +2,7 @@
 
 **Repository:** berkah-pos/btp only  
 **Requirements / sole tracker:** [canonical Issue #134](https://github.com/berkah-pos/Berkahtigaputeri/issues/134), especially [owner correction and v1.3.1 alignment](https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8133658568)  
-**Prompt baseline:** Prompt 22, continuation pack v1.3.1  
+**Prompt baseline:** Prompt 22, continuation pack v1.3.2  
 **State:** owner-approved design; fresh implementation and live activation are not yet evidenced.
 
 This is a repository-tooling service for Android CI failures. It is not part of the Android application and must not add runtime AI, telemetry, cloud POS synchronization, customer/merchant data collection, or a new Android INTERNET permission.
@@ -61,6 +61,12 @@ References:
 
 Use the repository-scoped GITHUB_TOKEN inside the trusted Actions runner, with minimum job-level permissions required by the exact APIs. The expected design normally needs read access to Actions/PR metadata, contents: write for the eligible PR branch, and actions: write for workflow_dispatch. Verify the repository/organization Actions policy supports those scopes.
 
+**Token boundary and hard activation prerequisite:** `GITHUB_TOKEN` is limited to its repository, but it is not intrinsically limited to one PR branch. Job-level `contents: write` limits the API permission category; it does not create a token-level allowlist for `refs/heads/<eligible-pr-branch>`. Workflow code must still validate the exact repository, open same-repository PR, base branch, PR head branch and current head SHA immediately before every write, and use a non-force update only on that same PR branch. Those checks are defense-in-depth, not a substitute for GitHub server-side rules.
+
+Before any write-capable coordinator is enabled—even in staging—the owner/admin must establish and independently verify active server-side protection for `main` in both `berkah-pos/btp` and `berkah-pos/Berkahtigaputeri`. Each must require PR-based changes, block force pushes and branch deletion, enforce applicable stable CI checks, and exclude GitHub Actions/`github-actions[bot]`/the repair coordinator/other automated identities from all bypass paths. A separately documented emergency bypass, if retained, is human-only, explicitly authorized and auditable. The website repository remains completely outside the Auto-Repair target and token scope.
+
+**Fail-closed rule:** if either repository's protection is absent, disabled, contradictory, or cannot be verified from an authorized owner/admin view, do not grant the coordinator `contents: write`, do not enable its write path, and do not activate the Worker for write-capable repair. Keep the gate `BLOCKED_MAIN_PROTECTION_NOT_VERIFIED` in canonical Issue #134. Workflow-only branch guards, an empty rulesets response, or stronger credentials do not satisfy this prerequisite. After the owner changes settings, verify the actual active rule/ruleset, main target, enforcement, required-check names, force-push/deletion settings and bypass actors from an authorized read, then append timestamped non-secret evidence to Issue #134.
+
 Never transmit GITHUB_TOKEN to Cloudflare or the AI model, store it in Worker secrets, or expose it to PR code. Do not create a GitHub App, App installation, App private key, PAT, or permanent GitHub write credential for the Worker. Do not use pull_request_target to execute untrusted source.
 
 GitHub states that most events caused by GITHUB_TOKEN do not start new workflow runs, while workflow_dispatch and repository_dispatch are exceptions. Therefore, after each repair, explicitly dispatch the normal Android CI workflow against the repaired branch and exact head. Do not rely on the repair commit's push event to restart CI.
@@ -110,7 +116,7 @@ Keep GitHub standard hosted runners and their existing quality gates. Artifact s
 
 ## 8. Fresh implementation sequence
 
-1. Baseline/no-repeat audit: read BTP AGENTS.md, README, Android architecture docs, CI, current PRs and runs. Confirm no old Worker listener is active before deploying a replacement. Inspect old source only to avoid duplicate activation; do not extend it.
+1. Baseline/no-repeat audit: read BTP AGENTS.md, README, Android architecture docs, CI, current PRs and runs. Confirm no old Worker listener is active before deploying a replacement. Inspect old source only to avoid duplicate activation; do not extend it. Verify owner-established server-side main protection in both canonical repositories; if it is missing or cannot be verified, stop before granting write permissions or enabling any write-capable coordinator.
 2. Threat model and design: write the webhook schema, sequence/state model, data flow, permissions, retry/continuation behavior, model/context strategy, redaction and measured cost plan.
 3. Fresh source implementation: new branch, new workflow(s), new Worker directory, request/response schema, validator, patch applier, dispatch/poll coordinator, continuation/resume and concise runbook. No application runtime changes.
 4. Source and CI validation: test signatures/replay, workflow event identity, PR/head races, all-job log pagination, redaction, chunking, prompt injection, full-repository patch operations, path safety, add/delete/rename, secrets/binaries, duplicate/no-op patches, concurrency, branch protection, permission denial, workflow dispatch, workflow-run chain detachment, continuation and multi-cycle recovery. Run existing BTP quality/security checks without removing them.
@@ -125,6 +131,7 @@ Keep GitHub standard hosted runners and their existing quality gates. Artifact s
 - [ ] Cloudflare Workers AI is the provider; no OpenAI API or paid external service is required.
 - [ ] No GitHub App/PAT/App private key or permanent GitHub write credential is stored in Cloudflare.
 - [ ] GITHUB_TOKEN stays inside trusted Actions and has only minimum job-level read/write/dispatch permissions.
+- [ ] Before any write-capable coordinator activation (including staging), both repositories have owner-verified active main protection: PR-required changes, force-push/deletion blocked, applicable stable required checks enforced, and no automated bypass; absent/unverifiable protection keeps the coordinator disabled and the gate BLOCKED.
 - [ ] General repository repair support; no UI-only allowlist or arbitrary attempt/job/file/daily ceiling.
 - [ ] Same-PR branch only, exact-head validation, non-force update, no main write, no branch-rule bypass, no approval/merge.
 - [ ] Android CI is explicitly dispatched and observed after each repair.
