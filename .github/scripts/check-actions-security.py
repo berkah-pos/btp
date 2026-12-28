@@ -21,6 +21,9 @@ EXPECTED_JOB_WRITES = {
     ".github/workflows/prune-historical-artifacts.yml": {
         "prune-historical-artifacts": {"actions": "write"},
     },
+    ".github/workflows/required-ci-gate.yml": {
+        "publish-required-ci-status": {"statuses": "write"},
+    },
 }
 CHECKOUT_PERSISTENCE_EXCEPTIONS = {
     ".github/workflows/android-ci.yml": {
