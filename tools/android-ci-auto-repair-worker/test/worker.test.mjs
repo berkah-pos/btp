@@ -46,8 +46,15 @@ function createEnvironment(options = {}) {
       BTP_REPAIR_HMAC_SECRET: SECRET,
       EXPECTED_REPOSITORY_ID: "1474087252",
       EXPECTED_REPOSITORY: "berkah-pos/btp",
-      EXPECTED_WORKFLOW_NAME: "Android CI",
-      EXPECTED_WORKFLOW_ID: "432452966",
+      EXPECTED_WORKFLOWS_JSON: JSON.stringify([
+        { id: 432452966, name: "Android CI" },
+        { id: 432668438, name: "POS and Room v1 to v8 Instrumentation Tests" },
+        { id: 432655592, name: "CI Admission Check" },
+        { id: 471062158, name: "Required CI Gate Signal" },
+        { id: 471142392, name: "Android CI Auto-Repair Worker Tests" },
+        { id: 469782971, name: "Android PR Repair Worker Tests" },
+        { id: 440020035, name: "Owner-approved historical artifact cleanup" },
+      ]),
       MODEL_ID: "@cf/test/model",
       REPLAY_GUARD: {
         idFromName: (name) => name,
@@ -119,6 +126,20 @@ test("rejects an old delivery timestamp before inference", async () => {
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error, "SIGNATURE_TIMESTAMP_INVALID");
   assert.equal(inferenceCalls(), 0);
+});
+
+test("accepts an exact allowlisted POS and Room workflow identity", async () => {
+  const { env, inferenceCalls } = createEnvironment();
+  const room = envelope({
+    workflow: {
+      id: 432668438,
+      name: "POS and Room v1 to v8 Instrumentation Tests",
+    },
+  });
+  const response = await worker.fetch(await makeRequest(room), env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).decision, "patch");
+  assert.equal(inferenceCalls(), 1);
 });
 
 test("rejects an Android CI workflow ID mismatch before replay consumption or inference", async () => {
