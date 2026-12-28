@@ -638,8 +638,15 @@ async function writePatch(ghToken, number, expectedSha, proposal, sourceFiles) {
   });
   pr = validatePR(await api(ghToken, "GET", "/repos/" + REPOSITORY + "/pulls/" + number),
     { number, branch: pr.head.ref, sha: expectedSha });
+  await assertProtection(ghToken);
+  const finalPR = validatePR(
+    await api(ghToken, "GET", "/repos/" + REPOSITORY + "/pulls/" + number),
+    { number, branch: pr.head.ref, sha: expectedSha }
+  );
   const latestRef = await api(ghToken, "GET", refPath);
-  if (latestRef.object?.sha !== expectedSha) throw new Error("PR_HEAD_RACE_BEFORE_UPDATE");
+  if (finalPR.head.sha !== expectedSha || latestRef.object?.sha !== expectedSha) {
+    throw new Error("PR_HEAD_OR_REF_RACED_BEFORE_UPDATE");
+  }
   await api(ghToken, "PATCH", refPath, { sha: commit.sha, force: false });
   return { sha: commit.sha, branch: pr.head.ref };
 }
