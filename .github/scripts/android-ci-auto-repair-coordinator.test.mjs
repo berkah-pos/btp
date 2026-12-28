@@ -372,7 +372,8 @@ test("generic provider 5xx becomes a paused state without exposing response text
   const proposal = buildWorkerPauseProposal(state);
   assert.equal(proposal.service_state, "PENDING_PROVIDER_UNAVAILABLE");
   assert.equal(proposal.provider_code, null);
-  assert.doesNotMatch(proposal.diagnosis, /raw|secret|prompt/i);
+  assert.match(proposal.diagnosis, /raw provider diagnostics are intentionally not exposed/i);
+  assert.doesNotMatch(proposal.diagnosis, /provider-private-detail|token-secret|prompt-body/i);
 });
 
 test("Worker failure classifier ignores mismatched HTTP and provider-code pairs", () => {
