@@ -37,7 +37,7 @@ POLICY: dict[str, list[dict[str, Any]]] = {
         ]},
         {"name": "CI Admission Check", "path": ".github/workflows/ci-admission-check.yml", "patterns": [
             ".github/workflows/**", ".github/allowed-actions.txt",
-            ".github/scripts/check-actions-security.py", "AGENTS.md",
+            ".github/scripts/check-actions-security.py", ".github/scripts/required-ci-gate.py", "AGENTS.md",
         ]},
         {"name": "Android PR Repair Worker Tests", "path": ".github/workflows/android-pr-repair-worker-tests.yml", "patterns": [
             "tools/android-pr-repair-worker/**", "docs/ANDROID_PR_REPAIR_WORKER.md",
@@ -46,8 +46,11 @@ POLICY: dict[str, list[dict[str, Any]]] = {
         {"name": "Android CI Auto-Repair Worker Tests", "path": ".github/workflows/android-ci-auto-repair-worker-tests.yml", "patterns": [
             "tools/android-ci-auto-repair-worker/**",
             ".github/scripts/android-ci-auto-repair-preflight.mjs",
+            ".github/scripts/android-ci-auto-repair-coordinator.mjs",
+            ".github/scripts/android-ci-auto-repair-coordinator.test.mjs",
             ".github/workflows/android-ci-auto-repair-worker-tests.yml",
             ".github/workflows/android-ci-auto-repair-preflight.yml",
+            ".github/workflows/android-ci-auto-repair-coordinator.yml",
         ]},
         {"name": "Owner-approved historical artifact cleanup", "path": ".github/workflows/prune-historical-artifacts.yml", "patterns": [
             ".github/workflows/prune-historical-artifacts.yml",

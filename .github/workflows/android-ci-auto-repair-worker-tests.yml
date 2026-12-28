@@ -7,8 +7,11 @@ on:
     paths:
       - "tools/android-ci-auto-repair-worker/**"
       - ".github/scripts/android-ci-auto-repair-preflight.mjs"
+      - ".github/scripts/android-ci-auto-repair-coordinator.mjs"
+      - ".github/scripts/android-ci-auto-repair-coordinator.test.mjs"
       - ".github/workflows/android-ci-auto-repair-worker-tests.yml"
       - ".github/workflows/android-ci-auto-repair-preflight.yml"
+      - ".github/workflows/android-ci-auto-repair-coordinator.yml"
 
 permissions:
   contents: read
