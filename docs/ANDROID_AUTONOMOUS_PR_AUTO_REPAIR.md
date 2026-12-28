@@ -59,6 +59,8 @@ References:
 
 ### 3.3 GitHub authorization
 
+Before activation, the owner/admin must complete [the main-branch protection and Actions security runbook](MAIN_BRANCH_PROTECTION_RUNBOOK.md) for both canonical repositories and append the readback evidence to Issue #134. This is a hard prerequisite, not an optional recommendation.
+
 Use the repository-scoped GITHUB_TOKEN inside the trusted Actions runner, with minimum job-level permissions required by the exact APIs. The expected design normally needs read access to Actions/PR metadata, contents: write for the eligible PR branch, and actions: write for workflow_dispatch. Verify the repository/organization Actions policy supports those scopes.
 
 **Token boundary and hard activation prerequisite:** `GITHUB_TOKEN` is limited to its repository, but it is not intrinsically limited to one PR branch. Job-level `contents: write` limits the API permission category; it does not create a token-level allowlist for `refs/heads/<eligible-pr-branch>`. Workflow code must still validate the exact repository, open same-repository PR, base branch, PR head branch and current head SHA immediately before every write, and use a non-force update only on that same PR branch. Those checks are defense-in-depth, not a substitute for GitHub server-side rules.
