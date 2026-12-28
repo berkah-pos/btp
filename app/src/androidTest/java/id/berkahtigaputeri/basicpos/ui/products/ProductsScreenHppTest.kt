@@ -140,9 +140,14 @@ class ProductsScreenHppTest {
         composeRule.onNodeWithTag("products.add").performClick()
         composeRule.onNodeWithTag("product.name").performTextInput("Produk tanpa harga")
         composeRule.onNodeWithTag("product.save").performClick()
-        composeRule.waitForIdle()
-
-        // Validation is rendered in the dialog's fixed title area, outside the scrollable form.
+        // Validation triggers a focus request and IME/insets layout update. Wait for the
+        // actual visible error state rather than treating Compose idleness as proof that the
+        // dialog has finished its asynchronous focus/visibility transition.
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runCatching {
+                composeRule.onNodeWithTag("product.validation.message").assertIsDisplayed()
+            }.isSuccess
+        }
         composeRule.onNodeWithTag("product.validation.message").assertIsDisplayed()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("product.price").assertIsFocused()
