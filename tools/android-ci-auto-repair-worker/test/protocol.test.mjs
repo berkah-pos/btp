@@ -44,8 +44,18 @@ test("accepts only an open same-repository PR targeting main with a full SHA", (
   assert.equal(validateEnvelope(envelope(), {
     repositoryId: "1474087252",
     repositoryName: "berkah-pos/btp",
-    workflowName: "Android CI",
+    workflows: [{ id: 432452966, name: "Android CI" }],
   }, now).pull_request.number, 42);
+  const room = envelope();
+  room.workflow = { id: 432668438, name: "POS and Room v1 to v8 Instrumentation Tests" };
+  assert.equal(validateEnvelope(room, {
+    repositoryId: "1474087252",
+    repositoryName: "berkah-pos/btp",
+    workflows: [
+      { id: 432452966, name: "Android CI" },
+      { id: 432668438, name: "POS and Room v1 to v8 Instrumentation Tests" },
+    ],
+  }, now).workflow.id, 432668438);
 });
 
 test("rejects a stale or future webhook", () => {
@@ -90,7 +100,16 @@ test("rejects workflow identity mismatch and non-failed CI runs", () => {
   assert.throws(() => validateEnvelope(otherWorkflow, { repositoryId: "1474087252" }, now), /workflow identity/);
   const wrongWorkflowId = envelope();
   wrongWorkflowId.workflow.id = 432452967;
-  assert.throws(() => validateEnvelope(wrongWorkflowId, { repositoryId: "1474087252", workflowId: 432452966 }, now), /workflow ID/);
+  assert.throws(() => validateEnvelope(wrongWorkflowId, {
+    repositoryId: "1474087252",
+    workflows: [{ id: 432452966, name: "Android CI" }],
+  }, now), /allowlist/);
+  const unlistedRoomWorkflow = envelope();
+  unlistedRoomWorkflow.workflow = { id: 432668438, name: "POS and Room v1 to v8 Instrumentation Tests" };
+  assert.throws(() => validateEnvelope(unlistedRoomWorkflow, {
+    repositoryId: "1474087252",
+    workflows: [{ id: 432452966, name: "Android CI" }],
+  }, now), /allowlist/);
   const success = envelope();
   success.run.conclusion = "success";
   assert.throws(() => validateEnvelope(success, { repositoryId: "1474087252" }, now), /failed Android CI/);
