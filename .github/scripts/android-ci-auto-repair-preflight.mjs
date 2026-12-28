@@ -26,7 +26,9 @@ export function evaluateRulesets(rulesets) {
   const ruleTypes = new Set();
   let hasBoundRequiredStatus = false;
   for (const ruleset of active) {
-    if (Array.isArray(ruleset.bypass_actors) && ruleset.bypass_actors.length > 0) {
+    if (!Array.isArray(ruleset.bypass_actors)) {
+      blockers.push("Ruleset " + ruleset.id + " bypass actors could not be verified.");
+    } else if (ruleset.bypass_actors.length > 0) {
       blockers.push("Ruleset " + ruleset.id + " has one or more bypass actors.");
     }
     for (const rule of ruleset.rules ?? []) {
