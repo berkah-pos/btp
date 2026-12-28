@@ -1,0 +1,52 @@
+# BTP Android CI Auto-Repair — implementation checkpoint
+
+**Specification:** [Fresh autonomous Android PR auto-repair](ANDROID_AUTONOMOUS_PR_AUTO_REPAIR.md)  
+**Canonical tracker:** [berkah-pos/Berkahtigaputeri Issue #134](https://github.com/berkah-pos/Berkahtigaputeri/issues/134)  
+**Prompt:** 22, continuation pack v1.3.1; current repository specification is already aligned with v1.3.2 details.  
+**Implementation repository:** `berkah-pos/btp` only.
+
+## Current state
+
+`SOURCE_PHASE_IMPLEMENTED / ACTIVATION_BLOCKED_MAIN_PROTECTION_NOT_VERIFIED`
+
+This checkpoint creates a fresh branch from BTP `main` at `ad45cf0ddeab2c7ff9b2efc1beefb7750e80df64`. It does not modify the Android application, website repository, licensing Worker, D1, existing repair Worker or current open canary PR #194.
+
+## Source included in this checkpoint
+
+- `tools/android-ci-auto-repair-worker/src/protocol.mjs`: exact-body HMAC, timestamp, repository/PR/run eligibility, redaction and structured AI proposal validation.
+- `tools/android-ci-auto-repair-worker/src/replay-guard.mjs`: atomic, SQLite-backed delivery-ID replay ledger with expiry cleanup. It stores nonce metadata only.
+- `tools/android-ci-auto-repair-worker/src/index.mjs`: disabled-by-default Cloudflare Worker endpoint using the native Workers AI binding; no GitHub credential or write API.
+- `tools/android-ci-auto-repair-worker/src/patch-validator.mjs`: repository-wide text path validation, add/replace/delete/rename validation and regression-test preservation checks.
+- `tools/android-ci-auto-repair-worker/test/`: offline protocol, HMAC, replay, proposal, patch and branch-protection preflight tests.
+- `.github/scripts/android-ci-auto-repair-preflight.mjs`: read-only exact PR/head and both-repository ruleset inspection.
+- `.github/workflows/android-ci-auto-repair-preflight.yml`: trusted `workflow_run` read-only preflight after failed Android CI.
+- `.github/workflows/android-ci-auto-repair-worker-tests.yml`: isolated offline Worker test workflow.
+- `tools/android-ci-auto-repair-worker/wrangler.toml`: isolated Worker identity, SQLite replay binding and AI binding; `REPAIR_ENABLED=false` and `workers_dev=false`.
+
+The Worker is not deployed and the workflow does not send CI source/logs to Cloudflare. No HMAC secret or model ID is configured. The Actions workflow has only read permissions.
+
+## Gate evidence and blocker
+
+As of 28 December 2026, the two current main rulesets are active and have empty bypass lists, but neither requires the stable aggregate status context:
+
+| Repository | Ruleset | Current state |
+| --- | --- | --- |
+| `berkah-pos/btp` | #30666344 | Active, default branch, bypass list empty; no `required_status_checks` rule |
+| `berkah-pos/Berkahtigaputeri` | #30667929 | Active, default branch, bypass list empty; no `required_status_checks` rule |
+
+The stable context is `BERKAH POS Required CI Gate`; its observed GitHub Actions source/integration ID is `15368`. It must be required with that exact source in both rulesets. The GitHub connector cannot read the classic `branches/main/protection` endpoint (403); the active rulesets API was read successfully. Owner/admin readback remains required for effective organization rules and Actions settings. Do not choose an unbound “any source”.
+
+## Explicitly not implemented or not performed
+
+- No write-capable coordinator job; no `contents:write` or `actions:write` granted.
+- No patch commit, PR-branch update, workflow-dispatch retry, autonomous continuation or repair-cycle session persistence.
+- No Worker deployment, route, webhook registration/delivery, HMAC secret, model ID, AI inference or Cloudflare account change.
+- No paid plan, spending control, billing or Cloudflare quota operation.
+- No change to BTP product code, Android permissions, local POS data, signing, APK/AAB, release, Production D1/Worker, payment/email, backups or physical device.
+- No merge action. Current PR #194 remains separate and unchanged.
+
+These are incomplete acceptance items, not PASS. Source tests and repository CI must be observed independently; staging acceptance still requires at least two distinct synthetic repair/CI cycles and a final exact-head green result after the protection/activation gates pass.
+
+## Owner action required before the next write-capable phase
+
+Have an authorized admin configure and independently read back both main rulesets so that they require `BERKAH POS Required CI Gate` from GitHub Actions integration `15368`, with PR requirement, force-push/deletion protection and no bypass actors; record both repositories' evidence in Issue #134. Do not enable Auto-Repair variables or secrets yet.
