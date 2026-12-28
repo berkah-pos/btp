@@ -24,10 +24,6 @@ EXPECTED_JOB_WRITES = {
     ".github/workflows/required-ci-gate.yml": {
         "publish-required-ci-status": {"statuses": "write"},
     },
-    ".github/workflows/android-ci-auto-repair-coordinator.yml": {
-        "start-coordinator": {"actions": "write"},
-        "repair-session": {"actions": "write", "contents": "write"},
-    },
 }
 CHECKOUT_PERSISTENCE_EXCEPTIONS = {
     ".github/workflows/android-ci.yml": {
