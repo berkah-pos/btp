@@ -42,7 +42,8 @@ export class ReplayGuard {
   async alarm() {
     const now = Date.now();
     const entries = await this.storage.list({ prefix: "delivery:", limit: 1000 });
-    let remaining = false;
+    // Continue paging through the ledger on later alarms when the page is full.
+    let remaining = entries.size === 1000;
     for (const [key, expiresAt] of entries) {
       if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) {
         await this.storage.delete(key);
