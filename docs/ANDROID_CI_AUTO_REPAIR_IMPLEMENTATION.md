@@ -7,7 +7,9 @@
 
 ## Current state
 
-`SOURCE_PHASE_IMPLEMENTED / ACTIVATION_BLOCKED_MAIN_PROTECTION_NOT_VERIFIED`
+`COORDINATOR_AND_STAGING_DEPLOY_SOURCE_ADDED / BOTH_MAIN_RULESETS_API_VERIFIED / OWNER_ATTESTATION_PENDING_OWNER_MERGE / CLOUDFLARE_STAGING_NOT_DEPLOYED`
+
+The earlier gate table and branch information below are historical checkpoint records. This activation PR adds the trusted invocation workflow, staging configuration and manual staging deployment path; it does not claim a live deployment or successful repair cycles.
 
 This checkpoint creates a fresh branch from BTP `main` at `ad45cf0ddeab2c7ff9b2efc1beefb7750e80df64`. It does not modify the Android application, website repository, licensing Worker, D1, existing repair Worker or current open canary PR #194.
 
@@ -62,3 +64,15 @@ The original source checkpoint above was merged through [PR #195](https://github
 - Keeps `REPAIR_ENABLED=false`, `workers_dev=false`, no HMAC secret/model ID, and the separate read-only preflight workflow. This correction does not add a GitHub write-capable coordinator.
 
 Official Cloudflare API references: [SQLite-backed Durable Object Storage](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/) and [Workers AI bindings](https://developers.cloudflare.com/workers-ai/configuration/bindings/). No Cloudflare account, billing or inference operation was performed by this source change.
+
+## Staging activation implementation — 28 December 2026
+
+- Base BTP main: 3c83eba302b6d470b788ab5b2670cf7a2fb6db2d.
+- Both live rulesets were freshly read at 2026-12-28T16:45:27Z: BTP #30666344 and Website #30667929 are active, target the default branch, have empty bypass actors, require PR/deletion/non-fast-forward protections and source-bound BERKAH POS Required CI Gate from integration 15368.
+- Added a trusted workflow_run detector and separate workflow_dispatch repair job. Root permissions are read-only; only the repair job receives contents:write and actions:write. No PR approval/merge capability exists; updates are non-force PR-branch changes only.
+- Public rulesets are read anonymously at runtime; the owner-merged machine-readable attestation supplies bypass-list values absent from anonymous API responses.
+- Staging is default and accepts synthetic canary PR branches under auto-repair-canary/ only. Ordinary PRs are ignored. Production mode is not enabled.
+- Added isolated Cloudflare staging config and manual staging-only deployment workflow. Production Wrangler config remains REPAIR_ENABLED=false and workers_dev=false.
+- Selected @cf/google/gemma-4-26b-a4b-it, which Cloudflare lists for Workers Free. Owner must confirm current account plan/quota before inference. No upgrade or paid overage is authorized.
+- Cloudflare token and HMAC secret cannot be installed by this GitHub-only connection. Owner installs them as repository secrets/variables; secret values are not committed.
+- Still outstanding: owner merge of attestation PR, staging Worker creation/deployment and HTTPS readback, HMAC installation, two distinct successful synthetic repair cycles with exact-head required CI passes, and any separate Production approval.

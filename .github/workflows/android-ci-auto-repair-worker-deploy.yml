@@ -1,0 +1,53 @@
+name: Deploy Android CI Auto-Repair Worker (staging)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_staging_deploy:
+        description: Confirm staging Worker exists with workers.dev enabled, no custom route or domain, Workers Free plan verified, and a Worker-scoped Editor API token.
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-staging:
+    if: ${{ inputs.confirm_staging_deploy == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Validate deployment inputs without printing credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          BTP_REPAIR_HMAC_SECRET: ${{ secrets.BTP_REPAIR_HMAC_SECRET }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${#CLOUDFLARE_API_TOKEN}" -ge 30
+          [[ "${CLOUDFLARE_ACCOUNT_ID}" =~ ^[A-Fa-f0-9]{32}$ ]]
+          test "${#BTP_REPAIR_HMAC_SECRET}" -ge 32
+          echo "Staging deployment prerequisites are present."
+      - name: Deploy isolated staging Worker with pinned Wrangler
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.177.0 deploy --config tools/android-ci-auto-repair-worker/wrangler.staging.toml
+      - name: Install HMAC secret without exposing its value
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          BTP_REPAIR_HMAC_SECRET: ${{ secrets.BTP_REPAIR_HMAC_SECRET }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$BTP_REPAIR_HMAC_SECRET" | npx --yes wrangler@4.177.0 secret put BTP_REPAIR_HMAC_SECRET --config tools/android-ci-auto-repair-worker/wrangler.staging.toml
+          echo "Staging Worker secret installed; its value was not printed."

@@ -53,7 +53,6 @@ function createEnvironment(options = {}) {
         { id: 471062158, name: "Required CI Gate Signal" },
         { id: 471142392, name: "Android CI Auto-Repair Worker Tests" },
         { id: 469782971, name: "Android PR Repair Worker Tests" },
-        { id: 440020035, name: "Owner-approved historical artifact cleanup" },
       ]),
       MODEL_ID: "@cf/test/model",
       REPLAY_GUARD: {

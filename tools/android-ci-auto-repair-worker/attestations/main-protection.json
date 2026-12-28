@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "repository": "berkah-pos/btp",
+  "checked_at": "2026-12-28T16:45:27Z",
+  "owner": "Andisatriawan",
+  "evidence_url": "https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8142108779",
+  "rulesets": [
+    {
+      "repository": "berkah-pos/btp",
+      "id": 30666344,
+      "name": "BERKAH POS - Protect main",
+      "bypass_actors_empty": true
+    },
+    {
+      "repository": "berkah-pos/Berkahtigaputeri",
+      "id": 30667929,
+      "name": "BERKAH POS - Protect main",
+      "bypass_actors_empty": true
+    }
+  ]
+}

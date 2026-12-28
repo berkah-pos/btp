@@ -9,6 +9,9 @@ on:
       - ".github/scripts/android-ci-auto-repair-preflight.mjs"
       - ".github/scripts/android-ci-auto-repair-coordinator.mjs"
       - ".github/scripts/android-ci-auto-repair-coordinator.test.mjs"
+      - ".github/scripts/android-ci-auto-repair-coordinator-workflow.test.mjs"
+      - ".github/workflows/android-ci-auto-repair-coordinator.yml"
+      - ".github/workflows/android-ci-auto-repair-worker-deploy.yml"
       - ".github/workflows/android-ci-auto-repair-worker-tests.yml"
       - ".github/workflows/android-ci-auto-repair-preflight.yml"
 

@@ -1,0 +1,93 @@
+name: Android CI Auto-Repair Coordinator
+
+on:
+  workflow_run:
+    workflows:
+      - "Android CI"
+      - "POS and Room v1 to v8 Instrumentation Tests"
+      - "CI Admission Check"
+      - "Required CI Gate Signal"
+      - "Android CI Auto-Repair Worker Tests"
+      - "Android PR Repair Worker Tests"
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Open same-repository PR number
+        required: true
+        type: string
+      origin_run_id:
+        description: Exact failed PR workflow run ID that started this session
+        required: true
+        type: string
+      session_id:
+        description: Deterministic session ID returned by the trusted detector
+        required: true
+        type: string
+      resume_head_sha:
+        description: Exact current PR head SHA to resume
+        required: true
+        type: string
+      resume_event:
+        description: Origin event for this exact session continuation
+        required: true
+        type: choice
+        options: [pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: btp-android-auto-repair-${{ github.event.workflow_run.pull_requests[0].number || inputs.pr_number || github.event.workflow_run.head_sha || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  start-coordinator:
+    if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout trusted coordinator from main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Validate failure, protection, and staging scope; dispatch coordinator
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BTP_ANDROID_CI_AUTO_REPAIR_ENABLED: ${{ vars.BTP_ANDROID_CI_AUTO_REPAIR_ENABLED || 'false' }}
+          BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED: ${{ vars.BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED || 'false' }}
+          BTP_ANDROID_CI_AUTO_REPAIR_MODE: ${{ vars.BTP_ANDROID_CI_AUTO_REPAIR_MODE || 'staging' }}
+        run: node .github/scripts/android-ci-auto-repair-coordinator.mjs start
+
+  repair-coordinator:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: read
+      statuses: read
+    steps:
+      - name: Checkout trusted coordinator from main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Validate session and run resumable repair loop
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BTP_ANDROID_CI_AUTO_REPAIR_ENABLED: ${{ vars.BTP_ANDROID_CI_AUTO_REPAIR_ENABLED || 'false' }}
+          BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED: ${{ vars.BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED || 'false' }}
+          BTP_ANDROID_CI_AUTO_REPAIR_MODE: ${{ vars.BTP_ANDROID_CI_AUTO_REPAIR_MODE || 'staging' }}
+          BTP_REPAIR_WORKER_URL: ${{ vars.BTP_REPAIR_WORKER_URL }}
+          BTP_REPAIR_HMAC_SECRET: ${{ secrets.BTP_REPAIR_HMAC_SECRET }}
+          BTP_REPAIR_MAX_INPUT_BYTES: ${{ vars.BTP_REPAIR_MAX_INPUT_BYTES || '500000' }}
+        run: node .github/scripts/android-ci-auto-repair-coordinator.mjs repair

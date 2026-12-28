@@ -1,0 +1,79 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { isAllowedRepairScope, ALLOWED_WORKFLOWS } from "./android-ci-auto-repair-coordinator.mjs";
+const coordinator = readFileSync(new URL("../workflows/android-ci-auto-repair-coordinator.yml", import.meta.url), "utf8");
+const deploy = readFileSync(new URL("../workflows/android-ci-auto-repair-worker-deploy.yml", import.meta.url), "utf8");
+const workerTests = readFileSync(new URL("../workflows/android-ci-auto-repair-worker-tests.yml", import.meta.url), "utf8");
+const pkg = JSON.parse(readFileSync(new URL("../../tools/android-ci-auto-repair-worker/package.json", import.meta.url), "utf8"));
+const prod = readFileSync(new URL("../../tools/android-ci-auto-repair-worker/wrangler.toml", import.meta.url), "utf8");
+const stage = readFileSync(new URL("../../tools/android-ci-auto-repair-worker/wrangler.staging.toml", import.meta.url), "utf8");
+const attestation = JSON.parse(readFileSync(new URL("../../tools/android-ci-auto-repair-worker/attestations/main-protection.json", import.meta.url), "utf8"));
+const security = readFileSync(new URL("./check-actions-security.py", import.meta.url), "utf8");
+
+test("trusted workflow listens to workflow_run and workflow_dispatch only", () => {
+  assert.match(coordinator, /workflow_run:/);
+  assert.match(coordinator, /workflow_dispatch:/);
+  assert.match(coordinator, /github.event.workflow_run.event == 'pull_request'/);
+  assert.doesNotMatch(coordinator, /pull_request_target|^  pull_request:/m);
+  assert.match(coordinator, /ref: main/);
+  assert.match(coordinator, /persist-credentials: false/);
+});
+
+test("write scopes are job-scoped; no approval, merge or main write path exists", () => {
+  const [start, repair] = coordinator.split("  repair-coordinator:", 2);
+  assert.match(coordinator, /^permissions:\n  contents: read\s*$/m);
+  assert.match(start, /start-coordinator:[\s\S]*?actions: write\n      contents: read\n      pull-requests: read/);
+  assert.doesNotMatch(start, /contents: write/);
+  assert.match(repair, /actions: write\n      contents: write\n      pull-requests: read\n      statuses: read/);
+  assert.doesNotMatch(coordinator, /pull-requests: write|git push|gh pr merge|merge_pull_request/i);
+  assert.match(security, /"start-coordinator": \{"actions": "write"\}/);
+  assert.match(security, /"repair-coordinator": \{"actions": "write", "contents": "write"\}/);
+});
+
+test("staging defaults to synthetic canary branches; active mode is explicit", () => {
+  assert.match(coordinator, /BTP_ANDROID_CI_AUTO_REPAIR_MODE: .*staging/);
+  assert.equal(isAllowedRepairScope({head:{ref:"feature/fix"}}, {}), false);
+  assert.equal(isAllowedRepairScope({head:{ref:"auto-repair-canary/cycle-01"}}, {}), true);
+  assert.equal(isAllowedRepairScope({head:{ref:"feature/fix"}}, {BTP_ANDROID_CI_AUTO_REPAIR_MODE:"active"}), true);
+});
+
+test("coordinator contract tests run in the Worker verification workflow", () => {
+  assert.match(workerTests, /android-ci-auto-repair-coordinator-workflow.test.mjs/);
+  assert.match(pkg.scripts.test, /coordinator-workflow.test.mjs/);
+  assert.match(pkg.scripts.check, /coordinator-workflow.test.mjs/);
+});
+
+test("production Worker remains disabled; staging has AI binding and SQLite replay guard", () => {
+  assert.match(prod, /workers_dev = false/);
+  assert.match(prod, /REPAIR_ENABLED = "false"/);
+  assert.match(stage, /workers_dev = true/);
+  assert.match(stage, /REPAIR_ENABLED = "true"/);
+  assert.match(stage, /binding = "AI"/);
+  assert.match(stage, /name = "REPLAY_GUARD"/);
+  assert.match(stage, /new_sqlite_classes = \["ReplayGuard"\]/);
+  assert.match(stage, /MODEL_ID = "@cf\/google\/gemma-4-26b-a4b-it"/);
+  assert.doesNotMatch(stage, /^routes\s*=|custom_domain\s*=/m);
+});
+
+test("Cloudflare deployment is manual and staging-only", () => {
+  assert.match(deploy, /workflow_dispatch:/);
+  assert.match(deploy, /wrangler\.staging\.toml/);
+  assert.doesNotMatch(deploy, /--config tools\/android-ci-auto-repair-worker\/wrangler\.toml/);
+  assert.match(deploy, /CLOUDFLARE_API_TOKEN/);
+  assert.match(deploy, /CLOUDFLARE_ACCOUNT_ID/);
+  assert.match(deploy, /BTP_REPAIR_HMAC_SECRET/);
+});
+
+test("attestation binds both owner-read main rulesets", () => {
+  assert.equal(attestation.schema_version, 1);
+  assert.equal(attestation.owner, "Andisatriawan");
+  assert.equal(attestation.rulesets[0].bypass_actors_empty, true);
+  assert.equal(attestation.rulesets[1].bypass_actors_empty, true);
+  assert.match(attestation.evidence_url, /issues\/134#issuecomment-8142108779$/);
+});
+
+test("historical cleanup workflow is not an AI input identity", () => {
+  assert.equal(ALLOWED_WORKFLOWS.some(x => x.id === 440020035), false);
+  assert.doesNotMatch(stage, /440020035|Owner-approved historical artifact cleanup/);
+});

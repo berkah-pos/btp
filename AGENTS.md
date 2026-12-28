@@ -330,3 +330,13 @@ The default prohibition on remote AI and new backend/runtime behavior remains in
 - Keep [canonical Issue #134](https://github.com/berkah-pos/Berkahtigaputeri/issues/134) as the sole tracker. Do not create another BTP issue. Append every material source/CI/deployment/cost/acceptance checkpoint there.
 
 This explicit repository-tooling exception does not weaken the Android application's offline-first/local-only data boundary and does not modify the website repository's independent policy.
+
+## Auto-Repair staging activation update — 28 December 2026
+
+- Both current main rulesets, BTP #30666344 and Website #30667929, were re-read at 2026-12-28T16:45:27Z; both active, source-bind BERKAH POS Required CI Gate from integration 15368, and have empty bypass lists.
+- The activation PR adds the fresh trusted coordinator and staging-only deployment path. Only the manual repair-coordinator job has contents:write; it may update the exact eligible PR branch non-force and cannot merge or update main.
+- Default mode is staging and restricted to synthetic PR branches beginning auto-repair-canary/. Do not switch to active without two successful staging cycles and separate Production approval.
+- Keep production Worker REPAIR_ENABLED=false and workers_dev=false. Do not use licensing/QRIS Workers, D1 or website credentials.
+- Cloudflare API token is scoped to the one pre-created staging Worker with Workers Editor permission. HMAC/API tokens remain in GitHub Actions secrets, never source or model input.
+- The selected Workers AI model is @cf/google/gemma-4-26b-a4b-it. Confirm Workers Free plan and daily quota; no plan upgrade, credits or overage.
+- Do not claim live Auto-Repair until deployment, secret installation and two exact-head staging repair cycles are evidenced in Issue #134.

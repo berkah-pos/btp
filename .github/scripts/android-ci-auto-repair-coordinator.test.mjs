@@ -6,7 +6,7 @@ import {
   assertEnabled, isRepairEnabled, validateAttestation, ATTESTATION_MAX_AGE_MS,
   classifyWorkflowOutcomes, formatLogEvidence, measureModelInputBytes,
   verifyAttestationOwnerMerge, decodeAttestationFile, REPOSITORY, ATTESTATION_PATH,
-  classifyWorkerFailureResponse, buildWorkerPauseProposal,
+  classifyWorkerFailureResponse, buildWorkerPauseProposal, isAllowedRepairScope,
 } from "./android-ci-auto-repair-coordinator.mjs";
 
 const sha = "a".repeat(40);
@@ -384,4 +384,17 @@ test("Worker failure classifier ignores mismatched HTTP and provider-code pairs"
     error: "AI_MODEL_REQUIRES_PAID_PLAN", provider_code: 5035,
   }).state, "PENDING_PROVIDER_THROTTLE");
   assert.equal(classifyWorkerFailureResponse(400, { error: "BAD_REQUEST" }), null);
+});
+
+
+test("staging mode only admits explicitly named synthetic canary branches", () => {
+  const ordinary = pull();
+  const canary = { ...pull(), head: { ...pull().head, ref: "auto-repair-canary/compile-fix-01" } };
+  assert.equal(isAllowedRepairScope(ordinary, {}), false);
+  assert.equal(isAllowedRepairScope(canary, {}), true);
+  assert.equal(isAllowedRepairScope(ordinary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "active" }), true);
+  assert.equal(isAllowedRepairScope(ordinary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "unknown" }), false);
+  assert.equal(isAllowedRepairScope({
+    ...canary, head: { ...canary.head, ref: "auto-repair-canary/../main" },
+  }, {}), false);
 });

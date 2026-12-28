@@ -21,7 +21,6 @@ export const ALLOWED_WORKFLOWS = [
   { id: 471062158, name: "Required CI Gate Signal", path: ".github/workflows/required-ci-gate-signal.yml" },
   { id: 471142392, name: "Android CI Auto-Repair Worker Tests", path: ".github/workflows/android-ci-auto-repair-worker-tests.yml" },
   { id: 469782971, name: "Android PR Repair Worker Tests", path: ".github/workflows/android-pr-repair-worker-tests.yml" },
-  { id: 440020035, name: "Owner-approved historical artifact cleanup", path: ".github/workflows/prune-historical-artifacts.yml" },
 ];
 
 const API = "https://api.github.com";
@@ -34,6 +33,17 @@ const MAX_CONTEXT_REQUEST_ROUNDS = 2;
 const SESSION_WINDOW_MS = 330 * 60 * 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+
+export function isAllowedRepairScope(pr, env = {}) {
+  const mode = env.BTP_ANDROID_CI_AUTO_REPAIR_MODE || "staging";
+  const branch = pr?.head?.ref;
+  if (typeof branch !== "string" || !branch) return false;
+  if (mode === "active") return true;
+  if (mode !== "staging" || !branch.startsWith("auto-repair-canary/")) return false;
+  const parts = branch.split("/");
+  return /^auto-repair-canary\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) &&
+    parts.every((part) => part && part !== "." && part !== "..");
+}
 
 export function isRepairEnabled(env = {}) {
   return env.BTP_ANDROID_CI_AUTO_REPAIR_ENABLED === "true" &&
@@ -473,9 +483,11 @@ function rulesetBlockers(details, repo, attestation) {
   return blockers;
 }
 
-async function readProtection(ghToken, repo) {
-  const accessToken = repo === REPOSITORY ? ghToken : null;
-  const list = await api(accessToken, "GET", "/repos/" + repo + "/rulesets?per_page=100");
+async function readProtection(repo) {
+  // Both repositories are public. Read rulesets anonymously to avoid granting
+  // Administration permissions to Actions. Owner attestation supplies bypass values
+  // omitted from anonymous public-ruleset responses.
+  const list = await api(null, "GET", "/repos/" + repo + "/rulesets?per_page=100");
   if (!Array.isArray(list)) throw new Error("RULESET_LIST_UNREADABLE:" + repo);
   const details = [];
   for (const item of list) {
@@ -562,8 +574,8 @@ export async function verifyAttestationOwnerMerge(ghToken, request = api) {
 
 async function assertProtection(ghToken) {
   const [btpDetails, websiteDetails] = await Promise.all([
-    readProtection(ghToken, REPOSITORY),
-    readProtection(null, WEBSITE_REPOSITORY),
+    readProtection(REPOSITORY),
+    readProtection(WEBSITE_REPOSITORY),
   ]);
   const activeBtp = btpDetails.filter((r) => r.enforcement === "active" && rulesTargetMain(r));
   const activeWebsite = websiteDetails.filter((r) => r.enforcement === "active" && rulesTargetMain(r));
@@ -665,6 +677,9 @@ export async function startCoordinator(event, env = process.env) {
   const { run } = validateUpstream(event);
   const ghToken = token(env);
   const pr = await resolvePR(ghToken, run);
+  if (!isAllowedRepairScope(pr, env)) {
+    return { state: "IGNORED_OUTSIDE_STAGING_SCOPE", pr_number: pr.number, head_sha: pr.head.sha };
+  }
   await assertProtection(ghToken);
   const session = await dispatchCoordinator(ghToken, pr, run, "pull_request");
   return { state: "COORDINATOR_DISPATCHED", pr_number: pr.number, head_sha: pr.head.sha, session_id: session };
@@ -1131,6 +1146,7 @@ async function repair(inputs, env = process.env) {
     await api(ghToken, "GET", "/repos/" + REPOSITORY + "/pulls/" + number),
     { number, branch: origin.head_branch }
   );
+  if (!isAllowedRepairScope(currentPR, env)) throw new Error("REPAIR_SCOPE_NOT_ALLOWED");
   if (inputs.session_id !== createSessionId(number, origin.head_sha, originId)) {
     throw new Error("REPAIR_SESSION_ORIGIN_IDENTITY_MISMATCH");
   }
@@ -1151,6 +1167,7 @@ async function repair(inputs, env = process.env) {
     await assertProtection(ghToken);
     const pr = validatePR(await api(ghToken, "GET", "/repos/" + REPOSITORY + "/pulls/" + number),
       { number });
+    if (!isAllowedRepairScope(pr, env)) throw new Error("REPAIR_SCOPE_CHANGED_OUTSIDE_ALLOWED_MODE");
     if (pr.head.sha !== sha) {
       return { state: "SUPERSEDED_BY_NEWER_COMMIT", pr_number: number,
         expected_head_sha: sha, current_head_sha: pr.head.sha };
