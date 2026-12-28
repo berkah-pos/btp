@@ -492,7 +492,7 @@ async function readProtection(repo) {
   const details = [];
   for (const item of list) {
     if (Number.isSafeInteger(item.id)) {
-      details.push(await api(accessToken, "GET", "/repos/" + repo + "/rulesets/" + item.id));
+      details.push(await api(null, "GET", "/repos/" + repo + "/rulesets/" + item.id));
     }
   }
   return details;
