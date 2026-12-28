@@ -12,6 +12,12 @@ on:
     types: [completed]
   workflow_dispatch:
     inputs:
+      operation:
+        description: Run the non-inference ingress probe or a repair session
+        required: true
+        type: choice
+        options: [repair, probe]
+        default: repair
       pr_number:
         description: Open same-repository PR number
         required: true
@@ -21,16 +27,16 @@ on:
         required: true
         type: string
       session_id:
-        description: Deterministic session ID returned by the trusted detector
-        required: true
+        description: Deterministic session ID returned by the trusted detector (repair only)
+        required: false
         type: string
       resume_head_sha:
-        description: Exact current PR head SHA to resume
-        required: true
+        description: Exact current PR head SHA to resume (repair only)
+        required: false
         type: string
       resume_event:
-        description: Origin event for this exact session continuation
-        required: true
+        description: Origin event for this exact session continuation (repair only)
+        required: false
         type: choice
         options: [pull_request, workflow_dispatch]
 
@@ -65,9 +71,33 @@ jobs:
           BTP_ANDROID_CI_AUTO_REPAIR_MODE: ${{ vars.BTP_ANDROID_CI_AUTO_REPAIR_MODE || 'staging' }}
         run: node .github/scripts/android-ci-auto-repair-coordinator.mjs start
 
-  repair-coordinator:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+  probe-staging-ingress:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'probe' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout trusted coordinator from main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify signed ingress while Worker inference is disabled
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BTP_ANDROID_CI_AUTO_REPAIR_ENABLED: ${{ vars.BTP_ANDROID_CI_AUTO_REPAIR_ENABLED || 'false' }}
+          BTP_ANDROID_CI_AUTO_REPAIR_MODE: ${{ vars.BTP_ANDROID_CI_AUTO_REPAIR_MODE || 'staging' }}
+          BTP_REPAIR_WORKER_URL: ${{ vars.BTP_REPAIR_WORKER_URL }}
+          BTP_REPAIR_HMAC_SECRET: ${{ secrets.BTP_REPAIR_HMAC_SECRET }}
+          BTP_REPAIR_MAX_INPUT_BYTES: ${{ vars.BTP_REPAIR_MAX_INPUT_BYTES || '49152' }}
+        run: node .github/scripts/android-ci-auto-repair-coordinator.mjs probe
+
+  repair-coordinator:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.operation != 'probe' }}    runs-on: ubuntu-24.04
     timeout-minutes: 360
     permissions:
       actions: write
@@ -89,5 +119,5 @@ jobs:
           BTP_ANDROID_CI_AUTO_REPAIR_MODE: ${{ vars.BTP_ANDROID_CI_AUTO_REPAIR_MODE || 'staging' }}
           BTP_REPAIR_WORKER_URL: ${{ vars.BTP_REPAIR_WORKER_URL }}
           BTP_REPAIR_HMAC_SECRET: ${{ secrets.BTP_REPAIR_HMAC_SECRET }}
-          BTP_REPAIR_MAX_INPUT_BYTES: ${{ vars.BTP_REPAIR_MAX_INPUT_BYTES || '500000' }}
+          BTP_REPAIR_MAX_INPUT_BYTES: ${{ vars.BTP_REPAIR_MAX_INPUT_BYTES || '49152' }}
         run: node .github/scripts/android-ci-auto-repair-coordinator.mjs repair

@@ -663,6 +663,7 @@ async function dispatchCoordinator(ghToken, pr, run, resumeEvent) {
   });
   const session = createSessionId(pr.number, pr.head.sha, run.id);
   await dispatch(ghToken, workflow.id, "main", {
+    operation: "repair",
     pr_number: String(pr.number),
     origin_run_id: String(run.id),
     session_id: session,
@@ -891,7 +892,7 @@ function combineProposals(proposals) {
   };
 }
 
-async function callWorker(payload, env) {
+async function callWorker(payload, env, options = {}) {
   if (!env.BTP_REPAIR_WORKER_URL || !env.BTP_REPAIR_HMAC_SECRET ||
       env.BTP_REPAIR_HMAC_SECRET.length < 32) throw new Error("WORKER_URL_OR_HMAC_SECRET_NOT_CONFIGURED");
   // One logical request keeps one delivery ID, timestamp, body and signature across retries.
@@ -938,6 +939,17 @@ async function callWorker(payload, env) {
       } catch {
         // Non-JSON gateway responses are classified by status only.
       }
+      if (options.expectDisabled === true &&
+          response.status === 404 &&
+          responseBody?.error === "REPAIR_DISABLED" &&
+          Object.keys(responseBody).length === 1) {
+        return {
+          state: "PROBE_INGRESS_HMAC_REPLAY_VERIFIED",
+          http_status: 404,
+          response_body: { error: "REPAIR_DISABLED" },
+          inference_invoked: false,
+        };
+      }
       const workerState = classifyWorkerFailureResponse(
         response.status,
         responseBody,
@@ -955,6 +967,92 @@ async function callWorker(payload, env) {
     return validateProposal(result);
   }
   throw new Error("WORKER_RETRIES_EXHAUSTED");
+}
+
+export async function probeWorkerIngress(inputs, env = process.env) {
+  if (env.BTP_ANDROID_CI_AUTO_REPAIR_ENABLED === "true") {
+    throw new Error("PROBE_REQUIRES_GITHUB_REPAIR_DISABLED");
+  }
+  if ((env.BTP_ANDROID_CI_AUTO_REPAIR_MODE || "staging") !== "staging") {
+    throw new Error("PROBE_REQUIRES_STAGING_MODE");
+  }
+  if (!env.BTP_REPAIR_WORKER_URL || !env.BTP_REPAIR_HMAC_SECRET ||
+      env.BTP_REPAIR_HMAC_SECRET.length < 32) {
+    throw new Error("WORKER_URL_OR_HMAC_SECRET_NOT_CONFIGURED");
+  }
+
+  const number = Number(inputs.pr_number);
+  const originId = Number(inputs.origin_run_id);
+  if (!Number.isSafeInteger(number) || number <= 0 ||
+      !Number.isSafeInteger(originId) || originId <= 0) {
+    throw new Error("INVALID_PROBE_INPUTS");
+  }
+
+  const ghToken = token(env);
+  await assertProtection(ghToken);
+  const origin = await api(ghToken, "GET",
+    "/repos/" + REPOSITORY + "/actions/runs/" + originId);
+  if (origin.status !== "completed") throw new Error("PROBE_ORIGIN_RUN_NOT_COMPLETED");
+  const { workflow } = validateUpstream({
+    repository: origin.repository,
+    workflow_run: origin,
+  });
+  const associatedPRs = origin.pull_requests ?? [];
+  if (associatedPRs.length && !associatedPRs.some((item) => Number(item.number) === number)) {
+    throw new Error("PROBE_ORIGIN_PULL_REQUEST_MISMATCH");
+  }
+  const pr = validatePR(
+    await api(ghToken, "GET", "/repos/" + REPOSITORY + "/pulls/" + number),
+    { number, branch: origin.head_branch, sha: origin.head_sha }
+  );
+  if (!isAllowedRepairScope(pr, env)) throw new Error("PROBE_SCOPE_NOT_ALLOWED");
+
+  // Use a real failed canary workflow identity and exact PR head, but intentionally
+  // send no repository source or CI logs. The probe exists only to verify ingress.
+  const payload = redactTree({
+    schema_version: 1,
+    delivery_id: "pending",
+    sent_at: Date.now(),
+    repository: { id: String(REPOSITORY_ID), full_name: REPOSITORY },
+    workflow: { id: origin.workflow_id, name: workflow.name },
+    run: {
+      id: origin.id,
+      attempt: origin.run_attempt,
+      event: origin.event,
+      conclusion: "failure",
+    },
+    pull_request: {
+      number: pr.number,
+      state: "open",
+      base_ref: "main",
+      head_ref: pr.head.ref,
+      head_sha: pr.head.sha,
+      head_repository_full_name: REPOSITORY,
+    },
+    failed_jobs: [{
+      name: "synthetic-staging-ingress-probe",
+      conclusion: "failure",
+      logs: "Synthetic ingress-only probe. No CI logs or repository source are included.",
+    }],
+    source_files: [],
+  });
+
+  const result = await callWorker(payload, env, { expectDisabled: true });
+  if (result.state !== "PROBE_INGRESS_HMAC_REPLAY_VERIFIED") {
+    throw new Error("PROBE_DID_NOT_REACH_AUTHENTICATED_DISABLED_RESPONSE");
+  }
+  return {
+    state: result.state,
+    pr_number: pr.number,
+    head_sha: pr.head.sha,
+    origin_run_id: origin.id,
+    workflow_id: origin.workflow_id,
+    worker_http_status: result.http_status,
+    worker_body: result.response_body,
+    inference_invoked: false,
+    payload_source_files: 0,
+    payload_ci_logs: 0,
+  };
 }
 
 async function analyzeFailure(ghToken, pr, runs, env) {
@@ -1238,7 +1336,9 @@ async function main() {
     ? await handleWorkflowRun(event)
     : process.argv[2] === "repair"
       ? await repair(event.inputs ?? {})
-      : (() => { throw new Error("UNKNOWN_COORDINATOR_MODE"); })();
+      : process.argv[2] === "probe"
+        ? await probeWorkerIngress(event.inputs ?? {})
+        : (() => { throw new Error("UNKNOWN_COORDINATOR_MODE"); })();
   console.log("Android CI Auto-Repair state: " + result.state);
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, JSON.stringify(result, null, 2) + "\n");
