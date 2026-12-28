@@ -71,6 +71,14 @@ export function validatePR(pr, expected = {}) {
   return pr;
 }
 
+export function createSessionId(prNumber, initialHeadSha, originRunId) {
+  if (!Number.isSafeInteger(prNumber) || !/^[0-9a-f]{40}$/i.test(initialHeadSha || "") ||
+      !Number.isSafeInteger(originRunId)) {
+    throw new TypeError("Invalid repair session identity.");
+  }
+  return "btp-" + prNumber + "-" + initialHeadSha.slice(0, 12) + "-" + originRunId;
+}
+
 export function splitTextLossless(text, size = LOG_PART_SIZE) {
   if (typeof text !== "string" || !Number.isSafeInteger(size) || size < 1) {
     throw new TypeError("Invalid chunk input.");
@@ -268,7 +276,7 @@ async function dispatchCoordinator(ghToken, pr, run, resumeEvent) {
     name: "Android CI Auto-Repair Coordinator",
     path: COORDINATOR_WORKFLOW_PATH,
   });
-  const session = "btp-" + pr.number + "-" + pr.head.sha.slice(0, 12) + "-" + run.id;
+  const session = createSessionId(pr.number, pr.head.sha, run.id);
   await dispatch(ghToken, workflow.id, "main", {
     pr_number: String(pr.number),
     origin_run_id: String(run.id),
@@ -673,7 +681,7 @@ async function dispatchChecks(ghToken, pr, expected) {
   }
 }
 
-async function continueSession(ghToken, pr, inputs) {
+async function continueSession(ghToken, pr, inputs, resumeEvent) {
   const workflow = await workflowDefinition(ghToken, {
     name: "Android CI Auto-Repair Coordinator",
     path: COORDINATOR_WORKFLOW_PATH,
@@ -683,7 +691,7 @@ async function continueSession(ghToken, pr, inputs) {
     origin_run_id: String(inputs.origin_run_id),
     session_id: String(inputs.session_id),
     resume_head_sha: pr.head.sha,
-    resume_event: "workflow_dispatch",
+    resume_event: resumeEvent,
   });
 }
 
@@ -706,8 +714,30 @@ async function repair(inputs, env = process.env) {
   const origin = await api(ghToken, "GET", "/repos/" + REPOSITORY + "/actions/runs/" + originId);
   if (origin.repository?.full_name !== REPOSITORY ||
       origin.head_repository?.full_name !== REPOSITORY ||
+      origin.event !== "pull_request" || origin.conclusion !== "failure" ||
+      !/^[0-9a-f]{40}$/i.test(origin.head_sha || "") ||
+      typeof origin.head_branch !== "string" || !origin.head_branch ||
       !ALLOWED_WORKFLOWS.some((item) => item.id === Number(origin.workflow_id) && item.name === origin.name)) {
     throw new Error("ORIGIN_RUN_NOT_ALLOWED");
+  }
+  const originPR = await resolvePR(ghToken, origin);
+  if (originPR.number !== number || originPR.head.ref !== origin.head_branch ||
+      inputs.session_id !== createSessionId(number, origin.head_sha, originId)) {
+    throw new Error("REPAIR_SESSION_ORIGIN_IDENTITY_MISMATCH");
+  }
+  const currentPR = validatePR(
+    await api(ghToken, "GET", "/repos/" + REPOSITORY + "/pulls/" + number),
+    { number, branch: origin.head_branch }
+  );
+  if (resumeEvent === "pull_request") {
+    if (resumeSha !== origin.head_sha) throw new Error("INITIAL_SESSION_HEAD_MISMATCH");
+  } else {
+    const comparison = await api(ghToken, "GET",
+      "/repos/" + REPOSITORY + "/compare/" + origin.head_sha + "..." + resumeSha);
+    if (!["ahead", "identical"].includes(comparison.status)) {
+      throw new Error("RESUME_HEAD_NOT_DESCENDED_FROM_ORIGIN");
+    }
+    if (currentPR.head.sha !== resumeSha) throw new Error("RESUME_HEAD_NO_LONGER_CURRENT");
   }
   let sha = resumeSha;
   let eventType = resumeEvent;
@@ -721,7 +751,7 @@ async function repair(inputs, env = process.env) {
     const gate = await waitForGate(ghToken, number, expected, sha, eventType, started);
     if (gate.state === "success") return { state: "REPAIR_SESSION_SUCCESS", pr_number: number, final_head_sha: sha };
     if (gate.state === "continue") {
-      await continueSession(ghToken, gate.pr, inputs);
+      await continueSession(ghToken, gate.pr, inputs, eventType);
       return { state: "SESSION_CONTINUED", pr_number: number, head_sha: sha };
     }
     const proposal = await analyzeFailure(ghToken, gate.pr, gate.failures, env);
@@ -741,7 +771,7 @@ async function repair(inputs, env = process.env) {
     await dispatchChecks(ghToken, updated, nextChecks);
     eventType = "workflow_dispatch";
     if (Date.now() - started >= SESSION_WINDOW_MS) {
-      await continueSession(ghToken, updated, inputs);
+      await continueSession(ghToken, updated, inputs, "workflow_dispatch");
       return { state: "SESSION_CONTINUED", pr_number: number, head_sha: sha };
     }
   }
