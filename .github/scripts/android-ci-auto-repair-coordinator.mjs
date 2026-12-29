@@ -904,7 +904,7 @@ export async function verifyWorkerProbeSequence({
     throw new TypeError("Invalid signed ingress probe request.");
   }
 
-  const endpoint = url.replace(/\\/$/, "") + "/v1/diagnose";
+  const endpoint = url.replace(/\/$/, "") + "/v1/diagnose";
   const headers = {
     "content-type": "application/json",
     "x-btp-timestamp": String(timestamp),
@@ -1026,17 +1026,6 @@ async function callWorker(payload, env, options = {}) {
         responseBody = await response.json();
       } catch {
         // Non-JSON gateway responses are classified by status only.
-      }
-      if (options.expectDisabled === true &&
-          response.status === 404 &&
-          responseBody?.error === "REPAIR_DISABLED" &&
-          Object.keys(responseBody).length === 1) {
-        return {
-          state: "PROBE_INGRESS_HMAC_REPLAY_VERIFIED",
-          http_status: 404,
-          response_body: { error: "REPAIR_DISABLED" },
-          inference_invoked: false,
-        };
       }
       const workerState = classifyWorkerFailureResponse(
         response.status,
