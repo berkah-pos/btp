@@ -10,6 +10,8 @@ binding = "AI"
 [vars]
 REPAIR_ENABLED = "false"
 REPAIR_SCOPE = "staging-canary"
+REPAIR_ALLOWED_PR_NUMBER = "209"
+REPAIR_ALLOWED_BRANCH = "auto-repair-canary/real-cycle-01"
 EXPECTED_REPOSITORY = "berkah-pos/btp"
 EXPECTED_REPOSITORY_ID = "1474087252"
 MODEL_ID = "@cf/google/gemma-4-26b-a4b-it"
