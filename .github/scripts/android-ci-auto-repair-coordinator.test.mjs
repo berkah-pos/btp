@@ -7,6 +7,7 @@ import {
   classifyWorkflowOutcomes, formatLogEvidence, measureModelInputBytes,
   verifyAttestationOwnerMerge, decodeAttestationFile, REPOSITORY, ATTESTATION_PATH,
   classifyWorkerFailureResponse, buildWorkerPauseProposal, isAllowedRepairScope,
+  verifyWorkerProbeSequence,
 } from "./android-ci-auto-repair-coordinator.mjs";
 
 const sha = "a".repeat(40);
@@ -397,4 +398,79 @@ test("staging mode only admits explicitly named synthetic canary branches", () =
   assert.equal(isAllowedRepairScope({
     ...canary, head: { ...canary.head, ref: "auto-repair-canary/../main" },
   }, {}), false);
+});
+
+
+test("live probe sequence rejects invalid HMAC, accepts first valid delivery, and rejects exact replay", async () => {
+  const body = JSON.stringify({ schema_version: 1, delivery_id: "btp-probe-1234567890" });
+  const signature = "sha256=" + "a".repeat(64);
+  const sent = [];
+  const responses = [
+    new Response(JSON.stringify({ error: "SIGNATURE_INVALID" }), { status: 401 }),
+    new Response(JSON.stringify({ error: "REPAIR_DISABLED" }), { status: 404 }),
+    new Response(JSON.stringify({ error: "REPLAY_DETECTED" }), { status: 409 }),
+  ];
+  const result = await verifyWorkerProbeSequence({
+    url: "https://worker.example/",
+    body,
+    timestamp: 1798453924000,
+    deliveryId: "btp-probe-1234567890",
+    signature,
+    fetchImpl: async (url, init) => {
+      sent.push({ url, init });
+      return responses.shift();
+    },
+  });
+
+  assert.deepEqual(result, {
+    invalid_signature_status: 401,
+    first_delivery_status: 404,
+    duplicate_delivery_status: 409,
+    first_delivery_body: { error: "REPAIR_DISABLED" },
+    duplicate_delivery_body: { error: "REPLAY_DETECTED" },
+  });
+  assert.equal(sent.length, 3);
+  assert.equal(sent[0].url, "https://worker.example/v1/diagnose");
+  assert.equal(sent[0].init.headers["x-btp-signature"], "sha256=" + "0".repeat(64));
+  assert.equal(sent[1].init.headers["x-btp-signature"], signature);
+  assert.equal(sent[1].init.body, sent[2].init.body);
+  assert.deepEqual(sent[1].init.headers, sent[2].init.headers);
+});
+
+test("live probe fails closed when invalid signatures are not rejected", async () => {
+  let calls = 0;
+  await assert.rejects(
+    verifyWorkerProbeSequence({
+      url: "https://worker.example",
+      body: "{}",
+      timestamp: 1798453924000,
+      deliveryId: "btp-probe-1234567890",
+      signature: "sha256=" + "a".repeat(64),
+      fetchImpl: async () => {
+        calls += 1;
+        return new Response(JSON.stringify({ error: "REPAIR_DISABLED" }), { status: 404 });
+      },
+    }),
+    /PROBE_INVALID_SIGNATURE_NOT_REJECTED/,
+  );
+  assert.equal(calls, 1);
+});
+
+test("live probe fails closed when an identical delivery is not rejected as replay", async () => {
+  const responses = [
+    new Response(JSON.stringify({ error: "SIGNATURE_INVALID" }), { status: 401 }),
+    new Response(JSON.stringify({ error: "REPAIR_DISABLED" }), { status: 404 }),
+    new Response(JSON.stringify({ error: "REPAIR_DISABLED" }), { status: 404 }),
+  ];
+  await assert.rejects(
+    verifyWorkerProbeSequence({
+      url: "https://worker.example",
+      body: "{}",
+      timestamp: 1798453924000,
+      deliveryId: "btp-probe-1234567890",
+      signature: "sha256=" + "a".repeat(64),
+      fetchImpl: async () => responses.shift(),
+    }),
+    /PROBE_DUPLICATE_REPLAY_NOT_REJECTED/,
+  );
 });

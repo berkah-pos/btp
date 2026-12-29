@@ -892,6 +892,80 @@ function combineProposals(proposals) {
   };
 }
 
+export async function verifyWorkerProbeSequence({
+  url, body, timestamp, deliveryId, signature, fetchImpl = fetch,
+}) {
+  if (typeof url !== "string" || !url.trim() ||
+      typeof body !== "string" || !body ||
+      !Number.isSafeInteger(timestamp) ||
+      typeof deliveryId !== "string" || !deliveryId ||
+      typeof signature !== "string" || !/^sha256=[0-9a-f]{64}$/i.test(signature) ||
+      typeof fetchImpl !== "function") {
+    throw new TypeError("Invalid signed ingress probe request.");
+  }
+
+  const endpoint = url.replace(/\/$/, "") + "/v1/diagnose";
+  const headers = {
+    "content-type": "application/json",
+    "x-btp-timestamp": String(timestamp),
+    "x-btp-delivery-id": deliveryId,
+  };
+  const send = async (suppliedSignature) => {
+    let response;
+    try {
+      response = await fetchImpl(endpoint, {
+        method: "POST",
+        headers: { ...headers, "x-btp-signature": suppliedSignature },
+        body,
+        signal: AbortSignal.timeout(120000),
+      });
+    } catch {
+      throw new Error("PROBE_WORKER_NETWORK_FAILURE");
+    }
+    let responseBody = null;
+    try {
+      responseBody = await response.json();
+    } catch {
+      // A non-JSON response cannot satisfy any exact probe assertion.
+    }
+    return { status: response.status, body: responseBody };
+  };
+  const isExactError = (result, status, error) =>
+    result.status === status &&
+    result.body !== null &&
+    result.body.error === error &&
+    Object.keys(result.body).length === 1;
+
+  // The deliberately invalid signature must be rejected before the replay nonce is consumed.
+  const invalidSignature = signature === "sha256=" + "0".repeat(64)
+    ? "sha256=" + "f".repeat(64)
+    : "sha256=" + "0".repeat(64);
+  const invalid = await send(invalidSignature);
+  if (!isExactError(invalid, 401, "SIGNATURE_INVALID")) {
+    throw new Error("PROBE_INVALID_SIGNATURE_NOT_REJECTED");
+  }
+
+  // The first valid request must pass authentication and replay consumption, then stop before inference.
+  const accepted = await send(signature);
+  if (!isExactError(accepted, 404, "REPAIR_DISABLED")) {
+    throw new Error("PROBE_VALID_DELIVERY_NOT_DISABLED");
+  }
+
+  // Re-send exactly the same signed body and metadata. Durable Object must reject this replay.
+  const replay = await send(signature);
+  if (!isExactError(replay, 409, "REPLAY_DETECTED")) {
+    throw new Error("PROBE_DUPLICATE_REPLAY_NOT_REJECTED");
+  }
+
+  return {
+    invalid_signature_status: invalid.status,
+    first_delivery_status: accepted.status,
+    duplicate_delivery_status: replay.status,
+    first_delivery_body: accepted.body,
+    duplicate_delivery_body: replay.body,
+  };
+}
+
 async function callWorker(payload, env, options = {}) {
   if (!env.BTP_REPAIR_WORKER_URL || !env.BTP_REPAIR_HMAC_SECRET ||
       env.BTP_REPAIR_HMAC_SECRET.length < 32) throw new Error("WORKER_URL_OR_HMAC_SECRET_NOT_CONFIGURED");
@@ -908,6 +982,20 @@ async function callWorker(payload, env, options = {}) {
   if (bodyBytes > WORKER_LIMIT) throw new Error("WORKER_REQUEST_TOO_LARGE");
   assertModelInputBudget(bodyBytes, env);
   const signature = await signRawBody(body, env.BTP_REPAIR_HMAC_SECRET);
+  if (options.verifyProbeSequence === true) {
+    const checks = await verifyWorkerProbeSequence({
+      url: env.BTP_REPAIR_WORKER_URL,
+      body,
+      timestamp: request.sent_at,
+      deliveryId: request.delivery_id,
+      signature,
+    });
+    return {
+      state: "PROBE_INGRESS_HMAC_REPLAY_VERIFIED",
+      ...checks,
+      inference_invoked: false,
+    };
+  }
   let delay = 2000;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     let response;
@@ -938,17 +1026,6 @@ async function callWorker(payload, env, options = {}) {
         responseBody = await response.json();
       } catch {
         // Non-JSON gateway responses are classified by status only.
-      }
-      if (options.expectDisabled === true &&
-          response.status === 404 &&
-          responseBody?.error === "REPAIR_DISABLED" &&
-          Object.keys(responseBody).length === 1) {
-        return {
-          state: "PROBE_INGRESS_HMAC_REPLAY_VERIFIED",
-          http_status: 404,
-          response_body: { error: "REPAIR_DISABLED" },
-          inference_invoked: false,
-        };
       }
       const workerState = classifyWorkerFailureResponse(
         response.status,
@@ -1037,9 +1114,9 @@ export async function probeWorkerIngress(inputs, env = process.env) {
     source_files: [],
   });
 
-  const result = await callWorker(payload, env, { expectDisabled: true });
+  const result = await callWorker(payload, env, { verifyProbeSequence: true });
   if (result.state !== "PROBE_INGRESS_HMAC_REPLAY_VERIFIED") {
-    throw new Error("PROBE_DID_NOT_REACH_AUTHENTICATED_DISABLED_RESPONSE");
+    throw new Error("PROBE_DID_NOT_VERIFY_SIGNATURE_REPLAY_AND_DISABLED_STATE");
   }
   return {
     state: result.state,
@@ -1047,8 +1124,11 @@ export async function probeWorkerIngress(inputs, env = process.env) {
     head_sha: pr.head.sha,
     origin_run_id: origin.id,
     workflow_id: origin.workflow_id,
-    worker_http_status: result.http_status,
-    worker_body: result.response_body,
+    invalid_signature_http_status: result.invalid_signature_status,
+    first_delivery_http_status: result.first_delivery_status,
+    duplicate_delivery_http_status: result.duplicate_delivery_status,
+    first_delivery_body: result.first_delivery_body,
+    duplicate_delivery_body: result.duplicate_delivery_body,
     inference_invoked: false,
     payload_source_files: 0,
     payload_ci_logs: 0,

@@ -158,7 +158,7 @@ export default {
       return json({ error: "WORKER_CONFIGURATION_INCOMPLETE" }, 503);
     }
 
-    const maxBodyBytes = configuredInteger(env.MAX_BODY_BYTES, 8 * 1024 * 1024);
+    const maxBodyBytes = configuredInteger(env.MAX_BODY_BYTES, 49_152);
     const contentLength = Number(request.headers.get("content-length") ?? "0");
     if (contentLength > maxBodyBytes) return json({ error: "REQUEST_TOO_LARGE" }, 413);
 
