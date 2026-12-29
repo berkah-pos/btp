@@ -89,6 +89,8 @@ The HMAC secret signs/verifies the request but is never placed in the body or se
 
 ### HMAC compromise and request-cost boundary
 
+The staging Worker independently enforces `REPAIR_SCOPE="staging-canary"` and rejects any PR head ref outside `auto-repair-canary/*` before replay consumption or model inference. The trusted coordinator enforces the same branch rule before it requests a proposal and again before it writes a commit to the validated PR head ref. The Worker has no GitHub token and cannot write or merge repository content. Both checks are intentional; coordinator-only scope enforcement is not sufficient defense in depth.
+
 The HMAC is an ingress credential, not a GitHub write credential. The Worker holds no GitHub token and cannot write repository content; accepted model output remains a proposal for the trusted GitHub-side coordinator to validate. A leaked HMAC is still consequential: it can enable unauthorized attempts against the enabled staging inference endpoint, consuming request capacity and the Workers AI Neuron allowance, subject to timestamp, replay, repository/workflow/PR eligibility validation and `REPAIR_ENABLED`. Rotate it promptly using the two-sided procedure above and keep the coordinator disabled during rotation.
 
 ## Owner protection attestation (runtime prerequisite)

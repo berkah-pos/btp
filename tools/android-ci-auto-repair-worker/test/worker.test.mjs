@@ -18,7 +18,7 @@ function envelope(overrides = {}) {
       number: 42,
       state: "open",
       base_ref: "main",
-      head_ref: "fix/example",
+      head_ref: "auto-repair-canary/test-fixture",
       head_sha: "a".repeat(40),
       head_repository_full_name: "berkah-pos/btp",
     },
@@ -44,6 +44,7 @@ function createEnvironment(options = {}) {
   return {
     env: {
       REPAIR_ENABLED: options.enabled === false ? "false" : "true",
+      REPAIR_SCOPE: options.scope ?? "staging-canary",
       BTP_REPAIR_HMAC_SECRET: SECRET,
       EXPECTED_REPOSITORY_ID: "1474087252",
       EXPECTED_REPOSITORY: "berkah-pos/btp",
@@ -146,6 +147,57 @@ test("bad signature does not consume delivery ID; the same valid request is then
   assert.equal(duplicate.status, 409);
   assert.deepEqual(await duplicate.json(), { error: "REPLAY_DETECTED" });
   assert.equal(replayCalls(), 2);
+  assert.equal(inferenceCalls(), 0);
+});
+
+test("rejects a non-canary PR at the Worker boundary before replay consumption or inference", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
+  const body = envelope({
+    pull_request: {
+      number: 43,
+      state: "open",
+      base_ref: "main",
+      head_ref: "feature/ordinary-pr",
+      head_sha: "b".repeat(40),
+      head_repository_full_name: "berkah-pos/btp",
+    },
+  });
+  const response = await worker.fetch(await makeRequest(body), env);
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED" });
+  assert.equal(replayCalls(), 0);
+  assert.equal(inferenceCalls(), 0);
+});
+
+test("rejects traversal-like canary branch names at the Worker boundary", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
+  const body = envelope({
+    pull_request: {
+      number: 44,
+      state: "open",
+      base_ref: "main",
+      head_ref: "auto-repair-canary/../main",
+      head_sha: "c".repeat(40),
+      head_repository_full_name: "berkah-pos/btp",
+    },
+  });
+  const response = await worker.fetch(await makeRequest(body), env);
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED" });
+  assert.equal(replayCalls(), 0);
+  assert.equal(inferenceCalls(), 0);
+});
+
+test("fails closed when the Worker canary scope is not configured", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({
+    enabled: false,
+    scope: undefined,
+  });
+  delete env.REPAIR_SCOPE;
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "WORKER_SCOPE_NOT_CONFIGURED" });
+  assert.equal(replayCalls(), 0);
   assert.equal(inferenceCalls(), 0);
 });
 
