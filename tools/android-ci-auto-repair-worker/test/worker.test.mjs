@@ -122,11 +122,30 @@ test("returns a structured proposal after signature, eligibility and replay chec
   assert.equal(inferenceCalls(), 1);
 });
 
-test("rejects a bad signature before replay consumption or AI inference", async () => {
-  const { env, inferenceCalls } = createEnvironment();
-  const response = await worker.fetch(await makeRequest(envelope(), SECRET, "sha256=" + "0".repeat(64)), env);
-  assert.equal(response.status, 401);
-  assert.equal((await response.json()).error, "SIGNATURE_INVALID");
+test("bad signature does not consume delivery ID; the same valid request is then accepted once and replay rejected", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
+  const body = envelope();
+  const invalid = await worker.fetch(
+    await makeRequest(body, SECRET, "sha256=" + "0".repeat(64)),
+    env,
+  );
+  assert.equal(invalid.status, 401);
+  assert.deepEqual(await invalid.json(), { error: "SIGNATURE_INVALID" });
+  assert.equal(replayCalls(), 0);
+  assert.equal(inferenceCalls(), 0);
+
+  // Same body, timestamp and delivery ID: only the signature changes from invalid to valid.
+  const firstValid = await worker.fetch(await makeRequest(body), env);
+  assert.equal(firstValid.status, 404);
+  assert.deepEqual(await firstValid.json(), { error: "REPAIR_DISABLED" });
+  assert.equal(replayCalls(), 1);
+  assert.equal(inferenceCalls(), 0);
+
+  // Exact same valid request is a duplicate and must be rejected by the replay guard.
+  const duplicate = await worker.fetch(await makeRequest(body), env);
+  assert.equal(duplicate.status, 409);
+  assert.deepEqual(await duplicate.json(), { error: "REPLAY_DETECTED" });
+  assert.equal(replayCalls(), 2);
   assert.equal(inferenceCalls(), 0);
 });
 
@@ -190,6 +209,18 @@ test("rejects oversize requests before parsing or inference", async () => {
   const response = await worker.fetch(await makeRequest(envelope()), env);
   assert.equal(response.status, 413);
   assert.equal(inferenceCalls(), 0);
+});
+
+test("enforces the coordinator-aligned 49,152-byte Worker body ceiling", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
+  env.MAX_BODY_BYTES = "49152";
+  const oversized = envelope({
+    source_files: [{ path: "large-evidence.txt", content: "x".repeat(50_000) }],
+  });
+  const response = await worker.fetch(await makeRequest(oversized), env);
+  assert.equal(response.status, 413);
+  assert.equal(inferenceCalls(), 0);
+  assert.equal(replayCalls(), 0);
 });
 
 
