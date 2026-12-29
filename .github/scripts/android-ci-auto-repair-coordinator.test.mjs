@@ -388,16 +388,21 @@ test("Worker failure classifier ignores mismatched HTTP and provider-code pairs"
 });
 
 
-test("staging mode only admits explicitly named synthetic canary branches", () => {
+test("staging mode admits only exact canary PR 209 and exact branch", () => {
   const ordinary = pull();
-  const canary = { ...pull(), head: { ...pull().head, ref: "auto-repair-canary/compile-fix-01" } };
+  const canary = {
+    ...pull(),
+    number: 209,
+    head: { ...pull().head, ref: "auto-repair-canary/real-cycle-01" },
+  };
   assert.equal(isAllowedRepairScope(ordinary, {}), false);
   assert.equal(isAllowedRepairScope(canary, {}), true);
-  assert.equal(isAllowedRepairScope(ordinary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "active" }), true);
-  assert.equal(isAllowedRepairScope(ordinary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "unknown" }), false);
+  assert.equal(isAllowedRepairScope({ ...canary, number: 210 }, {}), false);
   assert.equal(isAllowedRepairScope({
-    ...canary, head: { ...canary.head, ref: "auto-repair-canary/../main" },
+    ...canary, head: { ...canary.head, ref: "auto-repair-canary/another-pr" },
   }, {}), false);
+  assert.equal(isAllowedRepairScope(canary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "active" }), false);
+  assert.equal(isAllowedRepairScope(canary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "unknown" }), false);
 });
 
 
