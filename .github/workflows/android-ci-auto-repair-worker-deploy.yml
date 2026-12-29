@@ -39,16 +39,38 @@ jobs:
           fetch-depth: 1
       - name: Validate deployment inputs without printing credentials
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          BTP_REPAIR_HMAC_SECRET: ${{ secrets.BTP_REPAIR_HMAC_SECRET }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          HMAC: ${{ secrets.BTP_REPAIR_HMAC_SECRET }}
         shell: bash
         run: |
-          set -euo pipefail
-          test "${#CLOUDFLARE_API_TOKEN}" -ge 30
-          [[ "${CLOUDFLARE_ACCOUNT_ID}" =~ ^[A-Fa-f0-9]{32}$ ]]
-          test "${#BTP_REPAIR_HMAC_SECRET}" -ge 32
-          echo "Staging deployment prerequisites are present."
+          set -uo pipefail
+
+          token_length=${#CF_TOKEN}
+          account_length=${#CF_ACCOUNT}
+          hmac_length=${#HMAC}
+
+          token_ok=no
+          account_hex32=no
+          hmac_ok=no
+
+          if (( token_length >= 30 )); then token_ok=yes; fi
+          if [[ "$CF_ACCOUNT" =~ ^[A-Fa-f0-9]{32}$ ]]; then account_hex32=yes; fi
+          if (( hmac_length >= 32 )); then hmac_ok=yes; fi
+
+          # Report only metadata and boolean checks; never print credential values.
+          printf 'Cloudflare API token length: %s (minimum 30; valid: %s)\n' "$token_length" "$token_ok"
+          printf 'Cloudflare Account ID length: %s (exactly 32; hex32: %s)\n' "$account_length" "$account_hex32"
+          printf 'HMAC secret length: %s (minimum 32; valid: %s)\n' "$hmac_length" "$hmac_ok"
+
+          if [[ "$token_ok" == yes && "$account_hex32" == yes && "$hmac_ok" == yes ]]; then
+            echo "Staging deployment prerequisites are present."
+          else
+            [[ "$token_ok" == yes ]] || echo "FAIL: Cloudflare API token is shorter than 30 characters."
+            [[ "$account_hex32" == yes ]] || echo "FAIL: Cloudflare Account ID is not exactly 32 hexadecimal characters."
+            [[ "$hmac_ok" == yes ]] || echo "FAIL: HMAC secret is shorter than 32 characters."
+            exit 1
+          fi
       - name: Deploy selected staging phase and install HMAC secret
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
