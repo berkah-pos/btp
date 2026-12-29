@@ -21,6 +21,13 @@ function json(body, status = 200, extraHeaders = {}) {
   });
 }
 
+function isAllowedStagingCanaryRef(branch) {
+  if (typeof branch !== "string" || !branch.startsWith("auto-repair-canary/")) return false;
+  const parts = branch.split("/");
+  return /^auto-repair-canary\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) &&
+    parts.every((part) => part && part !== "." && part !== "..");
+}
+
 function configuredInteger(value, fallback) {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
@@ -215,6 +222,16 @@ export default {
       });
     } catch {
       return json({ error: "PAYLOAD_NOT_ELIGIBLE" }, 422);
+    }
+
+    // The staging Worker independently enforces the same canary-only boundary as
+    // the coordinator. Reject out-of-scope PRs before consuming replay state or
+    // invoking Workers AI. Missing scope configuration fails closed.
+    if (env.REPAIR_SCOPE !== "staging-canary") {
+      return json({ error: "WORKER_SCOPE_NOT_CONFIGURED" }, 503);
+    }
+    if (!isAllowedStagingCanaryRef(payload.pull_request.head_ref)) {
+      return json({ error: "REPAIR_SCOPE_NOT_ALLOWED" }, 403);
     }
 
     let replayStatus;
