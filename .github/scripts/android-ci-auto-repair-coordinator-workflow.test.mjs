@@ -60,8 +60,12 @@ test("disabled ingress probe is read-only and must return the authenticated disa
   assert.match(coordinatorSource, /duplicate_delivery_status/);
   assert.match(coordinatorSource, /No CI logs or repository source are included/);
   assert.match(workerSource, /configuredInteger\(env\.MAX_BODY_BYTES, 49_152\)/);
+  assert.match(workerSource, /isAllowedStagingCanaryRef/);
+  assert.match(workerSource, /WORKER_SCOPE_NOT_CONFIGURED/);
+  assert.match(workerSource, /REPAIR_SCOPE_NOT_ALLOWED/);
   for (const config of [stage, probeStage]) {
     assert.match(config, /MAX_BODY_BYTES = "49152"/);
+    assert.match(config, /REPAIR_SCOPE = "staging-canary"/);
     assert.match(config, /preview_urls = false/);
     assert.match(config, /workers_dev = true/);
   }
