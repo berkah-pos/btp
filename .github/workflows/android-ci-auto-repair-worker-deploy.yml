@@ -59,9 +59,9 @@ jobs:
           if (( hmac_length >= 32 )); then hmac_ok=yes; fi
 
           # Report only metadata and boolean checks; never print credential values.
-          printf 'Cloudflare API token length: %s (minimum 30; valid: %s)\\n' "$token_length" "$token_ok"
-          printf 'Cloudflare Account ID length: %s (exactly 32; hex32: %s)\\n' "$account_length" "$account_hex32"
-          printf 'HMAC secret length: %s (minimum 32; valid: %s)\\n' "$hmac_length" "$hmac_ok"
+          printf 'Cloudflare API token length: %s (minimum 30; valid: %s)\n' "$token_length" "$token_ok"
+          printf 'Cloudflare Account ID length: %s (exactly 32; hex32: %s)\n' "$account_length" "$account_hex32"
+          printf 'HMAC secret length: %s (minimum 32; valid: %s)\n' "$hmac_length" "$hmac_ok"
 
           if [[ "$token_ok" == yes && "$account_hex32" == yes && "$hmac_ok" == yes ]]; then
             echo "Staging deployment prerequisites are present."
