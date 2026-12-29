@@ -5,6 +5,7 @@ import { isAllowedRepairScope, ALLOWED_WORKFLOWS } from "./android-ci-auto-repai
 const coordinator = readFileSync(new URL("../workflows/android-ci-auto-repair-coordinator.yml", import.meta.url), "utf8");
 const deploy = readFileSync(new URL("../workflows/android-ci-auto-repair-worker-deploy.yml", import.meta.url), "utf8");
 const workerTests = readFileSync(new URL("../workflows/android-ci-auto-repair-worker-tests.yml", import.meta.url), "utf8");
+const workerSource = readFileSync(new URL("../../tools/android-ci-auto-repair-worker/src/index.mjs", import.meta.url), "utf8");
 const pkg = JSON.parse(readFileSync(new URL("../../tools/android-ci-auto-repair-worker/package.json", import.meta.url), "utf8"));
 const prod = readFileSync(new URL("../../tools/android-ci-auto-repair-worker/wrangler.toml", import.meta.url), "utf8");
 const stage = readFileSync(new URL("../../tools/android-ci-auto-repair-worker/wrangler.staging.toml", import.meta.url), "utf8");
@@ -53,7 +54,17 @@ test("disabled ingress probe is read-only and must return the authenticated disa
   assert.match(coordinatorSource, /export async function probeWorkerIngress/);
   assert.match(coordinatorSource, /PROBE_REQUIRES_GITHUB_REPAIR_DISABLED/);
   assert.match(coordinatorSource, /PROBE_INGRESS_HMAC_REPLAY_VERIFIED/);
+  assert.match(coordinatorSource, /PROBE_INVALID_SIGNATURE_NOT_REJECTED/);
+  assert.match(coordinatorSource, /PROBE_DUPLICATE_REPLAY_NOT_REJECTED/);
+  assert.match(coordinatorSource, /invalid_signature_status/);
+  assert.match(coordinatorSource, /duplicate_delivery_status/);
   assert.match(coordinatorSource, /No CI logs or repository source are included/);
+  assert.match(workerSource, /configuredInteger\(env\.MAX_BODY_BYTES, 49_152\)/);
+  for (const config of [stage, probeStage]) {
+    assert.match(config, /MAX_BODY_BYTES = "49152"/);
+    assert.match(config, /preview_urls = false/);
+    assert.match(config, /workers_dev = true/);
+  }
   assert.match(probeStage, /REPAIR_ENABLED = "false"/);
   assert.match(stage, /REPAIR_ENABLED = "true"/);
   assert.match(deploy, /default: probe/);
