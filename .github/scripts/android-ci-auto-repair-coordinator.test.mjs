@@ -246,7 +246,7 @@ test("failure log evidence is condensed to a bounded set of diagnostic windows",
 });
 
 test("failure evidence without known markers uses a bounded final excerpt", () => {
-  const input = "setup output\\n".repeat(6000) + "last diagnostic line";
+  const input = "setup output\n".repeat(6000) + "last diagnostic line";
   const evidence = formatLogEvidence(input, 4_000);
   assert.ok(Buffer.byteLength(evidence, "utf8") <= 4_000);
   assert.match(evidence, /bounded final log excerpt/);
@@ -260,7 +260,7 @@ test("condensed CI evidence and focused source files fit the 48 KiB Worker envel
     "382 tests completed, 1 failed",
     "* What went wrong:",
     "Execution failed for task ':app:testDebugUnitTest'.",
-  ].join("\n") + "\\n" + "noise\\n".repeat(5000);
+  ].join("\n") + "\n" + "noise\n".repeat(5000);
   const payload = {
     schema_version: 1,
     repository: { id: "1474087252", full_name: REPOSITORY },
@@ -271,18 +271,26 @@ test("condensed CI evidence and focused source files fit the 48 KiB Worker envel
       head_ref: "auto-repair-canary/real-cycle-01", head_sha: "a".repeat(40),
       head_repository_full_name: REPOSITORY,
     },
-    failed_jobs: [{ name: "Unit tests, lint, and release-bundle checks",
-      conclusion: "failure", logs: formatLogEvidence(log) }],
+    failed_jobs: [{
+      name: "Unit tests, lint, and release-bundle checks",
+      conclusion: "failure",
+      logs: formatLogEvidence(log),
+    }],
     source_files: [
-      { path: "app/src/main/java/id/berkahtigaputeri/basicpos/canary/AutoRepairCanary.kt",
-        content: "internal object AutoRepairCanary { fun state(): String = \\"broken\\" }" },
-      { path: "app/src/test/java/id/berkahtigaputeri/basicpos/canary/AutoRepairCanaryTest.kt",
-        content: "assertEquals(\\"ready\\", AutoRepairCanary.state())" },
+      {
+        path: "app/src/main/java/id/berkahtigaputeri/basicpos/canary/AutoRepairCanary.kt",
+        content: 'internal object AutoRepairCanary { fun state(): String = "broken" }',
+      },
+      {
+        path: "app/src/test/java/id/berkahtigaputeri/basicpos/canary/AutoRepairCanaryTest.kt",
+        content: 'assertEquals("ready", AutoRepairCanary.state())',
+      },
     ],
     source_context_omissions: [],
   };
   assert.ok(measureModelInputBytes(payload) < 49_152);
 });
+
 test("repair source uses defined PR file reader and contains no changedFiles helper", () => {
   const source = readFileSync(new URL("./android-ci-auto-repair-coordinator.mjs", import.meta.url), "utf8");
   assert.match(source, /async function findPRFiles\(/);
