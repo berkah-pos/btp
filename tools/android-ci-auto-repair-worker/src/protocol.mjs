@@ -368,7 +368,7 @@ export function inspectModelProposalResponse(result) {
   }
 
   const fence = String.fromCharCode(96).repeat(3);
-  const fencePattern = new RegExp("^" + fence + "(?:json)?[ \t]*\r?\n?([\s\S]*?)\r?\n?" + fence + "\s*$", "i");
+  const fencePattern = new RegExp("^" + fence + "(?:json)?[ \\t]*\\r?\\n?([\\s\\S]*?)\\r?\\n?" + fence + "\\s*$", "i");
   const fenceMatch = trimmed.match(fencePattern);
   const candidateSource = fenceMatch ? fenceMatch[1].trim() : trimmed;
   let extraction = fenceMatch ? "fenced" : "raw";
