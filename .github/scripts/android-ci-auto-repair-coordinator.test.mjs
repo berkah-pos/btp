@@ -409,6 +409,7 @@ test("daily Workers AI quota exhaustion becomes a visible pending state, not a r
   const state = classifyWorkerFailureResponse(429, {
     error: "AI_DAILY_QUOTA_EXHAUSTED",
     provider_code: 3036,
+    inference_invoked: true,
     retryable: false,
   });
   assert.equal(state.state, "PENDING_QUOTA");
@@ -428,6 +429,7 @@ test("temporary Workers AI capacity is distinct and honors only a bounded Retry-
   const state = classifyWorkerFailureResponse(429, {
     error: "AI_CAPACITY_UNAVAILABLE",
     provider_code: 3040,
+    inference_invoked: true,
     retryable: true,
     retry_after_seconds: 60,
   });
@@ -449,6 +451,7 @@ test("paid-model requirement is blocked for owner review without changing plan o
   const state = classifyWorkerFailureResponse(403, {
     error: "AI_MODEL_REQUIRES_PAID_PLAN",
     provider_code: 5035,
+    inference_invoked: true,
     retryable: false,
   });
   assert.equal(state.state, "BLOCKED_MODEL_REQUIRES_PAID_PLAN");
