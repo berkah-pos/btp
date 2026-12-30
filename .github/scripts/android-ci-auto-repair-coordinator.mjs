@@ -385,7 +385,7 @@ export function buildWorkerPauseProposal(workerState) {
           ? "The Worker confirms that the inference call was invoked, but the provider did not return a usable response. Raw provider diagnostics are intentionally not exposed. Reassess provider availability before any separate continuation; do not resend the consumed delivery ID."
           : workerState.inference_invoked === false
             ? "The Worker confirms that inference was not invoked. The request failed before the model call; use the safe reason code to inspect Worker configuration or dependency state. No model inference was performed for this request."
-            : "The Worker returned a server error without enough safe metadata to establish whether inference was invoked. Raw provider diagnostics are intentionally not exposed. Do not retry until the Worker is updated to report a safe execution phase.";
+            : "The Worker returned a server error without enough safe metadata to establish whether inference was invoked. Raw provider diagnostics are intentionally not exposed. Do not retry until the Worker is updated to report a safe execution phase.",
       };
     case "BLOCKED_WORKER_CONFIGURATION":
       case "BLOCKED_WORKER_SCOPE_NOT_CONFIGURED":
