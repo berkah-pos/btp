@@ -386,7 +386,8 @@ export function buildWorkerPauseProposal(workerState) {
           : workerState.inference_invoked === false
             ? "The Worker confirms that inference was not invoked. The request failed before the model call; use the safe reason code to inspect Worker configuration or dependency state. No model inference was performed for this request."
             : "The Worker returned a server error without enough safe metadata to establish whether inference was invoked. Raw provider diagnostics are intentionally not exposed. Do not retry until the Worker is updated to report a safe execution phase.";
-      case "BLOCKED_WORKER_CONFIGURATION":
+      };
+    case "BLOCKED_WORKER_CONFIGURATION":
       case "BLOCKED_WORKER_SCOPE_NOT_CONFIGURED":
       case "BLOCKED_WORKERS_AI_BINDING":
       case "BLOCKED_MODEL_ID_NOT_CONFIGURED":
@@ -404,8 +405,9 @@ export function buildWorkerPauseProposal(workerState) {
         summary: "Auto-Repair is safely paused because a required Worker component or model response is not ready.",
         diagnosis: workerState.inference_invoked === true
           ? "The Worker confirms that an inference request was invoked, but it could not provide an eligible structured proposal. No patch was applied. Review the allowlisted reason code before a separate continuation."
-          : "The Worker confirms that inference was not invoked. This failure occurred in configuration, scope validation, input preparation, or replay protection. No model request or model input charge was made for this request.";
-      default:
+          : "The Worker confirms that inference was not invoked. This failure occurred in configuration, scope validation, input preparation, or replay protection. No model request or model input charge was made for this request.",
+      };
+    default:
       throw new TypeError("Unrecognized Worker pause state.");
   }
 }
