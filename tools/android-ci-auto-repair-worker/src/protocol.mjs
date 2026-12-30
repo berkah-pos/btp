@@ -367,6 +367,14 @@ export function inspectModelProposalResponse(result) {
     };
   }
 
+  if (finishReason === "length") {
+    return {
+      ok: false,
+      error: "AI_RESPONSE_TRUNCATED",
+      diagnostics: responseDiagnostics(text, result),
+    };
+  }
+
   const fence = String.fromCharCode(96).repeat(3);
   const fencePattern = new RegExp("^" + fence + "(?:json)?[ \\t]*\\r?\\n?([\\s\\S]*?)\\r?\\n?" + fence + "\\s*$", "i");
   const fenceMatch = trimmed.match(fencePattern);
