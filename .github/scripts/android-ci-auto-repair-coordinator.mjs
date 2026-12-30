@@ -878,9 +878,12 @@ function logPaths(jobs) {
   const result = new Set();
   const expression = /((?:app|gradle|scripts|tools|docs|\.github)\/[A-Za-z0-9_./@+-]+\.(?:kt|kts|java|xml|gradle|properties|toml|json|yml|yaml|mjs|js|py|md|txt))/g;
   for (const job of jobs) {
-    for (const match of job.logs.matchAll(expression)) {
+    const evidence = formatLogEvidence(job.logs, MAX_LOG_EVIDENCE_BYTES);
+    for (const match of evidence.matchAll(expression)) {
       if (isSafeRepositoryPath(match[1])) result.add(match[1]);
+      if (result.size >= 12) break;
     }
+    if (result.size >= 12) break;
   }
   return [...result];
 }
@@ -888,18 +891,31 @@ function logPaths(jobs) {
 async function collectSources(ghToken, sha, paths) {
   const files = new Map();
   const omitted = [];
+  let totalBytes = 0;
   for (const path of paths) {
+    if (files.size >= MAX_SOURCE_CONTEXT_FILES) {
+      omitted.push({ path, reason: "source file count budget reached" });
+      continue;
+    }
     try {
       const file = await readSource(ghToken, sha, path);
-      if (file) files.set(path, file);
-      else omitted.push({ path, reason: "not present at exact PR head" });
+      if (!file) {
+        omitted.push({ path, reason: "not present at exact PR head" });
+        continue;
+      }
+      const fileBytes = Buffer.byteLength(file.content, "utf8");
+      if (totalBytes + fileBytes > MAX_SOURCE_CONTEXT_BYTES) {
+        omitted.push({ path, reason: "source context byte budget reached" });
+        continue;
+      }
+      files.set(path, file);
+      totalBytes += fileBytes;
     } catch (error) {
       omitted.push({ path, reason: error instanceof Error ? error.message : "read failed" });
     }
   }
-  return { files, omitted };
+  return { files, omitted: omitted.slice(0, 48) };
 }
-
 
 function combineProposals(proposals) {
   const contexts = new Set();
