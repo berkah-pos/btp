@@ -1,6 +1,7 @@
 import { appendFile, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { verifyProtectionAttestation } from "./android-ci-auto-repair-coordinator.mjs";
 
 const EXPECTED_REPOSITORY = "berkah-pos/btp";
 const WEBSITE_REPOSITORY = "berkah-pos/Berkahtigaputeri";
@@ -55,32 +56,6 @@ export function evaluateRulesets(rulesets) {
   return { ready: blockers.length === 0, blockers, ruleset_ids: active.map((item) => item.id) };
 }
 
-async function githubGet(path, token, authenticated = true) {
-  const headers = { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" };
-  if (authenticated && token) headers.authorization = "Bearer " + token;
-  const response = await fetch("https://api.github.com" + path, { headers });
-  if (!response.ok) {
-    throw new Error("GitHub API read failed (" + response.status + ") for " + path + ".");
-  }
-  return response.json();
-}
-
-async function inspectRepositoryRules(owner, repository, token, authenticated) {
-  const path = "/repos/" + owner + "/" + repository + "/rulesets?per_page=100";
-  const summaries = await githubGet(path, token, authenticated);
-  if (!Array.isArray(summaries)) throw new Error("Ruleset list was not an array.");
-  const details = [];
-  for (const summary of summaries) {
-    if (!Number.isSafeInteger(summary.id)) continue;
-    details.push(await githubGet(
-      "/repos/" + owner + "/" + repository + "/rulesets/" + summary.id,
-      token,
-      authenticated,
-    ));
-  }
-  return evaluateRulesets(details);
-}
-
 function markdownSummary(result) {
   const lines = [
     "## Android CI Auto-Repair — read-only activation preflight",
@@ -95,7 +70,7 @@ function markdownSummary(result) {
     "### Protection evidence",
   ];
   for (const [repository, check] of Object.entries(result.protection ?? {})) {
-    lines.push("- **" + repository + ":** " + (check.ready ? "verified from repository rulesets API" : "NOT VERIFIED"));
+    lines.push("- **" + repository + ":** " + (check.ready ? "verified from owner-merged protection attestation v2" : "NOT VERIFIED"));
     for (const blocker of check.blockers ?? []) lines.push("  - " + blocker);
   }
   if (result.blockers?.length) {
@@ -179,32 +154,29 @@ export async function runPreflight(env = process.env) {
 
   const protection = {};
   const blockers = [];
+  let attestationCheck;
   try {
-    protection[EXPECTED_REPOSITORY] = await inspectRepositoryRules("berkah-pos", "btp", token, true);
+    // Use the same owner-authenticated, PR-merged attestation as the write-capable coordinator.
+    // Do not make a second, anonymous rulesets API check that can disagree with runtime policy.
+    await verifyProtectionAttestation(token);
+    attestationCheck = {
+      ready: true,
+      blockers: [],
+      evidence: "Owner-merged protection attestation v2 verified for both repositories.",
+    };
   } catch (error) {
-    protection[EXPECTED_REPOSITORY] = {
+    attestationCheck = {
       ready: false,
-      blockers: [error instanceof Error ? error.message : "BTP ruleset read failed."],
+      blockers: [error instanceof Error ? error.message : "Owner protection attestation could not be verified."],
     };
   }
-  try {
-    // Website is gate evidence only; it is not an Auto-Repair implementation or write target.
-    protection[WEBSITE_REPOSITORY] = await inspectRepositoryRules("berkah-pos", "Berkahtigaputeri", null, false);
-  } catch (error) {
-    protection[WEBSITE_REPOSITORY] = {
-      ready: false,
-      blockers: [error instanceof Error ? error.message : "Website ruleset read failed."],
-    };
-  }
+  protection[EXPECTED_REPOSITORY] = attestationCheck;
+  protection[WEBSITE_REPOSITORY] = attestationCheck;
 
-  for (const [repository, check] of Object.entries(protection)) {
-    if (!check.ready) blockers.push(repository + " main protection is not fully verified.");
+  if (!attestationCheck.ready) {
+    blockers.push("The owner-authenticated main-protection attestation is missing, stale, or invalid.");
   }
-
-  const protectionReady = Object.values(protection).every((check) => check.ready);
-  if (!protectionReady) {
-    blockers.push("Owner/admin must complete the required-check/source-bound ruleset setup and independently verify both repositories.");
-  }
+  const protectionReady = attestationCheck.ready;
   if (env.BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED !== "true") {
     blockers.push("Owner/admin confirmation variable BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED is not true.");
   }
