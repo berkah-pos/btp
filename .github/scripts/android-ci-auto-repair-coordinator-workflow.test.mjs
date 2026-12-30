@@ -40,10 +40,10 @@ test("runtime main protection uses complete owner attestation without anonymous 
 
 test("preflight shares the owner attestation gate and API errors identify their route", () => {
   assert.ok(controllerSource.includes('"GITHUB_API_HTTP_" + response.status + ":" + method + " " + path + ":"'));
-  assert.match(controllerSource, /export async function verifyProtectionAttestation\\(ghToken\\)/);
-  assert.match(preflightSource, /await verifyProtectionAttestation\\(token\\)/);
-  assert.doesNotMatch(preflightSource, /\\/rulesets/);
-  assert.match(preflightSource, /owner-merged protection attestation v2/);
+  assert.ok(controllerSource.includes("export async function verifyProtectionAttestation(ghToken)"));
+  assert.ok(preflightSource.includes("await verifyProtectionAttestation(token)"));
+  assert.ok(!preflightSource.includes("/rulesets"));
+  assert.ok(preflightSource.includes("owner-merged protection attestation v2"));
 });
 
 test("write scopes are job-scoped; no approval, merge or main write path exists", () => {
