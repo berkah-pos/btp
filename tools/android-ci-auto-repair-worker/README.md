@@ -1,6 +1,6 @@
 # BTP Android CI Auto-Repair Worker
 
-**Status:** trusted coordinator and staging deployment source added in the activation PR. Cloudflare staging is not deployed from this session; production remains disabled.
+**Status:** trusted coordinator and staging Worker are deployed. The currently deployed Worker version predates the safe execution-phase response changes in PR #214; those changes require a separate owner-approved staging deployment after merge. Production remains disabled.
 
 This package is a fresh implementation for the Prompt 22 CI/developer-tooling exception. It is intentionally separate from the historical `tools/android-pr-repair-worker/` package. The historical PRs #185, #187 and #188 are not used as source or architecture.
 
@@ -33,7 +33,7 @@ The Worker returns one of:
 - `need_context`: requests additional source/log evidence.
 - `non_actionable`: a reasoned, explicit non-actionable result.
 
-Error responses use an allowlisted `error` code and an `inference_invoked` boolean where the execution phase is known. Pre-inference failures (configuration, exact canary scope, input preparation, or replay guard) return `inference_invoked: false`. Provider failures and invalid model responses after the AI call return `inference_invoked: true`. Legacy or unclassified gateway failures may omit the boolean; the coordinator must preserve that as unknown rather than converting it to false. Raw provider messages, model output, credentials and request bodies are never returned.
+Error responses use an allowlisted `error` code and an `inference_invoked` boolean where the execution phase is known. Pre-inference failures (configuration, exact canary scope, input preparation, or replay guard) return `inference_invoked: false`. Provider failures and invalid model responses after entering `env.AI.run()` return `inference_invoked: true`. **True means the Workers AI binding call was invoked; it does not prove the provider accepted the request, that tokens were processed, or that Neurons were charged.** False means the code did not call `env.AI.run()`. Legacy or unclassified gateway failures may omit the boolean; the coordinator must preserve that as unknown rather than converting it to false. Raw provider messages, model output, credentials and request bodies are never returned.
 
 | Safe Worker error | HTTP | Inference |
 | --- | ---: | --- |
