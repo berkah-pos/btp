@@ -26,12 +26,12 @@ test("trusted workflow listens to workflow_run and workflow_dispatch only", () =
 
 
 test("runtime main protection uses complete owner attestation without anonymous ruleset API calls", () => {
-  assert.match(controllerSource, /async function assertProtection\\(ghToken\\)[\\s\\S]*?readAttestation\\(ghToken\\)/);
-  assert.match(controllerSource, /await verifyAttestationOwnerMerge\\(ghToken\\)/);
+  assert.match(controllerSource, /async function assertProtection\(ghToken\)[\s\S]*?readAttestation\(ghToken\)/);
+  assert.match(controllerSource, /await verifyAttestationOwnerMerge\(ghToken\)/);
   assert.match(controllerSource, /ATTESTATION_MAX_AGE_MS/);
   assert.match(controllerSource, /ATTESTATION_REQUIRED_STATUS_CHECK_MISSING/);
-  assert.doesNotMatch(controllerSource, /async function readProtection\\(/);
-  assert.doesNotMatch(controllerSource, /api\\(null, "GET", "\\/repos\\/" \\+ repo \\+ "\\/rulesets/);
+  assert.doesNotMatch(controllerSource, /async function readProtection\(/);
+  assert.doesNotMatch(controllerSource, /api\(null, "GET", "\/repos\/" \+ repo \+ "\/rulesets/);
   assert.match(controllerSource, /BYPASS_ATTESTATION_STALE/);
   assert.match(controllerSource, /BLOCKED_MAIN_PROTECTION_ATTESTATION_INVALID/);
 });
