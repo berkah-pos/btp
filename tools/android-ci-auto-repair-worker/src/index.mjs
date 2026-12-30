@@ -1,6 +1,6 @@
 import {
   buildRepairMessages,
-  parseModelProposal,
+  inspectModelProposalResponse,
   redactTree,
   validateEnvelope,
   verifyRawBodySignature,
@@ -193,15 +193,16 @@ async function runInference(env, payload) {
     throw createSafeWorkerFailure(failure.error, status, failure, headers);
   }
 
-  try {
-    return parseModelProposal(result);
-  } catch {
-    throw createSafeWorkerFailure("AI_RESPONSE_INVALID", 502, {
+  const inspected = inspectModelProposalResponse(result);
+  if (!inspected.ok) {
+    throw createSafeWorkerFailure(inspected.error, 502, {
       inference_invoked: true,
       retryable: false,
       retry_policy: "DO_NOT_APPLY_PATCH_FROM_INVALID_MODEL_RESPONSE",
+      response_diagnostics: inspected.diagnostics,
     });
   }
+  return inspected.proposal;
 }
 
 export default {
