@@ -151,7 +151,7 @@ test("full owner attestation binds active main rulesets and all required protect
   assert.ok(validateAttestation({ ...record, rulesets: [
     record.rulesets[0],
     { ...record.rulesets[1], id: 99 },
-  ] }, now).some((item) => item.startsWith("ATTESTATION_REPOSITORY_RULESET_MISSING:")));
+  ] }, now).some((item) => item.startsWith("ATTESTATION_RULESET_IDENTITY_MISMATCH:")));
 });
 
 test("full owner attestation fails closed when any required rule or bypass safeguard is missing", () => {
