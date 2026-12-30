@@ -69,7 +69,7 @@ test("disabled ingress probe is read-only and must return the authenticated disa
     assert.match(config, /MAX_BODY_BYTES = "49152"/);
     assert.match(config, /REPAIR_SCOPE = "staging-canary"/);
     assert.match(config, /REPAIR_ALLOWED_PR_NUMBER = "209"/);
-    assert.match(config, /REPAIR_ALLOWED_BRANCH = "auto-repair-canary\\/real-cycle-01"/);
+    assert.ok(config.includes('REPAIR_ALLOWED_BRANCH = "auto-repair-canary/real-cycle-01"'));
     assert.match(config, /preview_urls = false/);
     assert.match(config, /workers_dev = true/);
   }
