@@ -409,10 +409,12 @@ test("daily Workers AI quota exhaustion becomes a visible pending state, not a r
   const state = classifyWorkerFailureResponse(429, {
     error: "AI_DAILY_QUOTA_EXHAUSTED",
     provider_code: 3036,
+    inference_invoked: true,
     retryable: false,
   });
   assert.equal(state.state, "PENDING_QUOTA");
   assert.equal(state.provider_code, 3036);
+  assert.equal(state.inference_invoked, true);
   assert.equal(state.retryable, false);
   assert.equal(state.resume_condition, "PROVIDER_QUOTA_AVAILABILITY_RECONFIRMED");
 
@@ -427,11 +429,13 @@ test("temporary Workers AI capacity is distinct and honors only a bounded Retry-
   const state = classifyWorkerFailureResponse(429, {
     error: "AI_CAPACITY_UNAVAILABLE",
     provider_code: 3040,
+    inference_invoked: true,
     retryable: true,
     retry_after_seconds: 60,
   });
   assert.equal(state.state, "PENDING_PROVIDER_CAPACITY");
   assert.equal(state.provider_code, 3040);
+  assert.equal(state.inference_invoked, true);
   assert.equal(state.retry_after_seconds, 60);
   assert.match(state.retry_policy, /EXPONENTIAL_BACKOFF_WITH_JITTER/);
   assert.equal(buildWorkerPauseProposal(state).service_state, "PENDING_PROVIDER_CAPACITY");
@@ -447,9 +451,11 @@ test("paid-model requirement is blocked for owner review without changing plan o
   const state = classifyWorkerFailureResponse(403, {
     error: "AI_MODEL_REQUIRES_PAID_PLAN",
     provider_code: 5035,
+    inference_invoked: true,
     retryable: false,
   });
   assert.equal(state.state, "BLOCKED_MODEL_REQUIRES_PAID_PLAN");
+  assert.equal(state.inference_invoked, true);
   assert.equal(state.action_required, "OWNER_MODEL_CONFIGURATION_REVIEW");
   assert.equal(state.retryable, false);
   assert.equal(state.retry_policy, "NO_AUTOMATIC_PLAN_OR_MODEL_CHANGE");
@@ -462,13 +468,64 @@ test("unclassified 429 is throttling, not falsely labeled as daily quota", () =>
   assert.notEqual(state.state, "PENDING_QUOTA");
 });
 
-test("generic provider 5xx becomes a paused state without exposing response text", () => {
+test("legacy generic Worker 5xx remains explicitly ambiguous about inference invocation", () => {
   const state = classifyWorkerFailureResponse(503, { error: "INFERENCE_UNAVAILABLE_OR_INVALID" });
   const proposal = buildWorkerPauseProposal(state);
   assert.equal(proposal.service_state, "PENDING_PROVIDER_UNAVAILABLE");
+  assert.equal(proposal.reason_code, "LEGACY_AMBIGUOUS_INFERENCE_FAILURE");
   assert.equal(proposal.provider_code, null);
-  assert.match(proposal.diagnosis, /raw provider diagnostics are intentionally not exposed/i);
+  assert.equal("inference_invoked" in proposal, false);
+  assert.match(proposal.diagnosis, /without enough safe metadata to establish whether inference was invoked/i);
   assert.doesNotMatch(proposal.diagnosis, /provider-private-detail|token-secret|prompt-body/i);
+});
+
+test("pre-inference Worker failures explicitly confirm that Workers AI was not invoked", () => {
+  const cases = [
+    [503, "WORKER_CONFIGURATION_INCOMPLETE", "BLOCKED_WORKER_CONFIGURATION"],
+    [503, "WORKER_SCOPE_NOT_CONFIGURED", "BLOCKED_WORKER_SCOPE_NOT_CONFIGURED"],
+    [503, "WORKERS_AI_BINDING_UNAVAILABLE", "BLOCKED_WORKERS_AI_BINDING"],
+    [503, "MODEL_ID_NOT_CONFIGURED", "BLOCKED_MODEL_ID_NOT_CONFIGURED"],
+    [503, "WORKER_INPUT_PREPARATION_FAILED", "BLOCKED_WORKER_INPUT_PREPARATION"],
+    [503, "REPLAY_GUARD_UNAVAILABLE", "PENDING_REPLAY_GUARD_UNAVAILABLE"],
+    [503, "REPLAY_GUARD_REJECTED", "BLOCKED_REPLAY_GUARD_REJECTED"],
+    [503, "WORKER_INTERNAL_FAILURE", "BLOCKED_WORKER_INTERNAL_FAILURE"],
+  ];
+  for (const [status, error, expectedState] of cases) {
+    const state = classifyWorkerFailureResponse(status, { error, inference_invoked: false });
+    const proposal = buildWorkerPauseProposal(state);
+    assert.equal(state.state, expectedState, error);
+    assert.equal(proposal.inference_invoked, false, error);
+    assert.equal(proposal.reason_code, error, error);
+    assert.equal(proposal.patch.length, 0, error);
+    assert.match(proposal.diagnosis, /inference was not invoked/i, error);
+  }
+});
+
+test("post-inference provider failures confirm that the model call was invoked without leaking details", () => {
+  const state = classifyWorkerFailureResponse(503, {
+    error: "AI_PROVIDER_FAILURE",
+    inference_invoked: true,
+  });
+  const proposal = buildWorkerPauseProposal(state);
+  assert.equal(proposal.service_state, "PENDING_PROVIDER_UNAVAILABLE");
+  assert.equal(proposal.reason_code, "AI_PROVIDER_FAILURE");
+  assert.equal(proposal.inference_invoked, true);
+  assert.match(proposal.diagnosis, /inference call was invoked/i);
+  assert.doesNotMatch(JSON.stringify(proposal), /private provider detail|token-secret|prompt-body/i);
+});
+
+test("invalid model response is distinguished from provider unavailability after inference", () => {
+  const state = classifyWorkerFailureResponse(502, {
+    error: "AI_RESPONSE_INVALID",
+    inference_invoked: true,
+    retryable: false,
+  });
+  const proposal = buildWorkerPauseProposal(state);
+  assert.equal(proposal.service_state, "BLOCKED_AI_RESPONSE_INVALID");
+  assert.equal(proposal.reason_code, "AI_RESPONSE_INVALID");
+  assert.equal(proposal.inference_invoked, true);
+  assert.equal(proposal.retryable, false);
+  assert.match(proposal.diagnosis, /inference request was invoked/i);
 });
 
 test("Worker failure classifier ignores mismatched HTTP and provider-code pairs", () => {
