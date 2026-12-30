@@ -175,7 +175,7 @@ test("validates structured patch proposals and rejects non-JSON model output", (
   };
   assert.equal(validateProposal(proposal).decision, "patch");
   assert.equal(parseModelProposal({ response: JSON.stringify(proposal) }).patch.length, 1);
-  assert.throws(() => parseModelProposal({ response: "not JSON" }), /valid JSON/);
+  assert.throws(() => parseModelProposal({ response: "not JSON" }), (error) => error.responseCode === "AI_RESPONSE_NOT_JSON");
   assert.throws(() => validateProposal({ ...proposal, patch: [{ operation: "replace", path: "../bad", content: "x" }] }), /unsafe/);
 });
 
