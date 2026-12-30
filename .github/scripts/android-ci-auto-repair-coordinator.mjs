@@ -33,6 +33,9 @@ const MAIN_RULESET_IDENTITIES = new Map([
 const ATTESTATION_OWNER = "Andisatriawan";
 const EVIDENCE_URL_RE = /^https:\/\/github\.com\/berkah-pos\/Berkahtigaputeri\/issues\/134#issuecomment-\d+$/;
 const LOG_PART_SIZE = 40_000;
+const MAX_LOG_EVIDENCE_BYTES = 10_000;
+const MAX_SOURCE_CONTEXT_BYTES = 16_000;
+const MAX_SOURCE_CONTEXT_FILES = 20;
 const MAX_CONTEXT_REQUEST_ROUNDS = 2;
 const SESSION_WINDOW_MS = 330 * 60 * 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -329,12 +332,90 @@ export function buildWorkerPauseProposal(workerState) {
   }
 }
 
-export function formatLogEvidence(logs, size = LOG_PART_SIZE) {
-  const parts = splitTextLossless(logs, size);
-  if (parts.length === 1) return parts[0];
-  return parts.map((part, index) =>
-    "<<< LOG PART " + (index + 1) + "/" + parts.length + " >>>\n" + part
-  ).join("\n");
+export function formatLogEvidence(logs, maxBytes = MAX_LOG_EVIDENCE_BYTES) {
+  if (typeof logs !== "string" || !Number.isSafeInteger(maxBytes) || maxBytes < 512) {
+    throw new TypeError("Invalid diagnostic log input.");
+  }
+
+  const normalized = logs
+    .replace(/\r/g, "")
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "");
+  const lines = normalized.split("\n");
+  const anchors = [
+    { pattern: /\b[A-Za-z0-9_$.-]*(?:Test|Tests)\s*>\s*.+\bFAILED\b/i, score: 120, before: 3, after: 9 },
+    { pattern: /\b(?:AssertionError|ComparisonFailure|TestFailure|CompilationError)\b/i, score: 115, before: 3, after: 8 },
+    { pattern: /^\s*e:\s+file:\/\/|^\s*error:\s+/i, score: 110, before: 2, after: 7 },
+    { pattern: /^>\s*Task\s+.+\bFAILED\b/i, score: 105, before: 3, after: 8 },
+    { pattern: /^\s*\* What went wrong:|Execution failed for task|FAILURE: Build failed/i, score: 100, before: 3, after: 9 },
+    { pattern: /^\s*Caused by:|^\s*Suppressed:|^\s*at .+\(.+:\d+\)/i, score: 85, before: 1, after: 5 },
+    { pattern: /\b\d+\s+tests? completed,\s*\d+\s+failed\b/i, score: 90, before: 3, after: 5 },
+    { pattern: /^\s*BUILD FAILED\b|^\s*Process completed with exit code [1-9]/i, score: 80, before: 3, after: 4 },
+  ];
+
+  const candidates = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    for (const anchor of anchors) {
+      if (!anchor.pattern.test(lines[index])) continue;
+      candidates.push({
+        start: Math.max(0, index - anchor.before),
+        end: Math.min(lines.length - 1, index + anchor.after),
+        score: anchor.score,
+      });
+    }
+  }
+
+  if (!candidates.length) {
+    const tail = lines.slice(-Math.min(lines.length, 120)).join("\n");
+    const prefix = "[No high-signal failure marker found; bounded final log excerpt.]\n";
+    const available = maxBytes - Buffer.byteLength(prefix, "utf8");
+    const raw = Buffer.from(tail, "utf8");
+    return prefix + raw.subarray(Math.max(0, raw.length - available)).toString("utf8");
+  }
+
+  candidates.sort((a, b) => a.start - b.start || b.score - a.score);
+  const merged = [];
+  for (const candidate of candidates) {
+    const previous = merged.at(-1);
+    if (previous && candidate.start <= previous.end + 1) {
+      previous.end = Math.max(previous.end, candidate.end);
+      previous.score = Math.max(previous.score, candidate.score);
+    } else {
+      merged.push({ ...candidate });
+    }
+  }
+
+  const ranked = [...merged].sort((a, b) => b.score - a.score || a.start - b.start);
+  const selected = [];
+  let used = 0;
+  for (const range of ranked) {
+    const block = lines.slice(range.start, range.end + 1).join("\n");
+    const section = "<<< DIAGNOSTIC LINES " + (range.start + 1) + "-" + (range.end + 1) + " >>>\n" + block;
+    const separator = selected.length ? "\n\n" : "";
+    const remaining = maxBytes - used - Buffer.byteLength(separator, "utf8");
+    if (remaining < 256) break;
+    const encoded = Buffer.from(section, "utf8");
+    if (encoded.length <= remaining) {
+      selected.push(section);
+      used += Buffer.byteLength(separator + section, "utf8");
+      continue;
+    }
+    const truncated = encoded.subarray(0, remaining).toString("utf8");
+    selected.push(truncated + "\n[diagnostic section shortened to fit evidence budget]");
+    used = maxBytes;
+    break;
+  }
+
+  selected.sort((a, b) => {
+    const left = Number(a.match(/DIAGNOSTIC LINES (\d+)/)?.[1] ?? 0);
+    const right = Number(b.match(/DIAGNOSTIC LINES (\d+)/)?.[1] ?? 0);
+    return left - right;
+  });
+  const header = "[Condensed failure evidence; retained " + selected.length +
+    " diagnostic section(s) from " + lines.length + " log lines.]\n";
+  const output = header + selected.join("\n\n");
+  const bytes = Buffer.from(output, "utf8");
+  if (bytes.length <= maxBytes) return output;
+  return bytes.subarray(0, maxBytes).toString("utf8");
 }
 
 export function validateUpstream(event) {
@@ -797,9 +878,12 @@ function logPaths(jobs) {
   const result = new Set();
   const expression = /((?:app|gradle|scripts|tools|docs|\.github)\/[A-Za-z0-9_./@+-]+\.(?:kt|kts|java|xml|gradle|properties|toml|json|yml|yaml|mjs|js|py|md|txt))/g;
   for (const job of jobs) {
-    for (const match of job.logs.matchAll(expression)) {
+    const evidence = formatLogEvidence(job.logs, MAX_LOG_EVIDENCE_BYTES);
+    for (const match of evidence.matchAll(expression)) {
       if (isSafeRepositoryPath(match[1])) result.add(match[1]);
+      if (result.size >= 12) break;
     }
+    if (result.size >= 12) break;
   }
   return [...result];
 }
@@ -807,18 +891,31 @@ function logPaths(jobs) {
 async function collectSources(ghToken, sha, paths) {
   const files = new Map();
   const omitted = [];
+  let totalBytes = 0;
   for (const path of paths) {
+    if (files.size >= MAX_SOURCE_CONTEXT_FILES) {
+      omitted.push({ path, reason: "source file count budget reached" });
+      continue;
+    }
     try {
       const file = await readSource(ghToken, sha, path);
-      if (file) files.set(path, file);
-      else omitted.push({ path, reason: "not present at exact PR head" });
+      if (!file) {
+        omitted.push({ path, reason: "not present at exact PR head" });
+        continue;
+      }
+      const fileBytes = Buffer.byteLength(file.content, "utf8");
+      if (totalBytes + fileBytes > MAX_SOURCE_CONTEXT_BYTES) {
+        omitted.push({ path, reason: "source context byte budget reached" });
+        continue;
+      }
+      files.set(path, file);
+      totalBytes += fileBytes;
     } catch (error) {
       omitted.push({ path, reason: error instanceof Error ? error.message : "read failed" });
     }
   }
-  return { files, omitted };
+  return { files, omitted: omitted.slice(0, 48) };
 }
-
 
 function combineProposals(proposals) {
   const contexts = new Set();
@@ -1147,14 +1244,21 @@ async function analyzeFailure(ghToken, pr, runs, env) {
       return redactTree(payload);
     });
     try {
-      for (const payload of jobPayloads) assertModelInputBudget(measureModelInputBytes(payload), env);
+      for (const payload of jobPayloads) {
+        assertModelInputBudget(measureModelInputBytes(payload), env);
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : "unknown";
-      if (message.startsWith("WORKER_MODEL_INPUT_BUDGET_EXCEEDED:")) {
+      const match = message.match(/^WORKER_MODEL_INPUT_BUDGET_EXCEEDED:(\d+):(\d+)$/);
+      if (match) {
         return {
           decision: "non_actionable",
+          reason_code: "MODEL_INPUT_BUDGET_EXCEEDED",
+          inference_invoked: contextRounds > 0,
+          model_input_bytes: Number(match[1]),
+          model_input_budget_bytes: Number(match[2]),
           summary: "Diagnostic evidence exceeds the configured model input budget.",
-          diagnosis: "All job payloads were checked before inference. No model request was sent and no evidence was truncated or split into extra inference requests. Reduce the deterministic source/log evidence set or review the selected model budget before retrying.",
+          diagnosis: "All job payloads were checked before inference. No model request was sent. The diagnostic log excerpt and source set must be reduced deterministically before a new repair attempt.",
           patch: [], context_requests: [], regression_test_plan: [],
         };
       }
@@ -1168,12 +1272,22 @@ async function analyzeFailure(ghToken, pr, runs, env) {
     }
 
     const combined = combineProposals(proposals);
-    if (combined.decision !== "need_context") return combined;
+    if (combined.decision !== "need_context") {
+      return {
+        ...combined,
+        inference_invoked: true,
+        ...(combined.decision === "non_actionable"
+          ? { reason_code: "MODEL_RETURNED_NON_ACTIONABLE" }
+          : {}),
+      };
+    }
     if (contextRounds >= MAX_CONTEXT_REQUEST_ROUNDS) {
       return {
         decision: "non_actionable",
+        reason_code: "MODEL_CONTEXT_REQUEST_LIMIT_REACHED",
+        inference_invoked: true,
         summary: "Additional context request limit reached.",
-        diagnosis: "The model requested more context beyond the bounded follow-up budget. No additional inference calls were made.",
+        diagnosis: "The model requested more context beyond the bounded follow-up budget. No additional inference calls were made after the bounded context rounds.",
         patch: [], context_requests: [], regression_test_plan: [],
       };
     }
@@ -1360,8 +1474,19 @@ async function repair(inputs, env = process.env) {
       };
     }
     if (proposal.decision !== "patch") {
-      return { state: "NON_ACTIONABLE", pr_number: number, head_sha: sha,
-        summary: proposal.summary, diagnosis: proposal.diagnosis };
+      return {
+        state: "NON_ACTIONABLE",
+        pr_number: number,
+        head_sha: sha,
+        reason_code: proposal.reason_code ?? "MODEL_RETURNED_NON_ACTIONABLE",
+        inference_invoked: proposal.inference_invoked === true,
+        ...(Number.isSafeInteger(proposal.model_input_bytes)
+          ? { model_input_bytes: proposal.model_input_bytes } : {}),
+        ...(Number.isSafeInteger(proposal.model_input_budget_bytes)
+          ? { model_input_budget_bytes: proposal.model_input_budget_bytes } : {}),
+        summary: proposal.summary,
+        diagnosis: proposal.diagnosis,
+      };
     }
     const paths = new Set([...files, ...proposal.patch.map((item) => item.path),
       ...proposal.patch.filter((item) => item.operation === "rename").map((item) => item.new_path)]);
@@ -1395,6 +1520,16 @@ async function main() {
         ? await probeWorkerIngress(event.inputs ?? {})
         : (() => { throw new Error("UNKNOWN_COORDINATOR_MODE"); })();
   console.log("Android CI Auto-Repair state: " + result.state);
+  if (typeof result.reason_code === "string") {
+    console.log("Android CI Auto-Repair reason: " + result.reason_code);
+  }
+  if (typeof result.inference_invoked === "boolean") {
+    console.log("Android CI Auto-Repair inference_invoked: " + result.inference_invoked);
+  }
+  if (Number.isSafeInteger(result.model_input_bytes)) {
+    console.log("Android CI Auto-Repair model_input_bytes: " + result.model_input_bytes +
+      " / " + result.model_input_budget_bytes);
+  }
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, JSON.stringify(result, null, 2) + "\n");
   }
