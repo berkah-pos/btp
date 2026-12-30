@@ -1,21 +1,65 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "repository": "berkah-pos/btp",
-  "checked_at": "2026-12-28T16:45:27Z",
+  "checked_at": "2026-12-30T03:52:24Z",
   "owner": "Andisatriawan",
-  "evidence_url": "https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8142108779",
+  "evidence_url": "https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8209141936",
   "rulesets": [
     {
       "repository": "berkah-pos/btp",
       "id": 30666344,
       "name": "BERKAH POS - Protect main",
-      "bypass_actors_empty": true
+      "target": "branch",
+      "source_type": "Repository",
+      "enforcement": "active",
+      "default_branch": "main",
+      "ref_name_include": [
+        "~DEFAULT_BRANCH"
+      ],
+      "ref_name_exclude": [],
+      "required_rule_types": [
+        "deletion",
+        "non_fast_forward",
+        "pull_request",
+        "required_status_checks"
+      ],
+      "required_approving_review_count": 0,
+      "required_status_checks": [
+        {
+          "context": "BERKAH POS Required CI Gate",
+          "integration_id": 15368
+        }
+      ],
+      "bypass_actors_empty": true,
+      "current_user_can_bypass": "never"
     },
     {
       "repository": "berkah-pos/Berkahtigaputeri",
       "id": 30667929,
       "name": "BERKAH POS - Protect main",
-      "bypass_actors_empty": true
+      "target": "branch",
+      "source_type": "Repository",
+      "enforcement": "active",
+      "default_branch": "main",
+      "ref_name_include": [
+        "~DEFAULT_BRANCH"
+      ],
+      "ref_name_exclude": [],
+      "required_rule_types": [
+        "deletion",
+        "non_fast_forward",
+        "pull_request",
+        "required_status_checks"
+      ],
+      "required_approving_review_count": 0,
+      "required_status_checks": [
+        {
+          "context": "BERKAH POS Required CI Gate",
+          "integration_id": 15368
+        }
+      ],
+      "bypass_actors_empty": true,
+      "current_user_can_bypass": "never"
     }
   ]
 }
