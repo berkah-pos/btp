@@ -55,19 +55,19 @@ export function assertEnabled(env = {}) {
   }
 }
 
-export function validateAttestation(record, expectedRulesets, now = Date.now()) {
-  if (!record || typeof record !== "object" || Array.isArray(record)) return ["ATTESTATION_UNREADABLE"];
-  if (!Array.isArray(expectedRulesets)) return ["ATTESTATION_EXPECTED_RULESETS_INVALID"];
-  if (!expectedRulesets.length) return [];
+export function validateAttestation(record, now = Date.now()) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) {
+    return ["ATTESTATION_UNREADABLE"];
+  }
 
   const problems = [];
-  if (record.schema_version !== 1) problems.push("ATTESTATION_SCHEMA_VERSION_INVALID");
+  if (record.schema_version !== 2) problems.push("ATTESTATION_SCHEMA_VERSION_INVALID");
   if (record.repository !== REPOSITORY) problems.push("ATTESTATION_REPOSITORY_MISMATCH");
   if (record.owner !== ATTESTATION_OWNER) problems.push("ATTESTATION_OWNER_MISMATCH");
 
   const checkedAt = typeof record.checked_at === "string" ? Date.parse(record.checked_at) : NaN;
   if (!Number.isFinite(checkedAt) ||
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(record.checked_at)) {
+      !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$/.test(record.checked_at)) {
     problems.push("ATTESTATION_TIMESTAMP_INVALID");
   } else {
     if (checkedAt > now + 5 * 60 * 1000) problems.push("ATTESTATION_TIMESTAMP_IN_FUTURE");
@@ -77,13 +77,14 @@ export function validateAttestation(record, expectedRulesets, now = Date.now()) 
   if (typeof record.evidence_url !== "string" || !EVIDENCE_URL_RE.test(record.evidence_url)) {
     problems.push("ATTESTATION_EVIDENCE_REFERENCE_INVALID");
   }
-  if (!Array.isArray(record.rulesets) || !record.rulesets.length) {
+  if (!Array.isArray(record.rulesets) || record.rulesets.length !== 2) {
     problems.push("ATTESTATION_RULESETS_MISSING");
     return [...new Set(problems)];
   }
 
   const allowedRepositories = new Set([REPOSITORY, WEBSITE_REPOSITORY]);
   const entries = new Map();
+  const repositoriesSeen = new Set();
   for (const item of record.rulesets) {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       problems.push("ATTESTATION_RULESET_INVALID");
@@ -101,28 +102,64 @@ export function validateAttestation(record, expectedRulesets, now = Date.now()) 
       problems.push("ATTESTATION_RULESET_NAME_MISSING:" + item.id);
       continue;
     }
+
     const key = item.repository + "#" + item.id;
     if (entries.has(key)) {
       problems.push("ATTESTATION_RULESET_DUPLICATE:" + key);
       continue;
     }
-    if (item.bypass_actors_empty !== true) problems.push("ATTESTATION_BYPASS_NOT_EMPTY:" + key);
     entries.set(key, item);
+    if (repositoriesSeen.has(item.repository)) {
+      problems.push("ATTESTATION_RULESET_MULTIPLE_FOR_REPOSITORY:" + item.repository);
+    }
+    repositoriesSeen.add(item.repository);
+
+    if (item.target !== "branch") problems.push("ATTESTATION_RULESET_TARGET_INVALID:" + key);
+    if (item.source_type !== "Repository") problems.push("ATTESTATION_RULESET_SOURCE_INVALID:" + key);
+    if (item.enforcement !== "active") problems.push("ATTESTATION_RULESET_NOT_ACTIVE:" + key);
+    if (item.default_branch !== "main") problems.push("ATTESTATION_DEFAULT_BRANCH_NOT_MAIN:" + key);
+    if (!Array.isArray(item.ref_name_include) ||
+        item.ref_name_include.length !== 1 ||
+        item.ref_name_include[0] !== "~DEFAULT_BRANCH" ||
+        !Array.isArray(item.ref_name_exclude) ||
+        item.ref_name_exclude.length !== 0) {
+      problems.push("ATTESTATION_RULESET_SCOPE_INVALID:" + key);
+    }
+
+    if (!Array.isArray(item.required_rule_types)) {
+      problems.push("ATTESTATION_RULE_TYPES_MISSING:" + key);
+    } else {
+      const ruleTypes = new Set(item.required_rule_types);
+      for (const required of ["deletion", "non_fast_forward", "pull_request", "required_status_checks"]) {
+        if (!ruleTypes.has(required)) {
+          problems.push("ATTESTATION_RULE_TYPE_MISSING:" + key + ":" + required);
+        }
+      }
+    }
+
+    if (!Number.isSafeInteger(item.required_approving_review_count) ||
+        item.required_approving_review_count < 0) {
+      problems.push("ATTESTATION_APPROVAL_POLICY_INVALID:" + key);
+    }
+    if (!Array.isArray(item.required_status_checks) ||
+        !item.required_status_checks.some((check) =>
+          check?.context === REQUIRED_CONTEXT &&
+          Number(check?.integration_id) === REQUIRED_INTEGRATION_ID
+        )) {
+      problems.push("ATTESTATION_REQUIRED_STATUS_CHECK_MISSING:" + key);
+    }
+    if (item.bypass_actors_empty !== true) {
+      problems.push("ATTESTATION_BYPASS_NOT_EMPTY:" + key);
+    }
+    if (item.current_user_can_bypass !== "never") {
+      problems.push("ATTESTATION_CURRENT_USER_BYPASS_ALLOWED:" + key);
+    }
   }
 
-  const expected = new Map();
-  for (const item of expectedRulesets) {
-    if (!item || !allowedRepositories.has(item.repository) ||
-        !Number.isSafeInteger(item.id) || typeof item.name !== "string" || !item.name) {
-      problems.push("ATTESTATION_EXPECTED_RULESET_INVALID");
-      continue;
+  for (const repository of allowedRepositories) {
+    if (!repositoriesSeen.has(repository)) {
+      problems.push("ATTESTATION_REPOSITORY_RULESET_MISSING:" + repository);
     }
-    expected.set(item.repository + "#" + item.id, item);
-  }
-  for (const [key, item] of expected) {
-    const attested = entries.get(key);
-    if (!attested) problems.push("ATTESTATION_RULESET_MISSING:" + key);
-    else if (attested.name !== item.name) problems.push("ATTESTATION_RULESET_NAME_MISMATCH:" + key);
   }
   return [...new Set(problems)];
 }
@@ -448,52 +485,6 @@ function rulesTargetMain(ruleset) {
     (names.includes("~DEFAULT_BRANCH") || names.includes("refs/heads/main") || names.includes("main"));
 }
 
-function rulesetBlockers(details, repo, attestation) {
-  const active = details.filter((r) => r.enforcement === "active" && rulesTargetMain(r));
-  const blockers = [];
-  if (!active.length) blockers.push(repo + ":NO_ACTIVE_MAIN_RULESET");
-  const types = new Set();
-  let required = false;
-  for (const ruleSet of active) {
-    if (Array.isArray(ruleSet.bypass_actors)) {
-      if (ruleSet.bypass_actors.length) blockers.push(repo + ":BYPASS_NOT_EMPTY:" + ruleSet.id);
-    } else {
-      const attested = (attestation?.rulesets ?? []).some((item) =>
-        item.repository === repo && item.id === ruleSet.id &&
-        item.name === ruleSet.name && item.bypass_actors_empty === true
-      );
-      if (!attested) blockers.push(repo + ":BYPASS_NOT_ATTESTED:" + ruleSet.id);
-    }
-    for (const rule of ruleSet.rules ?? []) {
-      types.add(rule.type);
-      if (rule.type === "required_status_checks" &&
-          (rule.parameters?.required_status_checks ?? []).some((c) =>
-            c.context === REQUIRED_CONTEXT && Number(c.integration_id) === REQUIRED_INTEGRATION_ID
-          )) required = true;
-    }
-  }
-  for (const name of ["pull_request", "deletion", "non_fast_forward"]) {
-    if (!types.has(name)) blockers.push(repo + ":MISSING_" + name);
-  }
-  if (!required) blockers.push(repo + ":SOURCE_BOUND_REQUIRED_CHECK_MISSING");
-  return blockers;
-}
-
-async function readProtection(repo) {
-  // Both repositories are public. Read rulesets anonymously to avoid granting
-  // Administration permissions to Actions. Owner attestation supplies bypass values
-  // omitted from anonymous public-ruleset responses.
-  const list = await api(null, "GET", "/repos/" + repo + "/rulesets?per_page=100");
-  if (!Array.isArray(list)) throw new Error("RULESET_LIST_UNREADABLE:" + repo);
-  const details = [];
-  for (const item of list) {
-    if (Number.isSafeInteger(item.id)) {
-      details.push(await api(null, "GET", "/repos/" + repo + "/rulesets/" + item.id));
-    }
-  }
-  return details;
-}
-
 export function decodeAttestationFile(file) {
   if (!file || file.type !== "file" || file.encoding !== "base64" ||
       typeof file.content !== "string") {
@@ -569,39 +560,25 @@ export async function verifyAttestationOwnerMerge(ghToken, request = api) {
 }
 
 async function assertProtection(ghToken) {
-  const [btpDetails, websiteDetails] = await Promise.all([
-    readProtection(REPOSITORY),
-    readProtection(WEBSITE_REPOSITORY),
-  ]);
-  const activeBtp = btpDetails.filter((r) => r.enforcement === "active" && rulesTargetMain(r));
-  const activeWebsite = websiteDetails.filter((r) => r.enforcement === "active" && rulesTargetMain(r));
-  const attestationTargets = [
-    ...activeBtp.filter((r) => !Array.isArray(r.bypass_actors))
-      .map((r) => ({ repository: REPOSITORY, id: r.id, name: r.name })),
-    ...activeWebsite.filter((r) => !Array.isArray(r.bypass_actors))
-      .map((r) => ({ repository: WEBSITE_REPOSITORY, id: r.id, name: r.name })),
-  ];
-  let attestation = { rulesets: [] };
-  if (attestationTargets.length) {
-    attestation = await readAttestation(ghToken);
-    const problems = validateAttestation(attestation, attestationTargets);
-    if (problems.length) {
-      if (problems.includes("ATTESTATION_STALE")) {
-        throw new Error("BLOCKED_BYPASS_ATTESTATION_STALE:" + problems.join(","));
-      }
-      if (problems.includes("ATTESTATION_RULESETS_MISSING") ||
-          problems.some((item) => item.startsWith("ATTESTATION_RULESET_MISSING:"))) {
-        throw new Error("BLOCKED_BYPASS_ATTESTATION_MISSING:" + problems.join(","));
-      }
-      throw new Error("BLOCKED_BYPASS_ATTESTATION_INVALID:" + problems.join(","));
+  const attestation = await readAttestation(ghToken);
+  const problems = validateAttestation(attestation);
+  if (problems.length) {
+    if (problems.includes("ATTESTATION_STALE")) {
+      throw new Error("BLOCKED_BYPASS_ATTESTATION_STALE:" + problems.join(","));
     }
-    await verifyAttestationOwnerMerge(ghToken);
+    if (problems.includes("ATTESTATION_RULESETS_MISSING") ||
+        problems.some((item) =>
+          item.startsWith("ATTESTATION_REPOSITORY_RULESET_MISSING:") ||
+          item.startsWith("ATTESTATION_RULESET_MULTIPLE_FOR_REPOSITORY:"))) {
+      throw new Error("BLOCKED_BYPASS_ATTESTATION_MISSING:" + problems.join(","));
+    }
+    throw new Error("BLOCKED_MAIN_PROTECTION_ATTESTATION_INVALID:" + problems.join(","));
   }
-  const blockers = [
-    ...rulesetBlockers(btpDetails, REPOSITORY, attestation),
-    ...rulesetBlockers(websiteDetails, WEBSITE_REPOSITORY, attestation),
-  ];
-  if (blockers.length) throw new Error("BLOCKED_MAIN_PROTECTION_NOT_VERIFIED:" + blockers.join(","));
+
+  // The full owner-authenticated snapshot replaces anonymous public /rulesets reads.
+  // Its latest change must still be present in a same-repository PR authored and merged
+  // by the owner. Missing, stale or malformed evidence remains fail-closed.
+  await verifyAttestationOwnerMerge(ghToken);
 }
 
 async function findPRFiles(ghToken, number) {
