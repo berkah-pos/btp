@@ -215,6 +215,30 @@ function boundedRetryAfterSeconds(value) {
     : null;
 }
 
+export function sanitizeModelResponseDiagnostics(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const result = {};
+  if (Number.isSafeInteger(value.response_length) &&
+      value.response_length >= 0 && value.response_length <= 1_000_000) {
+    result.response_length = value.response_length;
+  }
+  for (const key of [
+    "starts_with_fence",
+    "ends_with_fence",
+    "has_opening_brace",
+    "has_closing_brace",
+  ]) {
+    if (typeof value[key] === "boolean") result[key] = value[key];
+  }
+  if (["length", "stop", "unknown"].includes(value.finish_reason)) {
+    result.finish_reason = value.finish_reason;
+  }
+  if (["raw", "fenced", "embedded", "none"].includes(value.json_extraction)) {
+    result.json_extraction = value.json_extraction;
+  }
+  return Object.keys(result).length > 0 ? result : null;
+}
+
 export function classifyWorkerFailureResponse(status, body, retryAfterHeader = null) {
   const retryAfter = boundedRetryAfterSeconds(body?.retry_after_seconds) ??
     boundedRetryAfterSeconds(retryAfterHeader);
@@ -240,6 +264,27 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
       retry_policy: body.error === "REPLAY_GUARD_UNAVAILABLE"
         ? "REASSESS_REPLAY_GUARD_BEFORE_SEPARATE_CONTINUATION"
         : "OWNER_CONFIGURATION_OR_DEPENDENCY_REVIEW_REQUIRED",
+    };
+  }
+
+  const responseFailureStates = new Map([
+    ["AI_RESPONSE_EMPTY", "BLOCKED_AI_RESPONSE_EMPTY"],
+    ["AI_RESPONSE_NOT_JSON", "BLOCKED_AI_RESPONSE_NOT_JSON"],
+    ["AI_RESPONSE_TRUNCATED", "BLOCKED_AI_RESPONSE_TRUNCATED"],
+    ["AI_RESPONSE_SCHEMA_INVALID", "BLOCKED_AI_RESPONSE_SCHEMA_INVALID"],
+    ["AI_RESPONSE_UNSUPPORTED_SHAPE", "BLOCKED_AI_RESPONSE_UNSUPPORTED_SHAPE"],
+  ]);
+  if (status === 502 && body?.inference_invoked === true &&
+      responseFailureStates.has(body?.error)) {
+    const responseDiagnostics = sanitizeModelResponseDiagnostics(body.response_diagnostics);
+    return {
+      state: responseFailureStates.get(body.error),
+      reason_code: body.error,
+      provider_code: null,
+      inference_invoked: true,
+      retryable: false,
+      retry_policy: "DO_NOT_APPLY_PATCH_FROM_INVALID_MODEL_RESPONSE",
+      ...(responseDiagnostics ? { response_diagnostics: responseDiagnostics } : {}),
     };
   }
 
@@ -343,6 +388,8 @@ export function buildWorkerPauseProposal(workerState) {
     provider_code: workerState.provider_code ?? null,
     ...(typeof workerState.inference_invoked === "boolean"
       ? { inference_invoked: workerState.inference_invoked } : {}),
+    ...(workerState.response_diagnostics
+      ? { response_diagnostics: sanitizeModelResponseDiagnostics(workerState.response_diagnostics) } : {}),
     retryable: workerState.retryable === true,
     retry_policy: workerState.retry_policy,
     patch: [],
@@ -396,6 +443,11 @@ export function buildWorkerPauseProposal(workerState) {
       case "BLOCKED_REPLAY_GUARD_REJECTED":
       case "BLOCKED_WORKER_INTERNAL_FAILURE":
       case "BLOCKED_AI_RESPONSE_INVALID":
+      case "BLOCKED_AI_RESPONSE_EMPTY":
+      case "BLOCKED_AI_RESPONSE_NOT_JSON":
+      case "BLOCKED_AI_RESPONSE_TRUNCATED":
+      case "BLOCKED_AI_RESPONSE_SCHEMA_INVALID":
+      case "BLOCKED_AI_RESPONSE_UNSUPPORTED_SHAPE":
       case "BLOCKED_MODEL_REQUIRES_PAID_PLAN":
       return {
         ...common,
@@ -403,9 +455,19 @@ export function buildWorkerPauseProposal(workerState) {
         action_required: workerState.state === "BLOCKED_MODEL_REQUIRES_PAID_PLAN"
           ? "OWNER_MODEL_CONFIGURATION_REVIEW" : "OWNER_REVIEW_WORKER_FAILURE_CLASSIFICATION",
         summary: "Auto-Repair is safely paused because a required Worker component or model response is not ready.",
-        diagnosis: workerState.inference_invoked === true
-          ? "The Worker confirms that an inference request was invoked, but it could not provide an eligible structured proposal. No patch was applied. Review the allowlisted reason code before a separate continuation."
-          : "The Worker confirms that inference was not invoked. This failure occurred in configuration, scope validation, input preparation, or replay protection. No model request or model input charge was made for this request.",
+        diagnosis: workerState.state === "BLOCKED_AI_RESPONSE_TRUNCATED"
+          ? "Workers AI was invoked, but the response ended before a complete JSON object could be extracted. The response length, fence markers, and completion reason are recorded as shape-only diagnostics. No patch was applied."
+          : workerState.state === "BLOCKED_AI_RESPONSE_EMPTY"
+            ? "Workers AI was invoked but returned an empty text response. No patch was applied."
+            : workerState.state === "BLOCKED_AI_RESPONSE_NOT_JSON"
+              ? "Workers AI was invoked but the response did not contain a parseable JSON object. A complete fenced or embedded JSON object is accepted; no patch was applied."
+              : workerState.state === "BLOCKED_AI_RESPONSE_SCHEMA_INVALID"
+                ? "Workers AI returned parseable JSON, but it did not satisfy the required proposal schema. Patch validation remains strict; no patch was applied."
+                : workerState.state === "BLOCKED_AI_RESPONSE_UNSUPPORTED_SHAPE"
+                  ? "Workers AI returned a response shape that the Worker does not support. No raw response content is exposed and no patch was applied."
+                  : workerState.inference_invoked === true
+                    ? "The Worker confirms that an inference request was invoked, but it could not provide an eligible structured proposal. No patch was applied. Review the allowlisted reason code before a separate continuation."
+                    : "The Worker confirms that inference was not invoked. This failure occurred in configuration, scope validation, input preparation, or replay protection. No model request was made for this request.",
       };
     default:
       throw new TypeError("Unrecognized Worker pause state.");
@@ -1547,6 +1609,8 @@ async function repair(inputs, env = process.env) {
         reason_code: proposal.reason_code,
         ...(typeof proposal.inference_invoked === "boolean"
           ? { inference_invoked: proposal.inference_invoked } : {}),
+        ...(proposal.response_diagnostics
+          ? { response_diagnostics: sanitizeModelResponseDiagnostics(proposal.response_diagnostics) } : {}),
         provider_code: proposal.provider_code,
         retry_after_seconds: proposal.retry_after_seconds ?? null,
         retry_policy: proposal.retry_policy,
@@ -1609,6 +1673,10 @@ async function main() {
   }
   if (typeof result.inference_invoked === "boolean") {
     console.log("Android CI Auto-Repair inference_invoked: " + result.inference_invoked);
+  }
+  if (result.response_diagnostics) {
+    console.log("Android CI Auto-Repair response_diagnostics: " +
+      JSON.stringify(sanitizeModelResponseDiagnostics(result.response_diagnostics)));
   }
   if (Number.isSafeInteger(result.model_input_bytes)) {
     console.log("Android CI Auto-Repair model_input_bytes: " + result.model_input_bytes +
