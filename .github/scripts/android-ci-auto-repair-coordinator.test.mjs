@@ -242,7 +242,7 @@ test("failure log evidence is condensed to a bounded set of diagnostic windows",
   assert.match(evidence, /org\.junit\.ComparisonFailure/);
   assert.match(evidence, /Execution failed for task ':app:testDebugUnitTest'/);
   assert.match(evidence, /BUILD FAILED/);
-  assert.doesNotMatch(evidence, /UnrelatedArtifact4999/);
+  assert.doesNotMatch(evidence, /UnrelatedArtifact2500/);
 });
 
 test("failure evidence without known markers uses a bounded final excerpt", () => {
