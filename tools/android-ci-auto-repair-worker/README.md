@@ -33,13 +33,26 @@ The Worker returns one of:
 - `need_context`: requests additional source/log evidence.
 - `non_actionable`: a reasoned, explicit non-actionable result.
 
+Error responses use an allowlisted `error` code and an `inference_invoked` boolean where the execution phase is known. Pre-inference failures (configuration, exact canary scope, input preparation, or replay guard) return `inference_invoked: false`. Provider failures and invalid model responses after the AI call return `inference_invoked: true`. Legacy or unclassified gateway failures may omit the boolean; the coordinator must preserve that as unknown rather than converting it to false. Raw provider messages, model output, credentials and request bodies are never returned.
+
+| Safe Worker error | HTTP | Inference |
+| --- | ---: | --- |
+| `WORKER_CONFIGURATION_INCOMPLETE`, `WORKER_SCOPE_NOT_CONFIGURED` | 503 | Not invoked |
+| `WORKERS_AI_BINDING_UNAVAILABLE`, `MODEL_ID_NOT_CONFIGURED`, `WORKER_INPUT_PREPARATION_FAILED` | 503 | Not invoked |
+| `REPLAY_GUARD_UNAVAILABLE`, `REPLAY_GUARD_REJECTED` | 503 | Not invoked |
+| `AI_PROVIDER_FAILURE` | 503 | Invoked |
+| `AI_RESPONSE_INVALID` | 502 | Invoked |
+| `AI_DAILY_QUOTA_EXHAUSTED` | 429 | Invoked; no automatic retry |
+| `AI_CAPACITY_UNAVAILABLE` | 429 | Invoked; separate bounded continuation only |
+| `AI_MODEL_REQUIRES_PAID_PLAN` | 403 | Invoked; owner review, no plan/model change |
+
 The Worker never commits, dispatches CI, approves, merges, writes Git refs or reports a CI pass.
 
 ## Patch safety
 
 `src/patch-validator.mjs` permits repository-wide paths, including ordinary source, tests, Gradle/build files, workflow files and tooling. It rejects traversal, absolute paths, `.git`, NUL/control bytes and duplicate source operations. It also prevents deleting a test file, removing a discovered existing test case, or reducing the assertion count in a changed test file. This is a prefilter, not a substitute for the trusted repository security checks and the complete Android CI suite.
 
-The trusted coordinator is connected through `.github/workflows/android-ci-auto-repair-coordinator.yml`. Detection runs only after completed failures from same-repository PR workflow runs. A separate workflow_dispatch repair job is the only job with contents:write; it never receives pull-requests:write and never merges or targets main. Both public main rulesets are re-read anonymously, with the owner-merged attestation supplying the bypass-list values omitted by anonymous API responses. In default staging mode, only synthetic PR branches under auto-repair-canary/ are repairable. Ordinary PRs are ignored. The manual Cloudflare deploy workflow targets only wrangler.staging.toml; production remains disabled. No Worker deployment or live repair is claimed.
+The trusted coordinator is connected through `.github/workflows/android-ci-auto-repair-coordinator.yml`. Detection runs only after completed failures from same-repository PR workflow runs. A separate workflow_dispatch repair job is the only job with contents:write; it never receives pull-requests:write and never merges or targets main. Runtime main-protection verification uses the full owner-authenticated schema-v2 attestation in `attestations/main-protection.json`; it does not make anonymous `/rulesets` API calls. The attestation is owner-authored and owner-merged, fail-closed, and expires after 30 days. Refresh it through authenticated readback and an owner PR after any ruleset, default-branch, required-check or bypass change. In staging mode, the Worker independently pins both PR #209 and `auto-repair-canary/real-cycle-01`; ordinary PRs are rejected. The manual Cloudflare deploy workflow targets only the staging config; production remains disabled.
 
 ## Local verification
 
