@@ -67,7 +67,7 @@ export function validateAttestation(record, now = Date.now()) {
 
   const checkedAt = typeof record.checked_at === "string" ? Date.parse(record.checked_at) : NaN;
   if (!Number.isFinite(checkedAt) ||
-      !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$/.test(record.checked_at)) {
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(record.checked_at)) {
     problems.push("ATTESTATION_TIMESTAMP_INVALID");
   } else {
     if (checkedAt > now + 5 * 60 * 1000) problems.push("ATTESTATION_TIMESTAMP_IN_FUTURE");
