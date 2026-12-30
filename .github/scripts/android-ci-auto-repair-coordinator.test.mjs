@@ -108,62 +108,96 @@ test("repair enablement requires both explicit flags", () => {
   assert.doesNotThrow(() => assertEnabled(env));
 });
 
-test("attestation binds both repositories to exact active ruleset identities", () => {
-  const now = Date.parse("2026-12-28T13:00:00.000Z");
-  const expected = [
-    { repository: "berkah-pos/btp", id: 30666344, name: "BERKAH POS - Protect main" },
-    { repository: "berkah-pos/Berkahtigaputeri", id: 30667929, name: "BERKAH POS - Protect main" },
-  ];
-  const record = {
-    schema_version: 1, repository: "berkah-pos/btp",
-    checked_at: new Date(now).toISOString(), owner: "Andisatriawan",
-    evidence_url: "https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8151488206",
-    rulesets: expected.map((item) => ({ ...item, bypass_actors_empty: true })),
-  };
-  assert.deepEqual(validateAttestation(record, expected, now), []);
-  assert.ok(validateAttestation({ ...record, rulesets: [record.rulesets[0]] }, expected, now)
-    .some((item) => item.startsWith("ATTESTATION_RULESET_MISSING:berkah-pos/Berkahtigaputeri#30667929")));
-  assert.ok(validateAttestation({ ...record, rulesets: record.rulesets.map((item) =>
-    item.repository === "berkah-pos/Berkahtigaputeri" ? { ...item, id: 99 } : item
-  ) }, expected, now).some((item) => item.startsWith("ATTESTATION_RULESET_MISSING:")));
-});
-
-test("attestation expires and rejects non-empty bypass claims", () => {
-  const now = Date.parse("2026-12-28T13:00:00.000Z");
-  const expected = [{ repository: "berkah-pos/btp", id: 30666344, name: "BERKAH POS - Protect main" }];
-  const record = {
-    schema_version: 1, repository: "berkah-pos/btp",
-    checked_at: new Date(now - ATTESTATION_MAX_AGE_MS - 1).toISOString(),
+function protectionAttestation(now) {
+  const ruleset = (repository, id) => ({
+    repository,
+    id,
+    name: "BERKAH POS - Protect main",
+    target: "branch",
+    source_type: "Repository",
+    enforcement: "active",
+    default_branch: "main",
+    ref_name_include: ["~DEFAULT_BRANCH"],
+    ref_name_exclude: [],
+    required_rule_types: ["deletion", "non_fast_forward", "pull_request", "required_status_checks"],
+    required_approving_review_count: 0,
+    required_status_checks: [{
+      context: "BERKAH POS Required CI Gate",
+      integration_id: 15368,
+    }],
+    bypass_actors_empty: true,
+    current_user_can_bypass: "never",
+  });
+  return {
+    schema_version: 2,
+    repository: "berkah-pos/btp",
+    checked_at: new Date(now).toISOString(),
     owner: "Andisatriawan",
-    evidence_url: "https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8151488206",
-    rulesets: [{ ...expected[0], bypass_actors_empty: true }],
+    evidence_url: "https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8209141936",
+    rulesets: [
+      ruleset("berkah-pos/btp", 30666344),
+      ruleset("berkah-pos/Berkahtigaputeri", 30667929),
+    ],
   };
-  assert.ok(validateAttestation(record, expected, now).includes("ATTESTATION_STALE"));
-  assert.ok(validateAttestation({ ...record, checked_at: new Date(now).toISOString(),
-    rulesets: [{ ...record.rulesets[0], bypass_actors_empty: false }] }, expected, now)
-    .includes("ATTESTATION_BYPASS_NOT_EMPTY:berkah-pos/btp#30666344"));
+}
+
+test("full owner attestation binds active main rulesets and all required protections in both repositories", () => {
+  const now = Date.parse("2026-12-30T03:52:24.000Z");
+  const record = protectionAttestation(now);
+  assert.deepEqual(validateAttestation(record, now), []);
+
+  assert.ok(validateAttestation({ ...record, rulesets: [record.rulesets[0]] }, now)
+    .includes("ATTESTATION_RULESETS_MISSING"));
+  assert.ok(validateAttestation({ ...record, rulesets: [
+    record.rulesets[0],
+    { ...record.rulesets[1], id: 99 },
+  ] }, now).some((item) => item.startsWith("ATTESTATION_REPOSITORY_RULESET_MISSING:")));
 });
 
-test("attestation rejects malformed, future, wrong-owner and unrelated evidence", () => {
-  const now = Date.parse("2026-12-28T13:00:00.000Z");
-  const expected = [{ repository: "berkah-pos/btp", id: 30666344, name: "BERKAH POS - Protect main" }];
-  const record = {
-    schema_version: 1, repository: "berkah-pos/btp",
-    checked_at: new Date(now).toISOString(), owner: "Andisatriawan",
-    evidence_url: "https://github.com/berkah-pos/Berkahtigaputeri/issues/134#issuecomment-8151488206",
-    rulesets: [{ ...expected[0], bypass_actors_empty: true }],
-  };
-  assert.deepEqual(validateAttestation(null, expected, now), ["ATTESTATION_UNREADABLE"]);
-  assert.ok(validateAttestation({ ...record, checked_at: "not-a-date" }, expected, now)
+test("full owner attestation fails closed when any required rule or bypass safeguard is missing", () => {
+  const now = Date.parse("2026-12-30T03:52:24.000Z");
+  const record = protectionAttestation(now);
+  const btp = record.rulesets[0];
+
+  assert.ok(validateAttestation({ ...record, rulesets: [
+    { ...btp, enforcement: "disabled" }, record.rulesets[1],
+  ] }, now).includes("ATTESTATION_RULESET_NOT_ACTIVE:berkah-pos/btp#30666344"));
+  assert.ok(validateAttestation({ ...record, rulesets: [
+    { ...btp, ref_name_include: ["refs/heads/release"] }, record.rulesets[1],
+  ] }, now).includes("ATTESTATION_RULESET_SCOPE_INVALID:berkah-pos/btp#30666344"));
+  assert.ok(validateAttestation({ ...record, rulesets: [
+    { ...btp, required_rule_types: ["pull_request", "required_status_checks"] }, record.rulesets[1],
+  ] }, now).includes("ATTESTATION_RULE_TYPE_MISSING:berkah-pos/btp#30666344:deletion"));
+  assert.ok(validateAttestation({ ...record, rulesets: [
+    { ...btp, required_status_checks: [] }, record.rulesets[1],
+  ] }, now).includes("ATTESTATION_REQUIRED_STATUS_CHECK_MISSING:berkah-pos/btp#30666344"));
+  assert.ok(validateAttestation({ ...record, rulesets: [
+    { ...btp, bypass_actors_empty: false }, record.rulesets[1],
+  ] }, now).includes("ATTESTATION_BYPASS_NOT_EMPTY:berkah-pos/btp#30666344"));
+  assert.ok(validateAttestation({ ...record, rulesets: [
+    { ...btp, current_user_can_bypass: "always" }, record.rulesets[1],
+  ] }, now).includes("ATTESTATION_CURRENT_USER_BYPASS_ALLOWED:berkah-pos/btp#30666344"));
+});
+
+test("attestation expires and rejects malformed timestamp, future time, wrong owner and unrelated evidence", () => {
+  const now = Date.parse("2026-12-30T03:52:24.000Z");
+  const record = protectionAttestation(now);
+  assert.ok(validateAttestation({
+    ...record,
+    checked_at: new Date(now - ATTESTATION_MAX_AGE_MS - 1).toISOString(),
+  }, now).includes("ATTESTATION_STALE"));
+  assert.ok(validateAttestation(null, now).includes("ATTESTATION_UNREADABLE"));
+  assert.ok(validateAttestation({ ...record, checked_at: "not-a-date" }, now)
     .includes("ATTESTATION_TIMESTAMP_INVALID"));
-  assert.ok(validateAttestation({ ...record, checked_at: new Date(now + 6 * 60 * 1000).toISOString() }, expected, now)
-    .includes("ATTESTATION_TIMESTAMP_IN_FUTURE"));
-  assert.ok(validateAttestation({ ...record, owner: "other-user" }, expected, now)
+  assert.ok(validateAttestation({
+    ...record,
+    checked_at: new Date(now + 6 * 60 * 1000).toISOString(),
+  }, now).includes("ATTESTATION_TIMESTAMP_IN_FUTURE"));
+  assert.ok(validateAttestation({ ...record, owner: "other-user" }, now)
     .includes("ATTESTATION_OWNER_MISMATCH"));
-  assert.ok(validateAttestation({ ...record, evidence_url: "https://example.com" }, expected, now)
+  assert.ok(validateAttestation({ ...record, evidence_url: "https://example.com" }, now)
     .includes("ATTESTATION_EVIDENCE_REFERENCE_INVALID"));
 });
-
 test("cancelled workflow runs are separate from failures", () => {
   const result = classifyWorkflowOutcomes([
     { status: "completed", conclusion: "success" },
