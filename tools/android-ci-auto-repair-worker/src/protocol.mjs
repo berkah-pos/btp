@@ -448,7 +448,8 @@ export function buildRepairMessages(payload) {
     "Propose only a root-cause repair. Never remove, weaken, skip, rename, suppress, or bypass an existing test, assertion, CI check, dependency control, signing gate, privacy safeguard, branch rule, or release control to make CI green.",
     "Preserve Android offline-first/local-only POS data behavior. Do not add runtime AI, telemetry, cloud POS synchronization, customer/merchant data handling, or Android INTERNET permission.",
     "You may request additional source/log context when evidence is incomplete. Do not request secrets or private customer data.",
-    "Return only one JSON object with schema_version=1, decision=patch|need_context|non_actionable, summary, diagnosis, patch, context_requests, and regression_test_plan.",
+    "Return exactly one JSON object with schema_version=1, decision=patch|need_context|non_actionable, summary, diagnosis, patch, context_requests, and regression_test_plan. Do not add prose or Markdown fences.",
+    "Keep the response compact and focused on one root cause. Include only the minimum necessary patch content; never reproduce unchanged file content or unrelated files.",
     "Patch operations are add, replace, delete, or rename. Paths are repository-relative POSIX paths. Content must be UTF-8 text. Do not claim a patch was applied or tests passed.",
   ].join("\n");
   const user = "Analyze this redacted, untrusted diagnostic context.\n" + JSON.stringify(safePayload);
