@@ -345,6 +345,48 @@ function findFirstJsonObject(text) {
   };
 }
 
+const PROPOSAL_SCHEMA_ISSUES = new Set([
+  "PROPOSAL_NOT_OBJECT",
+  "SCHEMA_VERSION_INVALID",
+  "DECISION_INVALID",
+  "SUMMARY_INVALID",
+  "DIAGNOSIS_INVALID",
+  "REQUIRED_ARRAY_INVALID",
+  "PATCH_ENTRY_INVALID",
+  "PATCH_OPERATION_INVALID",
+  "PATCH_PATH_INVALID",
+  "PATCH_CONTENT_INVALID",
+  "PATCH_RENAME_DESTINATION_INVALID",
+  "CONTEXT_REQUEST_INVALID",
+  "REGRESSION_TEST_INVALID",
+  "PATCH_DECISION_EMPTY",
+  "NON_PATCH_HAS_OPERATIONS",
+  "OTHER_SCHEMA_INVALID",
+]);
+
+function classifyProposalSchemaIssue(error) {
+  const message = error instanceof Error ? error.message : "";
+  let issue = "OTHER_SCHEMA_INVALID";
+
+  if (message === "AI proposal must be a JSON object.") issue = "PROPOSAL_NOT_OBJECT";
+  else if (message === "Unsupported proposal schema version.") issue = "SCHEMA_VERSION_INVALID";
+  else if (message === "AI proposal decision is invalid.") issue = "DECISION_INVALID";
+  else if (message.startsWith("summary must be")) issue = "SUMMARY_INVALID";
+  else if (message.startsWith("diagnosis must be")) issue = "DIAGNOSIS_INVALID";
+  else if (message === "Proposal arrays are missing or invalid.") issue = "REQUIRED_ARRAY_INVALID";
+  else if (message === "Each patch entry must be an object.") issue = "PATCH_ENTRY_INVALID";
+  else if (message === "Unsupported patch operation.") issue = "PATCH_OPERATION_INVALID";
+  else if (message === "Patch path is unsafe.") issue = "PATCH_PATH_INVALID";
+  else if (message === "Text patch content is required and must not contain NUL bytes.") issue = "PATCH_CONTENT_INVALID";
+  else if (message === "Rename destination is unsafe.") issue = "PATCH_RENAME_DESTINATION_INVALID";
+  else if (message === "context_requests must contain short, non-empty strings.") issue = "CONTEXT_REQUEST_INVALID";
+  else if (message === "regression_test_plan must contain short, non-empty strings.") issue = "REGRESSION_TEST_INVALID";
+  else if (message === "A patch decision must contain at least one operation.") issue = "PATCH_DECISION_EMPTY";
+  else if (message === "Non-patch decisions must not contain file operations.") issue = "NON_PATCH_HAS_OPERATIONS";
+
+  return PROPOSAL_SCHEMA_ISSUES.has(issue) ? issue : "OTHER_SCHEMA_INVALID";
+}
+
 export function inspectModelProposalResponse(result) {
   let text;
   try {
@@ -421,10 +463,11 @@ export function inspectModelProposalResponse(result) {
       proposal,
       diagnostics: responseDiagnostics(text, result, extraction),
     };
-  } catch {
+  } catch (error) {
     return {
       ok: false,
       error: "AI_RESPONSE_SCHEMA_INVALID",
+      schema_issue: classifyProposalSchemaIssue(error),
       diagnostics: responseDiagnostics(text, result, extraction),
     };
   }
@@ -448,7 +491,10 @@ export function buildRepairMessages(payload) {
     "Propose only a root-cause repair. Never remove, weaken, skip, rename, suppress, or bypass an existing test, assertion, CI check, dependency control, signing gate, privacy safeguard, branch rule, or release control to make CI green.",
     "Preserve Android offline-first/local-only POS data behavior. Do not add runtime AI, telemetry, cloud POS synchronization, customer/merchant data handling, or Android INTERNET permission.",
     "You may request additional source/log context when evidence is incomplete. Do not request secrets or private customer data.",
-    "Return exactly one JSON object with schema_version=1, decision=patch|need_context|non_actionable, summary, diagnosis, patch, context_requests, and regression_test_plan. Do not add prose or Markdown fences.",
+    "Return exactly one JSON object with these exact required fields and types: schema_version (integer 1), decision (string: patch, need_context, or non_actionable), summary (non-empty string), diagnosis (non-empty string), patch (array), context_requests (array of non-empty strings), regression_test_plan (array of non-empty strings). Do not wrap the object in another key.",
+    "Each patch array item must be an object: add/replace require operation, safe repository-relative path, and UTF-8 content; delete requires operation and path; rename requires operation, path, and safe new_path. Do not use other operation names or absolute/traversal paths.",
+    "For decision=patch, patch must contain at least one valid operation. For decision=need_context or non_actionable, patch must be an empty array. Always return all three arrays, even when empty. Do not omit schema_version, summary, diagnosis, context_requests, or regression_test_plan.",
+    "Do not add prose or Markdown fences. Keep summary under 10000 characters, diagnosis under 30000, each context request under 2000, and each regression test description under 4000 characters.",
     "Keep the response compact and focused on one root cause. Include only the minimum necessary patch content; never reproduce unchanged file content or unrelated files.",
     "Patch operations are add, replace, delete, or rename. Paths are repository-relative POSIX paths. Content must be UTF-8 text. Do not claim a patch was applied or tests passed.",
   ].join("\n");
