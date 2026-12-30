@@ -230,6 +230,31 @@ test("rejects traversal-like canary branch names at the Worker boundary", async 
   assert.equal(inferenceCalls(), 0);
 });
 
+test("incomplete Worker identity configuration is explicitly pre-inference", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
+  delete env.EXPECTED_REPOSITORY_ID;
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {
+    error: "WORKER_CONFIGURATION_INCOMPLETE",
+    inference_invoked: false,
+  });
+  assert.equal(replayCalls(), 0);
+  assert.equal(inferenceCalls(), 0);
+});
+
+test("replay guard unavailability is explicitly pre-inference", async () => {
+  const { env, inferenceCalls } = createEnvironment({ enabled: true });
+  delete env.REPLAY_GUARD;
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {
+    error: "REPLAY_GUARD_UNAVAILABLE",
+    inference_invoked: false,
+  });
+  assert.equal(inferenceCalls(), 0);
+});
+
 test("fails closed when exact PR and branch pins are missing", async () => {
   const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
   delete env.REPAIR_ALLOWED_PR_NUMBER;
