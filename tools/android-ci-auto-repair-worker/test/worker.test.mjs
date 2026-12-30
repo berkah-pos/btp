@@ -336,7 +336,7 @@ test("accepts fenced JSON from Workers AI while retaining strict proposal valida
     regression_test_plan: [],
   };
   const fence = String.fromCharCode(96).repeat(3);
-  env.AI.run = async () => ({ response: fence + "json\\n" + JSON.stringify(proposal) + "\\n" + fence });
+  env.AI.run = async () => ({ response: fence + "json\n" + JSON.stringify(proposal) + "\n" + fence });
   const response = await worker.fetch(await makeRequest(envelope()), env);
   const body = await response.json();
   assert.equal(response.status, 200);
