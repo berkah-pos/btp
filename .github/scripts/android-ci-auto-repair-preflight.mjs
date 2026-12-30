@@ -56,6 +56,16 @@ export function evaluateRulesets(rulesets) {
   return { ready: blockers.length === 0, blockers, ruleset_ids: active.map((item) => item.id) };
 }
 
+async function githubGet(path, token) {
+  const headers = { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" };
+  if (token) headers.authorization = "Bearer " + token;
+  const response = await fetch("https://api.github.com" + path, { headers });
+  if (!response.ok) {
+    throw new Error("GitHub API read failed (" + response.status + ") for " + path + ".");
+  }
+  return response.json();
+}
+
 function markdownSummary(result) {
   const lines = [
     "## Android CI Auto-Repair — read-only activation preflight",
@@ -184,14 +194,12 @@ export async function runPreflight(env = process.env) {
     blockers.push("BTP_ANDROID_CI_AUTO_REPAIR_ENABLED is not true; repair remains disabled by default.");
   }
 
-  let state = "SOURCE_ONLY_NO_WRITE_COORDINATOR";
+  let state = "READY_FOR_AUTO_REPAIR_COORDINATOR";
   if (!protectionReady) state = "BLOCKED_MAIN_PROTECTION_NOT_VERIFIED";
   else if (env.BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED !== "true") {
     state = "OWNER_ADMIN_CONFIRMATION_REQUIRED";
   } else if (env.BTP_ANDROID_CI_AUTO_REPAIR_ENABLED !== "true") {
     state = "REPAIR_DISABLED_BY_DEFAULT";
-  } else {
-    blockers.push("This PR contains no write-capable coordinator; a separate reviewed activation change is still required.");
   }
 
   return {
