@@ -695,7 +695,7 @@ async function api(token, method, path, body) {
       delay = Math.min(delay * 2, 60000);
       continue;
     }
-    if (!response.ok) throw new Error("GITHUB_API_HTTP_" + response.status + ":" + (await response.text()).slice(0, 800));
+    if (!response.ok) throw new Error("GITHUB_API_HTTP_" + response.status + ":" + method + " " + path + ":" + (await response.text()).slice(0, 800));
     const text = await response.text();
     return text ? JSON.parse(text) : {};
   }
@@ -825,6 +825,10 @@ async function assertProtection(ghToken) {
   // Its latest change must still be present in a same-repository PR authored and merged
   // by the owner. Missing, stale or malformed evidence remains fail-closed.
   await verifyAttestationOwnerMerge(ghToken);
+}
+
+export async function verifyProtectionAttestation(ghToken) {
+  await assertProtection(ghToken);
 }
 
 async function findPRFiles(ghToken, number) {
