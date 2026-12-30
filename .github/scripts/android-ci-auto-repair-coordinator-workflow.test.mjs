@@ -14,6 +14,7 @@ const coordinatorSource = readFileSync(new URL("./android-ci-auto-repair-coordin
 const attestation = JSON.parse(readFileSync(new URL("../../tools/android-ci-auto-repair-worker/attestations/main-protection.json", import.meta.url), "utf8"));
 const security = readFileSync(new URL("./check-actions-security.py", import.meta.url), "utf8");
 const controllerSource = readFileSync(new URL("./android-ci-auto-repair-coordinator.mjs", import.meta.url), "utf8");
+const preflightSource = readFileSync(new URL("./android-ci-auto-repair-preflight.mjs", import.meta.url), "utf8");
 
 test("trusted workflow listens to workflow_run and workflow_dispatch only", () => {
   assert.match(coordinator, /workflow_run:/);
@@ -34,6 +35,15 @@ test("runtime main protection uses complete owner attestation without anonymous 
   assert.doesNotMatch(controllerSource, /api\(null, "GET", "\/repos\/" \+ repo \+ "\/rulesets/);
   assert.match(controllerSource, /BYPASS_ATTESTATION_STALE/);
   assert.match(controllerSource, /BLOCKED_MAIN_PROTECTION_ATTESTATION_INVALID/);
+});
+
+
+test("preflight shares the owner attestation gate and API errors identify their route", () => {
+  assert.ok(controllerSource.includes('"GITHUB_API_HTTP_" + response.status + ":" + method + " " + path + ":"'));
+  assert.match(controllerSource, /export async function verifyProtectionAttestation\\(ghToken\\)/);
+  assert.match(preflightSource, /await verifyProtectionAttestation\\(token\\)/);
+  assert.doesNotMatch(preflightSource, /\\/rulesets/);
+  assert.match(preflightSource, /owner-merged protection attestation v2/);
 });
 
 test("write scopes are job-scoped; no approval, merge or main write path exists", () => {
