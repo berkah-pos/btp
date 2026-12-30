@@ -1544,6 +1544,9 @@ async function repair(inputs, env = process.env) {
         state: proposal.service_state,
         pr_number: number,
         head_sha: sha,
+        reason_code: proposal.reason_code,
+        ...(typeof proposal.inference_invoked === "boolean"
+          ? { inference_invoked: proposal.inference_invoked } : {}),
         provider_code: proposal.provider_code,
         retry_after_seconds: proposal.retry_after_seconds ?? null,
         retry_policy: proposal.retry_policy,
@@ -1559,7 +1562,8 @@ async function repair(inputs, env = process.env) {
         pr_number: number,
         head_sha: sha,
         reason_code: proposal.reason_code ?? "MODEL_RETURNED_NON_ACTIONABLE",
-        inference_invoked: proposal.inference_invoked === true,
+        ...(typeof proposal.inference_invoked === "boolean"
+          ? { inference_invoked: proposal.inference_invoked } : {}),
         ...(Number.isSafeInteger(proposal.model_input_bytes)
           ? { model_input_bytes: proposal.model_input_bytes } : {}),
         ...(Number.isSafeInteger(proposal.model_input_budget_bytes)
