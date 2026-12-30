@@ -104,13 +104,13 @@ test("disabled ingress probe verifies HMAC and first replay consumption without 
   const body = envelope();
   const response = await worker.fetch(await makeRequest(body), env);
   assert.equal(response.status, 404);
-  assert.deepEqual(await response.json(), { error: "REPAIR_DISABLED" });
+  assert.deepEqual(await response.json(), { error: "REPAIR_DISABLED", inference_invoked: false });
   assert.equal(replayCalls(), 1);
   assert.equal(inferenceCalls(), 0);
 
   const replay = await worker.fetch(await makeRequest(body), env);
   assert.equal(replay.status, 409);
-  assert.deepEqual(await replay.json(), { error: "REPLAY_DETECTED" });
+  assert.deepEqual(await replay.json(), { error: "REPLAY_DETECTED", inference_invoked: false });
   assert.equal(replayCalls(), 2);
   assert.equal(inferenceCalls(), 0);
 });
@@ -122,6 +122,7 @@ test("returns a structured proposal after signature, eligibility and replay chec
   assert.equal(response.status, 200);
   assert.equal(body.decision, "patch");
   assert.equal(body.delivery_id, "delivery-worker-0123456789");
+  assert.equal(body.inference_invoked, true);
   assert.equal(inferenceCalls(), 1);
 });
 
@@ -140,14 +141,14 @@ test("bad signature does not consume delivery ID; the same valid request is then
   // Same body, timestamp and delivery ID: only the signature changes from invalid to valid.
   const firstValid = await worker.fetch(await makeRequest(body), env);
   assert.equal(firstValid.status, 404);
-  assert.deepEqual(await firstValid.json(), { error: "REPAIR_DISABLED" });
+  assert.deepEqual(await firstValid.json(), { error: "REPAIR_DISABLED", inference_invoked: false });
   assert.equal(replayCalls(), 1);
   assert.equal(inferenceCalls(), 0);
 
   // Exact same valid request is a duplicate and must be rejected by the replay guard.
   const duplicate = await worker.fetch(await makeRequest(body), env);
   assert.equal(duplicate.status, 409);
-  assert.deepEqual(await duplicate.json(), { error: "REPLAY_DETECTED" });
+  assert.deepEqual(await duplicate.json(), { error: "REPLAY_DETECTED", inference_invoked: false });
   assert.equal(replayCalls(), 2);
   assert.equal(inferenceCalls(), 0);
 });
@@ -166,7 +167,7 @@ test("rejects a non-canary PR at the Worker boundary before replay consumption o
   });
   const response = await worker.fetch(await makeRequest(body), env);
   assert.equal(response.status, 403);
-  assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED" });
+  assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED", inference_invoked: false });
   assert.equal(replayCalls(), 0);
   assert.equal(inferenceCalls(), 0);
 });
@@ -185,7 +186,7 @@ test("rejects a different canary PR even when its branch has the allowed prefix"
   });
   const response = await worker.fetch(await makeRequest(body), env);
   assert.equal(response.status, 403);
-  assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED" });
+  assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED", inference_invoked: false });
   assert.equal(replayCalls(), 0);
   assert.equal(inferenceCalls(), 0);
 });
@@ -205,7 +206,7 @@ test("rejects the right branch when PR number is not the pinned canary", async (
   env.REPAIR_ALLOWED_PR_NUMBER = "210";
   const response = await worker.fetch(await makeRequest(body), env);
   assert.equal(response.status, 403);
-  assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED" });
+  assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED", inference_invoked: false });
   assert.equal(replayCalls(), 0);
   assert.equal(inferenceCalls(), 0);
 });
@@ -224,7 +225,7 @@ test("rejects traversal-like canary branch names at the Worker boundary", async 
   });
   const response = await worker.fetch(await makeRequest(body), env);
   assert.equal(response.status, 403);
-  assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED" });
+  assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED", inference_invoked: false });
   assert.equal(replayCalls(), 0);
   assert.equal(inferenceCalls(), 0);
 });
@@ -234,7 +235,7 @@ test("fails closed when exact PR and branch pins are missing", async () => {
   delete env.REPAIR_ALLOWED_PR_NUMBER;
   const response = await worker.fetch(await makeRequest(envelope()), env);
   assert.equal(response.status, 503);
-  assert.deepEqual(await response.json(), { error: "WORKER_SCOPE_NOT_CONFIGURED" });
+  assert.deepEqual(await response.json(), { error: "WORKER_SCOPE_NOT_CONFIGURED", inference_invoked: false });
   assert.equal(replayCalls(), 0);
   assert.equal(inferenceCalls(), 0);
 });
@@ -247,7 +248,7 @@ test("fails closed when the Worker canary scope is not configured", async () => 
   delete env.REPAIR_SCOPE;
   const response = await worker.fetch(await makeRequest(envelope()), env);
   assert.equal(response.status, 503);
-  assert.deepEqual(await response.json(), { error: "WORKER_SCOPE_NOT_CONFIGURED" });
+  assert.deepEqual(await response.json(), { error: "WORKER_SCOPE_NOT_CONFIGURED", inference_invoked: false });
   assert.equal(replayCalls(), 0);
   assert.equal(inferenceCalls(), 0);
 });
@@ -302,8 +303,55 @@ test("rejects an invalid AI response without leaking provider details", async ()
   const { env } = createEnvironment();
   env.AI.run = async () => ({ response: "private provider diagnostics" });
   const response = await worker.fetch(await makeRequest(envelope()), env);
+  assert.equal(response.status, 502);
+  const body = await response.json();
+  assert.equal(body.error, "AI_RESPONSE_INVALID");
+  assert.equal(body.inference_invoked, true);
+  assert.equal(body.retryable, false);
+  assert.doesNotMatch(JSON.stringify(body), /private provider diagnostics/);
+});
+
+test("distinguishes missing Workers AI binding before inference", async () => {
+  const { env, inferenceCalls } = createEnvironment();
+  delete env.AI;
+  const response = await worker.fetch(await makeRequest(envelope()), env);
   assert.equal(response.status, 503);
-  assert.doesNotMatch(await response.text(), /private provider diagnostics/);
+  assert.deepEqual(await response.json(), {
+    error: "WORKERS_AI_BINDING_UNAVAILABLE",
+    inference_invoked: false,
+    retryable: false,
+  });
+  assert.equal(inferenceCalls(), 0);
+});
+
+test("distinguishes missing model configuration before inference", async () => {
+  const { env, inferenceCalls } = createEnvironment();
+  delete env.MODEL_ID;
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {
+    error: "MODEL_ID_NOT_CONFIGURED",
+    inference_invoked: false,
+    retryable: false,
+  });
+  assert.equal(inferenceCalls(), 0);
+});
+
+test("classifies an unrecognized provider failure as an attempted inference without leaking details", async () => {
+  const { env, inferenceCalls } = createEnvironment({
+    aiError: new Error("private provider endpoint and account diagnostics"),
+  });
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.deepEqual(body, {
+    error: "AI_PROVIDER_FAILURE",
+    inference_invoked: true,
+    retryable: false,
+    retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED",
+  });
+  assert.doesNotMatch(JSON.stringify(body), /private provider endpoint|account diagnostics/);
+  assert.equal(inferenceCalls(), 1);
 });
 
 test("rejects oversize requests before parsing or inference", async () => {
@@ -336,6 +384,7 @@ test("classifies daily Workers AI quota exhaustion without exposing provider dia
 
   assert.equal(response.status, 429);
   assert.equal(body.error, "AI_DAILY_QUOTA_EXHAUSTED");
+  assert.equal(body.inference_invoked, true);
   assert.equal(body.provider_code, 3036);
   assert.equal(body.retryable, false);
   assert.equal(body.resume_condition, "PROVIDER_QUOTA_AVAILABILITY_RECONFIRMED");
@@ -353,6 +402,7 @@ test("classifies temporary provider capacity separately and preserves a bounded 
 
   assert.equal(response.status, 429);
   assert.equal(body.error, "AI_CAPACITY_UNAVAILABLE");
+  assert.equal(body.inference_invoked, true);
   assert.equal(body.provider_code, 3040);
   assert.equal(body.retryable, true);
   assert.equal(body.retry_policy, "EXPONENTIAL_BACKOFF_WITH_JITTER_ON_SEPARATE_CONTINUATION");
@@ -370,6 +420,7 @@ test("classifies paid-model requirements as an owner configuration blocker, neve
 
   assert.equal(response.status, 403);
   assert.equal(body.error, "AI_MODEL_REQUIRES_PAID_PLAN");
+  assert.equal(body.inference_invoked, true);
   assert.equal(body.provider_code, 5035);
   assert.equal(body.retryable, false);
   assert.equal(body.action_required, "OWNER_MODEL_CONFIGURATION_REVIEW");
