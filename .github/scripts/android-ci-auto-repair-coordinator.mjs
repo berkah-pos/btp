@@ -26,6 +26,10 @@ export const ALLOWED_WORKFLOWS = [
 const API = "https://api.github.com";
 const WORKER_LIMIT = 7 * 1024 * 1024;
 const WEBSITE_REPOSITORY = "berkah-pos/Berkahtigaputeri";
+const MAIN_RULESET_IDENTITIES = new Map([
+  [REPOSITORY, { id: 30666344, name: "BERKAH POS - Protect main" }],
+  [WEBSITE_REPOSITORY, { id: 30667929, name: "BERKAH POS - Protect main" }],
+]);
 const ATTESTATION_OWNER = "Andisatriawan";
 const EVIDENCE_URL_RE = /^https:\/\/github\.com\/berkah-pos\/Berkahtigaputeri\/issues\/134#issuecomment-\d+$/;
 const LOG_PART_SIZE = 40_000;
@@ -104,6 +108,10 @@ export function validateAttestation(record, now = Date.now()) {
     }
 
     const key = item.repository + "#" + item.id;
+    const expectedIdentity = MAIN_RULESET_IDENTITIES.get(item.repository);
+    if (!expectedIdentity || item.id !== expectedIdentity.id || item.name !== expectedIdentity.name) {
+      problems.push("ATTESTATION_RULESET_IDENTITY_MISMATCH:" + key);
+    }
     if (entries.has(key)) {
       problems.push("ATTESTATION_RULESET_DUPLICATE:" + key);
       continue;
