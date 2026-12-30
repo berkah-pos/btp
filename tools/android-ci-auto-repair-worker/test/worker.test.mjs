@@ -45,6 +45,8 @@ function createEnvironment(options = {}) {
     env: {
       REPAIR_ENABLED: options.enabled === false ? "false" : "true",
       REPAIR_SCOPE: options.scope ?? "staging-canary",
+      REPAIR_ALLOWED_PR_NUMBER: options.allowedPrNumber ?? "42",
+      REPAIR_ALLOWED_BRANCH: options.allowedBranch ?? "auto-repair-canary/test-fixture",
       BTP_REPAIR_HMAC_SECRET: SECRET,
       EXPECTED_REPOSITORY_ID: "1474087252",
       EXPECTED_REPOSITORY: "berkah-pos/btp",
@@ -169,6 +171,45 @@ test("rejects a non-canary PR at the Worker boundary before replay consumption o
   assert.equal(inferenceCalls(), 0);
 });
 
+test("rejects a different canary PR even when its branch has the allowed prefix", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
+  const body = envelope({
+    pull_request: {
+      number: 209,
+      state: "open",
+      base_ref: "main",
+      head_ref: "auto-repair-canary/another-pr",
+      head_sha: "d".repeat(40),
+      head_repository_full_name: "berkah-pos/btp",
+    },
+  });
+  const response = await worker.fetch(await makeRequest(body), env);
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED" });
+  assert.equal(replayCalls(), 0);
+  assert.equal(inferenceCalls(), 0);
+});
+
+test("rejects the right branch when PR number is not the pinned canary", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
+  const body = envelope({
+    pull_request: {
+      number: 209,
+      state: "open",
+      base_ref: "main",
+      head_ref: "auto-repair-canary/test-fixture",
+      head_sha: "e".repeat(40),
+      head_repository_full_name: "berkah-pos/btp",
+    },
+  });
+  env.REPAIR_ALLOWED_PR_NUMBER = "210";
+  const response = await worker.fetch(await makeRequest(body), env);
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED" });
+  assert.equal(replayCalls(), 0);
+  assert.equal(inferenceCalls(), 0);
+});
+
 test("rejects traversal-like canary branch names at the Worker boundary", async () => {
   const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
   const body = envelope({
@@ -184,6 +225,16 @@ test("rejects traversal-like canary branch names at the Worker boundary", async 
   const response = await worker.fetch(await makeRequest(body), env);
   assert.equal(response.status, 403);
   assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED" });
+  assert.equal(replayCalls(), 0);
+  assert.equal(inferenceCalls(), 0);
+});
+
+test("fails closed when exact PR and branch pins are missing", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
+  delete env.REPAIR_ALLOWED_PR_NUMBER;
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "WORKER_SCOPE_NOT_CONFIGURED" });
   assert.equal(replayCalls(), 0);
   assert.equal(inferenceCalls(), 0);
 });

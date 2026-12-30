@@ -63,9 +63,13 @@ test("disabled ingress probe is read-only and must return the authenticated disa
   assert.match(workerSource, /isAllowedStagingCanaryRef/);
   assert.match(workerSource, /WORKER_SCOPE_NOT_CONFIGURED/);
   assert.match(workerSource, /REPAIR_SCOPE_NOT_ALLOWED/);
+  assert.match(workerSource, /REPAIR_ALLOWED_PR_NUMBER/);
+  assert.match(workerSource, /REPAIR_ALLOWED_BRANCH/);
   for (const config of [stage, probeStage]) {
     assert.match(config, /MAX_BODY_BYTES = "49152"/);
     assert.match(config, /REPAIR_SCOPE = "staging-canary"/);
+    assert.match(config, /REPAIR_ALLOWED_PR_NUMBER = "209"/);
+    assert.ok(config.includes('REPAIR_ALLOWED_BRANCH = "auto-repair-canary/real-cycle-01"'));
     assert.match(config, /preview_urls = false/);
     assert.match(config, /workers_dev = true/);
   }
@@ -77,11 +81,17 @@ test("disabled ingress probe is read-only and must return the authenticated disa
   assert.match(deploy, /github.actor == 'Andisatriawan'/);
 });
 
-test("staging defaults to synthetic canary branches; active mode is explicit", () => {
+test("staging mode admits only the one explicitly pinned canary PR", () => {
   assert.match(coordinator, /BTP_ANDROID_CI_AUTO_REPAIR_MODE: .*staging/);
-  assert.equal(isAllowedRepairScope({head:{ref:"feature/fix"}}, {}), false);
-  assert.equal(isAllowedRepairScope({head:{ref:"auto-repair-canary/cycle-01"}}, {}), true);
-  assert.equal(isAllowedRepairScope({head:{ref:"feature/fix"}}, {BTP_ANDROID_CI_AUTO_REPAIR_MODE:"active"}), true);
+  const pinnedCanary = { number: 209, head: { ref: "auto-repair-canary/real-cycle-01" } };
+  assert.equal(isAllowedRepairScope({ number: 208, head: { ref: "feature/fix" } }, {}), false);
+  assert.equal(isAllowedRepairScope(pinnedCanary, {}), true);
+  assert.equal(isAllowedRepairScope({
+    number: 209, head: { ref: "auto-repair-canary/cycle-01" },
+  }, {}), false);
+  assert.equal(isAllowedRepairScope(pinnedCanary, {
+    BTP_ANDROID_CI_AUTO_REPAIR_MODE: "active",
+  }), false);
 });
 
 test("coordinator contract tests run in the Worker verification workflow", () => {

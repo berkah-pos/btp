@@ -227,10 +227,15 @@ export default {
     // The staging Worker independently enforces the same canary-only boundary as
     // the coordinator. Reject out-of-scope PRs before consuming replay state or
     // invoking Workers AI. Missing scope configuration fails closed.
-    if (env.REPAIR_SCOPE !== "staging-canary") {
+    const allowedPrNumber = configuredInteger(env.REPAIR_ALLOWED_PR_NUMBER, 0);
+    const allowedBranch = env.REPAIR_ALLOWED_BRANCH;
+    if (env.REPAIR_SCOPE !== "staging-canary" ||
+        !allowedPrNumber ||
+        !isAllowedStagingCanaryRef(allowedBranch)) {
       return json({ error: "WORKER_SCOPE_NOT_CONFIGURED" }, 503);
     }
-    if (!isAllowedStagingCanaryRef(payload.pull_request.head_ref)) {
+    if (Number(payload.pull_request.number) !== allowedPrNumber ||
+        payload.pull_request.head_ref !== allowedBranch) {
       return json({ error: "REPAIR_SCOPE_NOT_ALLOWED" }, 403);
     }
 

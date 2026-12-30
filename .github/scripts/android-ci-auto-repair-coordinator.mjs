@@ -36,13 +36,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function isAllowedRepairScope(pr, env = {}) {
   const mode = env.BTP_ANDROID_CI_AUTO_REPAIR_MODE || "staging";
-  const branch = pr?.head?.ref;
-  if (typeof branch !== "string" || !branch) return false;
-  if (mode === "active") return true;
-  if (mode !== "staging" || !branch.startsWith("auto-repair-canary/")) return false;
-  const parts = branch.split("/");
-  return /^auto-repair-canary\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) &&
-    parts.every((part) => part && part !== "." && part !== "..");
+  if (mode !== "staging") return false;
+  return Number(pr?.number) === 209 &&
+    pr?.head?.ref === "auto-repair-canary/real-cycle-01";
 }
 
 export function isRepairEnabled(env = {}) {
