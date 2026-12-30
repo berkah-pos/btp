@@ -25,12 +25,15 @@ test("trusted workflow listens to workflow_run and workflow_dispatch only", () =
 });
 
 
-test("both public ruleset list and detail reads are anonymous; no undeclared credential is used", () => {
-  const begin = controllerSource.indexOf("async function readProtection(repo)");
-  const end = controllerSource.indexOf("export function decodeAttestationFile", begin);
-  const body = controllerSource.slice(begin, end);
-  assert.match(body, /api\(null, "GET", "\/repos\/" \+ repo \+ "\/rulesets/);
-  assert.doesNotMatch(body, /accessToken/);
+test("runtime main protection uses complete owner attestation without anonymous ruleset API calls", () => {
+  assert.match(controllerSource, /async function assertProtection\\(ghToken\\)[\\s\\S]*?readAttestation\\(ghToken\\)/);
+  assert.match(controllerSource, /await verifyAttestationOwnerMerge\\(ghToken\\)/);
+  assert.match(controllerSource, /ATTESTATION_MAX_AGE_MS/);
+  assert.match(controllerSource, /ATTESTATION_REQUIRED_STATUS_CHECK_MISSING/);
+  assert.doesNotMatch(controllerSource, /async function readProtection\\(/);
+  assert.doesNotMatch(controllerSource, /api\\(null, "GET", "\\/repos\\/" \\+ repo \\+ "\\/rulesets/);
+  assert.match(controllerSource, /BYPASS_ATTESTATION_STALE/);
+  assert.match(controllerSource, /BLOCKED_MAIN_PROTECTION_ATTESTATION_INVALID/);
 });
 
 test("write scopes are job-scoped; no approval, merge or main write path exists", () => {
