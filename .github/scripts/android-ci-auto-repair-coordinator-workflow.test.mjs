@@ -125,12 +125,28 @@ test("Cloudflare deployment is manual and staging-only", () => {
   assert.match(deploy, /BTP_REPAIR_HMAC_SECRET/);
 });
 
-test("attestation binds both owner-read main rulesets", () => {
-  assert.equal(attestation.schema_version, 1);
+test("attestation binds both owner-read main rulesets and full policy snapshot", () => {
+  assert.equal(attestation.schema_version, 2);
   assert.equal(attestation.owner, "Andisatriawan");
-  assert.equal(attestation.rulesets[0].bypass_actors_empty, true);
-  assert.equal(attestation.rulesets[1].bypass_actors_empty, true);
-  assert.match(attestation.evidence_url, /issues\/134#issuecomment-8142108779$/);
+  assert.equal(attestation.rulesets.length, 2);
+  for (const ruleset of attestation.rulesets) {
+    assert.equal(ruleset.target, "branch");
+    assert.equal(ruleset.source_type, "Repository");
+    assert.equal(ruleset.enforcement, "active");
+    assert.equal(ruleset.default_branch, "main");
+    assert.deepEqual(ruleset.ref_name_include, ["~DEFAULT_BRANCH"]);
+    assert.deepEqual(ruleset.ref_name_exclude, []);
+    assert.deepEqual(
+      new Set(ruleset.required_rule_types),
+      new Set(["deletion", "non_fast_forward", "pull_request", "required_status_checks"]),
+    );
+    assert.equal(ruleset.required_status_checks.some(
+      check => check.context === "BERKAH POS Required CI Gate" && check.integration_id === 15368
+    ), true);
+    assert.equal(ruleset.bypass_actors_empty, true);
+    assert.equal(ruleset.current_user_can_bypass, "never");
+  }
+  assert.match(attestation.evidence_url, /issues\/134#issuecomment-8209141936$/);
 });
 
 test("historical cleanup workflow is not an AI input identity", () => {
