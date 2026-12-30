@@ -487,12 +487,6 @@ async function resolvePR(ghToken, run) {
   return validatePR(same[0], { branch: run.head_branch, sha: run.head_sha });
 }
 
-function rulesTargetMain(ruleset) {
-  const names = ruleset?.conditions?.ref_name?.include ?? [];
-  return ruleset?.target === "branch" &&
-    (names.includes("~DEFAULT_BRANCH") || names.includes("refs/heads/main") || names.includes("main"));
-}
-
 export function decodeAttestationFile(file) {
   if (!file || file.type !== "file" || file.encoding !== "base64" ||
       typeof file.content !== "string") {
