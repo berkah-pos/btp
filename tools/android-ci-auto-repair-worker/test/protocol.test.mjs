@@ -246,6 +246,7 @@ test("classifies empty, plain-text, incomplete and schema-invalid model response
   schemaInvalid.patch = [];
   const invalid = inspectModelProposalResponse({ response: JSON.stringify(schemaInvalid) });
   assert.equal(invalid.error, "AI_RESPONSE_SCHEMA_INVALID");
+  assert.equal(invalid.schema_issue, "PATCH_DECISION_EMPTY");
 
   const malformedComplete = inspectModelProposalResponse({
     response: '{"schema_version":1,"decision":}',
