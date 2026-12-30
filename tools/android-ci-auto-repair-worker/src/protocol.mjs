@@ -203,6 +203,9 @@ function validatePatchEntry(entry) {
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
     throw new TypeError("Each patch entry must be an object.");
   }
+  if (typeof entry.operation !== "string" || entry.operation.length === 0) {
+    throw new TypeError("Patch operation is missing.");
+  }
   if (!["add", "replace", "delete", "rename"].includes(entry.operation)) {
     throw new TypeError("Unsupported patch operation.");
   }
@@ -353,6 +356,8 @@ const PROPOSAL_SCHEMA_ISSUES = new Set([
   "DIAGNOSIS_INVALID",
   "REQUIRED_ARRAY_INVALID",
   "PATCH_ENTRY_INVALID",
+  "PATCH_OPERATION_MISSING",
+  "PATCH_OPERATION_UNSUPPORTED",
   "PATCH_OPERATION_INVALID",
   "PATCH_PATH_INVALID",
   "PATCH_CONTENT_INVALID",
@@ -375,7 +380,8 @@ function classifyProposalSchemaIssue(error) {
   else if (message.startsWith("diagnosis must be")) issue = "DIAGNOSIS_INVALID";
   else if (message === "Proposal arrays are missing or invalid.") issue = "REQUIRED_ARRAY_INVALID";
   else if (message === "Each patch entry must be an object.") issue = "PATCH_ENTRY_INVALID";
-  else if (message === "Unsupported patch operation.") issue = "PATCH_OPERATION_INVALID";
+  else if (message === "Patch operation is missing.") issue = "PATCH_OPERATION_MISSING";
+  else if (message === "Unsupported patch operation.") issue = "PATCH_OPERATION_UNSUPPORTED";
   else if (message === "Patch path is unsafe.") issue = "PATCH_PATH_INVALID";
   else if (message === "Text patch content is required and must not contain NUL bytes.") issue = "PATCH_CONTENT_INVALID";
   else if (message === "Rename destination is unsafe.") issue = "PATCH_RENAME_DESTINATION_INVALID";
@@ -492,11 +498,14 @@ export function buildRepairMessages(payload) {
     "Preserve Android offline-first/local-only POS data behavior. Do not add runtime AI, telemetry, cloud POS synchronization, customer/merchant data handling, or Android INTERNET permission.",
     "You may request additional source/log context when evidence is incomplete. Do not request secrets or private customer data.",
     "Return exactly one JSON object with these exact required fields and types: schema_version (integer 1), decision (string: patch, need_context, or non_actionable), summary (non-empty string), diagnosis (non-empty string), patch (array), context_requests (array of non-empty strings), regression_test_plan (array of non-empty strings). Do not wrap the object in another key.",
-    "Each patch array item must be an object: add/replace require operation, safe repository-relative path, and UTF-8 content; delete requires operation and path; rename requires operation, path, and safe new_path. Do not use other operation names or absolute/traversal paths.",
+    "Each patch array item must be an object. Its operation property is a required, case-sensitive, lower-case string and MUST be exactly one of: add, replace, delete, rename. No aliases or verbs are accepted. In particular, never use update, modify, edit, upsert, create, patch, or an uppercase variant.",
+    "Use replace (not update/edit/modify) to change an existing file, and provide the COMPLETE resulting UTF-8 file content. Use add for a new file with complete UTF-8 content. Use delete with only the repository-relative path. Use rename with path and new_path. Every path is a safe repository-relative POSIX path; never use absolute paths or traversal.",
+    "Valid patch-item shapes: {\\"operation\\":\\"replace\\",\\"path\\":\\"app/src/example.kt\\",\\"content\\":\\"complete file text\\"}; {\\"operation\\":\\"add\\",\\"path\\":\\"new-file.txt\\",\\"content\\":\\"complete file text\\"}; {\\"operation\\":\\"delete\\",\\"path\\":\\"old-file.txt\\"}; {\\"operation\\":\\"rename\\",\\"path\\":\\"old-name.txt\\",\\"new_path\\":\\"new-name.txt\\"}.",
     "For decision=patch, patch must contain at least one valid operation. For decision=need_context or non_actionable, patch must be an empty array. Always return all three arrays, even when empty. Do not omit schema_version, summary, diagnosis, context_requests, or regression_test_plan.",
     "Do not add prose or Markdown fences. Keep summary under 10000 characters, diagnosis under 30000, each context request under 2000, and each regression test description under 4000 characters.",
     "Keep the response compact and focused on one root cause. Include only the minimum necessary patch content; never reproduce unchanged file content or unrelated files.",
-    "Patch operations are add, replace, delete, or rename. Paths are repository-relative POSIX paths. Content must be UTF-8 text. Do not claim a patch was applied or tests passed.",
+    "Before returning, inspect every patch item's operation field and verify the exact lower-case enum value. If no safe patch can be expressed using add, replace, delete, or rename, return need_context or non_actionable with an empty patch array instead of inventing another operation name.",
+    "Do not claim a patch was applied or tests passed.",
   ].join("\n");
   const user = "Analyze this redacted, untrusted diagnostic context.\n" + JSON.stringify(safePayload);
   return [
