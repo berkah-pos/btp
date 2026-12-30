@@ -218,12 +218,62 @@ function boundedRetryAfterSeconds(value) {
 export function classifyWorkerFailureResponse(status, body, retryAfterHeader = null) {
   const retryAfter = boundedRetryAfterSeconds(body?.retry_after_seconds) ??
     boundedRetryAfterSeconds(retryAfterHeader);
+  const preInferenceStates = new Map([
+    ["WORKER_CONFIGURATION_INCOMPLETE", "BLOCKED_WORKER_CONFIGURATION"],
+    ["WORKER_SCOPE_NOT_CONFIGURED", "BLOCKED_WORKER_SCOPE_NOT_CONFIGURED"],
+    ["WORKERS_AI_BINDING_UNAVAILABLE", "BLOCKED_WORKERS_AI_BINDING"],
+    ["MODEL_ID_NOT_CONFIGURED", "BLOCKED_MODEL_ID_NOT_CONFIGURED"],
+    ["WORKER_INPUT_PREPARATION_FAILED", "BLOCKED_WORKER_INPUT_PREPARATION"],
+    ["REPLAY_GUARD_UNAVAILABLE", "PENDING_REPLAY_GUARD_UNAVAILABLE"],
+    ["REPLAY_GUARD_REJECTED", "BLOCKED_REPLAY_GUARD_REJECTED"],
+    ["WORKER_INTERNAL_FAILURE", "BLOCKED_WORKER_INTERNAL_FAILURE"],
+  ]);
+  if (status >= 500 && status <= 599 &&
+      body?.inference_invoked === false &&
+      preInferenceStates.has(body?.error)) {
+    return {
+      state: preInferenceStates.get(body.error),
+      reason_code: body.error,
+      provider_code: null,
+      inference_invoked: false,
+      retryable: body.error === "REPLAY_GUARD_UNAVAILABLE",
+      retry_policy: body.error === "REPLAY_GUARD_UNAVAILABLE"
+        ? "REASSESS_REPLAY_GUARD_BEFORE_SEPARATE_CONTINUATION"
+        : "OWNER_CONFIGURATION_OR_DEPENDENCY_REVIEW_REQUIRED",
+    };
+  }
+
+  if (status === 502 && body?.error === "AI_RESPONSE_INVALID" &&
+      body?.inference_invoked === true) {
+    return {
+      state: "BLOCKED_AI_RESPONSE_INVALID",
+      reason_code: "AI_RESPONSE_INVALID",
+      provider_code: null,
+      inference_invoked: true,
+      retryable: false,
+      retry_policy: "DO_NOT_APPLY_PATCH_FROM_INVALID_MODEL_RESPONSE",
+    };
+  }
+
+  if (status === 503 && body?.error === "AI_PROVIDER_FAILURE" &&
+      body?.inference_invoked === true) {
+    return {
+      state: "PENDING_PROVIDER_UNAVAILABLE",
+      reason_code: "AI_PROVIDER_FAILURE",
+      provider_code: null,
+      inference_invoked: true,
+      retryable: false,
+      retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED",
+    };
+  }
 
   if (status === 429 && body?.error === "AI_DAILY_QUOTA_EXHAUSTED" &&
       body?.provider_code === 3036) {
     return {
       state: "PENDING_QUOTA",
+      reason_code: "AI_DAILY_QUOTA_EXHAUSTED",
       provider_code: 3036,
+      inference_invoked: body?.inference_invoked === true,
       retryable: false,
       resume_condition: "PROVIDER_QUOTA_AVAILABILITY_RECONFIRMED",
       retry_policy: "DO_NOT_RETRY_UNTIL_PROVIDER_AVAILABILITY_IS_CONFIRMED",
@@ -234,7 +284,9 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
       body?.provider_code === 3040) {
     return {
       state: "PENDING_PROVIDER_CAPACITY",
+      reason_code: "AI_CAPACITY_UNAVAILABLE",
       provider_code: 3040,
+      inference_invoked: body?.inference_invoked === true,
       retryable: true,
       retry_policy: "EXPONENTIAL_BACKOFF_WITH_JITTER_ON_SEPARATE_CONTINUATION",
       ...(retryAfter ? { retry_after_seconds: retryAfter } : {}),
@@ -245,7 +297,9 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
       body?.provider_code === 5035) {
     return {
       state: "BLOCKED_MODEL_REQUIRES_PAID_PLAN",
+      reason_code: "AI_MODEL_REQUIRES_PAID_PLAN",
       provider_code: 5035,
+      inference_invoked: body?.inference_invoked === true,
       retryable: false,
       action_required: "OWNER_MODEL_CONFIGURATION_REVIEW",
       retry_policy: "NO_AUTOMATIC_PLAN_OR_MODEL_CHANGE",
@@ -255,7 +309,10 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
   if (status === 429) {
     return {
       state: "PENDING_PROVIDER_THROTTLE",
+      reason_code: "UNCLASSIFIED_HTTP_429",
       provider_code: null,
+      ...(typeof body?.inference_invoked === "boolean"
+        ? { inference_invoked: body.inference_invoked } : {}),
       retryable: true,
       retry_policy: "EXPONENTIAL_BACKOFF_WITH_JITTER_ON_SEPARATE_CONTINUATION",
       ...(retryAfter ? { retry_after_seconds: retryAfter } : {}),
@@ -263,11 +320,15 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
   }
 
   if (status >= 500 && status <= 599) {
+    const legacyAmbiguous = body?.error === "INFERENCE_UNAVAILABLE_OR_INVALID";
     return {
       state: "PENDING_PROVIDER_UNAVAILABLE",
+      reason_code: legacyAmbiguous ? "LEGACY_AMBIGUOUS_INFERENCE_FAILURE" : "UNCLASSIFIED_WORKER_5XX",
       provider_code: null,
-      retryable: true,
-      retry_policy: "BACKOFF_AND_REASSESS_ON_SEPARATE_CONTINUATION",
+      ...(typeof body?.inference_invoked === "boolean"
+        ? { inference_invoked: body.inference_invoked } : {}),
+      retryable: false,
+      retry_policy: "REASSESS_WORKER_AND_PROVIDER_STATE_BEFORE_SEPARATE_CONTINUATION",
       ...(retryAfter ? { retry_after_seconds: retryAfter } : {}),
     };
   }
@@ -278,7 +339,10 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
 export function buildWorkerPauseProposal(workerState) {
   const common = {
     decision: "non_actionable",
+    reason_code: workerState.reason_code ?? workerState.state,
     provider_code: workerState.provider_code ?? null,
+    ...(typeof workerState.inference_invoked === "boolean"
+      ? { inference_invoked: workerState.inference_invoked } : {}),
     retryable: workerState.retryable === true,
     retry_policy: workerState.retry_policy,
     patch: [],
@@ -316,18 +380,32 @@ export function buildWorkerPauseProposal(workerState) {
         ...common,
         service_state: "PENDING_PROVIDER_UNAVAILABLE",
         retry_after_seconds: workerState.retry_after_seconds ?? null,
-        summary: "The inference service is unavailable; the repair session is paused.",
-        diagnosis: "The Worker returned a server error without a recognized quota/capacity classification. Raw provider diagnostics are intentionally not exposed. Reassess the service before a separate continuation; do not resend the consumed delivery ID.",
-      };
-    case "BLOCKED_MODEL_REQUIRES_PAID_PLAN":
+        summary: "The inference service or Worker failed; the repair session is paused.",
+        diagnosis: workerState.inference_invoked === true
+          ? "The Worker confirms that the inference call was invoked, but the provider did not return a usable response. Raw provider diagnostics are intentionally not exposed. Reassess provider availability before any separate continuation; do not resend the consumed delivery ID."
+          : workerState.inference_invoked === false
+            ? "The Worker confirms that inference was not invoked. The request failed before the model call; use the safe reason code to inspect Worker configuration or dependency state. No model inference was performed for this request."
+            : "The Worker returned a server error without enough safe metadata to establish whether inference was invoked. Raw provider diagnostics are intentionally not exposed. Do not retry until the Worker is updated to report a safe execution phase.";
+      case "BLOCKED_WORKER_CONFIGURATION":
+      case "BLOCKED_WORKER_SCOPE_NOT_CONFIGURED":
+      case "BLOCKED_WORKERS_AI_BINDING":
+      case "BLOCKED_MODEL_ID_NOT_CONFIGURED":
+      case "BLOCKED_WORKER_INPUT_PREPARATION":
+      case "PENDING_REPLAY_GUARD_UNAVAILABLE":
+      case "BLOCKED_REPLAY_GUARD_REJECTED":
+      case "BLOCKED_WORKER_INTERNAL_FAILURE":
+      case "BLOCKED_AI_RESPONSE_INVALID":
+      case "BLOCKED_MODEL_REQUIRES_PAID_PLAN":
       return {
         ...common,
-        service_state: "BLOCKED_MODEL_REQUIRES_PAID_PLAN",
-        action_required: "OWNER_MODEL_CONFIGURATION_REVIEW",
-        summary: "The configured Workers AI model is not available on the current plan.",
-        diagnosis: "Cloudflare provider code 5035 means the selected model requires Workers Paid. No plan upgrade, credit purchase, paid-model fallback or billing change was attempted. The owner must review the model configuration separately.",
-      };
-    default:
+        service_state: workerState.state,
+        action_required: workerState.state === "BLOCKED_MODEL_REQUIRES_PAID_PLAN"
+          ? "OWNER_MODEL_CONFIGURATION_REVIEW" : "OWNER_REVIEW_WORKER_FAILURE_CLASSIFICATION",
+        summary: "Auto-Repair is safely paused because a required Worker component or model response is not ready.",
+        diagnosis: workerState.inference_invoked === true
+          ? "The Worker confirms that an inference request was invoked, but it could not provide an eligible structured proposal. No patch was applied. Review the allowlisted reason code before a separate continuation."
+          : "The Worker confirms that inference was not invoked. This failure occurred in configuration, scope validation, input preparation, or replay protection. No model request or model input charge was made for this request.";
+      default:
       throw new TypeError("Unrecognized Worker pause state.");
   }
 }
