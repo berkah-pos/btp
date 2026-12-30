@@ -81,11 +81,17 @@ test("disabled ingress probe is read-only and must return the authenticated disa
   assert.match(deploy, /github.actor == 'Andisatriawan'/);
 });
 
-test("staging defaults to synthetic canary branches; active mode is explicit", () => {
+test("staging mode admits only the one explicitly pinned canary PR", () => {
   assert.match(coordinator, /BTP_ANDROID_CI_AUTO_REPAIR_MODE: .*staging/);
-  assert.equal(isAllowedRepairScope({head:{ref:"feature/fix"}}, {}), false);
-  assert.equal(isAllowedRepairScope({head:{ref:"auto-repair-canary/cycle-01"}}, {}), true);
-  assert.equal(isAllowedRepairScope({head:{ref:"feature/fix"}}, {BTP_ANDROID_CI_AUTO_REPAIR_MODE:"active"}), true);
+  const pinnedCanary = { number: 209, head: { ref: "auto-repair-canary/real-cycle-01" } };
+  assert.equal(isAllowedRepairScope({ number: 208, head: { ref: "feature/fix" } }, {}), false);
+  assert.equal(isAllowedRepairScope(pinnedCanary, {}), true);
+  assert.equal(isAllowedRepairScope({
+    number: 209, head: { ref: "auto-repair-canary/cycle-01" },
+  }, {}), false);
+  assert.equal(isAllowedRepairScope(pinnedCanary, {
+    BTP_ANDROID_CI_AUTO_REPAIR_MODE: "active",
+  }), false);
 });
 
 test("coordinator contract tests run in the Worker verification workflow", () => {
