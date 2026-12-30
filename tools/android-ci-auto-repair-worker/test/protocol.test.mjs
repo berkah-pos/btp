@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildRepairMessages,
   parseModelProposal,
+  inspectModelProposalResponse,
   redactSensitiveText,
   signRawBody,
   validateEnvelope,
@@ -174,8 +175,97 @@ test("validates structured patch proposals and rejects non-JSON model output", (
   };
   assert.equal(validateProposal(proposal).decision, "patch");
   assert.equal(parseModelProposal({ response: JSON.stringify(proposal) }).patch.length, 1);
-  assert.throws(() => parseModelProposal({ response: "not JSON" }), /valid JSON/);
+  assert.throws(() => parseModelProposal({ response: "not JSON" }), (error) => error.responseCode === "AI_RESPONSE_NOT_JSON");
   assert.throws(() => validateProposal({ ...proposal, patch: [{ operation: "replace", path: "../bad", content: "x" }] }), /unsafe/);
+});
+
+const validProposalFixture = () => ({
+  schema_version: 1,
+  decision: "patch",
+  summary: "Fix the focused failing assertion",
+  diagnosis: "The current state value differs from the expected readiness state.",
+  patch: [{
+    operation: "replace",
+    path: "app/src/test/java/example/AutoRepairCanaryTest.kt",
+    content: "class AutoRepairCanaryTest",
+  }],
+  context_requests: [],
+  regression_test_plan: ["Keep the existing readiness assertion and verify the corrected state."],
+});
+
+test("accepts a raw JSON proposal and emits shape-only diagnostics", () => {
+  const text = JSON.stringify(validProposalFixture());
+  const result = inspectModelProposalResponse({ response: text, finish_reason: "stop" });
+  assert.equal(result.ok, true);
+  assert.equal(result.proposal.decision, "patch");
+  assert.deepEqual(result.diagnostics, {
+    response_length: text.length,
+    starts_with_fence: false,
+    ends_with_fence: false,
+    has_opening_brace: true,
+    has_closing_brace: true,
+    finish_reason: "stop",
+    json_extraction: "raw",
+  });
+});
+
+test("extracts a JSON proposal wrapped in a Markdown json fence", () => {
+  const fence = String.fromCharCode(96).repeat(3);
+  const text = fence + "json\n" + JSON.stringify(validProposalFixture()) + "\n" + fence;
+  const result = inspectModelProposalResponse({ response: text });
+  assert.equal(result.ok, true);
+  assert.equal(result.proposal.decision, "patch");
+  assert.equal(result.diagnostics.starts_with_fence, true);
+  assert.equal(result.diagnostics.ends_with_fence, true);
+  assert.equal(result.diagnostics.json_extraction, "fenced");
+});
+
+test("extracts one balanced JSON object surrounded by harmless prose", () => {
+  const text = "Proposal follows:\n" + JSON.stringify(validProposalFixture()) + "\nEnd.";
+  const result = inspectModelProposalResponse({ response: text });
+  assert.equal(result.ok, true);
+  assert.equal(result.proposal.decision, "patch");
+  assert.equal(result.diagnostics.json_extraction, "embedded");
+});
+
+test("classifies empty, plain-text, incomplete and schema-invalid model responses separately", () => {
+  const empty = inspectModelProposalResponse({ response: "   " });
+  assert.equal(empty.error, "AI_RESPONSE_EMPTY");
+
+  const plain = inspectModelProposalResponse({ response: "I cannot provide JSON." });
+  assert.equal(plain.error, "AI_RESPONSE_NOT_JSON");
+
+  const incomplete = inspectModelProposalResponse({
+    response: '{"schema_version":1,"decision":"patch","patch":[',
+    finish_reason: "length",
+  });
+  assert.equal(incomplete.error, "AI_RESPONSE_TRUNCATED");
+  assert.equal(incomplete.diagnostics.finish_reason, "length");
+
+  const schemaInvalid = validProposalFixture();
+  schemaInvalid.patch = [];
+  const invalid = inspectModelProposalResponse({ response: JSON.stringify(schemaInvalid) });
+  assert.equal(invalid.error, "AI_RESPONSE_SCHEMA_INVALID");
+
+  const malformedComplete = inspectModelProposalResponse({
+    response: '{"schema_version":1,"decision":}',
+  });
+  assert.equal(malformedComplete.error, "AI_RESPONSE_NOT_JSON");
+});
+
+test("classifies unsupported response shapes without echoing model content", () => {
+  const result = inspectModelProposalResponse({ choices: [{ message: { refusal: "private detail" } }] });
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "AI_RESPONSE_UNSUPPORTED_SHAPE");
+  assert.deepEqual(result.diagnostics, {
+    response_length: 0,
+    starts_with_fence: false,
+    ends_with_fence: false,
+    has_opening_brace: false,
+    has_closing_brace: false,
+    finish_reason: "unknown",
+    json_extraction: "none",
+  });
 });
 
 test("does not accept a context-only decision carrying file operations", () => {

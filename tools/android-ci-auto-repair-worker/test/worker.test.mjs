@@ -324,16 +324,65 @@ test("rejects repository mismatch and duplicate deliveries", async () => {
   assert.equal(inferenceCalls(), 1);
 });
 
-test("rejects an invalid AI response without leaking provider details", async () => {
+test("accepts fenced JSON from Workers AI while retaining strict proposal validation", async () => {
   const { env } = createEnvironment();
-  env.AI.run = async () => ({ response: "private provider diagnostics" });
+  const proposal = {
+    schema_version: 1,
+    decision: "non_actionable",
+    summary: "No safe patch is justified.",
+    diagnosis: "The supplied evidence does not establish a root cause.",
+    patch: [],
+    context_requests: [],
+    regression_test_plan: [],
+  };
+  const fence = String.fromCharCode(96).repeat(3);
+  env.AI.run = async () => ({ response: fence + "json\n" + JSON.stringify(proposal) + "\n" + fence });
   const response = await worker.fetch(await makeRequest(envelope()), env);
-  assert.equal(response.status, 502);
   const body = await response.json();
-  assert.equal(body.error, "AI_RESPONSE_INVALID");
+  assert.equal(response.status, 200);
+  assert.equal(body.decision, "non_actionable");
   assert.equal(body.inference_invoked, true);
-  assert.equal(body.retryable, false);
-  assert.doesNotMatch(JSON.stringify(body), /private provider diagnostics/);
+});
+
+test("returns safe shape-only diagnostics for empty, non-JSON, truncated and schema-invalid responses", async () => {
+  const samples = [
+    ["AI_RESPONSE_EMPTY", { response: "   " }],
+    ["AI_RESPONSE_NOT_JSON", { response: "private provider diagnostics" }],
+    ["AI_RESPONSE_TRUNCATED", {
+      response: '{"schema_version":1,"decision":"patch","patch":[',
+      finish_reason: "length",
+    }],
+    ["AI_RESPONSE_SCHEMA_INVALID", {
+      response: JSON.stringify({
+        schema_version: 1,
+        decision: "patch",
+        summary: "A patch with invalid schema",
+        diagnosis: "Patch is required but empty.",
+        patch: [],
+        context_requests: [],
+        regression_test_plan: [],
+      }),
+    }],
+  ];
+
+  for (const [error, modelResult] of samples) {
+    const { env } = createEnvironment();
+    env.AI.run = async () => modelResult;
+    const response = await worker.fetch(await makeRequest(envelope()), env);
+    const body = await response.json();
+    assert.equal(response.status, 502, error);
+    assert.equal(body.error, error);
+    assert.equal(body.inference_invoked, true);
+    assert.equal(body.retryable, false);
+    assert.equal(typeof body.response_diagnostics.response_length, "number");
+    assert.equal(typeof body.response_diagnostics.starts_with_fence, "boolean");
+    assert.equal(typeof body.response_diagnostics.ends_with_fence, "boolean");
+    assert.equal(typeof body.response_diagnostics.has_opening_brace, "boolean");
+    assert.equal(typeof body.response_diagnostics.has_closing_brace, "boolean");
+    assert.equal(["length", "stop", "unknown"].includes(body.response_diagnostics.finish_reason), true);
+    assert.equal(["raw", "fenced", "embedded", "none"].includes(body.response_diagnostics.json_extraction), true);
+    assert.doesNotMatch(JSON.stringify(body), /private provider diagnostics/);
+  }
 });
 
 test("distinguishes missing Workers AI binding before inference", async () => {

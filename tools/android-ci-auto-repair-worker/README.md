@@ -1,6 +1,6 @@
 # BTP Android CI Auto-Repair Worker
 
-**Status:** trusted coordinator and staging Worker are deployed. The currently deployed Worker version predates the safe execution-phase response changes in PR #214; those changes require a separate owner-approved staging deployment after merge. Production remains disabled.
+**Status:** trusted coordinator and staging Worker are deployed. PR #214's safe execution-phase response contract is live in staging. The response parsing and shape-only diagnostics documented below are source changes in this branch and require a separate owner-approved staging deployment after merge. Production remains disabled.
 
 This package is a fresh implementation for the Prompt 22 CI/developer-tooling exception. It is intentionally separate from the historical `tools/android-pr-repair-worker/` package. The historical PRs #185, #187 and #188 are not used as source or architecture.
 
@@ -41,12 +41,32 @@ Error responses use an allowlisted `error` code and an `inference_invoked` boole
 | `WORKERS_AI_BINDING_UNAVAILABLE`, `MODEL_ID_NOT_CONFIGURED`, `WORKER_INPUT_PREPARATION_FAILED` | 503 | Not invoked |
 | `REPLAY_GUARD_UNAVAILABLE`, `REPLAY_GUARD_REJECTED` | 503 | Not invoked |
 | `AI_PROVIDER_FAILURE` | 503 | Invoked |
-| `AI_RESPONSE_INVALID` | 502 | Invoked |
+| `AI_RESPONSE_EMPTY`, `AI_RESPONSE_NOT_JSON`, `AI_RESPONSE_TRUNCATED`, `AI_RESPONSE_SCHEMA_INVALID`, `AI_RESPONSE_UNSUPPORTED_SHAPE` | 502 | Invoked |
 | `AI_DAILY_QUOTA_EXHAUSTED` | 429 | Invoked; no automatic retry |
 | `AI_CAPACITY_UNAVAILABLE` | 429 | Invoked; separate bounded continuation only |
 | `AI_MODEL_REQUIRES_PAID_PLAN` | 403 | Invoked; owner review, no plan/model change |
 
 The Worker never commits, dispatches CI, approves, merges, writes Git refs or reports a CI pass.
+
+### Model response parsing and safe diagnostics
+
+The Worker accepts a raw JSON proposal, a single Markdown JSON fence, or one balanced JSON object embedded in surrounding prose. All accepted candidates still pass the unchanged strict `validateProposal()` schema and patch-entry checks. The parser does not repair JSON, infer missing fields, coerce values, or weaken the schema.
+
+Model response failures are separated into:
+
+| Safe error | Meaning |
+| --- | --- |
+| `AI_RESPONSE_EMPTY` | The returned text is empty or whitespace only. |
+| `AI_RESPONSE_NOT_JSON` | No parseable JSON object was present, or complete candidate JSON was malformed. |
+| `AI_RESPONSE_TRUNCATED` | The object/fence is incomplete, or response metadata explicitly reports a length stop. |
+| `AI_RESPONSE_SCHEMA_INVALID` | JSON parsed, but the object did not satisfy the proposal schema. |
+| `AI_RESPONSE_UNSUPPORTED_SHAPE` | The Workers AI binding result did not expose a supported text field. |
+
+For these errors the Worker returns only shape metadata: response character length, whether the trimmed text begins/ends with a code fence, whether opening/closing braces are present, an allowlisted finish-reason value (`length`, `stop`, `unknown`), and the extraction path (`raw`, `fenced`, `embedded`, `none`). Raw model text, JSON candidates, validator messages, provider diagnostics and credentials are never logged or returned. The Coordinator independently allowlists each diagnostic property before writing it to the run summary.
+
+An unbalanced JSON object is classified as truncated/incomplete rather than treated as proof of a particular token limit. When the provider supplies a recognized length finish reason, that signal is included. The output budget remains unchanged; it is not increased to mask truncation. Prompt guidance asks for one compact, focused proposal and minimum necessary patch content.
+
+Cloudflare's JSON Mode documentation lists its explicitly supported models and does not currently include `@cf/google/gemma-4-26b-a4b-it`. The Gemma model page exposes a general `response_format` parameter, but that alone is not evidence that this model supports JSON Schema constrained output. This implementation therefore does not send `response_format: json_schema`; it uses safe extraction plus strict local validation instead. Reassess only after Cloudflare explicitly lists Gemma 4 as JSON Mode-supported or provides model-specific confirmation.
 
 ## Patch safety
 

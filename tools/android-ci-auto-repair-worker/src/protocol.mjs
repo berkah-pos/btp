@@ -266,18 +266,177 @@ export function extractModelText(result) {
   throw new TypeError("Workers AI returned an unsupported response shape.");
 }
 
-export function parseModelProposal(result) {
-  let text = extractModelText(result).trim();
-  if (text.startsWith("```")) {
-    text = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+function safeCompletionReason(result) {
+  const candidates = [
+    result?.choices?.[0]?.finish_reason,
+    result?.finish_reason,
+    result?.stop_reason,
+  ];
+  if (candidates.includes("length") || candidates.includes("max_tokens") ||
+      candidates.includes("max_completion_tokens")) return "length";
+  if (candidates.includes("stop")) return "stop";
+  return "unknown";
+}
+
+function responseDiagnostics(text, result, jsonExtraction = "none") {
+  const value = typeof text === "string" ? text.trim() : "";
+  const fence = String.fromCharCode(96).repeat(3);
+  return {
+    response_length: typeof text === "string" ? text.length : 0,
+    starts_with_fence: value.startsWith(fence),
+    ends_with_fence: value.endsWith(fence),
+    has_opening_brace: value.includes("{"),
+    has_closing_brace: value.includes("}"),
+    finish_reason: safeCompletionReason(result),
+    json_extraction: ["raw", "fenced", "embedded", "none"].includes(jsonExtraction)
+      ? jsonExtraction : "none",
+  };
+}
+
+function findFirstJsonObject(text) {
+  let start = -1;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (start < 0) {
+      if (character === "{") {
+        start = index;
+        depth = 1;
+      }
+      continue;
+    }
+
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (character === "\\") {
+        escaped = true;
+      } else if (character === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (character === '"') {
+      inString = true;
+    } else if (character === "{") {
+      depth += 1;
+    } else if (character === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return {
+          candidate: text.slice(start, index + 1),
+          start,
+          end: index + 1,
+          incomplete: false,
+        };
+      }
+    }
   }
+
+  return {
+    candidate: null,
+    start,
+    end: -1,
+    incomplete: start >= 0,
+  };
+}
+
+export function inspectModelProposalResponse(result) {
+  let text;
+  try {
+    text = extractModelText(result);
+  } catch {
+    return {
+      ok: false,
+      error: "AI_RESPONSE_UNSUPPORTED_SHAPE",
+      diagnostics: responseDiagnostics("", result),
+    };
+  }
+
+  const trimmed = text.trim();
+  const finishReason = safeCompletionReason(result);
+  if (!trimmed) {
+    return {
+      ok: false,
+      error: "AI_RESPONSE_EMPTY",
+      diagnostics: responseDiagnostics(text, result),
+    };
+  }
+
+  if (finishReason === "length") {
+    return {
+      ok: false,
+      error: "AI_RESPONSE_TRUNCATED",
+      diagnostics: responseDiagnostics(text, result),
+    };
+  }
+
+  const fence = String.fromCharCode(96).repeat(3);
+  const fencePattern = new RegExp("^" + fence + "(?:json)?[ \\t]*\\r?\\n?([\\s\\S]*?)\\r?\\n?" + fence + "\\s*$", "i");
+  const fenceMatch = trimmed.match(fencePattern);
+  const candidateSource = fenceMatch ? fenceMatch[1].trim() : trimmed;
+  let extraction = fenceMatch ? "fenced" : "raw";
+  let candidate = candidateSource;
+
   let parsed;
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(candidate);
   } catch {
-    throw new TypeError("Workers AI did not return valid JSON.");
+    const object = findFirstJsonObject(candidateSource);
+    if (!object.candidate) {
+      const beginsUnclosedFence = trimmed.startsWith(fence) && !trimmed.endsWith(fence);
+      const error = finishReason === "length" || object.incomplete || beginsUnclosedFence
+        ? "AI_RESPONSE_TRUNCATED"
+        : "AI_RESPONSE_NOT_JSON";
+      return {
+        ok: false,
+        error,
+        diagnostics: responseDiagnostics(text, result, "none"),
+      };
+    }
+
+    candidate = object.candidate;
+    extraction = fenceMatch ? "fenced" :
+      object.start === 0 && object.end === candidateSource.length ? "raw" : "embedded";
+
+    try {
+      parsed = JSON.parse(candidate);
+    } catch {
+      return {
+        ok: false,
+        error: finishReason === "length" ? "AI_RESPONSE_TRUNCATED" : "AI_RESPONSE_NOT_JSON",
+        diagnostics: responseDiagnostics(text, result, extraction),
+      };
+    }
   }
-  return validateProposal(parsed);
+
+  try {
+    const proposal = validateProposal(parsed);
+    return {
+      ok: true,
+      proposal,
+      diagnostics: responseDiagnostics(text, result, extraction),
+    };
+  } catch {
+    return {
+      ok: false,
+      error: "AI_RESPONSE_SCHEMA_INVALID",
+      diagnostics: responseDiagnostics(text, result, extraction),
+    };
+  }
+}
+
+export function parseModelProposal(result) {
+  const inspected = inspectModelProposalResponse(result);
+  if (inspected.ok) return inspected.proposal;
+  const error = new TypeError("Workers AI proposal response was rejected.");
+  error.responseCode = inspected.error;
+  error.responseDiagnostics = inspected.diagnostics;
+  throw error;
 }
 
 export function buildRepairMessages(payload) {
@@ -289,7 +448,8 @@ export function buildRepairMessages(payload) {
     "Propose only a root-cause repair. Never remove, weaken, skip, rename, suppress, or bypass an existing test, assertion, CI check, dependency control, signing gate, privacy safeguard, branch rule, or release control to make CI green.",
     "Preserve Android offline-first/local-only POS data behavior. Do not add runtime AI, telemetry, cloud POS synchronization, customer/merchant data handling, or Android INTERNET permission.",
     "You may request additional source/log context when evidence is incomplete. Do not request secrets or private customer data.",
-    "Return only one JSON object with schema_version=1, decision=patch|need_context|non_actionable, summary, diagnosis, patch, context_requests, and regression_test_plan.",
+    "Return exactly one JSON object with schema_version=1, decision=patch|need_context|non_actionable, summary, diagnosis, patch, context_requests, and regression_test_plan. Do not add prose or Markdown fences.",
+    "Keep the response compact and focused on one root cause. Include only the minimum necessary patch content; never reproduce unchanged file content or unrelated files.",
     "Patch operations are add, replace, delete, or rename. Paths are repository-relative POSIX paths. Content must be UTF-8 text. Do not claim a patch was applied or tests passed.",
   ].join("\n");
   const user = "Analyze this redacted, untrusted diagnostic context.\n" + JSON.stringify(safePayload);
