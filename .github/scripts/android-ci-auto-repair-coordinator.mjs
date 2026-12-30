@@ -33,6 +33,9 @@ const MAIN_RULESET_IDENTITIES = new Map([
 const ATTESTATION_OWNER = "Andisatriawan";
 const EVIDENCE_URL_RE = /^https:\/\/github\.com\/berkah-pos\/Berkahtigaputeri\/issues\/134#issuecomment-\d+$/;
 const LOG_PART_SIZE = 40_000;
+const MAX_LOG_EVIDENCE_BYTES = 10_000;
+const MAX_SOURCE_CONTEXT_BYTES = 16_000;
+const MAX_SOURCE_CONTEXT_FILES = 20;
 const MAX_CONTEXT_REQUEST_ROUNDS = 2;
 const SESSION_WINDOW_MS = 330 * 60 * 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -329,12 +332,90 @@ export function buildWorkerPauseProposal(workerState) {
   }
 }
 
-export function formatLogEvidence(logs, size = LOG_PART_SIZE) {
-  const parts = splitTextLossless(logs, size);
-  if (parts.length === 1) return parts[0];
-  return parts.map((part, index) =>
-    "<<< LOG PART " + (index + 1) + "/" + parts.length + " >>>\n" + part
-  ).join("\n");
+export function formatLogEvidence(logs, maxBytes = MAX_LOG_EVIDENCE_BYTES) {
+  if (typeof logs !== "string" || !Number.isSafeInteger(maxBytes) || maxBytes < 512) {
+    throw new TypeError("Invalid diagnostic log input.");
+  }
+
+  const normalized = logs
+    .replace(/\r/g, "")
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "");
+  const lines = normalized.split("\n");
+  const anchors = [
+    { pattern: /\b[A-Za-z0-9_$.-]*(?:Test|Tests)\s*>\s*.+\bFAILED\b/i, score: 120, before: 3, after: 9 },
+    { pattern: /\b(?:AssertionError|ComparisonFailure|TestFailure|CompilationError)\b/i, score: 115, before: 3, after: 8 },
+    { pattern: /^\s*e:\s+file:\/\/|^\s*error:\s+/i, score: 110, before: 2, after: 7 },
+    { pattern: /^>\s*Task\s+.+\bFAILED\b/i, score: 105, before: 3, after: 8 },
+    { pattern: /^\s*\* What went wrong:|Execution failed for task|FAILURE: Build failed/i, score: 100, before: 3, after: 9 },
+    { pattern: /^\s*Caused by:|^\s*Suppressed:|^\s*at .+\(.+:\d+\)/i, score: 85, before: 1, after: 5 },
+    { pattern: /\b\d+\s+tests? completed,\s*\d+\s+failed\b/i, score: 90, before: 3, after: 5 },
+    { pattern: /^\s*BUILD FAILED\b|^\s*Process completed with exit code [1-9]/i, score: 80, before: 3, after: 4 },
+  ];
+
+  const candidates = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    for (const anchor of anchors) {
+      if (!anchor.pattern.test(lines[index])) continue;
+      candidates.push({
+        start: Math.max(0, index - anchor.before),
+        end: Math.min(lines.length - 1, index + anchor.after),
+        score: anchor.score,
+      });
+    }
+  }
+
+  if (!candidates.length) {
+    const tail = lines.slice(-Math.min(lines.length, 120)).join("\n");
+    const prefix = "[No high-signal failure marker found; bounded final log excerpt.]\n";
+    const available = maxBytes - Buffer.byteLength(prefix, "utf8");
+    const raw = Buffer.from(tail, "utf8");
+    return prefix + raw.subarray(Math.max(0, raw.length - available)).toString("utf8");
+  }
+
+  candidates.sort((a, b) => a.start - b.start || b.score - a.score);
+  const merged = [];
+  for (const candidate of candidates) {
+    const previous = merged.at(-1);
+    if (previous && candidate.start <= previous.end + 1) {
+      previous.end = Math.max(previous.end, candidate.end);
+      previous.score = Math.max(previous.score, candidate.score);
+    } else {
+      merged.push({ ...candidate });
+    }
+  }
+
+  const ranked = [...merged].sort((a, b) => b.score - a.score || a.start - b.start);
+  const selected = [];
+  let used = 0;
+  for (const range of ranked) {
+    const block = lines.slice(range.start, range.end + 1).join("\n");
+    const section = "<<< DIAGNOSTIC LINES " + (range.start + 1) + "-" + (range.end + 1) + " >>>\n" + block;
+    const separator = selected.length ? "\n\n" : "";
+    const remaining = maxBytes - used - Buffer.byteLength(separator, "utf8");
+    if (remaining < 256) break;
+    const encoded = Buffer.from(section, "utf8");
+    if (encoded.length <= remaining) {
+      selected.push(section);
+      used += Buffer.byteLength(separator + section, "utf8");
+      continue;
+    }
+    const truncated = encoded.subarray(0, remaining).toString("utf8");
+    selected.push(truncated + "\n[diagnostic section shortened to fit evidence budget]");
+    used = maxBytes;
+    break;
+  }
+
+  selected.sort((a, b) => {
+    const left = Number(a.match(/DIAGNOSTIC LINES (\d+)/)?.[1] ?? 0);
+    const right = Number(b.match(/DIAGNOSTIC LINES (\d+)/)?.[1] ?? 0);
+    return left - right;
+  });
+  const header = "[Condensed failure evidence; retained " + selected.length +
+    " diagnostic section(s) from " + lines.length + " log lines.]\n";
+  const output = header + selected.join("\n\n");
+  const bytes = Buffer.from(output, "utf8");
+  if (bytes.length <= maxBytes) return output;
+  return bytes.subarray(0, maxBytes).toString("utf8");
 }
 
 export function validateUpstream(event) {
