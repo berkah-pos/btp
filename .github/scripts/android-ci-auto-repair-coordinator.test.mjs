@@ -7,7 +7,7 @@ import {
   classifyWorkflowOutcomes, formatLogEvidence, measureModelInputBytes,
   verifyAttestationOwnerMerge, decodeAttestationFile, REPOSITORY, ATTESTATION_PATH,
   classifyWorkerFailureResponse, buildWorkerPauseProposal, isAllowedRepairScope,
-  verifyWorkerProbeSequence,
+  verifyWorkerProbeSequence, gitReferencePaths,
 } from "./android-ci-auto-repair-coordinator.mjs";
 
 const sha = "a".repeat(40);
@@ -26,6 +26,24 @@ const event = (workflowId = 432452966, name = "Android CI") => ({
     head_repository: { full_name: "berkah-pos/btp" },
     pull_requests: [{ number: 73 }],
   },
+});
+
+test("GitHub reference reads use singular git/ref and updates use plural git/refs", () => {
+  assert.deepEqual(
+    gitReferencePaths(REPOSITORY, "auto-repair-canary/real-cycle-01"),
+    {
+      read: "/repos/berkah-pos/btp/git/ref/heads/auto-repair-canary/real-cycle-01",
+      update: "/repos/berkah-pos/btp/git/refs/heads/auto-repair-canary/real-cycle-01",
+    },
+  );
+  assert.deepEqual(
+    gitReferencePaths(REPOSITORY, "fix/repair-cycle"),
+    {
+      read: "/repos/berkah-pos/btp/git/ref/heads/fix/repair-cycle",
+      update: "/repos/berkah-pos/btp/git/refs/heads/fix/repair-cycle",
+    },
+  );
+  assert.throws(() => gitReferencePaths(REPOSITORY, "auto-repair-canary//bad"), /Invalid Git reference/);
 });
 
 test("accepts exact allowlisted Android CI and Room workflow identities", () => {

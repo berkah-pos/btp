@@ -41,6 +41,21 @@ const SESSION_WINDOW_MS = 330 * 60 * 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 
+export function gitReferencePaths(repository, branch) {
+  if (typeof repository !== "string" || !repository.trim() ||
+      typeof branch !== "string" || !branch.trim() ||
+      branch.startsWith("/") || branch.endsWith("/") ||
+      branch.split("/").some((part) => !part || part === "." || part === "..")) {
+    throw new TypeError("Invalid Git reference repository or branch.");
+  }
+  const ref = "heads/" + branch.split("/").map(encodeURIComponent).join("/");
+  const base = "/repos/" + repository + "/git/";
+  return {
+    read: base + "ref/" + ref,
+    update: base + "refs/" + ref,
+  };
+}
+
 export function isAllowedRepairScope(pr, env = {}) {
   const mode = env.BTP_ANDROID_CI_AUTO_REPAIR_MODE || "staging";
   if (mode !== "staging") return false;
@@ -1480,9 +1495,8 @@ async function writePatch(ghToken, number, expectedSha, proposal, sourceFiles) {
   if (!changed.length) throw new Error("PATCH_IS_NO_OP");
   let pr = validatePR(await api(ghToken, "GET", "/repos/" + REPOSITORY + "/pulls/" + number),
     { number, sha: expectedSha });
-  const refPath = "/repos/" + REPOSITORY + "/git/ref/heads/" +
-    pr.head.ref.split("/").map(encodeURIComponent).join("/");
-  const ref = await api(ghToken, "GET", refPath);
+  const refPaths = gitReferencePaths(REPOSITORY, pr.head.ref);
+  const ref = await api(ghToken, "GET", refPaths.read);
   if (ref.object?.sha !== expectedSha) throw new Error("PR_BRANCH_MOVED");
   const parent = await api(ghToken, "GET", "/repos/" + REPOSITORY + "/git/commits/" + expectedSha);
   const tree = [];
@@ -1515,11 +1529,11 @@ async function writePatch(ghToken, number, expectedSha, proposal, sourceFiles) {
     await api(ghToken, "GET", "/repos/" + REPOSITORY + "/pulls/" + number),
     { number, branch: pr.head.ref, sha: expectedSha }
   );
-  const latestRef = await api(ghToken, "GET", refPath);
+  const latestRef = await api(ghToken, "GET", refPaths.read);
   if (finalPR.head.sha !== expectedSha || latestRef.object?.sha !== expectedSha) {
     throw new Error("PR_HEAD_OR_REF_RACED_BEFORE_UPDATE");
   }
-  await api(ghToken, "PATCH", refPath, { sha: commit.sha, force: false });
+  await api(ghToken, "PATCH", refPaths.update, { sha: commit.sha, force: false });
   return { sha: commit.sha, branch: pr.head.ref };
 }
 
