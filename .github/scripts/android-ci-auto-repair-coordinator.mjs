@@ -1254,7 +1254,7 @@ async function analyzeFailure(ghToken, pr, runs, env) {
         return {
           decision: "non_actionable",
           reason_code: "MODEL_INPUT_BUDGET_EXCEEDED",
-          inference_invoked: false,
+          inference_invoked: contextRounds > 0,
           model_input_bytes: Number(match[1]),
           model_input_budget_bytes: Number(match[2]),
           summary: "Diagnostic evidence exceeds the configured model input budget.",
