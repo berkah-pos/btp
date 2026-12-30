@@ -468,6 +468,68 @@ test("unclassified 429 is throttling, not falsely labeled as daily quota", () =>
   assert.notEqual(state.state, "PENDING_QUOTA");
 });
 
+test("model response errors retain distinct safe classifications and diagnostics", () => {
+  const cases = [
+    ["AI_RESPONSE_EMPTY", "BLOCKED_AI_RESPONSE_EMPTY"],
+    ["AI_RESPONSE_NOT_JSON", "BLOCKED_AI_RESPONSE_NOT_JSON"],
+    ["AI_RESPONSE_TRUNCATED", "BLOCKED_AI_RESPONSE_TRUNCATED"],
+    ["AI_RESPONSE_SCHEMA_INVALID", "BLOCKED_AI_RESPONSE_SCHEMA_INVALID"],
+    ["AI_RESPONSE_UNSUPPORTED_SHAPE", "BLOCKED_AI_RESPONSE_UNSUPPORTED_SHAPE"],
+  ];
+  for (const [error, expectedState] of cases) {
+    const state = classifyWorkerFailureResponse(502, {
+      error,
+      inference_invoked: true,
+      response_diagnostics: {
+        response_length: 32768,
+        starts_with_fence: true,
+        ends_with_fence: false,
+        has_opening_brace: true,
+        has_closing_brace: false,
+        finish_reason: "length",
+        json_extraction: "none",
+        raw_model_text: "do not forward this",
+        secret: "do not forward this either",
+      },
+    });
+    assert.equal(state.state, expectedState, error);
+    assert.equal(state.reason_code, error);
+    assert.equal(state.inference_invoked, true);
+    assert.equal(state.retryable, false);
+    assert.equal(state.response_diagnostics.response_length, 32768);
+    assert.equal(state.response_diagnostics.finish_reason, "length");
+    assert.equal("raw_model_text" in state.response_diagnostics, false);
+    assert.equal("secret" in state.response_diagnostics, false);
+
+    const proposal = buildWorkerPauseProposal(state);
+    assert.equal(proposal.service_state, expectedState);
+    assert.equal(proposal.inference_invoked, true);
+    assert.equal(proposal.patch.length, 0);
+    assert.equal(proposal.response_diagnostics.response_length, 32768);
+    assert.doesNotMatch(JSON.stringify(proposal), /do not forward this/);
+  }
+});
+
+test("truncation state explains safe shape evidence without promising token or Neuron billing", () => {
+  const state = classifyWorkerFailureResponse(502, {
+    error: "AI_RESPONSE_TRUNCATED",
+    inference_invoked: true,
+    response_diagnostics: {
+      response_length: 8192,
+      starts_with_fence: true,
+      ends_with_fence: false,
+      has_opening_brace: true,
+      has_closing_brace: false,
+      finish_reason: "length",
+      json_extraction: "none",
+    },
+  });
+  const proposal = buildWorkerPauseProposal(state);
+  assert.match(proposal.diagnosis, /response ended before a complete JSON object/i);
+  assert.match(proposal.diagnosis, /shape-only diagnostics/i);
+  assert.doesNotMatch(proposal.diagnosis, /neurons? (?:were|was) charged/i);
+});
+
 test("legacy generic Worker 5xx remains explicitly ambiguous about inference invocation", () => {
   const state = classifyWorkerFailureResponse(503, { error: "INFERENCE_UNAVAILABLE_OR_INVALID" });
   const proposal = buildWorkerPauseProposal(state);
