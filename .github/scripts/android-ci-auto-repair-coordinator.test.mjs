@@ -475,7 +475,7 @@ test("legacy generic Worker 5xx remains explicitly ambiguous about inference inv
   assert.equal(proposal.reason_code, "LEGACY_AMBIGUOUS_INFERENCE_FAILURE");
   assert.equal(proposal.provider_code, null);
   assert.equal("inference_invoked" in proposal, false);
-  assert.match(proposal.diagnosis, /not enough safe metadata to establish whether inference was invoked/i);
+  assert.match(proposal.diagnosis, /without enough safe metadata to establish whether inference was invoked/i);
   assert.doesNotMatch(proposal.diagnosis, /provider-private-detail|token-secret|prompt-body/i);
 });
 
