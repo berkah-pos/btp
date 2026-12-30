@@ -21,6 +21,14 @@ function json(body, status = 200, extraHeaders = {}) {
   });
 }
 
+function createSafeWorkerFailure(error, status, details = {}, headers = {}) {
+  const failure = new Error(error);
+  failure.safeResponse = { error, ...details };
+  failure.status = status;
+  failure.safeHeaders = headers;
+  return failure;
+}
+
 function isAllowedStagingCanaryRef(branch) {
   if (typeof branch !== "string" || !branch.startsWith("auto-repair-canary/")) return false;
   const parts = branch.split("/");
@@ -85,6 +93,7 @@ export function classifyWorkersAIError(error) {
     return {
       error: "AI_DAILY_QUOTA_EXHAUSTED",
       provider_code: 3036,
+      inference_invoked: true,
       retryable: false,
       resume_condition: "PROVIDER_QUOTA_AVAILABILITY_RECONFIRMED",
       retry_policy: "DO_NOT_RETRY_UNTIL_PROVIDER_AVAILABILITY_IS_CONFIRMED",
@@ -95,6 +104,7 @@ export function classifyWorkersAIError(error) {
     return {
       error: "AI_CAPACITY_UNAVAILABLE",
       provider_code: 3040,
+      inference_invoked: true,
       retryable: true,
       retry_policy: "EXPONENTIAL_BACKOFF_WITH_JITTER_ON_SEPARATE_CONTINUATION",
       ...(retryAfterSeconds ? { retry_after_seconds: retryAfterSeconds } : {}),
@@ -105,6 +115,7 @@ export function classifyWorkersAIError(error) {
     return {
       error: "AI_MODEL_REQUIRES_PAID_PLAN",
       provider_code: 5035,
+      inference_invoked: true,
       retryable: false,
       action_required: "OWNER_MODEL_CONFIGURATION_REVIEW",
       retry_policy: "NO_AUTOMATIC_PLAN_OR_MODEL_CHANGE",
@@ -112,8 +123,10 @@ export function classifyWorkersAIError(error) {
   }
 
   return {
-    error: "INFERENCE_UNAVAILABLE_OR_INVALID",
+    error: "AI_PROVIDER_FAILURE",
+    inference_invoked: true,
     retryable: false,
+    retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED",
   };
 }
 
@@ -137,18 +150,58 @@ async function consumeDelivery(env, deliveryId, sentAt, maxAgeMs) {
 
 async function runInference(env, payload) {
   if (!env.AI || typeof env.AI.run !== "function") {
-    throw new Error("Workers AI binding is unavailable.");
+    throw createSafeWorkerFailure("WORKERS_AI_BINDING_UNAVAILABLE", 503, {
+      inference_invoked: false,
+      retryable: false,
+    });
   }
   if (typeof env.MODEL_ID !== "string" || env.MODEL_ID.length === 0) {
-    throw new Error("Workers AI MODEL_ID has not been configured.");
+    throw createSafeWorkerFailure("MODEL_ID_NOT_CONFIGURED", 503, {
+      inference_invoked: false,
+      retryable: false,
+    });
   }
-  const result = await env.AI.run(env.MODEL_ID, {
-    messages: buildRepairMessages(payload),
-    temperature: 0,
-    max_tokens: 8192,
-    chat_template_kwargs: { enable_thinking: false },
-  });
-  return parseModelProposal(result);
+
+  let messages;
+  try {
+    messages = buildRepairMessages(payload);
+  } catch {
+    throw createSafeWorkerFailure("WORKER_INPUT_PREPARATION_FAILED", 503, {
+      inference_invoked: false,
+      retryable: false,
+    });
+  }
+
+  let result;
+  try {
+    result = await env.AI.run(env.MODEL_ID, {
+      messages,
+      temperature: 0,
+      max_tokens: 8192,
+      chat_template_kwargs: { enable_thinking: false },
+    });
+  } catch (error) {
+    const failure = classifyWorkersAIError(error);
+    const status = failure.provider_code === 3036 || failure.provider_code === 3040
+      ? 429
+      : failure.provider_code === 5035
+        ? 403
+        : 503;
+    const headers = failure.retry_after_seconds
+      ? { "retry-after": String(failure.retry_after_seconds) }
+      : {};
+    throw createSafeWorkerFailure(failure.error, status, failure, headers);
+  }
+
+  try {
+    return parseModelProposal(result);
+  } catch {
+    throw createSafeWorkerFailure("AI_RESPONSE_INVALID", 502, {
+      inference_invoked: true,
+      retryable: false,
+      retry_policy: "DO_NOT_APPLY_PATCH_FROM_INVALID_MODEL_RESPONSE",
+    });
+  }
 }
 
 export default {
@@ -162,7 +215,7 @@ export default {
     const expectedRepositoryName = env.EXPECTED_REPOSITORY ?? "berkah-pos/btp";
     if (typeof secret !== "string" || secret.length < 32 ||
         typeof expectedRepositoryId !== "string" || expectedRepositoryId.length === 0) {
-      return json({ error: "WORKER_CONFIGURATION_INCOMPLETE" }, 503);
+      return json({ error: "WORKER_CONFIGURATION_INCOMPLETE", inference_invoked: false }, 503);
     }
 
     const maxBodyBytes = configuredInteger(env.MAX_BODY_BYTES, 49_152);
@@ -232,26 +285,30 @@ export default {
     if (env.REPAIR_SCOPE !== "staging-canary" ||
         !allowedPrNumber ||
         !isAllowedStagingCanaryRef(allowedBranch)) {
-      return json({ error: "WORKER_SCOPE_NOT_CONFIGURED" }, 503);
+      return json({ error: "WORKER_SCOPE_NOT_CONFIGURED", inference_invoked: false }, 503);
     }
     if (Number(payload.pull_request.number) !== allowedPrNumber ||
         payload.pull_request.head_ref !== allowedBranch) {
-      return json({ error: "REPAIR_SCOPE_NOT_ALLOWED" }, 403);
+      return json({ error: "REPAIR_SCOPE_NOT_ALLOWED", inference_invoked: false }, 403);
     }
 
     let replayStatus;
     try {
       replayStatus = await consumeDelivery(env, deliveryIdHeader, timestamp, maxAgeMs);
     } catch {
-      return json({ error: "REPLAY_GUARD_UNAVAILABLE" }, 503);
+      return json({ error: "REPLAY_GUARD_UNAVAILABLE", inference_invoked: false }, 503);
     }
-    if (replayStatus === 409) return json({ error: "REPLAY_DETECTED" }, 409);
-    if (replayStatus !== 204) return json({ error: "REPLAY_GUARD_REJECTED" }, 503);
+    if (replayStatus === 409) {
+      return json({ error: "REPLAY_DETECTED", inference_invoked: false }, 409);
+    }
+    if (replayStatus !== 204) {
+      return json({ error: "REPLAY_GUARD_REJECTED", inference_invoked: false }, 503);
+    }
 
     // Disabled staging probes still validate HMAC, payload eligibility and first-use
     // replay consumption. This branch always returns before Workers AI inference.
     if (env.REPAIR_ENABLED !== "true") {
-      return json({ error: "REPAIR_DISABLED" }, 404);
+      return json({ error: "REPAIR_DISABLED", inference_invoked: false }, 404);
     }
 
     try {
@@ -259,6 +316,7 @@ export default {
       return json({
         schema_version: 1,
         delivery_id: deliveryIdHeader,
+        inference_invoked: true,
         decision: proposal.decision,
         summary: proposal.summary,
         diagnosis: proposal.diagnosis,
@@ -267,17 +325,16 @@ export default {
         regression_test_plan: proposal.regression_test_plan,
       });
     } catch (error) {
-      // Return only an allowlisted provider state; never expose raw diagnostics or model content.
-      const failure = classifyWorkersAIError(error);
-      const status = failure.provider_code === 3036 || failure.provider_code === 3040
-        ? 429
-        : failure.provider_code === 5035
-          ? 403
-          : 503;
-      const headers = failure.retry_after_seconds
-        ? { "retry-after": String(failure.retry_after_seconds) }
-        : {};
-      return json(failure, status, headers);
+      // Only stable allowlisted error codes cross the Worker boundary. No raw
+      // provider diagnostics, model output or exception messages are exposed.
+      if (error?.safeResponse && Number.isSafeInteger(error.status)) {
+        return json(error.safeResponse, error.status, error.safeHeaders ?? {});
+      }
+      return json({
+        error: "WORKER_INTERNAL_FAILURE",
+        inference_invoked: false,
+        retryable: false,
+      }, 503);
     }
   },
 };
