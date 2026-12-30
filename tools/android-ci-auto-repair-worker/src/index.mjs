@@ -199,7 +199,10 @@ async function runInference(env, payload) {
       inference_invoked: true,
       retryable: false,
       retry_policy: "DO_NOT_APPLY_PATCH_FROM_INVALID_MODEL_RESPONSE",
-      response_diagnostics: inspected.diagnostics,
+      response_diagnostics: {
+        ...inspected.diagnostics,
+        ...(inspected.schema_issue ? { schema_issue: inspected.schema_issue } : {}),
+      },
     });
   }
   return inspected.proposal;

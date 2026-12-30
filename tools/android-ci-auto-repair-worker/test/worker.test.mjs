@@ -346,12 +346,12 @@ test("accepts fenced JSON from Workers AI while retaining strict proposal valida
 
 test("returns safe shape-only diagnostics for empty, non-JSON, truncated and schema-invalid responses", async () => {
   const samples = [
-    ["AI_RESPONSE_EMPTY", { response: "   " }],
-    ["AI_RESPONSE_NOT_JSON", { response: "private provider diagnostics" }],
+    ["AI_RESPONSE_EMPTY", { response: "   " }, null],
+    ["AI_RESPONSE_NOT_JSON", { response: "private provider diagnostics" }, null],
     ["AI_RESPONSE_TRUNCATED", {
       response: '{"schema_version":1,"decision":"patch","patch":[',
       finish_reason: "length",
-    }],
+    }, null],
     ["AI_RESPONSE_SCHEMA_INVALID", {
       response: JSON.stringify({
         schema_version: 1,
@@ -362,10 +362,10 @@ test("returns safe shape-only diagnostics for empty, non-JSON, truncated and sch
         context_requests: [],
         regression_test_plan: [],
       }),
-    }],
+    }, "PATCH_DECISION_EMPTY"],
   ];
 
-  for (const [error, modelResult] of samples) {
+  for (const [error, modelResult, expectedSchemaIssue] of samples) {
     const { env } = createEnvironment();
     env.AI.run = async () => modelResult;
     const response = await worker.fetch(await makeRequest(envelope()), env);
@@ -381,6 +381,11 @@ test("returns safe shape-only diagnostics for empty, non-JSON, truncated and sch
     assert.equal(typeof body.response_diagnostics.has_closing_brace, "boolean");
     assert.equal(["length", "stop", "unknown"].includes(body.response_diagnostics.finish_reason), true);
     assert.equal(["raw", "fenced", "embedded", "none"].includes(body.response_diagnostics.json_extraction), true);
+    if (expectedSchemaIssue) {
+      assert.equal(body.response_diagnostics.schema_issue, expectedSchemaIssue);
+    } else {
+      assert.equal("schema_issue" in body.response_diagnostics, false);
+    }
     assert.doesNotMatch(JSON.stringify(body), /private provider diagnostics/);
   }
 });

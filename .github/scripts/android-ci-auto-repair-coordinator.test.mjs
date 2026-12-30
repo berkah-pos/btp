@@ -470,13 +470,13 @@ test("unclassified 429 is throttling, not falsely labeled as daily quota", () =>
 
 test("model response errors retain distinct safe classifications and diagnostics", () => {
   const cases = [
-    ["AI_RESPONSE_EMPTY", "BLOCKED_AI_RESPONSE_EMPTY"],
-    ["AI_RESPONSE_NOT_JSON", "BLOCKED_AI_RESPONSE_NOT_JSON"],
-    ["AI_RESPONSE_TRUNCATED", "BLOCKED_AI_RESPONSE_TRUNCATED"],
-    ["AI_RESPONSE_SCHEMA_INVALID", "BLOCKED_AI_RESPONSE_SCHEMA_INVALID"],
-    ["AI_RESPONSE_UNSUPPORTED_SHAPE", "BLOCKED_AI_RESPONSE_UNSUPPORTED_SHAPE"],
+    ["AI_RESPONSE_EMPTY", "BLOCKED_AI_RESPONSE_EMPTY", null],
+    ["AI_RESPONSE_NOT_JSON", "BLOCKED_AI_RESPONSE_NOT_JSON", null],
+    ["AI_RESPONSE_TRUNCATED", "BLOCKED_AI_RESPONSE_TRUNCATED", null],
+    ["AI_RESPONSE_SCHEMA_INVALID", "BLOCKED_AI_RESPONSE_SCHEMA_INVALID", "PATCH_DECISION_EMPTY"],
+    ["AI_RESPONSE_UNSUPPORTED_SHAPE", "BLOCKED_AI_RESPONSE_UNSUPPORTED_SHAPE", null],
   ];
-  for (const [error, expectedState] of cases) {
+  for (const [error, expectedState, schemaIssue] of cases) {
     const state = classifyWorkerFailureResponse(502, {
       error,
       inference_invoked: true,
@@ -488,6 +488,7 @@ test("model response errors retain distinct safe classifications and diagnostics
         has_closing_brace: false,
         finish_reason: "length",
         json_extraction: "none",
+        schema_issue: schemaIssue ?? "untrusted-secret-schema-value",
         raw_model_text: "do not forward this",
         secret: "do not forward this either",
       },
@@ -500,6 +501,8 @@ test("model response errors retain distinct safe classifications and diagnostics
     assert.equal(state.response_diagnostics.finish_reason, "length");
     assert.equal("raw_model_text" in state.response_diagnostics, false);
     assert.equal("secret" in state.response_diagnostics, false);
+    if (schemaIssue) assert.equal(state.response_diagnostics.schema_issue, schemaIssue);
+    else assert.equal("schema_issue" in state.response_diagnostics, false);
 
     const proposal = buildWorkerPauseProposal(state);
     assert.equal(proposal.service_state, expectedState);

@@ -1,6 +1,6 @@
 # BTP Android CI Auto-Repair Worker
 
-**Status:** trusted coordinator and staging Worker are deployed. PR #214's safe execution-phase response contract is live in staging. The response parsing and shape-only diagnostics documented below are source changes in this branch and require a separate owner-approved staging deployment after merge. Production remains disabled.
+**Status:** trusted coordinator and staging Worker are deployed. PRs #214 and #215 are live in staging. This branch adds safe proposal-schema rejection categories and stricter prompt contract detail; those additions require a separate owner-approved staging deployment after merge. Production remains disabled.
 
 This package is a fresh implementation for the Prompt 22 CI/developer-tooling exception. It is intentionally separate from the historical `tools/android-pr-repair-worker/` package. The historical PRs #185, #187 and #188 are not used as source or architecture.
 
@@ -59,10 +59,12 @@ Model response failures are separated into:
 | `AI_RESPONSE_EMPTY` | The returned text is empty or whitespace only. |
 | `AI_RESPONSE_NOT_JSON` | No parseable JSON object was present, or complete candidate JSON was malformed. |
 | `AI_RESPONSE_TRUNCATED` | The object/fence is incomplete, or response metadata explicitly reports a length stop. |
-| `AI_RESPONSE_SCHEMA_INVALID` | JSON parsed, but the object did not satisfy the proposal schema. |
+| `AI_RESPONSE_SCHEMA_INVALID` | JSON parsed, but the object did not satisfy the proposal schema; a safe `schema_issue` category is included when recognized. |
 | `AI_RESPONSE_UNSUPPORTED_SHAPE` | The Workers AI binding result did not expose a supported text field. |
 
 For these errors the Worker returns only shape metadata: response character length, whether the trimmed text begins/ends with a code fence, whether opening/closing braces are present, an allowlisted finish-reason value (`length`, `stop`, `unknown`), and the extraction path (`raw`, `fenced`, `embedded`, `none`). Raw model text, JSON candidates, validator messages, provider diagnostics and credentials are never logged or returned. The Coordinator independently allowlists each diagnostic property before writing it to the run summary.
+
+For `AI_RESPONSE_SCHEMA_INVALID`, an additional allowlisted `schema_issue` identifies only the failed schema rule, not the model-supplied value. Current categories include `SCHEMA_VERSION_INVALID`, `DECISION_INVALID`, `SUMMARY_INVALID`, `DIAGNOSIS_INVALID`, `REQUIRED_ARRAY_INVALID`, `PATCH_OPERATION_INVALID`, `PATCH_PATH_INVALID`, `PATCH_CONTENT_INVALID`, `CONTEXT_REQUEST_INVALID`, `REGRESSION_TEST_INVALID`, `PATCH_DECISION_EMPTY`, and `NON_PATCH_HAS_OPERATIONS`. Unknown validator failures map to `OTHER_SCHEMA_INVALID`. This category is intended to identify which contract clause to clarify; it is not permission to loosen the validator.
 
 An unbalanced JSON object is classified as truncated/incomplete rather than treated as proof of a particular token limit. When the provider supplies a recognized length finish reason, that signal is included. The output budget remains unchanged; it is not increased to mask truncation. Prompt guidance asks for one compact, focused proposal and minimum necessary patch content.
 

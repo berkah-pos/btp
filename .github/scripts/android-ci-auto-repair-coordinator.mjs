@@ -236,6 +236,25 @@ export function sanitizeModelResponseDiagnostics(value) {
   if (["raw", "fenced", "embedded", "none"].includes(value.json_extraction)) {
     result.json_extraction = value.json_extraction;
   }
+  const schemaIssues = new Set([
+    "PROPOSAL_NOT_OBJECT",
+    "SCHEMA_VERSION_INVALID",
+    "DECISION_INVALID",
+    "SUMMARY_INVALID",
+    "DIAGNOSIS_INVALID",
+    "REQUIRED_ARRAY_INVALID",
+    "PATCH_ENTRY_INVALID",
+    "PATCH_OPERATION_INVALID",
+    "PATCH_PATH_INVALID",
+    "PATCH_CONTENT_INVALID",
+    "PATCH_RENAME_DESTINATION_INVALID",
+    "CONTEXT_REQUEST_INVALID",
+    "REGRESSION_TEST_INVALID",
+    "PATCH_DECISION_EMPTY",
+    "NON_PATCH_HAS_OPERATIONS",
+    "OTHER_SCHEMA_INVALID",
+  ]);
+  if (schemaIssues.has(value.schema_issue)) result.schema_issue = value.schema_issue;
   return Object.keys(result).length > 0 ? result : null;
 }
 

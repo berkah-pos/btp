@@ -246,11 +246,42 @@ test("classifies empty, plain-text, incomplete and schema-invalid model response
   schemaInvalid.patch = [];
   const invalid = inspectModelProposalResponse({ response: JSON.stringify(schemaInvalid) });
   assert.equal(invalid.error, "AI_RESPONSE_SCHEMA_INVALID");
+  assert.equal(invalid.schema_issue, "PATCH_DECISION_EMPTY");
 
   const malformedComplete = inspectModelProposalResponse({
     response: '{"schema_version":1,"decision":}',
   });
   assert.equal(malformedComplete.error, "AI_RESPONSE_NOT_JSON");
+});
+
+test("identifies the exact failed proposal schema rule using safe enum categories", () => {
+  const cases = [
+    ["SCHEMA_VERSION_INVALID", (p) => { p.schema_version = 2; }],
+    ["DECISION_INVALID", (p) => { p.decision = "apply_anything"; }],
+    ["SUMMARY_INVALID", (p) => { p.summary = ""; }],
+    ["DIAGNOSIS_INVALID", (p) => { p.diagnosis = ""; }],
+    ["REQUIRED_ARRAY_INVALID", (p) => { p.context_requests = null; }],
+    ["PATCH_ENTRY_INVALID", (p) => { p.patch = [null]; }],
+    ["PATCH_OPERATION_INVALID", (p) => { p.patch[0].operation = "update"; }],
+    ["PATCH_PATH_INVALID", (p) => { p.patch[0].path = "../outside"; }],
+    ["PATCH_CONTENT_INVALID", (p) => { p.patch[0].content = null; }],
+    ["CONTEXT_REQUEST_INVALID", (p) => { p.context_requests = [""]; }],
+    ["REGRESSION_TEST_INVALID", (p) => { p.regression_test_plan = [""]; }],
+    ["PATCH_DECISION_EMPTY", (p) => { p.patch = []; }],
+    ["NON_PATCH_HAS_OPERATIONS", (p) => { p.decision = "non_actionable"; }],
+  ];
+
+  for (const [expectedIssue, mutate] of cases) {
+    const proposal = validProposalFixture();
+    mutate(proposal);
+    const result = inspectModelProposalResponse({ response: JSON.stringify(proposal) });
+    assert.equal(result.ok, false, expectedIssue);
+    assert.equal(result.error, "AI_RESPONSE_SCHEMA_INVALID", expectedIssue);
+    assert.equal(result.schema_issue, expectedIssue, expectedIssue);
+    assert.equal("summary" in result, false, expectedIssue);
+    assert.equal("diagnosis" in result, false, expectedIssue);
+    assert.equal("proposal" in result, false, expectedIssue);
+  }
 });
 
 test("classifies unsupported response shapes without echoing model content", () => {
