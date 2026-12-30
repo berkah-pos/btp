@@ -1244,14 +1244,21 @@ async function analyzeFailure(ghToken, pr, runs, env) {
       return redactTree(payload);
     });
     try {
-      for (const payload of jobPayloads) assertModelInputBudget(measureModelInputBytes(payload), env);
+      for (const payload of jobPayloads) {
+        assertModelInputBudget(measureModelInputBytes(payload), env);
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : "unknown";
-      if (message.startsWith("WORKER_MODEL_INPUT_BUDGET_EXCEEDED:")) {
+      const match = message.match(/^WORKER_MODEL_INPUT_BUDGET_EXCEEDED:(\d+):(\d+)$/);
+      if (match) {
         return {
           decision: "non_actionable",
+          reason_code: "MODEL_INPUT_BUDGET_EXCEEDED",
+          inference_invoked: false,
+          model_input_bytes: Number(match[1]),
+          model_input_budget_bytes: Number(match[2]),
           summary: "Diagnostic evidence exceeds the configured model input budget.",
-          diagnosis: "All job payloads were checked before inference. No model request was sent and no evidence was truncated or split into extra inference requests. Reduce the deterministic source/log evidence set or review the selected model budget before retrying.",
+          diagnosis: "All job payloads were checked before inference. No model request was sent. The diagnostic log excerpt and source set must be reduced deterministically before a new repair attempt.",
           patch: [], context_requests: [], regression_test_plan: [],
         };
       }
@@ -1265,12 +1272,22 @@ async function analyzeFailure(ghToken, pr, runs, env) {
     }
 
     const combined = combineProposals(proposals);
-    if (combined.decision !== "need_context") return combined;
+    if (combined.decision !== "need_context") {
+      return {
+        ...combined,
+        inference_invoked: true,
+        ...(combined.decision === "non_actionable"
+          ? { reason_code: "MODEL_RETURNED_NON_ACTIONABLE" }
+          : {}),
+      };
+    }
     if (contextRounds >= MAX_CONTEXT_REQUEST_ROUNDS) {
       return {
         decision: "non_actionable",
+        reason_code: "MODEL_CONTEXT_REQUEST_LIMIT_REACHED",
+        inference_invoked: true,
         summary: "Additional context request limit reached.",
-        diagnosis: "The model requested more context beyond the bounded follow-up budget. No additional inference calls were made.",
+        diagnosis: "The model requested more context beyond the bounded follow-up budget. No additional inference calls were made after the bounded context rounds.",
         patch: [], context_requests: [], regression_test_plan: [],
       };
     }
@@ -1457,8 +1474,19 @@ async function repair(inputs, env = process.env) {
       };
     }
     if (proposal.decision !== "patch") {
-      return { state: "NON_ACTIONABLE", pr_number: number, head_sha: sha,
-        summary: proposal.summary, diagnosis: proposal.diagnosis };
+      return {
+        state: "NON_ACTIONABLE",
+        pr_number: number,
+        head_sha: sha,
+        reason_code: proposal.reason_code ?? "MODEL_RETURNED_NON_ACTIONABLE",
+        inference_invoked: proposal.inference_invoked === true,
+        ...(Number.isSafeInteger(proposal.model_input_bytes)
+          ? { model_input_bytes: proposal.model_input_bytes } : {}),
+        ...(Number.isSafeInteger(proposal.model_input_budget_bytes)
+          ? { model_input_budget_bytes: proposal.model_input_budget_bytes } : {}),
+        summary: proposal.summary,
+        diagnosis: proposal.diagnosis,
+      };
     }
     const paths = new Set([...files, ...proposal.patch.map((item) => item.path),
       ...proposal.patch.filter((item) => item.operation === "rename").map((item) => item.new_path)]);
@@ -1492,6 +1520,16 @@ async function main() {
         ? await probeWorkerIngress(event.inputs ?? {})
         : (() => { throw new Error("UNKNOWN_COORDINATOR_MODE"); })();
   console.log("Android CI Auto-Repair state: " + result.state);
+  if (typeof result.reason_code === "string") {
+    console.log("Android CI Auto-Repair reason: " + result.reason_code);
+  }
+  if (typeof result.inference_invoked === "boolean") {
+    console.log("Android CI Auto-Repair inference_invoked: " + result.inference_invoked);
+  }
+  if (Number.isSafeInteger(result.model_input_bytes)) {
+    console.log("Android CI Auto-Repair model_input_bytes: " + result.model_input_bytes +
+      " / " + result.model_input_budget_bytes);
+  }
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, JSON.stringify(result, null, 2) + "\n");
   }
