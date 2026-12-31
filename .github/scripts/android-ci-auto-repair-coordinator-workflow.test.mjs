@@ -35,7 +35,8 @@ test("provider pauses resume the same repair session in bounded chunks without a
   assert.ok(coordinatorSource.includes("resumeAfterEpochMs"));
   assert.ok(coordinatorSource.includes("retryNotBeforeEpochMs"));
   assert.ok(coordinatorSource.includes("MAX_SINGLE_PROVIDER_WAIT_MS = 4 * 60 * 60 * 1000"));
-  assert.ok(coordinatorSource.includes("MAX_PROVIDER_RETRY_WAIT_MS = 24 * 60 * 60 * 1000"));
+  // The retry is durably resumed in <=4h chunks; there is no artificial total-day ceiling.
+  assert.doesNotMatch(coordinatorSource, /MAX_PROVIDER_RETRY_WAIT_MS/);
   assert.ok(coordinatorSource.includes("SESSION_CONTINUED_FOR_PROVIDER_RETRY"));
   assert.ok(coordinatorSource.includes("worker_retry_count"));
   assert.ok(coordinatorSource.includes("resume_after_epoch_ms"));
@@ -43,7 +44,11 @@ test("provider pauses resume the same repair session in bounded chunks without a
   assert.ok(coordinatorSource.includes("boundedRetryAfterSeconds(retryAfterSeconds)"));
 });
 
-test("the original repair session observes explicitly dispatched Android CI failures without a duplicate listener", () => {
+test("same repair session rechecks PR head against the Git ref before declaring superseded", () => {
+  assert.ok(coordinatorSource.includes("readPRAtExpectedHead(ghToken, number, sha)"));
+  assert.ok(coordinatorSource.includes("if (reconciled.superseded)"));
+});
+\ntest("the original repair session observes explicitly dispatched Android CI failures without a duplicate listener", () => {
   assert.ok(coordinatorSource.includes("isRepairWorkflowEvent(run.event)"));
   assert.ok(coordinatorSource.includes("dispatchCoordinator(ghToken, pr, run, run.event)"));
   assert.ok(coordinatorSource.includes("isValidRepairResumeEvent(origin.event, resumeEvent)"));
