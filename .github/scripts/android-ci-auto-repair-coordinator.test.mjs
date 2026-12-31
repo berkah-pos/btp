@@ -106,7 +106,7 @@ test("only the original PR failure starts a coordinator; dispatched CI stays in 
   assert.throws(() => validateUpstream(event(432452966, "Android CI", "push")), /EVENT/);
 });
 
-test("resume event rules preserve PR-origin continuation and dispatched-origin identity", () => {
+test("PR-origin sessions may resume after explicitly dispatched CI, but dispatched runs cannot create new sessions", () => {
   assert.equal(isValidRepairResumeEvent("pull_request", "pull_request"), true);
   assert.equal(isValidRepairResumeEvent("pull_request", "workflow_dispatch"), true);
   assert.equal(isValidRepairResumeEvent("workflow_dispatch", "workflow_dispatch"), false);
