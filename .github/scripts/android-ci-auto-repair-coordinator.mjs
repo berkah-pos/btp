@@ -1522,6 +1522,7 @@ async function analyzeFailure(ghToken, pr, runs, env) {
   }
 
   const completedProposals = [];
+  let inferenceInvoked = false;
   while (queue.length) {
     const task = queue.shift();
     const payload = redactTree({
@@ -1583,8 +1584,10 @@ async function analyzeFailure(ghToken, pr, runs, env) {
     let proposal;
     try {
       proposal = await callWorker(payload, env);
+      inferenceInvoked = true;
     } catch (error) {
       if (error?.workerState) {
+        if (error.workerState.inference_invoked === true) inferenceInvoked = true;
         completedProposals.push(buildWorkerPauseProposal(error.workerState));
         continue;
       }
@@ -1647,14 +1650,13 @@ async function analyzeFailure(ghToken, pr, runs, env) {
       job: task.job,
       files: new Map(expandedFiles.map((file) => [file.path, file])),
       requested: new Set(task.requested),
-      context_chunk_bytes: Math.max(SOURCE_CONTEXT_CHUNK_BYTES, expandedBytes),
     });
   }
 
   const combined = combineProposals(completedProposals);
   return {
     ...combined,
-    inference_invoked: true,
+    inference_invoked: inferenceInvoked,
     ...(combined.decision === "non_actionable" && !combined.reason_code
       ? { reason_code: "MODEL_RETURNED_NON_ACTIONABLE" }
       : {}),
