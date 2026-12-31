@@ -35,6 +35,7 @@ test("provider capacity and throttle use bounded exponential backoff with Retry-
   assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, null, () => 0.5), 15_000);
   assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, 90, () => 0.5), 90_000);
   assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, 86400, () => 0.5), 24 * 60 * 60 * 1000);
+  assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, 172800, () => 0.5), 48 * 60 * 60 * 1000);
   assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_THROTTLE", 1, null, () => 0.5), 22_500);
   assert.ok(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 99, null, () => 1) <= 15 * 60 * 1000);
 });
@@ -663,7 +664,7 @@ test("daily Workers AI quota exhaustion becomes a visible pending state, not a r
   assert.match(proposal.diagnosis, /do not assume a fixed reset time/i);
 });
 
-test("temporary Workers AI capacity is distinct and honors only a bounded Retry-After", () => {
+test("temporary Workers AI capacity preserves long numeric and HTTP-date Retry-After values", () => {
   const state = classifyWorkerFailureResponse(429, {
     error: "AI_CAPACITY_UNAVAILABLE",
     provider_code: 3040,
@@ -678,10 +679,26 @@ test("temporary Workers AI capacity is distinct and honors only a bounded Retry-
   assert.match(state.retry_policy, /EXPONENTIAL_BACKOFF_WITH_JITTER/);
   assert.equal(buildWorkerPauseProposal(state).service_state, "PENDING_PROVIDER_CAPACITY");
 
+  const longHint = classifyWorkerFailureResponse(429, {
+    error: "AI_CAPACITY_UNAVAILABLE", provider_code: 3040,
+    retry_after_seconds: 172800,
+  });
+  assert.equal(longHint.retry_after_seconds, 172800);
+  assert.equal(
+    calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, longHint.retry_after_seconds, () => 0.5),
+    48 * 60 * 60 * 1000,
+  );
+
+  const futureHeader = new Date(Date.now() + 48 * 60 * 60 * 1000).toUTCString();
+  const dateHint = classifyWorkerFailureResponse(429, {
+    error: "AI_CAPACITY_UNAVAILABLE", provider_code: 3040,
+  }, futureHeader);
+  assert.ok(dateHint.retry_after_seconds >= 172799);
+  assert.ok(dateHint.retry_after_seconds <= 172800);
+
   const invalidHint = classifyWorkerFailureResponse(429, {
     error: "AI_CAPACITY_UNAVAILABLE", provider_code: 3040,
-    retry_after_seconds: 100000,
-  }, "999999");
+  }, "not-a-date");
   assert.equal("retry_after_seconds" in invalidHint, false);
 });
 
