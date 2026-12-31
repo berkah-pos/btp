@@ -16,15 +16,33 @@ const security = readFileSync(new URL("./check-actions-security.py", import.meta
 const controllerSource = readFileSync(new URL("./android-ci-auto-repair-coordinator.mjs", import.meta.url), "utf8");
 const preflightSource = readFileSync(new URL("./android-ci-auto-repair-preflight.mjs", import.meta.url), "utf8");
 
-test("trusted workflow listens to workflow_run and workflow_dispatch only", () => {
+test("trusted listener starts only from failed PR runs and keeps manual repair dispatcher available", () => {
   assert.match(coordinator, /workflow_run:/);
   assert.match(coordinator, /workflow_dispatch:/);
   assert.match(coordinator, /github.event.workflow_run.event == 'pull_request'/);
+  assert.doesNotMatch(coordinator, /github.event.workflow_run.event == 'workflow_dispatch'/);
   assert.doesNotMatch(coordinator, /pull_request_target|^  pull_request:/m);
   assert.match(coordinator, /ref: main/);
   assert.match(coordinator, /persist-credentials: false/);
 });
 
+
+test("the original repair session observes explicitly dispatched Android CI failures without a duplicate listener", () => {
+  assert.ok(coordinatorSource.includes("isRepairWorkflowEvent(run.event)"));
+  assert.ok(coordinatorSource.includes("dispatchCoordinator(ghToken, pr, run, run.event)"));
+  assert.ok(coordinatorSource.includes("isValidRepairResumeEvent(origin.event, resumeEvent)"));
+  assert.ok(coordinatorSource.includes("await dispatchChecks(ghToken, updated, nextChecks);"));
+  assert.ok(coordinatorSource.includes('eventType = "workflow_dispatch";'));
+  assert.ok(coordinatorSource.includes("waitForGate(ghToken, number, expected, sha, eventType, started)"));
+});
+
+test("repair explicitly dispatches Android CI with all release inputs disabled", () => {
+  for (const input of ["build_release", "bootstrap_signed_candidate_only", "acknowledge_public_candidate_artifact", "approved_commit_sha", "production_version_code"]) {
+    assert.match(coordinatorSource, new RegExp(input + ":"));
+  }
+  assert.ok(coordinatorSource.includes("await dispatchChecks(ghToken, updated, nextChecks);"));
+  assert.ok(coordinatorSource.includes('eventType = "workflow_dispatch";'));
+});
 
 test("runtime main protection uses complete owner attestation without anonymous ruleset API calls", () => {
   assert.match(controllerSource, /async function assertProtection\(ghToken\)[\s\S]*?readAttestation\(ghToken\)/);
