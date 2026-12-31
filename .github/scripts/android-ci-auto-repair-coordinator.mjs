@@ -610,13 +610,30 @@ export function formatLogEvidence(logs, maxBytes = Number.MAX_SAFE_INTEGER) {
   }
 
   if (!candidates.length) {
-    const tail = lines.join("\n");
-    const prefix = "[No high-signal failure marker found; bounded final log excerpt.]\n";
+    const completeLog = lines.join("\n");
+    const prefix = maxBytes === Number.MAX_SAFE_INTEGER
+      ? "[No high-signal failure marker found; complete log evidence follows.]\n"
+      : "[No high-signal failure marker found; bounded final log excerpt.]\n";
     const available = maxBytes - Buffer.byteLength(prefix, "utf8");
-    const raw = Buffer.from(tail, "utf8");
+    const raw = Buffer.from(completeLog, "utf8");
     return prefix + raw.subarray(Math.max(0, raw.length - available)).toString("utf8");
   }
 
+  // Retain useful beginning/end context in addition to every high-signal
+  // failure section. The measured request packer, not this selector, determines
+  // how the complete selected evidence is split across Worker requests.
+  if (lines.length > 0) {
+    candidates.push({
+      start: 0,
+      end: Math.min(lines.length - 1, 79),
+      score: 60,
+    });
+    candidates.push({
+      start: Math.max(0, lines.length - 80),
+      end: lines.length - 1,
+      score: 60,
+    });
+  }
   candidates.sort((a, b) => a.start - b.start || b.score - a.score);
   const merged = [];
   for (const candidate of candidates) {
