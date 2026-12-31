@@ -35,7 +35,6 @@ const EVIDENCE_URL_RE = /^https:\/\/github\.com\/berkah-pos\/Berkahtigaputeri\/i
 const LOG_PART_SIZE = 40_000;
 const SESSION_WINDOW_MS = 330 * 60 * 1000;
 const MAX_SINGLE_PROVIDER_WAIT_MS = 4 * 60 * 60 * 1000;
-const MAX_PROVIDER_RETRY_WAIT_MS = 24 * 60 * 60 * 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 
@@ -251,11 +250,21 @@ export function classifyWorkflowOutcomes(values) {
 function boundedRetryAfterSeconds(value) {
   const text = typeof value === "number" ? String(value) :
     typeof value === "string" ? value.trim() : "";
-  if (!/^\d{1,5}$/.test(text)) return null;
-  const seconds = Number(text);
-  return Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 86400
-    ? seconds
-    : null;
+  let seconds = null;
+
+  if (/^\d{1,16}$/.test(text)) {
+    seconds = Number(text);
+  } else if (text) {
+    const retryAt = Date.parse(text);
+    if (Number.isFinite(retryAt)) {
+      seconds = Math.ceil((retryAt - Date.now()) / 1000);
+    }
+  }
+
+  if (!Number.isSafeInteger(seconds) || seconds < 1) return null;
+  const milliseconds = seconds * 1000;
+  if (!Number.isSafeInteger(milliseconds) || !Number.isSafeInteger(Date.now() + milliseconds)) return null;
+  return seconds;
 }
 
 export function sanitizeModelResponseDiagnostics(value) {
@@ -1757,18 +1766,16 @@ async function analyzeFailure(ghToken, pr, runs, env) {
   const diffEvidence = await findPRDiff(ghToken, pr.number);
   const requested = new Set();
   let inferenceInvoked = false;
-  let focusedPaths = null;
 
   while (true) {
     const proposals = [];
-    const passFiles = focusedPaths
-      ? focusedPaths.flatMap((path) => sources.files.has(path) ? [{
-          path, content: sources.files.get(path).content,
-        }] : [])
-      : [...sources.files.values()].map((file) => ({ path: file.path, content: file.content }));
-    const passOmissions = focusedPaths
-      ? sources.omitted.filter((item) => focusedPaths.includes(item.path))
-      : sources.omitted;
+    // Worker requests are stateless. Resend the complete accumulated source
+    // and omission set after every context request; batching keeps each request
+    // within the configured limit without discarding earlier evidence.
+    const passFiles = [...sources.files.values()].map((file) => ({
+      path: file.path, content: file.content,
+    }));
+    const passOmissions = sources.omitted;
     const jobPayloads = [];
     try {
       for (const job of jobs) {
@@ -1859,7 +1866,6 @@ async function analyzeFailure(ghToken, pr, runs, env) {
       for (const [path, file] of more.files) sources.files.set(path, file);
       sources.omitted.push(...more.omitted);
     }
-    focusedPaths = newPaths;
   }
 }
 
@@ -1957,7 +1963,6 @@ async function repair(inputs, env = process.env) {
     ? 0 : Number(inputs.retry_not_before_epoch_ms);
   const now = Date.now();
   const latestSafeResumeTime = now + MAX_SINGLE_PROVIDER_WAIT_MS + 60_000;
-  const latestSafeRetryTime = now + MAX_PROVIDER_RETRY_WAIT_MS + 60_000;
   if (!Number.isSafeInteger(number) || !Number.isSafeInteger(originId) ||
       typeof inputs.session_id !== "string" || inputs.session_id.length < 16 ||
       !/^[0-9a-f]{40}$/i.test(resumeSha || "") ||
