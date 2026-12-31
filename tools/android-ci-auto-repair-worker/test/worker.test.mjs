@@ -18,7 +18,7 @@ function envelope(overrides = {}) {
       number: 42,
       state: "open",
       base_ref: "main",
-      head_ref: "auto-repair-canary/test-fixture",
+      head_ref: "fix/repair-cycle",
       head_sha: "a".repeat(40),
       head_repository_full_name: "berkah-pos/btp",
     },
@@ -44,9 +44,7 @@ function createEnvironment(options = {}) {
   return {
     env: {
       REPAIR_ENABLED: options.enabled === false ? "false" : "true",
-      REPAIR_SCOPE: options.scope ?? "staging-canary",
-      REPAIR_ALLOWED_PR_NUMBER: options.allowedPrNumber ?? "42",
-      REPAIR_ALLOWED_BRANCH: options.allowedBranch ?? "auto-repair-canary/test-fixture",
+      REPAIR_SCOPE: options.scope ?? "staging-same-repo-pr",
       BTP_REPAIR_HMAC_SECRET: SECRET,
       EXPECTED_REPOSITORY_ID: "1474087252",
       EXPECTED_REPOSITORY: "berkah-pos/btp",
@@ -153,79 +151,72 @@ test("bad signature does not consume delivery ID; the same valid request is then
   assert.equal(inferenceCalls(), 0);
 });
 
-test("rejects a non-canary PR at the Worker boundary before replay consumption or inference", async () => {
+test("accepts a normal open same-repository PR through the Worker scope gate", async () => {
   const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
   const body = envelope({
     pull_request: {
-      number: 43,
+      number: 312,
       state: "open",
       base_ref: "main",
-      head_ref: "feature/ordinary-pr",
+      head_ref: "feature/catalog-search",
       head_sha: "b".repeat(40),
       head_repository_full_name: "berkah-pos/btp",
     },
   });
   const response = await worker.fetch(await makeRequest(body), env);
-  assert.equal(response.status, 403);
-  assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED", inference_invoked: false });
-  assert.equal(replayCalls(), 0);
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: "REPAIR_DISABLED", inference_invoked: false });
+  assert.equal(replayCalls(), 1);
   assert.equal(inferenceCalls(), 0);
 });
 
-test("rejects a different canary PR even when its branch has the allowed prefix", async () => {
+test("rejects fork pull requests before replay consumption or inference", async () => {
   const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
   const body = envelope({
     pull_request: {
-      number: 209,
+      number: 313,
       state: "open",
       base_ref: "main",
-      head_ref: "auto-repair-canary/another-pr",
-      head_sha: "d".repeat(40),
-      head_repository_full_name: "berkah-pos/btp",
-    },
-  });
-  const response = await worker.fetch(await makeRequest(body), env);
-  assert.equal(response.status, 403);
-  assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED", inference_invoked: false });
-  assert.equal(replayCalls(), 0);
-  assert.equal(inferenceCalls(), 0);
-});
-
-test("rejects the right branch when PR number is not the pinned canary", async () => {
-  const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
-  const body = envelope({
-    pull_request: {
-      number: 209,
-      state: "open",
-      base_ref: "main",
-      head_ref: "auto-repair-canary/test-fixture",
-      head_sha: "e".repeat(40),
-      head_repository_full_name: "berkah-pos/btp",
-    },
-  });
-  env.REPAIR_ALLOWED_PR_NUMBER = "210";
-  const response = await worker.fetch(await makeRequest(body), env);
-  assert.equal(response.status, 403);
-  assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED", inference_invoked: false });
-  assert.equal(replayCalls(), 0);
-  assert.equal(inferenceCalls(), 0);
-});
-
-test("rejects traversal-like canary branch names at the Worker boundary", async () => {
-  const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
-  const body = envelope({
-    pull_request: {
-      number: 44,
-      state: "open",
-      base_ref: "main",
-      head_ref: "auto-repair-canary/../main",
+      head_ref: "feature/fork-change",
       head_sha: "c".repeat(40),
-      head_repository_full_name: "berkah-pos/btp",
+      head_repository_full_name: "contributor/btp",
     },
   });
   const response = await worker.fetch(await makeRequest(body), env);
-  assert.equal(response.status, 403);
-  assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED", inference_invoked: false });
+  assert.equal(response.status, 422);
+  assert.deepEqual(await response.json(), { error: "PAYLOAD_NOT_ELIGIBLE" });
+  assert.equal(replayCalls(), 0);
+  assert.equal(inferenceCalls(), 0);
+});
+
+test("rejects unsafe Git branch refs before replay consumption or inference", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
+  for (const [index, ref] of ["feature/../main", "feature//name", "feature/.hidden", "feature/name.lock", "feature/name "].entries()) {
+    const body = envelope({
+      delivery_id: "delivery-invalid-ref-" + index + "-012345",
+      pull_request: {
+        number: 314 + index,
+        state: "open",
+        base_ref: "main",
+        head_ref: ref,
+        head_sha: String(index + 1).repeat(40),
+        head_repository_full_name: "berkah-pos/btp",
+      },
+    });
+    const response = await worker.fetch(await makeRequest(body), env);
+    assert.equal(response.status, 403, ref);
+    assert.deepEqual(await response.json(), { error: "REPAIR_SCOPE_NOT_ALLOWED", inference_invoked: false });
+  }
+  assert.equal(replayCalls(), 0);
+  assert.equal(inferenceCalls(), 0);
+});
+
+test("refuses to run when the Worker is not configured for same-repository staging PRs", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
+  env.REPAIR_SCOPE = "staging-canary";
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "WORKER_SCOPE_NOT_CONFIGURED", inference_invoked: false });
   assert.equal(replayCalls(), 0);
   assert.equal(inferenceCalls(), 0);
 });
