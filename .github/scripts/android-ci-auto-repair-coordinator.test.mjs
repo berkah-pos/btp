@@ -261,8 +261,28 @@ test("diagnostic batching reports a single item larger than the actual Worker re
     () => buildDiagnosticPayloads(base, [{
       path: "app/src/Large.kt", content: "x".repeat(5000),
     }], [], "failure", 2048),
-    /WORKER_EVIDENCE_ITEM_EXCEEDS_REQUEST_BUDGET:source:app\\/src\\/Large\\.kt:/,
+    (error) => error instanceof Error &&
+      error.message.startsWith("WORKER_EVIDENCE_ITEM_EXCEEDS_REQUEST_BUDGET:source:app/src/Large.kt:"),
   );
+});
+
+test("default failure evidence preserves complete unmarked logs rather than a fixed tail excerpt", () => {
+  const input = "line-" + "x".repeat(100) + "\\n" + Array.from({ length: 800 }, (_, index) => "ordinary-log-line-" + index).join("\\n");
+  const evidence = formatLogEvidence(input);
+  assert.ok(evidence.includes("ordinary-log-line-0"));
+  assert.ok(evidence.includes("ordinary-log-line-799"));
+  assert.ok(evidence.includes("complete log evidence follows"));
+});
+
+test("default failure evidence retains head, high-signal failure and tail sections", () => {
+  const input = ["FIRST-LOG-LINE", ...Array.from({ length: 200 }, (_, index) => "noise-" + index),
+    "AutoRepairCanaryTest > stateReportsReady FAILED",
+    ...Array.from({ length: 200 }, (_, index) => "tail-noise-" + index),
+    "LAST-LOG-LINE"].join("\\n");
+  const evidence = formatLogEvidence(input);
+  assert.ok(evidence.includes("FIRST-LOG-LINE"));
+  assert.ok(evidence.includes("AutoRepairCanaryTest > stateReportsReady FAILED"));
+  assert.ok(evidence.includes("LAST-LOG-LINE"));
 });
 
 test("log chunking preserves all long Unicode text without truncation", () => {
