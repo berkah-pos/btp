@@ -97,15 +97,16 @@ class FinanceScreenExpenseManagementTest {
         composeRule.onNodeWithTag("finance.expense.save").performClick()
         assertMessageVisible("Biaya operasional berhasil dicatat.")
 
-        val createdExpense = kotlinx.coroutines.runBlocking {
-            repository.observeOperatingExpenses(viewModel.period.value).first()
-                .single { it.description == "Sewa awal" && it.amountRupiah == 50_000L }
-        }
-        val createdExpenseId = createdExpense.id
-        assert(createdExpenseId > 0L)
         composeRule.waitUntil(timeoutMillis = 10_000) {
-            viewModel.expenses.value.any { it.id == createdExpenseId }
+            viewModel.expenses.value.any {
+                it.description == "Sewa awal" && it.amountRupiah == 50_000L
+            }
         }
+        val createdExpenseId = viewModel.expenses.value.single {
+            it.description == "Sewa awal" && it.amountRupiah == 50_000L
+        }.id
+        check(createdExpenseId > 0L)
+
         composeRule.onNodeWithTag("finance.screen.list")
             .performScrollToNode(hasTestTag("finance.expense.edit.$createdExpenseId"))
         composeRule.onNodeWithTag("finance.expense.edit.$createdExpenseId").performClick()
