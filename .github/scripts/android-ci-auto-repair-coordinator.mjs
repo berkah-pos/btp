@@ -56,6 +56,36 @@ export function gitReferencePaths(repository, branch) {
   };
 }
 
+export async function waitForPRHead(
+  ghToken, number, branch, expectedSha, request = api, pause = sleep,
+) {
+  if (!Number.isSafeInteger(number) || number <= 0 ||
+      typeof branch !== "string" || !branch ||
+      !/^[0-9a-f]{40}$/i.test(expectedSha || "") ||
+      typeof request !== "function" || typeof pause !== "function") {
+    throw new TypeError("Invalid PR head visibility check inputs.");
+  }
+
+  const prPath = "/repos/" + REPOSITORY + "/pulls/" + number;
+  const refPath = gitReferencePaths(REPOSITORY, branch).read;
+  let delay = 250;
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const current = validatePR(await request(ghToken, "GET", prPath), { number, branch });
+    if (current.head.sha === expectedSha) return current;
+
+    // GitHub may briefly lag the PR representation after the underlying Git ref
+    // has already advanced. Wait only while the exact expected ref is still current.
+    const ref = await request(ghToken, "GET", refPath);
+    if (ref.object?.sha !== expectedSha) throw new Error("PR_HEAD_CHANGED");
+
+    if (attempt < 7) {
+      await pause(delay);
+      delay = Math.min(delay * 2, 4_000);
+    }
+  }
+  throw new Error("PR_HEAD_VISIBILITY_TIMEOUT");
+}
+
 export function isAllowedRepairScope(pr, env = {}) {
   const mode = env.BTP_ANDROID_CI_AUTO_REPAIR_MODE || "staging";
   if (mode !== "staging") return false;
@@ -1680,8 +1710,7 @@ async function repair(inputs, env = process.env) {
     const source = await collectSources(ghToken, sha, [...paths]);
     const commit = await writePatch(ghToken, number, sha, proposal, source.files);
     sha = commit.sha;
-    const updated = validatePR(await api(ghToken, "GET", "/repos/" + REPOSITORY + "/pulls/" + number),
-      { number, branch: commit.branch, sha });
+    const updated = await waitForPRHead(ghToken, number, commit.branch, sha);
     const updatedFiles = await findPRFiles(ghToken, number);
     const nextChecks = expectedChecks(updated.head.ref, updatedFiles, Number(updated.changed_files) > 300);
     await dispatchChecks(ghToken, updated, nextChecks);

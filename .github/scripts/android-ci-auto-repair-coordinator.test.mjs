@@ -7,7 +7,7 @@ import {
   classifyWorkflowOutcomes, formatLogEvidence, measureModelInputBytes,
   verifyAttestationOwnerMerge, decodeAttestationFile, REPOSITORY, ATTESTATION_PATH,
   classifyWorkerFailureResponse, buildWorkerPauseProposal, isAllowedRepairScope,
-  verifyWorkerProbeSequence, gitReferencePaths,
+  verifyWorkerProbeSequence, gitReferencePaths, waitForPRHead,
 } from "./android-ci-auto-repair-coordinator.mjs";
 
 const sha = "a".repeat(40);
@@ -44,6 +44,47 @@ test("GitHub reference reads use singular git/ref and updates use plural git/ref
     },
   );
   assert.throws(() => gitReferencePaths(REPOSITORY, "auto-repair-canary//bad"), /Invalid Git reference/);
+});
+
+test("waits for the PR API view to catch up while the Git ref already has the repair commit", async () => {
+  const updatedSha = "b".repeat(40);
+  const oldPR = pull();
+  const newPR = { ...pull(), head: { ...pull().head, sha: updatedSha } };
+  let prReads = 0;
+  let refReads = 0;
+  const request = async (_token, method, path) => {
+    if (method === "GET" && path === "/repos/" + REPOSITORY + "/pulls/73") {
+      prReads += 1;
+      return prReads === 1 ? oldPR : newPR;
+    }
+    if (method === "GET" && path === gitReferencePaths(REPOSITORY, "fix/repair-cycle").read) {
+      refReads += 1;
+      return { object: { sha: updatedSha } };
+    }
+    throw new Error("Unexpected GitHub API request: " + method + " " + path);
+  };
+  const current = await waitForPRHead(
+    "test-token", 73, "fix/repair-cycle", updatedSha, request, async () => {},
+  );
+  assert.equal(current.head.sha, updatedSha);
+  assert.equal(prReads, 2);
+  assert.equal(refReads, 1);
+});
+
+test("fails closed when the PR branch ref has genuinely moved to another commit", async () => {
+  const updatedSha = "b".repeat(40);
+  const competingSha = "c".repeat(40);
+  const request = async (_token, method, path) => {
+    if (method === "GET" && path === "/repos/" + REPOSITORY + "/pulls/73") return pull();
+    if (method === "GET" && path === gitReferencePaths(REPOSITORY, "fix/repair-cycle").read) {
+      return { object: { sha: competingSha } };
+    }
+    throw new Error("Unexpected GitHub API request: " + method + " " + path);
+  };
+  await assert.rejects(
+    waitForPRHead("test-token", 73, "fix/repair-cycle", updatedSha, request, async () => {}),
+    /PR_HEAD_CHANGED/,
+  );
 });
 
 test("accepts exact allowlisted Android CI and Room workflow identities", () => {
