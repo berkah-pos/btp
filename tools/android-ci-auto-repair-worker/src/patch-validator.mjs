@@ -29,7 +29,7 @@ export function countAssertions(source) {
 }
 
 function normaliseAssertionExpression(value) {
-  return value.replace(/\\s+/g, " ").trim();
+  return value.replace(/\s+/g, " ").trim();
 }
 
 function extractAssertionExpressions(source) {
@@ -37,9 +37,9 @@ function extractAssertionExpressions(source) {
   for (const match of source.matchAll(ASSERTION_PATTERN)) {
     const start = match.index;
     let open = match.index + match[0].length;
-    while (/\\s/.test(source[open] ?? "")) open += 1;
+    while (/\s/.test(source[open] ?? "")) open += 1;
     if (source[open] !== "(") {
-      const end = source.indexOf("\\n", start);
+      const end = source.indexOf("\n", start);
       expressions.push(normaliseAssertionExpression(source.slice(start, end < 0 ? source.length : end)));
       continue;
     }
@@ -54,7 +54,7 @@ function extractAssertionExpressions(source) {
       const current = source[end];
       const next = source[end + 1];
       if (lineComment) {
-        if (current === "\\n") lineComment = false;
+        if (current === "\n") lineComment = false;
         continue;
       }
       if (blockComment) {
@@ -69,7 +69,7 @@ function extractAssertionExpressions(source) {
           escaped = false;
           continue;
         }
-        if (current === "\\\\") {
+        if (current === "\\") {
           escaped = true;
           continue;
         }
@@ -86,7 +86,7 @@ function extractAssertionExpressions(source) {
         end += 1;
         continue;
       }
-      if (current === "'" || current === "\\"" || current === "`") {
+      if (current === "'" || current === "\"" || current === "\`") {
         quote = current;
         continue;
       }
@@ -102,7 +102,7 @@ function extractAssertionExpressions(source) {
 }
 
 const DISABLED_TEST_PATTERN =
-  /@(?:Ignore|Disabled|Skip)\\b|@pytest\\.mark\\.skip(?:if)?\\b|@unittest\\.skip(?:If)?\\b|\\b(?:describe|context|it|test|suite)\\.(?:skip|only)\\s*\\(|\\b(?:xit|xdescribe|xtest)\\s*\\(/g;
+  /@(?:Ignore|Disabled|Skip)\b|@pytest\.mark\.skip(?:if)?\b|@unittest\.skip(?:If)?\b|\b(?:describe|context|it|test|suite)\.(?:skip|only)\s*\(|\b(?:xit|xdescribe|xtest)\s*\(/g;
 
 function countDisabledTestMarkers(source) {
   return (source.match(DISABLED_TEST_PATTERN) ?? []).length;
