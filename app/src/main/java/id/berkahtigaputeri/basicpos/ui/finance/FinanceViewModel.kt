@@ -75,10 +75,14 @@ class FinanceViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun retryObservations() {
+    private fun refreshObservationsAfterMutation() {
         mutableSummaryObservationError.value = null
         mutableExpensesObservationError.value = null
         observationRetryToken.value += 1
+    }
+
+    fun retryObservations() {
+        refreshObservationsAfterMutation()
     }
     private val mutableMessage = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = mutableMessage.asStateFlow()
@@ -161,9 +165,11 @@ class FinanceViewModel(
             try {
                 if (expense.id == 0L) {
                     repository.recordOperatingExpense(expense)
+                    refreshObservationsAfterMutation()
                     mutableMessage.value = "Biaya operasional berhasil dicatat."
                 } else {
                     repository.updateOperatingExpense(expense)
+                    refreshObservationsAfterMutation()
                     mutableMessage.value = "Biaya operasional berhasil diperbarui."
                 }
                 onSuccess()
@@ -185,6 +191,7 @@ class FinanceViewModel(
         viewModelScope.launch {
             try {
                 repository.voidOperatingExpense(expenseId)
+                refreshObservationsAfterMutation()
                 mutableMessage.value = "Biaya dihapus dari perhitungan; jejak audit tetap disimpan."
             } catch (cancelled: CancellationException) {
                 throw cancelled
