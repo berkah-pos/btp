@@ -10,6 +10,7 @@ import {
   verifyWorkerProbeSequence, gitReferencePaths, waitForPRHead,
   isRepairWorkflowEvent, isValidRepairResumeEvent, androidCiDispatchInputs,
   isAutomaticallyResumableWorkerState, calculateWorkerPauseDelayMs,
+  extractDiagnosticLogEvidence, logPaths, packAnalysisPayloads,
 } from "./android-ci-auto-repair-coordinator.mjs";
 
 const sha = "a".repeat(40);
@@ -374,6 +375,76 @@ test("failure evidence without known markers uses a bounded final excerpt", () =
   assert.ok(Buffer.byteLength(evidence, "utf8") <= 4_000);
   assert.match(evidence, /bounded final log excerpt/);
   assert.match(evidence, /last diagnostic line/);
+});
+
+
+test("all diagnostic windows are retained across the log without the former 10 KiB truncation", () => {
+  const noise = "unrelated setup output\n".repeat(900);
+  const logs = [
+    "starting build",
+    noise,
+    "AutoRepairCanaryTest > stateReportsReady FAILED",
+    "org.junit.ComparisonFailure at AutoRepairCanaryTest.kt:9",
+    noise,
+    "CompileTask > unresolvedReference FAILED",
+    "e: file:///home/runner/work/btp/app/src/main/java/Example.kt:42:9 Unresolved reference",
+    "BUILD FAILED",
+  ].join("\n");
+  const evidence = extractDiagnosticLogEvidence(logs);
+  assert.match(evidence.text, /AutoRepairCanaryTest > stateReportsReady FAILED/);
+  assert.match(evidence.text, /CompileTask > unresolvedReference FAILED/);
+  assert.ok(evidence.omittedLines > 0);
+  assert.equal(evidence.includedRanges.length, 2);
+  assert.equal(evidence.totalLines, logs.split("\n").length);
+});
+
+test("logs without recognized markers are preserved completely for lossless chunking", () => {
+  const logs = "begin setup\n" + "setup output\n".repeat(3000) + "last diagnostic line";
+  const evidence = extractDiagnosticLogEvidence(logs);
+  assert.equal(evidence.omittedLines, 0);
+  assert.match(evidence.text, /begin setup/);
+  assert.match(evidence.text, /last diagnostic line/);
+});
+
+test("log path discovery has no fixed first-twelve path limit", () => {
+  const names = Array.from({ length: 35 }, (_, i) => "app/src/test/java/example/Failure" + i + ".kt");
+  const paths = logPaths([{ logs: names.join("\n") }]);
+  assert.equal(paths.length, names.length);
+  assert.deepEqual(paths, names);
+});
+
+test("source context is packed across 48 KiB requests without file-count or total-byte caps", () => {
+  const files = new Map(Array.from({ length: 80 }, (_, i) => {
+    const path = "app/src/test/java/example/Context" + i + ".kt";
+    return [path, { path, content: "x".repeat(1024) }];
+  }));
+  const tooLargePath = "app/src/main/java/example/LargeFile.kt";
+  files.set(tooLargePath, { path: tooLargePath, content: "y".repeat(60_000) });
+  const job = {
+    name: "Unit tests", conclusion: "failure", workflow_id: 432452966,
+    workflow_name: "Android CI", run_id: 9001, run_attempt: 1, event: "pull_request",
+  };
+  const payloads = packAnalysisPayloads(
+    { number: 209, head: { ref: "auto-repair-canary/real-cycle-01", sha } },
+    job,
+    "Failure details " + "z".repeat(1000),
+    { files, omitted: [] },
+    { BTP_REPAIR_MAX_INPUT_BYTES: "49152" },
+  );
+  const sent = payloads.flatMap(payload => payload.source_files.map(file => file.path));
+  const omitted = payloads.flatMap(payload => payload.source_context_omissions.map(item => item.path));
+  assert.ok(payloads.length > 1);
+  assert.equal(sent.length, 80);
+  assert.equal(new Set(sent).size, 80);
+  assert.ok(omitted.includes(tooLargePath));
+  assert.ok(payloads.every(payload => measureModelInputBytes(payload) <= 49_152));
+});
+
+test("coordinator has no fixed source or context-round ceiling", () => {
+  const source = readFileSync(new URL("./android-ci-auto-repair-coordinator.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /MAX_SOURCE_CONTEXT_FILES|MAX_SOURCE_CONTEXT_BYTES|MAX_CONTEXT_REQUEST_ROUNDS/);
+  assert.match(source, /while \(true\)[\s\S]*?WORKER_CONTEXT_NO_NEW_SAFE_SOURCE/);
+  assert.match(source, /MAX_ANALYSIS_LOG_CHUNK_CHARS/);
 });
 
 test("condensed CI evidence and focused source files fit the 48 KiB Worker envelope", () => {
