@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateAndApplyPatch } from "../src/patch-validator.mjs";
+import { validateAndApplyPatch, countAssertions } from "../src/patch-validator.mjs";
 
 function proposal(patch) {
   return {
