@@ -83,6 +83,8 @@ class FinanceScreenExpenseManagementTest {
 
     @Test
     fun expenseCanBeCreatedEditedAndSoftDeletedFromTheComposeFlow() {
+        // Keep this CRUD flow independent of the emulator's current date/time zone.
+        viewModel.selectCustomPeriod("2000-01-01", "2100-01-01")
         scrollToExpenseAddAction()
         composeRule.onNodeWithTag("finance.expense.add")
             .assertIsDisplayed()
@@ -97,15 +99,16 @@ class FinanceScreenExpenseManagementTest {
         composeRule.onNodeWithTag("finance.expense.save").performClick()
         assertMessageVisible("Biaya operasional berhasil dicatat.")
 
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            viewModel.expenses.value.any {
-                it.description == "Sewa awal" && it.amountRupiah == 50_000L
-            }
-        }
-        val createdExpenseId = viewModel.expenses.value.single {
+        // Read the persisted Room row to use its generated key; the UI flow below
+        // still verifies that the newly-created record becomes observable.
+        val persistedExpense = database.posDao().getAllOperatingExpensesForBackup().single {
             it.description == "Sewa awal" && it.amountRupiah == 50_000L
-        }.id
+        }
+        val createdExpenseId = persistedExpense.id
         check(createdExpenseId > 0L)
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            viewModel.expenses.value.any { it.id == createdExpenseId }
+        }
 
         composeRule.onNodeWithTag("finance.screen.list")
             .performScrollToNode(hasTestTag("finance.expense.edit.$createdExpenseId"))
