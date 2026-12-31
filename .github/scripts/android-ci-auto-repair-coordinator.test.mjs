@@ -88,21 +88,28 @@ test("fails closed when the PR branch ref has genuinely moved to another commit"
   );
 });
 
-test("accepts failed PR and repair-dispatched workflow_run events, but no other event", () => {
+test("only the original PR failure starts a coordinator; dispatched CI stays in the same session", () => {
   assert.equal(validateUpstream(event()).run.event, "pull_request");
-  const dispatched = event(432452966, "Android CI", "workflow_dispatch");
-  dispatched.workflow_run.pull_requests = [];
-  assert.equal(validateUpstream(dispatched).run.event, "workflow_dispatch");
+  const dispatched = event(432452966, "Android CI", "workflow_dispatch").workflow_run;
+  dispatched.pull_requests = [];
+  assert.throws(
+    () => validateUpstream({ repository: { full_name: REPOSITORY }, workflow_run: dispatched }),
+    /EVENT_OR_CONCLUSION/,
+  );
   assert.equal(isRepairWorkflowEvent("pull_request"), true);
-  assert.equal(isRepairWorkflowEvent("workflow_dispatch"), true);
+  assert.equal(isRepairWorkflowEvent("workflow_dispatch"), false);
   assert.equal(isRepairWorkflowEvent("push"), false);
+  assert.equal(
+    matchesRun(dispatched, { ...pull(), head: { ...pull().head, sha } }, sha, "workflow_dispatch"),
+    true,
+  );
   assert.throws(() => validateUpstream(event(432452966, "Android CI", "push")), /EVENT/);
 });
 
 test("resume event rules preserve PR-origin continuation and dispatched-origin identity", () => {
   assert.equal(isValidRepairResumeEvent("pull_request", "pull_request"), true);
   assert.equal(isValidRepairResumeEvent("pull_request", "workflow_dispatch"), true);
-  assert.equal(isValidRepairResumeEvent("workflow_dispatch", "workflow_dispatch"), true);
+  assert.equal(isValidRepairResumeEvent("workflow_dispatch", "workflow_dispatch"), false);
   assert.equal(isValidRepairResumeEvent("workflow_dispatch", "pull_request"), false);
   assert.equal(isValidRepairResumeEvent("push", "workflow_dispatch"), false);
 });
