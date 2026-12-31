@@ -349,9 +349,9 @@ test("source context is chunked across any number of files without truncating in
 test("coordinator has no fixed source-file count or context-request round ceiling", () => {
   const source = readFileSync(new URL("./android-ci-auto-repair-coordinator.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(source, /MAX_SOURCE_CONTEXT_FILES|MAX_CONTEXT_REQUEST_ROUNDS/);
-  assert.doesNotMatch(source, /result\\.size >= 12|files\\.size >= 20/);
+  assert.doesNotMatch(source, /result\.size >= 12|files\.size >= 20/);
   assert.match(source, /chunkSourceFiles/);
-  assert.match(source, /while \\(queue\\.length\\)/);
+  assert.match(source, /while \(queue\.length\)/);
 });
 
 test("cancelled workflow runs are separate from failures", () => {
