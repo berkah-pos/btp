@@ -230,6 +230,71 @@ test("rejects traversal-like canary branch names at the Worker boundary", async 
   assert.equal(inferenceCalls(), 0);
 });
 
+test("staging-general accepts ordinary same-repository PRs without canary pins", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ scope: "staging-general" });
+  delete env.REPAIR_ALLOWED_PR_NUMBER;
+  delete env.REPAIR_ALLOWED_BRANCH;
+  const body = envelope({
+    pull_request: {
+      number: 314,
+      state: "open",
+      base_ref: "main",
+      head_ref: "feature/ordinary-pos-fix",
+      head_sha: "f".repeat(40),
+      head_repository_full_name: "berkah-pos/btp",
+    },
+  });
+  const response = await worker.fetch(await makeRequest(body), env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).inference_invoked, true);
+  assert.equal(replayCalls(), 1);
+  assert.equal(inferenceCalls(), 1);
+});
+
+test("staging-general rejects fork PRs before replay consumption or inference", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ scope: "staging-general" });
+  delete env.REPAIR_ALLOWED_PR_NUMBER;
+  delete env.REPAIR_ALLOWED_BRANCH;
+  const body = envelope({
+    pull_request: {
+      number: 315,
+      state: "open",
+      base_ref: "main",
+      head_ref: "contribution/fix",
+      head_sha: "1".repeat(40),
+      head_repository_full_name: "external/btp",
+    },
+  });
+  const response = await worker.fetch(await makeRequest(body), env);
+  assert.equal(response.status, 422);
+  assert.deepEqual(await response.json(), { error: "PAYLOAD_NOT_ELIGIBLE" });
+  assert.equal(replayCalls(), 0);
+  assert.equal(inferenceCalls(), 0);
+});
+
+test("staging-general rejects unsafe or main-branch PR refs before replay consumption", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ scope: "staging-general" });
+  delete env.REPAIR_ALLOWED_PR_NUMBER;
+  delete env.REPAIR_ALLOWED_BRANCH;
+  for (const [index, headRef] of ["main", "../main", "feature//bad", "feature/.hidden", "feature/test.lock"].entries()) {
+    const body = envelope({
+      delivery_id: "delivery-general-scope-" + index.toString().padStart(4, "0"),
+      pull_request: {
+        number: 316 + index,
+        state: "open",
+        base_ref: "main",
+        head_ref: headRef,
+        head_sha: String(index + 3).repeat(40),
+        head_repository_full_name: "berkah-pos/btp",
+      },
+    });
+    const response = await worker.fetch(await makeRequest(body), env);
+    assert.equal(response.status, headRef === "main" ? 422 : 403, headRef);
+  }
+  assert.equal(replayCalls(), 0);
+  assert.equal(inferenceCalls(), 0);
+});
+
 test("incomplete Worker identity configuration is explicitly pre-inference", async () => {
   const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
   delete env.EXPECTED_REPOSITORY_ID;

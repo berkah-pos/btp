@@ -36,6 +36,22 @@ function isAllowedStagingCanaryRef(branch) {
     parts.every((part) => part && part !== "." && part !== "..");
 }
 
+function isAllowedStagingGeneralPR(pr, expectedRepositoryName) {
+  if (!pr || typeof pr !== "object" || Array.isArray(pr)) return false;
+  if (!Number.isSafeInteger(pr.number) || pr.number < 1 ||
+      pr.state !== "open" || pr.base_ref !== "main" ||
+      pr.head_repository_full_name !== expectedRepositoryName) return false;
+  const branch = pr.head_ref;
+  if (typeof branch !== "string" || branch.length < 1 || branch.length > 255 ||
+      branch === "main" || !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) ||
+      branch.includes("..") || branch.includes("//") || branch.endsWith("/")) return false;
+  return branch.split("/").every((part) =>
+    part.length > 0 && part !== "." && part !== ".." &&
+    !part.startsWith(".") && !part.endsWith(".") &&
+    !part.toLowerCase().endsWith(".lock")
+  );
+}
+
 function configuredInteger(value, fallback) {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
@@ -281,19 +297,25 @@ export default {
       return json({ error: "PAYLOAD_NOT_ELIGIBLE" }, 422);
     }
 
-    // The staging Worker independently enforces the same canary-only boundary as
-    // the coordinator. Reject out-of-scope PRs before consuming replay state or
-    // invoking Workers AI. Missing scope configuration fails closed.
-    const allowedPrNumber = configuredInteger(env.REPAIR_ALLOWED_PR_NUMBER, 0);
-    const allowedBranch = env.REPAIR_ALLOWED_BRANCH;
-    if (env.REPAIR_SCOPE !== "staging-canary" ||
-        !allowedPrNumber ||
-        !isAllowedStagingCanaryRef(allowedBranch)) {
+    // The Worker independently enforces the selected staging scope before
+    // replay consumption or inference. General mode accepts only the same
+    // open, same-repository PR-to-main contract already validated above.
+    if (env.REPAIR_SCOPE === "staging-canary") {
+      const allowedPrNumber = configuredInteger(env.REPAIR_ALLOWED_PR_NUMBER, 0);
+      const allowedBranch = env.REPAIR_ALLOWED_BRANCH;
+      if (!allowedPrNumber || !isAllowedStagingCanaryRef(allowedBranch)) {
+        return json({ error: "WORKER_SCOPE_NOT_CONFIGURED", inference_invoked: false }, 503);
+      }
+      if (Number(payload.pull_request.number) !== allowedPrNumber ||
+          payload.pull_request.head_ref !== allowedBranch) {
+        return json({ error: "REPAIR_SCOPE_NOT_ALLOWED", inference_invoked: false }, 403);
+      }
+    } else if (env.REPAIR_SCOPE === "staging-general") {
+      if (!isAllowedStagingGeneralPR(payload.pull_request, expectedRepositoryName)) {
+        return json({ error: "REPAIR_SCOPE_NOT_ALLOWED", inference_invoked: false }, 403);
+      }
+    } else {
       return json({ error: "WORKER_SCOPE_NOT_CONFIGURED", inference_invoked: false }, 503);
-    }
-    if (Number(payload.pull_request.number) !== allowedPrNumber ||
-        payload.pull_request.head_ref !== allowedBranch) {
-      return json({ error: "REPAIR_SCOPE_NOT_ALLOWED", inference_invoked: false }, 403);
     }
 
     let replayStatus;

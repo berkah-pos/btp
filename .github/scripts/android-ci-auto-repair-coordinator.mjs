@@ -114,11 +114,34 @@ export async function readPRAtExpectedHead(
   }
 }
 
+function isSafeRepairBranch(branch) {
+  if (typeof branch !== "string" || branch.length < 1 || branch.length > 255 ||
+      !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) ||
+      branch.includes("..") || branch.includes("//") || branch.endsWith("/")) return false;
+  return branch.split("/").every((part) =>
+    part.length > 0 && part !== "." && part !== ".." &&
+    !part.startsWith(".") && !part.endsWith(".") &&
+    !part.toLowerCase().endsWith(".lock")
+  );
+}
+
 export function isAllowedRepairScope(pr, env = {}) {
   const mode = env.BTP_ANDROID_CI_AUTO_REPAIR_MODE || "staging";
-  if (mode !== "staging") return false;
-  return Number(pr?.number) === 209 &&
-    pr?.head?.ref === "auto-repair-canary/real-cycle-01";
+  try {
+    validatePR(pr);
+  } catch {
+    return false;
+  }
+  if (!Number.isSafeInteger(pr.number) || pr.number < 1 ||
+      !isSafeRepairBranch(pr.head.ref) || pr.head.ref === "main") return false;
+
+  if (mode === "staging") {
+    // Backward-compatible canary-only mode until the general staging Worker
+    // and repository variable are deliberately switched together.
+    return Number(pr.number) === 209 &&
+      pr.head.ref === "auto-repair-canary/real-cycle-01";
+  }
+  return mode === "staging-general";
 }
 
 export function isRepairEnabled(env = {}) {
