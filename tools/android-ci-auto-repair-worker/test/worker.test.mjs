@@ -487,6 +487,28 @@ test("classifies temporary provider capacity separately and preserves a bounded 
   assert.equal(body.retry_policy, "EXPONENTIAL_BACKOFF_WITH_JITTER_ON_SEPARATE_CONTINUATION");
   assert.equal(body.retry_after_seconds, 27);
   assert.equal(response.headers.get("retry-after"), "27");
+
+  const longRetry = new Error("Workers AI capacity temporarily unavailable");
+  longRetry.retryAfterSeconds = 172800;
+  const longResult = await handleRequest(
+    new Request("https://worker.example/repair", { method: "POST", body: "{}" }),
+    { ...env, AI: { run: async () => { throw longRetry; } } },
+  );
+  const longBody = await longResult.json();
+  assert.equal(longBody.retry_after_seconds, 172800);
+  assert.equal(longResult.headers.get("retry-after"), "172800");
+
+  const dateRetry = new Error("Workers AI throttled");
+  dateRetry.response = { headers: new Headers({
+    "retry-after": new Date(Date.now() + 48 * 60 * 60 * 1000).toUTCString(),
+  }) };
+  const dateResult = await handleRequest(
+    new Request("https://worker.example/repair", { method: "POST", body: "{}" }),
+    { ...env, AI: { run: async () => { throw dateRetry; } } },
+  );
+  const dateBody = await dateResult.json();
+  assert.ok(dateBody.retry_after_seconds >= 172799);
+  assert.ok(dateBody.retry_after_seconds <= 172800);
   assert.doesNotMatch(JSON.stringify(body), /private capacity diagnostics/i);
   assert.equal(inferenceCalls(), 1);
 });
