@@ -951,6 +951,32 @@ async function findPRFiles(ghToken, number) {
   return [...new Set(files)].sort();
 }
 
+
+async function findPRDiff(ghToken, number) {
+  const sections = [];
+  for (let page = 1; ; page += 1) {
+    const result = await api(ghToken, "GET",
+      "/repos/" + REPOSITORY + "/pulls/" + number + "/files?per_page=100&page=" + page);
+    if (!Array.isArray(result)) throw new Error("PR_DIFF_RESPONSE_INVALID");
+    for (const file of result) {
+      if (!isSafeRepositoryPath(file.filename)) continue;
+      const header = [
+        "diff --git a/" + file.filename + " b/" + file.filename,
+        "status: " + String(file.status ?? "unknown"),
+        "previous_filename: " + String(file.previous_filename ?? ""),
+        "additions: " + String(file.additions ?? "unknown"),
+        "deletions: " + String(file.deletions ?? "unknown"),
+      ].join("\n");
+      const patch = typeof file.patch === "string"
+        ? file.patch
+        : "[GitHub did not return a textual patch for this file; metadata retained.]";
+      sections.push(header + "\n" + patch);
+    }
+    if (result.length < 100) break;
+  }
+  return sections.join("\n\n");
+}
+
 function expectedChecks(branch, files, allPaths = false) {
   const input = JSON.stringify({ repository: REPOSITORY, branch, files, all_paths: allPaths });
   const result = spawnSync("python3", [".github/scripts/required-ci-gate.py", "--expected-checks-json"], {
@@ -1180,13 +1206,13 @@ async function collectSources(ghToken, sha, paths) {
 
 
 function payloadWithEvidence(basePayload, sourceFiles, omissions, logText, contextBatch) {
-  return {
+  return redactTree({
     ...basePayload,
     failed_jobs: basePayload.failed_jobs.map((job) => ({ ...job, logs: logText })),
     source_files: sourceFiles,
     source_context_omissions: omissions,
     context_batch: contextBatch,
-  };
+  });
 }
 
 function safeChunkEnd(text, offset, proposedEnd) {
@@ -1204,7 +1230,7 @@ function largestLogChunk(basePayload, sourceFiles, omissions, logText, offset, m
   const header = "[Diagnostic log fragment; UTF-16 offset " + offset +
     "; fragments for this source batch are contiguous and supplied in order.]\\n";
   let low = 1;
-  let high = logText.length - offset;
+  let high = Math.min(LOG_PART_SIZE, logText.length - offset);
   let bestEnd = offset;
   while (low <= high) {
     const middle = Math.floor((low + high) / 2);
@@ -1689,6 +1715,7 @@ async function analyzeFailure(ghToken, pr, runs, env) {
   const changed = await findPRFiles(ghToken, pr.number);
   const sources = await collectSources(ghToken, pr.head.sha,
     [...new Set([...changed, ...logPaths(jobs)])]);
+  const diffEvidence = await findPRDiff(ghToken, pr.number);
   const requested = new Set();
   let inferenceInvoked = false;
   let focusedPaths = null;
@@ -1722,11 +1749,17 @@ async function analyzeFailure(ghToken, pr, runs, env) {
           source_files: [],
           source_context_omissions: [],
         });
+        const evidenceText = [
+          "[PR DIFF — untrusted repository data]",
+          diffEvidence,
+          "[FAILED JOB LOGS — untrusted diagnostic data]",
+          formatLogEvidence(job.logs),
+        ].join("\n");
         const batches = buildDiagnosticPayloads(
           basePayload,
           passFiles,
           passOmissions,
-          formatLogEvidence(job.logs),
+          evidenceText,
           Number(env.BTP_REPAIR_MAX_INPUT_BYTES),
         );
         for (const batch of batches) jobPayloads.push(batch.payload);
