@@ -25,7 +25,102 @@ export function extractTestIdentifiers(source) {
 }
 
 export function countAssertions(source) {
-  return (source.match(ASSERTION_PATTERN) ?? []).length;
+  const pattern = new RegExp(ASSERTION_PATTERN.source, "g");
+  return [...source.matchAll(pattern)].length;
+}
+
+// Preserve the complete source text of every existing assertion call. A model
+// must repair implementation code, not rewrite an expectation to bless a defect.
+// This intentionally fails closed when an assertion's formatting/content changes.
+export function extractAssertionStatements(source) {
+  if (typeof source !== "string") throw new TypeError("Assertion source must be text.");
+  const pattern = new RegExp(ASSERTION_PATTERN.source, "g");
+  const statements = [];
+
+  for (const match of source.matchAll(pattern)) {
+    let cursor = match.index + match[0].length;
+    while (cursor < source.length && /\\s/.test(source[cursor])) cursor += 1;
+
+    if (source[cursor] !== "(") {
+      const newline = source.indexOf("\\n", cursor);
+      statements.push(source.slice(match.index, newline < 0 ? source.length : newline).trim());
+      continue;
+    }
+
+    let depth = 0;
+    let quote = null;
+    let escaped = false;
+    let lineComment = false;
+    let blockComment = false;
+    let tripleQuoted = false;
+    let end = source.length;
+
+    for (let index = cursor; index < source.length; index += 1) {
+      const char = source[index];
+      const next = source[index + 1];
+
+      if (lineComment) {
+        if (char === "\\n") lineComment = false;
+        continue;
+      }
+      if (blockComment) {
+        if (char === "*" && next === "/") {
+          blockComment = false;
+          index += 1;
+        }
+        continue;
+      }
+      if (tripleQuoted) {
+        if (source.slice(index, index + 3) === '"""') {
+          tripleQuoted = false;
+          index += 2;
+        }
+        continue;
+      }
+      if (quote !== null) {
+        if (escaped) {
+          escaped = false;
+          continue;
+        }
+        if (char === "\\\\") {
+          escaped = true;
+          continue;
+        }
+        if (char === quote) quote = null;
+        continue;
+      }
+      if (char === "/" && next === "/") {
+        lineComment = true;
+        index += 1;
+        continue;
+      }
+      if (char === "/" && next === "*") {
+        blockComment = true;
+        index += 1;
+        continue;
+      }
+      if (source.slice(index, index + 3) === '"""') {
+        tripleQuoted = true;
+        index += 2;
+        continue;
+      }
+      if (char === "'" || char === '"' || char === "`") {
+        quote = char;
+        continue;
+      }
+      if (char === "(") depth += 1;
+      if (char === ")") {
+        depth -= 1;
+        if (depth === 0) {
+          end = index + 1;
+          break;
+        }
+      }
+    }
+
+    statements.push(source.slice(match.index, end).trim());
+  }
+  return statements;
 }
 
 function requireTextFile(path, content) {
@@ -58,6 +153,15 @@ function assertTestInvariants(path, before, after) {
   }
   if (countAssertions(after) < countAssertions(before)) {
     throw new TypeError("A patch reduced the existing test assertion count.");
+  }
+
+  const remainingAssertions = extractAssertionStatements(after);
+  for (const original of extractAssertionStatements(before)) {
+    const index = remainingAssertions.indexOf(original);
+    if (index < 0) {
+      throw new TypeError("A patch modified or removed an existing test assertion.");
+    }
+    remainingAssertions.splice(index, 1);
   }
 }
 
