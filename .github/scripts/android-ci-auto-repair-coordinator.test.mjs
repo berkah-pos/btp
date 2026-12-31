@@ -897,7 +897,7 @@ test("Worker failure classifier ignores mismatched HTTP and provider-code pairs"
 });
 
 
-test("staging mode admits only exact canary PR 209 and exact branch", () => {
+test("staging-canary mode remains pinned while staging-general admits eligible same-repository PRs", () => {
   const ordinary = pull();
   const canary = {
     ...pull(),
@@ -910,8 +910,29 @@ test("staging mode admits only exact canary PR 209 and exact branch", () => {
   assert.equal(isAllowedRepairScope({
     ...canary, head: { ...canary.head, ref: "auto-repair-canary/another-pr" },
   }, {}), false);
-  assert.equal(isAllowedRepairScope(canary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "active" }), false);
-  assert.equal(isAllowedRepairScope(canary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "unknown" }), false);
+
+  assert.equal(isAllowedRepairScope(ordinary, {
+    BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-general",
+  }), true);
+  assert.equal(isAllowedRepairScope(canary, {
+    BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-general",
+  }), true);
+  assert.equal(isAllowedRepairScope({
+    ...ordinary, head: { ...ordinary.head, repo: { full_name: "attacker/btp" } },
+  }, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-general" }), false);
+  assert.equal(isAllowedRepairScope({
+    ...ordinary, state: "closed",
+  }, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-general" }), false);
+  assert.equal(isAllowedRepairScope({
+    ...ordinary, base: { ...ordinary.base, ref: "develop" },
+  }, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-general" }), false);
+  for (const ref of ["main", "../main", "feature//bad", "feature/.hidden", "feature/test.lock"]) {
+    assert.equal(isAllowedRepairScope({
+      ...ordinary, head: { ...ordinary.head, ref },
+    }, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-general" }), false, ref);
+  }
+  assert.equal(isAllowedRepairScope(ordinary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "active" }), false);
+  assert.equal(isAllowedRepairScope(ordinary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "unknown" }), false);
 });
 
 
