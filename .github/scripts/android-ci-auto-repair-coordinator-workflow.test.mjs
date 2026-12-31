@@ -35,7 +35,7 @@ test("provider pauses resume the same repair session in bounded chunks without a
   assert.ok(coordinatorSource.includes("resumeAfterEpochMs"));
   assert.ok(coordinatorSource.includes("retryNotBeforeEpochMs"));
   assert.ok(coordinatorSource.includes("MAX_SINGLE_PROVIDER_WAIT_MS = 4 * 60 * 60 * 1000"));
-  assert.ok(coordinatorSource.includes("MAX_PROVIDER_RETRY_WAIT_MS = 24 * 60 * 60 * 1000"));
+  assert.doesNotMatch(coordinatorSource, /MAX_PROVIDER_RETRY_WAIT_MS/);
   assert.ok(coordinatorSource.includes("SESSION_CONTINUED_FOR_PROVIDER_RETRY"));
   assert.ok(coordinatorSource.includes("worker_retry_count"));
   assert.ok(coordinatorSource.includes("resume_after_epoch_ms"));
