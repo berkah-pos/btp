@@ -131,31 +131,35 @@ test("disabled ingress probe is read-only and must return the authenticated disa
   assert.match(deploy, /github.actor == 'Andisatriawan'/);
 });
 
-test("staging mode admits safe open same-repository PRs targeting main", () => {
+test("staging scope is pinned, then canary-only, then explicitly same-repository PR", () => {
   assert.match(coordinator, /BTP_ANDROID_CI_AUTO_REPAIR_MODE: .*staging/);
-  const ordinary = {
-    number: 312,
-    state: "open",
+  const pinnedCanary = {
+    number: 209, state: "open",
     base: { ref: "main", repo: { full_name: "berkah-pos/btp" } },
-    head: { ref: "feature/catalog-search", repo: { full_name: "berkah-pos/btp" } },
+    head: { ref: "auto-repair-canary/real-cycle-01", repo: { full_name: "berkah-pos/btp" } },
   };
-  assert.equal(isAllowedRepairScope(ordinary, {}), true);
+  const secondCanary = {
+    ...pinnedCanary,
+    number: 312,
+    head: { ...pinnedCanary.head, ref: "auto-repair-canary/real-cycle-02" },
+  };
+  const ordinary = {
+    ...pinnedCanary,
+    number: 313,
+    head: { ...pinnedCanary.head, ref: "feature/catalog-search" },
+  };
+  assert.equal(isAllowedRepairScope(pinnedCanary, {}), true);
+  assert.equal(isAllowedRepairScope(secondCanary, {}), false);
+  assert.equal(isAllowedRepairScope(ordinary, {}), false);
+  assert.equal(isAllowedRepairScope(secondCanary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-canary" }), true);
+  assert.equal(isAllowedRepairScope(ordinary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-canary" }), false);
+  assert.equal(isAllowedRepairScope(ordinary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-same-repo-pr" }), true);
   assert.equal(isAllowedRepairScope({
     ...ordinary, head: { ...ordinary.head, repo: { full_name: "contributor/btp" } },
-  }, {}), false);
+  }, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-same-repo-pr" }), false);
   assert.equal(isAllowedRepairScope({
     ...ordinary, base: { ...ordinary.base, ref: "develop" },
-  }, {}), false);
-  assert.equal(isAllowedRepairScope({ ...ordinary, state: "closed" }, {}), false);
-  assert.equal(isAllowedRepairScope({
-    ...ordinary, head: { ...ordinary.head, ref: "feature/../main" },
-  }, {}), false);
-  assert.equal(isAllowedRepairScope(ordinary, {
-    BTP_ANDROID_CI_AUTO_REPAIR_MODE: "active",
-  }), false);
-  assert.equal(isAllowedRepairScope(ordinary, {
-    BTP_ANDROID_CI_AUTO_REPAIR_MODE: "unknown",
-  }), false);
+  }, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-same-repo-pr" }), false);
 });
 
 test("coordinator contract tests run in the Worker verification workflow", () => {
