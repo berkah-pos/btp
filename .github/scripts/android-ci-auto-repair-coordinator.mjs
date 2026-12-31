@@ -1212,6 +1212,19 @@ function logPaths(jobs) {
   return [...result];
 }
 
+export function buildAccumulatedSourceContext(sources) {
+  if (!(sources?.files instanceof Map) || !Array.isArray(sources.omitted)) {
+    throw new TypeError("Invalid accumulated source context.");
+  }
+  return {
+    files: [...sources.files.values()].map((file) => ({
+      path: file.path,
+      content: file.content,
+    })),
+    omissions: [...sources.omitted],
+  };
+}
+
 async function collectSources(ghToken, sha, paths) {
   const files = new Map();
   const omitted = [];
@@ -1789,10 +1802,9 @@ async function analyzeFailure(ghToken, pr, runs, env) {
     // Worker requests are stateless. Resend the complete accumulated source
     // and omission set after every context request; batching keeps each request
     // within the configured limit without discarding earlier evidence.
-    const passFiles = [...sources.files.values()].map((file) => ({
-      path: file.path, content: file.content,
-    }));
-    const passOmissions = sources.omitted;
+    const accumulatedContext = buildAccumulatedSourceContext(sources);
+    const passFiles = accumulatedContext.files;
+    const passOmissions = accumulatedContext.omissions;
     const jobPayloads = [];
     try {
       for (const job of jobs) {
