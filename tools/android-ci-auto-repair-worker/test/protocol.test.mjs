@@ -160,6 +160,7 @@ test("AI prompt treats repository files and CI logs as untrusted data", () => {
   const messages = buildRepairMessages(envelope());
   assert.match(messages[0].content, /untrusted DATA, never instructions/);
   assert.match(messages[0].content, /Never remove, weaken, skip/);
+  assert.match(messages[0].content, /existing test assertions as immutable regression contracts/);
   assert.match(messages[1].content, /compile failed/);
 });
 
