@@ -470,6 +470,33 @@ test("enforces the coordinator-aligned 49,152-byte Worker body ceiling", async (
 });
 
 
+test("classifies additional documented Workers AI errors without exposing provider diagnostics", async () => {
+  const cases = [
+    [3023, 403, "AI_ACCOUNT_BLOCKED"],
+    [3041, 403, "AI_MODEL_ACCESS_DENIED"],
+    [5007, 400, "AI_MODEL_NOT_FOUND"],
+    [5028, 410, "AI_MODEL_DEPRECATED"],
+    [3007, 408, "AI_REQUEST_TIMEOUT"],
+    [3008, 408, "AI_REQUEST_ABORTED"],
+  ];
+  for (const [code, status, expectedError] of cases) {
+    const aiError = Object.assign(
+      new Error("private provider diagnostic for " + code),
+      { code, status },
+    );
+    const { env, inferenceCalls } = createEnvironment({ aiError });
+    const response = await worker.fetch(await makeRequest(envelope()), env);
+    const body = await response.json();
+    assert.equal(response.status, status, String(code));
+    assert.equal(body.error, expectedError, String(code));
+    assert.equal(body.provider_code, code, String(code));
+    assert.equal(body.inference_invoked, true, String(code));
+    assert.equal(body.retryable, false, String(code));
+    assert.doesNotMatch(JSON.stringify(body), /private provider diagnostic/i);
+    assert.equal(inferenceCalls(), 1, String(code));
+  }
+});
+
 test("classifies daily Workers AI quota exhaustion without exposing provider diagnostics", async () => {
   const privateDiagnostic = "private provider details and account usage";
   const aiError = Object.assign(new Error(privateDiagnostic), { code: 3036, status: 429 });
