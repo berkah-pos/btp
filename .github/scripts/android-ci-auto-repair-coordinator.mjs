@@ -1298,7 +1298,13 @@ export function buildDiagnosticPayloads(basePayload, sourceFiles, omissions, log
   let currentOmissions = [];
   const fits = (files, omitted) => measureModelInputBytes(
     payloadWithEvidence(basePayload, files, omitted, "", {
-      source_batch: 0, source_batch_count: 1, log_chunk: 0, log_chunk_count: 0,
+      source_batch: 0,
+      source_batch_count: 1,
+      source_file_count: files.length,
+      omission_count: omitted.length,
+      log_chunk: 0,
+      log_chunk_count: Math.max(1, logText.length),
+      log_offset: 0,
     }),
   ) <= maxBytes;
   const flush = () => {
@@ -1321,7 +1327,13 @@ export function buildDiagnosticPayloads(basePayload, sourceFiles, omissions, log
     const singleOmissions = kind === "omission" ? [item] : [];
     const measured = measureModelInputBytes(payloadWithEvidence(
       basePayload, singleFiles, singleOmissions, "", {
-        source_batch: 0, source_batch_count: 1, log_chunk: 0, log_chunk_count: 0,
+        source_batch: 0,
+        source_batch_count: 1,
+        source_file_count: singleFiles.length,
+        omission_count: singleOmissions.length,
+        log_chunk: 0,
+        log_chunk_count: Math.max(1, logText.length),
+        log_offset: 0,
       },
     ));
     if (measured > maxBytes) {
