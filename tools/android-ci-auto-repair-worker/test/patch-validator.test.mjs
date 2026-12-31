@@ -101,3 +101,36 @@ test("rejects patches that are not an actionable patch decision", () => {
   value.decision = "need_context";
   assert.deepEqual(validateAndApplyPatch(value, new Map()).changed_paths, []);
 });
+
+
+test("rejects changes to existing expected values even when the test name and assertion count remain", () => {
+  const path = "app/src/test/java/id/berkahtigaputeri/basicpos/canary/AutoRepairCanaryTest.kt";
+  const before = [
+    "@Test",
+    "fun stateReportsReady() {",
+    '  assertEquals("ready", AutoRepairCanary.state())',
+    "}",
+  ].join("\n");
+  const weakened = before.replace('assertEquals("ready"', 'assertEquals("broken"');
+  assert.throws(() => validateAndApplyPatch(proposal([
+    { operation: "replace", path, content: weakened },
+  ]), new Map([[path, before]])), /changed or removed an existing test assertion contract/);
+});
+
+test("allows additional regression assertions without modifying the existing assertion contract", () => {
+  const path = "app/src/test/java/example/CheckoutTest.kt";
+  const before = [
+    "@Test",
+    "fun checkoutRejectsInvalidTotal() {",
+    "  assertEquals(0, calculateTotal(emptyList()))",
+    "}",
+  ].join("\n");
+  const after = before.replace(
+    "\n}",
+    "\n  assertTrue(validateCheckout(emptyList()))\n}",
+  );
+  const result = validateAndApplyPatch(proposal([
+    { operation: "replace", path, content: after },
+  ]), new Map([[path, before]]));
+  assert.equal(result.files.get(path), after);
+});
