@@ -38,6 +38,8 @@ const MAX_SOURCE_CONTEXT_BYTES = 16_000;
 const MAX_SOURCE_CONTEXT_FILES = 20;
 const MAX_CONTEXT_REQUEST_ROUNDS = 2;
 const SESSION_WINDOW_MS = 330 * 60 * 1000;
+const MAX_SINGLE_PROVIDER_WAIT_MS = 4 * 60 * 60 * 1000;
+const MAX_PROVIDER_RETRY_WAIT_MS = 24 * 60 * 60 * 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 
@@ -1001,6 +1003,7 @@ async function dispatchCoordinator(ghToken, pr, run, resumeEvent) {
     resume_event: resumeEvent,
     worker_retry_count: "0",
     resume_after_epoch_ms: "0",
+    retry_not_before_epoch_ms: "0",
   });
   return session;
 }
@@ -1655,6 +1658,7 @@ async function continueSession(
     resume_event: resumeEvent,
     worker_retry_count: String(continuation.workerRetryCount ?? inputs.worker_retry_count ?? 0),
     resume_after_epoch_ms: String(continuation.resumeAfterEpochMs ?? 0),
+    retry_not_before_epoch_ms: String(continuation.retryNotBeforeEpochMs ?? inputs.retry_not_before_epoch_ms ?? 0),
   });
 }
 
@@ -1671,14 +1675,21 @@ async function repair(inputs, env = process.env) {
     ? 0 : Number(inputs.worker_retry_count);
   const resumeAfterEpochMs = inputs.resume_after_epoch_ms === undefined
     ? 0 : Number(inputs.resume_after_epoch_ms);
-  const latestSafeResumeTime = Date.now() + 4 * 60 * 60 * 1000 + 60_000;
+  const retryNotBeforeEpochMs = inputs.retry_not_before_epoch_ms === undefined
+    ? 0 : Number(inputs.retry_not_before_epoch_ms);
+  const now = Date.now();
+  const latestSafeResumeTime = now + MAX_SINGLE_PROVIDER_WAIT_MS + 60_000;
+  const latestSafeRetryTime = now + MAX_PROVIDER_RETRY_WAIT_MS + 60_000;
   if (!Number.isSafeInteger(number) || !Number.isSafeInteger(originId) ||
       typeof inputs.session_id !== "string" || inputs.session_id.length < 16 ||
       !/^[0-9a-f]{40}$/i.test(resumeSha || "") ||
       !["pull_request", "workflow_dispatch"].includes(resumeEvent) ||
       !Number.isSafeInteger(initialWorkerRetryCount) || initialWorkerRetryCount < 0 ||
       !Number.isSafeInteger(resumeAfterEpochMs) || resumeAfterEpochMs < 0 ||
-      resumeAfterEpochMs > latestSafeResumeTime) {
+      resumeAfterEpochMs > latestSafeResumeTime ||
+      !Number.isSafeInteger(retryNotBeforeEpochMs) || retryNotBeforeEpochMs < 0 ||
+      retryNotBeforeEpochMs > latestSafeRetryTime ||
+      (retryNotBeforeEpochMs > 0 && resumeAfterEpochMs > retryNotBeforeEpochMs)) {
     throw new Error("INVALID_COORDINATOR_INPUTS");
   }
   if (resumeAfterEpochMs > Date.now()) {
@@ -1719,6 +1730,24 @@ async function repair(inputs, env = process.env) {
     }
     if (currentPR.head.sha !== resumeSha) throw new Error("RESUME_HEAD_NO_LONGER_CURRENT");
   }
+  if (retryNotBeforeEpochMs > Date.now()) {
+    const nextResumeAfter = Math.min(
+      retryNotBeforeEpochMs,
+      Date.now() + MAX_SINGLE_PROVIDER_WAIT_MS,
+    );
+    await continueSession(ghToken, currentPR, inputs, resumeEvent, {
+      workerRetryCount: initialWorkerRetryCount,
+      resumeAfterEpochMs: nextResumeAfter,
+      retryNotBeforeEpochMs,
+    });
+    return {
+      state: "SESSION_CONTINUED_FOR_PROVIDER_RETRY",
+      pr_number: number,
+      head_sha: resumeSha,
+      retry_after_ms: retryNotBeforeEpochMs - Date.now(),
+      worker_retry_count: initialWorkerRetryCount,
+    };
+  }
   let sha = resumeSha;
   let eventType = resumeEvent;
   let workerRetryCount = initialWorkerRetryCount;
@@ -1751,6 +1780,7 @@ async function repair(inputs, env = process.env) {
       await continueSession(ghToken, gate.pr, inputs, eventType, {
         workerRetryCount,
         resumeAfterEpochMs: 0,
+        retryNotBeforeEpochMs: 0,
       });
       return { state: "SESSION_CONTINUED", pr_number: number, head_sha: sha };
     }
@@ -1763,15 +1793,18 @@ async function repair(inputs, env = process.env) {
           proposal.retry_after_seconds,
         );
         const nextRetryCount = workerRetryCount + 1;
-        const resumeAfterEpochMs = Date.now() + pauseMs;
+        const resumeAfterEpochMs = Date.now() + Math.min(pauseMs, MAX_SINGLE_PROVIDER_WAIT_MS);
+        const retryNotBeforeEpochMs = Date.now() + pauseMs;
         const current = validatePR(
           await api(ghToken, "GET", "/repos/" + REPOSITORY + "/pulls/" + number),
           { number, branch: pr.head.ref, sha },
         );
-        if (Date.now() - started + pauseMs >= SESSION_WINDOW_MS) {
+        if (pauseMs > MAX_SINGLE_PROVIDER_WAIT_MS ||
+            Date.now() - started + pauseMs >= SESSION_WINDOW_MS) {
           await continueSession(ghToken, current, inputs, eventType, {
             workerRetryCount: nextRetryCount,
             resumeAfterEpochMs,
+            retryNotBeforeEpochMs,
           });
           return {
             state: "SESSION_CONTINUED_FOR_PROVIDER_RETRY",
