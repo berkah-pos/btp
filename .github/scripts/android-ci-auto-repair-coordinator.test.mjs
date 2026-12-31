@@ -200,6 +200,23 @@ test("repair session identity binds the exact PR, initial head and failed run", 
   assert.throws(() => createSessionId(73, "bad", 9001), /Invalid/);
 });
 
+test("complete failure evidence retains the full redacted job log before lossless batching", () => {
+  const first = "FIRST-LOG-LINE";
+  const last = "LAST-LOG-LINE";
+  const rawToken = "ghp_" + "A".repeat(36);
+  const log = [first, "middle diagnostic " + "x".repeat(12_000),
+    "Authorization: Bearer private-bearer-value",
+    "github token=" + rawToken, last].join("\n");
+  const evidence = buildCompleteFailureEvidence("diff marker", log);
+  assert.ok(evidence.includes("diff marker"));
+  assert.ok(evidence.includes(first));
+  assert.ok(evidence.includes(last));
+  assert.ok(evidence.indexOf(first) < evidence.indexOf(last));
+  assert.doesNotMatch(evidence, /private-bearer-value|ghp_A{36}/);
+  assert.match(evidence, /Bearer \[REDACTED\]/);
+  assert.match(evidence, /github token=\[REDACTED\]/i);
+});
+
 test("diagnostic batching preserves every source file and every log byte beyond former file and byte ceilings", () => {
   const base = {
     schema_version: 1,
