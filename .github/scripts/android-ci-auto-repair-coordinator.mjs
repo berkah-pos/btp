@@ -114,13 +114,29 @@ export async function readPRAtExpectedHead(
   }
 }
 
+function isSafeRepairHeadRef(branch) {
+  if (typeof branch !== "string" || !branch || branch.length > 255 ||
+      branch === "main" || branch.startsWith("/") || branch.endsWith("/") ||
+      branch.endsWith(".") || branch.includes("..") || branch.includes("@{") ||
+      /[\x00-\x20\x7f~^:?*\[\]\\]/.test(branch)) {
+    return false;
+  }
+  return branch.split("/").every((part) =>
+    part.length > 0 && !part.startsWith(".") && !part.endsWith(".") &&
+    !part.toLowerCase().endsWith(".lock")
+  );
+}
+
 export function isAllowedRepairScope(pr, env = {}) {
   const mode = env.BTP_ANDROID_CI_AUTO_REPAIR_MODE || "staging";
   if (mode !== "staging") return false;
-  return Number(pr?.number) === 209 &&
-    pr?.head?.ref === "auto-repair-canary/real-cycle-01";
+  return Number.isSafeInteger(Number(pr?.number)) && Number(pr.number) > 0 &&
+    pr?.state === "open" &&
+    pr?.base?.ref === "main" &&
+    pr?.base?.repo?.full_name === REPOSITORY &&
+    pr?.head?.repo?.full_name === REPOSITORY &&
+    isSafeRepairHeadRef(pr?.head?.ref);
 }
-
 export function isRepairEnabled(env = {}) {
   return env.BTP_ANDROID_CI_AUTO_REPAIR_ENABLED === "true" &&
     env.BTP_ANDROID_CI_AUTO_REPAIR_PROTECTION_VERIFIED === "true";
