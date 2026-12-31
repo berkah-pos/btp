@@ -28,6 +28,49 @@ export function countAssertions(source) {
   return (source.match(ASSERTION_PATTERN) ?? []).length;
 }
 
+/**
+ * Extract complete assertion calls, including their original arguments.
+ * This protects the behavioral expectation, not merely the number of calls.
+ */
+export function extractAssertionExpressions(source) {
+  const expressions = [];
+  for (const match of source.matchAll(ASSERTION_PATTERN)) {
+    let open = match.index + match[0].length;
+    while (/\s/.test(source[open] ?? "")) open += 1;
+    if (source[open] !== "(") continue;
+
+    let depth = 0;
+    let quote = null;
+    let escaped = false;
+    for (let index = open; index < source.length; index += 1) {
+      const char = source[index];
+      if (quote !== null) {
+        if (escaped) {
+          escaped = false;
+        } else if (char === "\\") {
+          escaped = true;
+        } else if (char === quote) {
+          quote = null;
+        }
+        continue;
+      }
+
+      if (char === "'" || char === '"' || char === "`") {
+        quote = char;
+      } else if (char === "(") {
+        depth += 1;
+      } else if (char === ")") {
+        depth -= 1;
+        if (depth === 0) {
+          expressions.push(source.slice(match.index, index + 1));
+          break;
+        }
+      }
+    }
+  }
+  return expressions;
+}
+
 function requireTextFile(path, content) {
   if (!isSafeRepositoryPath(path)) throw new TypeError("Unsafe repository path: " + path);
   if (typeof content !== "string" || content.includes("\0")) {
@@ -41,20 +84,45 @@ function requireTextFile(path, content) {
   }
 }
 
-function assertTestInvariants(path, before, after) {
-  const identifiers = extractTestIdentifiers(before);
-  if (isTestFilePath(path) && identifiers.size === 0 && after === null) {
-    throw new TypeError("Deleting or moving a test file without discoverable test identifiers is not allowed.");
-  }
-  if (identifiers.size === 0) return;
+function assertTestInvariants(path, before, after, newPath = null) {
+  const isTestPath = isTestFilePath(path) || (newPath !== null && isTestFilePath(newPath));
+  if (!isTestPath) return;
 
   if (after === null) {
-    throw new TypeError("A patch cannot delete a file containing existing test cases.");
+    throw new TypeError("A patch cannot delete or move an existing test file.");
   }
+  if (before === null) return;
+
+  const identifiers = extractTestIdentifiers(before);
+  if (identifiers.size === 0 && before !== after) {
+    throw new TypeError("A patch cannot rewrite an existing test file without discoverable test identifiers.");
+  }
+
   const afterIdentifiers = extractTestIdentifiers(after);
   const removed = [...identifiers].filter((identifier) => !afterIdentifiers.has(identifier));
   if (removed.length > 0) {
     throw new TypeError("A patch removed existing test case(s): " + removed.join(", "));
+  }
+
+  const beforeAssertions = extractAssertionExpressions(before);
+  const afterAssertions = extractAssertionExpressions(after);
+  const available = new Map();
+  for (const expression of afterAssertions) {
+    available.set(expression, (available.get(expression) ?? 0) + 1);
+  }
+  const changedOrRemoved = [];
+  for (const expression of beforeAssertions) {
+    const remaining = available.get(expression) ?? 0;
+    if (remaining === 0) {
+      changedOrRemoved.push(expression.slice(0, 160));
+    } else {
+      available.set(expression, remaining - 1);
+    }
+  }
+  if (changedOrRemoved.length > 0) {
+    throw new TypeError(
+      "A patch changed or removed existing test assertion(s): " + changedOrRemoved.join(" | "),
+    );
   }
   if (countAssertions(after) < countAssertions(before)) {
     throw new TypeError("A patch reduced the existing test assertion count.");
@@ -116,7 +184,7 @@ export function validateAndApplyPatch(proposal, baseFiles) {
       if (files.has(operation.new_path)) throw new TypeError("Rename destination already exists: " + operation.new_path);
       const renamedContent = operation.content === undefined ? before : operation.content;
       requireTextFile(operation.new_path, renamedContent);
-      assertTestInvariants(operation.path, before, renamedContent);
+      assertTestInvariants(operation.path, before, renamedContent, operation.new_path);
       files.delete(operation.path);
       files.set(operation.new_path, renamedContent);
       changed.add(operation.path);
