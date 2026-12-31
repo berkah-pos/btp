@@ -10,6 +10,7 @@ import {
   validateProposal,
   verifyRawBodySignature,
 } from "../src/protocol.mjs";
+import { validateAndApplyPatch } from "../src/patch-validator.mjs";
 
 const now = Date.now();
 const envelope = () => ({
@@ -311,4 +312,82 @@ test("does not accept a context-only decision carrying file operations", () => {
     regression_test_plan: [],
   };
   assert.throws(() => validateProposal(proposal), /Non-patch decisions/);
+});
+
+
+const canaryAssertionFixture = () => ({
+  schema_version: 1,
+  decision: "patch",
+  summary: "Repair the canary implementation",
+  diagnosis: "The implementation returns a broken state.",
+  patch: [{
+    operation: "replace",
+    path: "app/src/test/java/example/AutoRepairCanaryTest.kt",
+    content: [
+      "package example",
+      "import org.junit.Assert.assertEquals",
+      "import org.junit.Test",
+      "class AutoRepairCanaryTest {",
+      "  @Test fun stateReportsReady() {",
+      '    assertEquals("broken", AutoRepairCanary.state())',
+      "  }",
+      "}",
+    ].join("\\n"),
+  }],
+  context_requests: [],
+  regression_test_plan: ["Keep the existing ready-state assertion unchanged."],
+});
+
+test("rejects a test patch that changes an existing assertion while keeping its count", () => {
+  const path = "app/src/test/java/example/AutoRepairCanaryTest.kt";
+  const before = [
+    "package example",
+    "import org.junit.Assert.assertEquals",
+    "import org.junit.Test",
+    "class AutoRepairCanaryTest {",
+    "  @Test fun stateReportsReady() {",
+    '    assertEquals("ready", AutoRepairCanary.state())',
+    "  }",
+    "}",
+  ].join("\\n");
+  const proposal = canaryAssertionFixture();
+  assert.equal(countAssertions(before), countAssertions(proposal.patch[0].content));
+  assert.throws(
+    () => validateAndApplyPatch(proposal, new Map([[path, before]])),
+    /modified or removed an existing test assertion/,
+  );
+});
+
+test("allows implementation repair while retaining the exact original assertion", () => {
+  const testPath = "app/src/test/java/example/AutoRepairCanaryTest.kt";
+  const sourcePath = "app/src/main/java/example/AutoRepairCanary.kt";
+  const testSource = [
+    "package example",
+    "import org.junit.Assert.assertEquals",
+    "import org.junit.Test",
+    "class AutoRepairCanaryTest {",
+    "  @Test fun stateReportsReady() {",
+    '    assertEquals("ready", AutoRepairCanary.state())',
+    "  }",
+    "}",
+  ].join("\\n");
+  const proposal = {
+    schema_version: 1,
+    decision: "patch",
+    summary: "Correct the implementation result",
+    diagnosis: "The source implementation returns the wrong state.",
+    patch: [{
+      operation: "replace",
+      path: sourcePath,
+      content: 'package example\\ninternal object AutoRepairCanary { fun state(): String = "ready" }',
+    }],
+    context_requests: [],
+    regression_test_plan: ["The existing readiness assertion remains unchanged."],
+  };
+  const applied = validateAndApplyPatch(proposal, new Map([
+    [testPath, testSource],
+    [sourcePath, 'package example\\ninternal object AutoRepairCanary { fun state(): String = "broken" }'],
+  ]));
+  assert.equal(applied.files.get(testPath), testSource);
+  assert.equal(applied.files.get(sourcePath).includes('"ready"'), true);
 });
