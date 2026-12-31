@@ -1820,6 +1820,7 @@ export async function probeWorkerIngress(inputs, env = process.env) {
       number: pr.number,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: pr.base.repo.full_name,
       head_ref: pr.head.ref,
       head_sha: pr.head.sha,
       head_repository_full_name: REPOSITORY,
@@ -1884,6 +1885,7 @@ async function analyzeFailure(ghToken, pr, runs, env) {
           run: { id: job.run_id, attempt: job.run_attempt, event: job.event, conclusion: "failure" },
           pull_request: {
             number: pr.number, state: "open", base_ref: "main",
+            base_repository_full_name: pr.base.repo.full_name,
             head_ref: pr.head.ref, head_sha: pr.head.sha,
             head_repository_full_name: REPOSITORY,
           },
