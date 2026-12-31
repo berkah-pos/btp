@@ -1636,14 +1636,19 @@ async function analyzeFailure(ghToken, pr, runs, env) {
 
     const expanded = new Map(task.files);
     for (const [sourcePath, file] of additions) expanded.set(sourcePath, file);
-    const expandedChunks = chunkSourceFiles([...expanded.values()]);
-    for (const chunk of expandedChunks) {
-      queue.push({
-        job: task.job,
-        files: new Map(chunk.map((file) => [file.path, file])),
-        requested: new Set(task.requested),
-      });
-    }
+    // Keep the current evidence and the specifically requested files together.
+    // The 48 KiB model-input check below, not a file-count or context-round rule,
+    // decides whether the expanded evidence can be sent safely.
+    const expandedFiles = [...expanded.values()];
+    const expandedBytes = expandedFiles.reduce((sum, file) =>
+      sum + Buffer.byteLength(file.path, "utf8") +
+        Buffer.byteLength(file.content, "utf8") + 32, 0);
+    queue.push({
+      job: task.job,
+      files: new Map(expandedFiles.map((file) => [file.path, file])),
+      requested: new Set(task.requested),
+      context_chunk_bytes: Math.max(SOURCE_CONTEXT_CHUNK_BYTES, expandedBytes),
+    });
   }
 
   const combined = combineProposals(completedProposals);
