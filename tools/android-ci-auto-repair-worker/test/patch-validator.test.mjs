@@ -86,7 +86,7 @@ test("rejects changing an existing assertion expectation while keeping the same 
     "fun stateReportsReady() {",
     '  assertEquals("ready", AutoRepairCanary.state())',
     "}",
-  ].join("\\n");
+  ].join("\n");
   const altered = before.replace('"ready"', '"broken"');
   assert.throws(() => validateAndApplyPatch(proposal([
     { operation: "replace", path, content: altered },
@@ -95,12 +95,12 @@ test("rejects changing an existing assertion expectation while keeping the same 
 
 test("rejects disabling or isolating an existing test without deleting its identifier", () => {
   const path = "app/src/test/java/example/CheckoutTest.kt";
-  const before = "@Test\\nfun checkoutRejectsInvalidTotal() { assertTrue(true) }";
-  const disabled = before.replace("@Test", "@Test\\n@Ignore");
+  const before = "@Test\nfun checkoutRejectsInvalidTotal() { assertTrue(true) }";
+  const disabled = before.replace("@Test", "@Test\n@Ignore");
   assert.throws(() => validateAndApplyPatch(proposal([
     { operation: "replace", path, content: disabled },
   ]), new Map([[path, before]])), /disabled or isolated an existing test/);
-  const isolated = before.replace("@Test", "@Test\\n@Disabled");
+  const isolated = before.replace("@Test", "@Test\n@Disabled");
   assert.throws(() => validateAndApplyPatch(proposal([
     { operation: "replace", path, content: isolated },
   ]), new Map([[path, before]])), /disabled or isolated an existing test/);
