@@ -25,7 +25,7 @@ POST `/v1/diagnose` with:
 | `X-BTP-Delivery-Id` | unique delivery ID, matching `delivery_id` |
 | `X-BTP-Signature` | `sha256=<64 lowercase hex characters>` over the exact raw request body |
 
-The schema uses `schema_version: 1`, exact repository metadata, open same-repository PR identity, the exact full head SHA, and a workflow identity that must match both name and ID in `EXPECTED_WORKFLOWS_JSON`. The allowlist is limited to Android CI, POS/Room instrumentation, CI Admission, required-gate signal, the two offline Worker test workflows and artifact-manifest validation. Each failed run is sent with its own exact workflow identity. Source and logs must be redacted by the trusted Actions sender before transmission; the Worker performs a second defensive redaction pass.
+The schema uses `schema_version: 1`, exact repository metadata, and an open same-repository PR identity. The signed PR envelope includes `base_repository_full_name` and `head_repository_full_name`; the Worker independently requires both to equal the configured repository, requires base branch `main`, validates the non-`main` head ref, and checks the exact full head SHA. The workflow identity must match both name and ID in `EXPECTED_WORKFLOWS_JSON`. The allowlist is limited to Android CI, POS/Room instrumentation, CI Admission, required-gate signal, the two offline Worker test workflows and artifact-manifest validation. Each failed run is sent with its own exact workflow identity. Source and logs must be redacted by the trusted Actions sender before transmission; the Worker performs a second defensive redaction pass.
 
 The Worker returns one of:
 
