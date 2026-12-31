@@ -1347,7 +1347,9 @@ export function buildDiagnosticPayloads(basePayload, sourceFiles, omissions, log
       source_file_count: batch.files.length,
       omission_count: batch.omissions.length,
       log_chunk: 0,
-      log_chunk_count: 0,
+      // Reserve the maximum decimal width for the eventual chunk count before
+      // measuring. Finalization replaces this with a value no larger.
+      log_chunk_count: Math.max(1, logText.length),
     };
     if (!logText.length) {
       requests.push({
@@ -1401,6 +1403,7 @@ export function buildDiagnosticPayloads(basePayload, sourceFiles, omissions, log
       source_file_count: 0,
       omission_count: 0,
       log_only: true,
+      log_chunk_count: Math.max(1, logText.length),
     };
     while (offset < logText.length) {
       const result = largestLogChunk(basePayload, [], [], logText, offset, maxBytes, {
