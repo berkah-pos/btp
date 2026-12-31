@@ -720,9 +720,12 @@ test("additional documented provider account/model errors retain precise safe cl
 });
 
 test("provider error classification rejects mismatched documented status/code combinations", () => {
-  assert.equal(classifyWorkerFailureResponse(503, {
+  const mismatchedAccount = classifyWorkerFailureResponse(503, {
     error: "AI_ACCOUNT_BLOCKED", provider_code: 3023, inference_invoked: true,
-  }), null);
+  });
+  assert.equal(mismatchedAccount.state, "PENDING_PROVIDER_UNAVAILABLE");
+  assert.equal(mismatchedAccount.provider_code, null);
+  assert.notEqual(mismatchedAccount.state, "BLOCKED_ACCOUNT_ACCESS");
   assert.equal(classifyWorkerFailureResponse(429, {
     error: "AI_REQUEST_TIMEOUT", provider_code: 3007, inference_invoked: true,
   }).state, "PENDING_PROVIDER_THROTTLE");
