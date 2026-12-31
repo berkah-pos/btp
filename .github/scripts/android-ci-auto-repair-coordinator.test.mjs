@@ -8,6 +8,7 @@ import {
   verifyAttestationOwnerMerge, decodeAttestationFile, REPOSITORY, ATTESTATION_PATH,
   classifyWorkerFailureResponse, buildWorkerPauseProposal, isAllowedRepairScope,
   verifyWorkerProbeSequence, gitReferencePaths, waitForPRHead,
+  isRepairWorkflowEvent, isValidRepairResumeEvent, androidCiDispatchInputs,
 } from "./android-ci-auto-repair-coordinator.mjs";
 
 const sha = "a".repeat(40);
@@ -17,10 +18,10 @@ const pull = () => ({
   base: { ref: "main", repo: { full_name: "berkah-pos/btp" } },
   head: { ref: "fix/repair-cycle", sha, repo: { full_name: "berkah-pos/btp" } },
 });
-const event = (workflowId = 432452966, name = "Android CI") => ({
+const event = (workflowId = 432452966, name = "Android CI", eventType = "pull_request") => ({
   repository: { full_name: "berkah-pos/btp" },
   workflow_run: {
-    id: 9001, run_attempt: 1, event: "pull_request", conclusion: "failure",
+    id: 9001, run_attempt: 1, event: eventType, conclusion: "failure",
     workflow_id: workflowId, name, head_sha: sha, head_branch: "fix/repair-cycle",
     repository: { full_name: "berkah-pos/btp" },
     head_repository: { full_name: "berkah-pos/btp" },
@@ -87,6 +88,35 @@ test("fails closed when the PR branch ref has genuinely moved to another commit"
   );
 });
 
+test("accepts failed PR and repair-dispatched workflow_run events, but no other event", () => {
+  assert.equal(validateUpstream(event()).run.event, "pull_request");
+  const dispatched = event(432452966, "Android CI", "workflow_dispatch");
+  dispatched.workflow_run.pull_requests = [];
+  assert.equal(validateUpstream(dispatched).run.event, "workflow_dispatch");
+  assert.equal(isRepairWorkflowEvent("pull_request"), true);
+  assert.equal(isRepairWorkflowEvent("workflow_dispatch"), true);
+  assert.equal(isRepairWorkflowEvent("push"), false);
+  assert.throws(() => validateUpstream(event(432452966, "Android CI", "push")), /EVENT/);
+});
+
+test("resume event rules preserve PR-origin continuation and dispatched-origin identity", () => {
+  assert.equal(isValidRepairResumeEvent("pull_request", "pull_request"), true);
+  assert.equal(isValidRepairResumeEvent("pull_request", "workflow_dispatch"), true);
+  assert.equal(isValidRepairResumeEvent("workflow_dispatch", "workflow_dispatch"), true);
+  assert.equal(isValidRepairResumeEvent("workflow_dispatch", "pull_request"), false);
+  assert.equal(isValidRepairResumeEvent("push", "workflow_dispatch"), false);
+});
+
+test("Android CI repair dispatch explicitly disables every release input", () => {
+  assert.deepEqual(androidCiDispatchInputs(".github/workflows/android-ci.yml"), {
+    build_release: "false",
+    bootstrap_signed_candidate_only: "false",
+    acknowledge_public_candidate_artifact: "false",
+    approved_commit_sha: "",
+    production_version_code: "",
+  });
+  assert.deepEqual(androidCiDispatchInputs(".github/workflows/room-migration-tests.yml"), {});
+});
 test("accepts exact allowlisted Android CI and Room workflow identities", () => {
   assert.equal(validateUpstream(event()).workflow.id, 432452966);
   assert.equal(
