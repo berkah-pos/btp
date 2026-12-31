@@ -470,6 +470,30 @@ test("enforces the coordinator-aligned 49,152-byte Worker body ceiling", async (
 });
 
 
+test("extracts allowlisted provider codes from structured errors and safe message text", async () => {
+  const cases = [
+    Object.assign(new Error("private nested error"), { errors: [{ code: 3023 }] }),
+    new Error('Workers AI returned {"errors":[{"code":3041,"message":"private"}]}'),
+    new Error("Workers AI internal error code 5007: private details"),
+  ];
+  const expected = [
+    [403, "AI_ACCOUNT_BLOCKED", 3023],
+    [403, "AI_MODEL_ACCESS_DENIED", 3041],
+    [400, "AI_MODEL_NOT_FOUND", 5007],
+  ];
+  for (let index = 0; index < cases.length; index += 1) {
+    const { env, inferenceCalls } = createEnvironment({ aiError: cases[index] });
+    const response = await worker.fetch(await makeRequest(envelope()), env);
+    const body = await response.json();
+    assert.equal(response.status, expected[index][0]);
+    assert.equal(body.error, expected[index][1]);
+    assert.equal(body.provider_code, expected[index][2]);
+    assert.equal(body.inference_invoked, true);
+    assert.doesNotMatch(JSON.stringify(body), /private nested error|private details|"message":"private"/i);
+    assert.equal(inferenceCalls(), 1);
+  }
+});
+
 test("classifies additional documented Workers AI errors without exposing provider diagnostics", async () => {
   const cases = [
     [3023, 403, "AI_ACCOUNT_BLOCKED"],
