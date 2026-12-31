@@ -1879,6 +1879,7 @@ export async function probeWorkerIngress(inputs, env = process.env) {
       number: pr.number,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: pr.base.repo.full_name,
       head_ref: pr.head.ref,
       head_sha: pr.head.sha,
       head_repository_full_name: REPOSITORY,
