@@ -42,8 +42,9 @@ function requireTextFile(path, content) {
 }
 
 function assertTestInvariants(path, before, after) {
+  const isTest = isTestFilePath(path);
   const identifiers = extractTestIdentifiers(before);
-  if (isTestFilePath(path) && identifiers.size === 0 && after === null) {
+  if (isTest && identifiers.size === 0 && after === null) {
     throw new TypeError("Deleting or moving a test file without discoverable test identifiers is not allowed.");
   }
   if (identifiers.size === 0) return;
@@ -58,6 +59,23 @@ function assertTestInvariants(path, before, after) {
   }
   if (countAssertions(after) < countAssertions(before)) {
     throw new TypeError("A patch reduced the existing test assertion count.");
+  }
+
+  // Existing test bodies are trusted regression evidence. Permit additions only
+  // when every byte of the old test source is preserved and a new asserted test
+  // is appended. This prevents a model from changing expected values while
+  // keeping the same test name and assertion count.
+  if (isTest && before !== after) {
+    if (!after.startsWith(before)) {
+      throw new TypeError("Existing test files may only be extended by appending new tests; existing test content must remain byte-for-byte unchanged.");
+    }
+    const addedTests = [...afterIdentifiers].filter((identifier) => !identifiers.has(identifier));
+    if (addedTests.length === 0) {
+      throw new TypeError("An appended test-file change must add a new test case.");
+    }
+    if (countAssertions(after) <= countAssertions(before)) {
+      throw new TypeError("An appended test case must add at least one assertion.");
+    }
   }
 }
 
