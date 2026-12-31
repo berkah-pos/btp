@@ -467,10 +467,14 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
 
   if (status === 503 && body?.error === "AI_PROVIDER_FAILURE" &&
       body?.inference_invoked === true) {
+    const providerHttpStatus = Number.isSafeInteger(body?.provider_http_status) &&
+      body.provider_http_status >= 400 && body.provider_http_status <= 599
+      ? body.provider_http_status : null;
     return {
       state: "PENDING_PROVIDER_UNAVAILABLE",
       reason_code: "AI_PROVIDER_FAILURE",
       provider_code: null,
+      ...(providerHttpStatus ? { provider_http_status: providerHttpStatus } : {}),
       inference_invoked: true,
       retryable: false,
       retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED",
