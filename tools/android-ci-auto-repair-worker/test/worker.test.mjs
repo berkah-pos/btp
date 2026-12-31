@@ -472,7 +472,7 @@ test("classifies daily Workers AI quota exhaustion without exposing provider dia
   assert.equal(inferenceCalls(), 1);
 });
 
-test("classifies temporary provider capacity separately and preserves a bounded Retry-After", async () => {
+test("classifies temporary provider capacity and preserves long Retry-After values", async () => {
   const aiError = new Error("Workers AI error code 3040: private capacity diagnostics");
   aiError.retryAfterSeconds = 27;
   const { env, inferenceCalls } = createEnvironment({ aiError });
@@ -488,7 +488,7 @@ test("classifies temporary provider capacity separately and preserves a bounded 
   assert.equal(body.retry_after_seconds, 27);
   assert.equal(response.headers.get("retry-after"), "27");
 
-  const longRetry = new Error("Workers AI capacity temporarily unavailable");
+  const longRetry = new Error("Workers AI error code 3040: capacity temporarily unavailable");
   longRetry.retryAfterSeconds = 172800;
   const { env: longEnv } = createEnvironment({ aiError: longRetry });
   const longResult = await worker.fetch(await makeRequest(envelope()), longEnv);
@@ -496,7 +496,7 @@ test("classifies temporary provider capacity separately and preserves a bounded 
   assert.equal(longBody.retry_after_seconds, 172800);
   assert.equal(longResult.headers.get("retry-after"), "172800");
 
-  const dateRetry = new Error("Workers AI throttled");
+  const dateRetry = new Error("Workers AI error code 3040: throttled");
   dateRetry.response = { headers: new Headers({
     "retry-after": new Date(Date.now() + 48 * 60 * 60 * 1000).toUTCString(),
   }) };
