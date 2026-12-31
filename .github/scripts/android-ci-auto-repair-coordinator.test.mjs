@@ -269,7 +269,7 @@ test("diagnostic batching preserves every source file and every log byte beyond 
     workflow: { id: 432452966, name: "Android CI" },
     run: { id: 9001, attempt: 1, event: "pull_request", conclusion: "failure" },
     pull_request: {
-      number: 73, state: "open", base_ref: "main", head_ref: "fix/repair-cycle",
+      number: 73, state: "open", base_ref: "main", base_repository_full_name: REPOSITORY, head_ref: "fix/repair-cycle",
       head_sha: sha, head_repository_full_name: REPOSITORY,
     },
     failed_jobs: [{ name: "unit tests", conclusion: "failure", logs: "" }],
@@ -329,7 +329,7 @@ test("diagnostic batching reports a single item larger than the actual Worker re
     workflow: { id: 432452966, name: "Android CI" },
     run: { id: 9001, attempt: 1, event: "pull_request", conclusion: "failure" },
     pull_request: {
-      number: 73, state: "open", base_ref: "main", head_ref: "fix/repair-cycle",
+      number: 73, state: "open", base_ref: "main", base_repository_full_name: REPOSITORY, head_ref: "fix/repair-cycle",
       head_sha: sha, head_repository_full_name: REPOSITORY,
     },
     failed_jobs: [{ name: "unit tests", conclusion: "failure", logs: "" }],
@@ -558,7 +558,7 @@ test("condensed CI evidence and focused source files fit the 48 KiB Worker envel
     workflow: { id: 432452966, name: "Android CI" },
     run: { id: 52625862167, attempt: 3, event: "pull_request", conclusion: "failure" },
     pull_request: {
-      number: 209, state: "open", base_ref: "main",
+      number: 209, state: "open", base_ref: "main", base_repository_full_name: REPOSITORY,
       head_ref: "auto-repair-canary/real-cycle-01", head_sha: "a".repeat(40),
       head_repository_full_name: REPOSITORY,
     },
