@@ -696,6 +696,38 @@ test("attestation decoder strips actual whitespace but rejects literal backslash
 });
 
 
+test("additional documented provider account/model errors retain precise safe classifications", () => {
+  const cases = [
+    [403, { error: "AI_ACCOUNT_BLOCKED", provider_code: 3023, inference_invoked: true }, "BLOCKED_ACCOUNT_ACCESS", "OWNER_ACCOUNT_ACCESS_REVIEW"],
+    [403, { error: "AI_MODEL_ACCESS_DENIED", provider_code: 3041, inference_invoked: true }, "BLOCKED_MODEL_ACCESS", "OWNER_MODEL_ACCESS_REVIEW"],
+    [400, { error: "AI_MODEL_NOT_FOUND", provider_code: 5007, inference_invoked: true }, "BLOCKED_MODEL_CONFIGURATION", "OWNER_MODEL_CONFIGURATION_REVIEW"],
+    [410, { error: "AI_MODEL_DEPRECATED", provider_code: 5028, inference_invoked: true }, "BLOCKED_MODEL_CONFIGURATION", "OWNER_MODEL_CONFIGURATION_REVIEW"],
+    [408, { error: "AI_REQUEST_TIMEOUT", provider_code: 3007, inference_invoked: true }, "PENDING_PROVIDER_UNAVAILABLE", null],
+    [408, { error: "AI_REQUEST_ABORTED", provider_code: 3008, inference_invoked: true }, "PENDING_PROVIDER_UNAVAILABLE", null],
+  ];
+  for (const [status, body, expectedState, action] of cases) {
+    const state = classifyWorkerFailureResponse(status, body);
+    assert.equal(state.state, expectedState, body.error);
+    assert.equal(state.reason_code, body.error);
+    assert.equal(state.provider_code, body.provider_code);
+    assert.equal(state.inference_invoked, true);
+    assert.equal(state.retryable, false);
+    if (action) assert.equal(state.action_required, action);
+    const proposal = buildWorkerPauseProposal(state);
+    assert.equal(proposal.service_state, expectedState);
+    assert.equal(proposal.patch.length, 0);
+  }
+});
+
+test("provider error classification rejects mismatched documented status/code combinations", () => {
+  assert.equal(classifyWorkerFailureResponse(503, {
+    error: "AI_ACCOUNT_BLOCKED", provider_code: 3023, inference_invoked: true,
+  }), null);
+  assert.equal(classifyWorkerFailureResponse(429, {
+    error: "AI_REQUEST_TIMEOUT", provider_code: 3007, inference_invoked: true,
+  }).state, "PENDING_PROVIDER_THROTTLE");
+});
+
 test("daily Workers AI quota exhaustion becomes a visible pending state, not a retry", () => {
   const state = classifyWorkerFailureResponse(429, {
     error: "AI_DAILY_QUOTA_EXHAUSTED",
