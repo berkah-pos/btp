@@ -1194,7 +1194,7 @@ async function readSource(ghToken, sha, path) {
 
 function logPaths(jobs) {
   const result = new Set();
-  const expression = /((?:app|gradle|scripts|tools|docs|\\.github)\\/[A-Za-z0-9_./@+-]+\\.(?:kt|kts|java|xml|gradle|properties|toml|json|yml|yaml|mjs|js|py|md|txt))/g;
+  const expression = /((?:app|gradle|scripts|tools|docs|\.github)\/[A-Za-z0-9_./@+-]+\.(?:kt|kts|java|xml|gradle|properties|toml|json|yml|yaml|mjs|js|py|md|txt))/g;
   for (const job of jobs) {
     for (const match of String(job.logs ?? "").matchAll(expression)) {
       if (isSafeRepositoryPath(match[1])) result.add(match[1]);
