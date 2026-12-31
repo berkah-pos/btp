@@ -488,6 +488,7 @@ test("coordinator has no fixed source or context-round ceiling", () => {
   assert.doesNotMatch(source, /MAX_SOURCE_CONTEXT_FILES|MAX_SOURCE_CONTEXT_BYTES|MAX_CONTEXT_REQUEST_ROUNDS/);
   assert.match(source, /while \(true\)[\s\S]*?WORKER_CONTEXT_NO_NEW_SAFE_SOURCE/);
   assert.match(source, /MAX_ANALYSIS_LOG_CHUNK_CHARS/);
+  assert.match(source, /const reconciled = await readPRAtExpectedHead\(ghToken, number, sha\)/);
 });
 
 test("condensed CI evidence and focused source files fit the 48 KiB Worker envelope", () => {
