@@ -1995,7 +1995,6 @@ async function repair(inputs, env = process.env) {
       !Number.isSafeInteger(resumeAfterEpochMs) || resumeAfterEpochMs < 0 ||
       resumeAfterEpochMs > latestSafeResumeTime ||
       !Number.isSafeInteger(retryNotBeforeEpochMs) || retryNotBeforeEpochMs < 0 ||
-      retryNotBeforeEpochMs > latestSafeRetryTime ||
       (retryNotBeforeEpochMs > 0 && resumeAfterEpochMs > retryNotBeforeEpochMs)) {
     throw new Error("INVALID_COORDINATOR_INPUTS");
   }
