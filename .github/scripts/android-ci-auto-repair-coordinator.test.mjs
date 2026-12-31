@@ -676,8 +676,8 @@ test("temporary Workers AI capacity is distinct and honors only a bounded Retry-
 
   const invalidHint = classifyWorkerFailureResponse(429, {
     error: "AI_CAPACITY_UNAVAILABLE", provider_code: 3040,
-    retry_after_seconds: 100000,
-  }, "999999");
+    retry_after_seconds: "not-a-time",
+  }, "999999999999999999999999");
   assert.equal("retry_after_seconds" in invalidHint, false);
 });
 
