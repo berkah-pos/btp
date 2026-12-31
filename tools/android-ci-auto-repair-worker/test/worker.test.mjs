@@ -18,6 +18,7 @@ function envelope(overrides = {}) {
       number: 42,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
       head_ref: "auto-repair-canary/test-fixture",
       head_sha: "a".repeat(40),
       head_repository_full_name: "berkah-pos/btp",
@@ -160,6 +161,7 @@ test("rejects a non-canary PR at the Worker boundary before replay consumption o
       number: 43,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
       head_ref: "feature/ordinary-pr",
       head_sha: "b".repeat(40),
       head_repository_full_name: "berkah-pos/btp",
@@ -179,6 +181,7 @@ test("rejects a different canary PR even when its branch has the allowed prefix"
       number: 209,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
       head_ref: "auto-repair-canary/another-pr",
       head_sha: "d".repeat(40),
       head_repository_full_name: "berkah-pos/btp",
@@ -198,6 +201,7 @@ test("rejects the right branch when PR number is not the pinned canary", async (
       number: 209,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
       head_ref: "auto-repair-canary/test-fixture",
       head_sha: "e".repeat(40),
       head_repository_full_name: "berkah-pos/btp",
@@ -218,6 +222,7 @@ test("rejects traversal-like canary branch names at the Worker boundary", async 
       number: 44,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
       head_ref: "auto-repair-canary/../main",
       head_sha: "c".repeat(40),
       head_repository_full_name: "berkah-pos/btp",
@@ -239,6 +244,7 @@ test("staging-general accepts ordinary same-repository PRs without canary pins",
       number: 314,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
       head_ref: "feature/ordinary-pos-fix",
       head_sha: "f".repeat(40),
       head_repository_full_name: "berkah-pos/btp",
@@ -251,6 +257,26 @@ test("staging-general accepts ordinary same-repository PRs without canary pins",
   assert.equal(inferenceCalls(), 1);
 });
 
+test("staging-general rejects a foreign base repository before replay consumption or inference", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ scope: "staging-general" });
+  const body = envelope({
+    pull_request: {
+      number: 318,
+      state: "open",
+      base_ref: "main",
+      base_repository_full_name: "contributor/btp",
+      head_ref: "feature/base-spoof",
+      head_sha: "4".repeat(40),
+      head_repository_full_name: "berkah-pos/btp",
+    },
+  });
+  const response = await worker.fetch(await makeRequest(body), env);
+  assert.equal(response.status, 422);
+  assert.deepEqual(await response.json(), { error: "PAYLOAD_NOT_ELIGIBLE" });
+  assert.equal(replayCalls(), 0);
+  assert.equal(inferenceCalls(), 0);
+});
+
 test("staging-general rejects fork PRs before replay consumption or inference", async () => {
   const { env, inferenceCalls, replayCalls } = createEnvironment({ scope: "staging-general" });
   delete env.REPAIR_ALLOWED_PR_NUMBER;
@@ -260,6 +286,7 @@ test("staging-general rejects fork PRs before replay consumption or inference", 
       number: 315,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
       head_ref: "contribution/fix",
       head_sha: "1".repeat(40),
       head_repository_full_name: "external/btp",
@@ -283,6 +310,7 @@ test("staging-general rejects unsafe or main-branch PR refs before replay consum
         number: 316 + index,
         state: "open",
         base_ref: "main",
+        base_repository_full_name: "berkah-pos/btp",
         head_ref: headRef,
         head_sha: String(index + 3).repeat(40),
         head_repository_full_name: "berkah-pos/btp",
