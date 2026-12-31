@@ -83,6 +83,37 @@ export async function waitForPRHead(
   throw new Error("PR_HEAD_VISIBILITY_TIMEOUT");
 }
 
+export async function readPRAtExpectedHead(
+  ghToken, number, expectedSha, request = api, pause = sleep,
+) {
+  if (!Number.isSafeInteger(number) || number <= 0 ||
+      !/^[0-9a-f]{40}$/i.test(expectedSha || "") ||
+      typeof request !== "function" || typeof pause !== "function") {
+    throw new TypeError("Invalid expected PR head reconciliation inputs.");
+  }
+  const prPath = "/repos/" + REPOSITORY + "/pulls/" + number;
+  const initial = validatePR(await request(ghToken, "GET", prPath), { number });
+  if (initial.head.sha === expectedSha) return { pr: initial };
+
+  try {
+    return {
+      pr: await waitForPRHead(
+        ghToken, number, initial.head.ref, expectedSha, request, pause,
+      ),
+    };
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== "PR_HEAD_CHANGED") throw error;
+    const ref = await request(
+      ghToken, "GET", gitReferencePaths(REPOSITORY, initial.head.ref).read,
+    );
+    const currentSha = ref?.object?.sha;
+    if (!/^[0-9a-f]{40}$/i.test(currentSha || "") || currentSha === expectedSha) {
+      throw error;
+    }
+    return { superseded: true, current_head_sha: currentSha };
+  }
+}
+
 export function isAllowedRepairScope(pr, env = {}) {
   const mode = env.BTP_ANDROID_CI_AUTO_REPAIR_MODE || "staging";
   if (mode !== "staging") return false;
@@ -2060,13 +2091,17 @@ async function repair(inputs, env = process.env) {
   const started = Date.now();
   while (true) {
     await assertProtection(ghToken);
-    const pr = validatePR(await api(ghToken, "GET", "/repos/" + REPOSITORY + "/pulls/" + number),
-      { number });
-    if (!isAllowedRepairScope(pr, env)) throw new Error("REPAIR_SCOPE_CHANGED_OUTSIDE_ALLOWED_MODE");
-    if (pr.head.sha !== sha) {
-      return { state: "SUPERSEDED_BY_NEWER_COMMIT", pr_number: number,
-        expected_head_sha: sha, current_head_sha: pr.head.sha };
+    const reconciled = await readPRAtExpectedHead(ghToken, number, sha);
+    if (reconciled.superseded) {
+      return {
+        state: "SUPERSEDED_BY_NEWER_COMMIT",
+        pr_number: number,
+        expected_head_sha: sha,
+        current_head_sha: reconciled.current_head_sha,
+      };
     }
+    const pr = reconciled.pr;
+    if (!isAllowedRepairScope(pr, env)) throw new Error("REPAIR_SCOPE_CHANGED_OUTSIDE_ALLOWED_MODE");
     const files = await findPRFiles(ghToken, number);
     const expected = expectedChecks(pr.head.ref, files, Number(pr.changed_files) > 300);
     const gate = await waitForGate(ghToken, number, expected, sha, eventType, started);
