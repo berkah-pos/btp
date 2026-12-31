@@ -90,3 +90,20 @@ test("rejects patches that are not an actionable patch decision", () => {
   value.decision = "need_context";
   assert.deepEqual(validateAndApplyPatch(value, new Map()).changed_paths, []);
 });
+
+
+test("protects test functions even when their source path is outside conventional test directories", () => {
+  const path = "app/src/main/java/example/MigrationGate.kt";
+  const before = [
+    "import org.junit.Test",
+    "class MigrationGate {",
+    "  @Test",
+    "  fun migrationKeepsRows() { assertEquals(1, rowCount()) }",
+    "}",
+  ].join("\n");
+  const weakened = before.replace("assertEquals(1, rowCount())", "assertEquals(0, rowCount())");
+  assert.equal(countAssertions(before), countAssertions(weakened));
+  assert.throws(() => validateAndApplyPatch(proposal([
+    { operation: "replace", path, content: weakened },
+  ]), new Map([[path, before]])), /may not modify, delete, or rename an existing test file/i);
+});
