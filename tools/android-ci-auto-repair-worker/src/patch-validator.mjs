@@ -39,10 +39,10 @@ export function extractAssertionStatements(source) {
 
   for (const match of source.matchAll(pattern)) {
     let cursor = match.index + match[0].length;
-    while (cursor < source.length && /\\s/.test(source[cursor])) cursor += 1;
+    while (cursor < source.length && /\s/.test(source[cursor])) cursor += 1;
 
     if (source[cursor] !== "(") {
-      const newline = source.indexOf("\\n", cursor);
+      const newline = source.indexOf("\n", cursor);
       statements.push(source.slice(match.index, newline < 0 ? source.length : newline).trim());
       continue;
     }
@@ -60,7 +60,7 @@ export function extractAssertionStatements(source) {
       const next = source[index + 1];
 
       if (lineComment) {
-        if (char === "\\n") lineComment = false;
+        if (char === "\n") lineComment = false;
         continue;
       }
       if (blockComment) {
@@ -82,7 +82,7 @@ export function extractAssertionStatements(source) {
           escaped = false;
           continue;
         }
-        if (char === "\\\\") {
+        if (char === "\\") {
           escaped = true;
           continue;
         }
@@ -104,7 +104,7 @@ export function extractAssertionStatements(source) {
         index += 2;
         continue;
       }
-      if (char === "'" || char === '"' || char === "`") {
+      if (char === "'" || char === '"' || char === String.fromCharCode(96)) {
         quote = char;
         continue;
       }
