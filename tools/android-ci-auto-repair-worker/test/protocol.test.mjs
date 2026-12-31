@@ -144,16 +144,20 @@ test("redacts tokens, bearer credentials, private keys and secret assignments", 
   const value = [
     "ghp_123456789012345678901234567890123456",
     "Authorization: Bearer abc.def.ghi",
+    "api_key=ghp_nested123456789012345678901234567890",
+    "Authorization: Basic c2VjcmV0LXVzZXI=",
     "password=very-secret",
     "-----BEGIN PRIVATE KEY-----",
     "private-material",
     "-----END PRIVATE KEY-----",
   ].join("\n");
   const redacted = redactSensitiveText(value);
-  assert.doesNotMatch(redacted, /ghp_123456/);
-  assert.doesNotMatch(redacted, /abc\.def\.ghi/);
-  assert.doesNotMatch(redacted, /very-secret/);
-  assert.doesNotMatch(redacted, /private-material/);
+  assert.doesNotMatch(redacted, /ghp_123456|ghp_nested/);
+  assert.doesNotMatch(redacted, /abc\.def\.ghi|c2VjcmV0LXVzZXI=/);
+  assert.doesNotMatch(redacted, /very-secret|private-material/);
+  assert.match(redacted, /Authorization: Bearer \[REDACTED\]/);
+  assert.match(redacted, /Authorization: Basic \[REDACTED\]/);
+  assert.match(redacted, /api_key=\[REDACTED\]/i);
 });
 
 test("AI prompt treats repository files and CI logs as untrusted data", () => {
