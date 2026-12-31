@@ -74,7 +74,16 @@ function safeRetryAfterSeconds(error) {
 function workersAIProviderCode(error) {
   let current = error;
   for (let depth = 0; current && depth < 3; depth += 1) {
-    for (const candidate of [current.code, current.internalCode, current.error_code]) {
+    const nestedCodes = [
+      current.code,
+      current.internalCode,
+      current.error_code,
+      current.errors?.[0]?.code,
+      current.error?.code,
+      current.data?.errors?.[0]?.code,
+      current.response?.errors?.[0]?.code,
+    ];
+    for (const candidate of nestedCodes) {
       const text = typeof candidate === "number" ? String(candidate) :
         typeof candidate === "string" ? candidate.trim() : "";
       if (/^\d{4}$/.test(text)) {
@@ -84,7 +93,7 @@ function workersAIProviderCode(error) {
     }
 
     const message = typeof current.message === "string" ? current.message : "";
-    const match = message.match(/\b(?:internal\s+)?(?:error\s+)?code\s*[:=]?\s*(3036|3040|5035)\b/i);
+    const match = message.match(/(?:\b(?:internal\s+)?(?:error\s+)?code\s*[:=]?\s*|["']code["']\s*:\s*)(3007|3008|3023|3036|3040|3041|5007|5028|5035)\b/i);
     if (match) return Number(match[1]);
     current = current.cause;
   }
