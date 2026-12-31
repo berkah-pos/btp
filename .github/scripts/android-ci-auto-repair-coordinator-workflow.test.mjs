@@ -19,7 +19,9 @@ const preflightSource = readFileSync(new URL("./android-ci-auto-repair-preflight
 test("trusted workflow listens to workflow_run and workflow_dispatch only", () => {
   assert.match(coordinator, /workflow_run:/);
   assert.match(coordinator, /workflow_dispatch:/);
-  assert.match(coordinator, /github.event.workflow_run.event == 'pull_request'[\\s\\S]*github.event.workflow_run.event == 'workflow_dispatch'/);
+  const prEventCheck = coordinator.indexOf("github.event.workflow_run.event == 'pull_request'");
+  const dispatchEventCheck = coordinator.indexOf("github.event.workflow_run.event == 'workflow_dispatch'");
+  assert.ok(prEventCheck >= 0 && dispatchEventCheck > prEventCheck);
   assert.doesNotMatch(coordinator, /pull_request_target|^  pull_request:/m);
   assert.match(coordinator, /ref: main/);
   assert.match(coordinator, /persist-credentials: false/);
@@ -27,18 +29,20 @@ test("trusted workflow listens to workflow_run and workflow_dispatch only", () =
 
 
 test("failed workflow_run events from both PR and dispatched CI enter the same repair coordinator", () => {
-  assert.match(coordinator, /github.event.workflow_run.event == 'pull_request'[\\s\\S]*github.event.workflow_run.event == 'workflow_dispatch'/);
-  assert.match(coordinatorSource, /isRepairWorkflowEvent\\(run.event\\)/);
-  assert.match(coordinatorSource, /dispatchCoordinator\\(ghToken, pr, run, run.event\\)/);
-  assert.match(coordinatorSource, /isValidRepairResumeEvent\\(origin.event, resumeEvent\\)/);
+  const prEventCheck = coordinator.indexOf("github.event.workflow_run.event == 'pull_request'");
+  const dispatchEventCheck = coordinator.indexOf("github.event.workflow_run.event == 'workflow_dispatch'");
+  assert.ok(prEventCheck >= 0 && dispatchEventCheck > prEventCheck);
+  assert.ok(coordinatorSource.includes("isRepairWorkflowEvent(run.event)"));
+  assert.ok(coordinatorSource.includes("dispatchCoordinator(ghToken, pr, run, run.event)"));
+  assert.ok(coordinatorSource.includes("isValidRepairResumeEvent(origin.event, resumeEvent)"));
 });
 
 test("repair explicitly dispatches Android CI with all release inputs disabled", () => {
   for (const input of ["build_release", "bootstrap_signed_candidate_only", "acknowledge_public_candidate_artifact", "approved_commit_sha", "production_version_code"]) {
     assert.match(coordinatorSource, new RegExp(input + ":"));
   }
-  assert.match(coordinatorSource, /await dispatchChecks\\(ghToken, updated, nextChecks\\)/);
-  assert.match(coordinatorSource, /eventType = "workflow_dispatch"/);
+  assert.ok(coordinatorSource.includes("await dispatchChecks(ghToken, updated, nextChecks);"));
+  assert.ok(coordinatorSource.includes('eventType = "workflow_dispatch";'));
 });
 
 test("runtime main protection uses complete owner attestation without anonymous ruleset API calls", () => {
