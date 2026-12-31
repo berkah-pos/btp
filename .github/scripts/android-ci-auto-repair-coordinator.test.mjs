@@ -897,36 +897,50 @@ test("Worker failure classifier ignores mismatched HTTP and provider-code pairs"
 });
 
 
-test("staging mode admits open same-repository PRs targeting main and rejects unsafe scope", () => {
-  const ordinary = pull();
-  const feature = {
-    ...ordinary,
-    number: 312,
-    head: { ...ordinary.head, ref: "feature/catalog-search" },
-  };
+test("staging scope advances from one pinned canary to canary set, then same-repository PRs", () => {
   const canary = {
-    ...ordinary,
+    ...pull(),
     number: 209,
-    head: { ...ordinary.head, ref: "auto-repair-canary/real-cycle-01" },
+    head: { ...pull().head, ref: "auto-repair-canary/real-cycle-01" },
   };
-  assert.equal(isAllowedRepairScope(ordinary, {}), true);
-  assert.equal(isAllowedRepairScope(feature, {}), true);
+  const secondCanary = {
+    ...pull(),
+    number: 312,
+    head: { ...pull().head, ref: "auto-repair-canary/real-cycle-02" },
+  };
+  const ordinary = {
+    ...pull(),
+    number: 313,
+    head: { ...pull().head, ref: "feature/catalog-search" },
+  };
+
+  // Existing repository setting remains safe and only admits the already-pinned canary.
   assert.equal(isAllowedRepairScope(canary, {}), true);
-  assert.equal(isAllowedRepairScope({ ...feature, state: "closed" }, {}), false);
-  assert.equal(isAllowedRepairScope({ ...feature, base: { ...feature.base, ref: "develop" } }, {}), false);
+  assert.equal(isAllowedRepairScope(secondCanary, {}), false);
+  assert.equal(isAllowedRepairScope(ordinary, {}), false);
+
+  // Owner can expand to multiple synthetic canaries without admitting ordinary PRs.
+  assert.equal(isAllowedRepairScope(canary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-canary" }), true);
+  assert.equal(isAllowedRepairScope(secondCanary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-canary" }), true);
+  assert.equal(isAllowedRepairScope(ordinary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-canary" }), false);
+
+  // Only the separate explicit rollout setting enables normal same-repository PRs.
+  assert.equal(isAllowedRepairScope(ordinary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-same-repo-pr" }), true);
+  assert.equal(isAllowedRepairScope({ ...ordinary, state: "closed" }, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-same-repo-pr" }), false);
+  assert.equal(isAllowedRepairScope({ ...ordinary, base: { ...ordinary.base, ref: "develop" } }, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-same-repo-pr" }), false);
   assert.equal(isAllowedRepairScope({
-    ...feature, head: { ...feature.head, repo: { full_name: "someone/fork" } },
-  }, {}), false);
+    ...ordinary, head: { ...ordinary.head, repo: { full_name: "someone/fork" } },
+  }, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-same-repo-pr" }), false);
   assert.equal(isAllowedRepairScope({
-    ...feature, base: { ...feature.base, repo: { full_name: "someone/fork" } },
-  }, {}), false);
+    ...ordinary, base: { ...ordinary.base, repo: { full_name: "someone/fork" } },
+  }, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-same-repo-pr" }), false);
   for (const ref of ["main", "../main", "feature/../main", "feature//name", "feature/.hidden", "feature/name.lock", "feature/name "]) {
     assert.equal(isAllowedRepairScope({
-      ...feature, head: { ...feature.head, ref },
-    }, {}), false, ref);
+      ...ordinary, head: { ...ordinary.head, ref },
+    }, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-same-repo-pr" }), false, ref);
   }
-  assert.equal(isAllowedRepairScope(feature, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "active" }), false);
-  assert.equal(isAllowedRepairScope(feature, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "unknown" }), false);
+  assert.equal(isAllowedRepairScope(ordinary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "active" }), false);
+  assert.equal(isAllowedRepairScope(ordinary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "unknown" }), false);
 });
 
 test("live probe sequence rejects invalid HMAC, accepts first valid delivery, and rejects exact replay", async () => {
