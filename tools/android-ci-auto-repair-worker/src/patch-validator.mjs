@@ -4,7 +4,7 @@ const ASSERTION_PATTERN = /\b(?:assert(?:Equals|NotEquals|True|False|Null|NotNul
 
 export function isTestFilePath(path) {
   return /(^|\/)(?:test|tests|androidTest|androidTests|spec|specs)(\/|$)/i.test(path) ||
-    /(?:Test|Tests|Spec|\\.test|\\.spec)\\.(?:kt|kts|java|js|jsx|ts|tsx|py|mjs|cjs)$/i.test(path) ||
+    /(?:Test|Tests|Spec|\.test|\.spec)\.(?:kt|kts|java|js|jsx|ts|tsx|py|mjs|cjs)$/i.test(path) ||
     /^test_[^/]+\.py$/i.test(path);
 }
 
