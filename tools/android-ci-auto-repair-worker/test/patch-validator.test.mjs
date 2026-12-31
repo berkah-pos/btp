@@ -79,6 +79,33 @@ test("preserves existing test identifiers and does not reduce assertion count", 
   ]), new Map([[path, before]])), /reduced the existing test assertion count/);
 });
 
+test("rejects changing an existing assertion expectation while keeping the same assertion count", () => {
+  const path = "app/src/test/java/example/AutoRepairCanaryTest.kt";
+  const before = [
+    "@Test",
+    "fun stateReportsReady() {",
+    '  assertEquals("ready", AutoRepairCanary.state())',
+    "}",
+  ].join("\\n");
+  const altered = before.replace('"ready"', '"broken"');
+  assert.throws(() => validateAndApplyPatch(proposal([
+    { operation: "replace", path, content: altered },
+  ]), new Map([[path, before]])), /changed or removed an existing test assertion/);
+});
+
+test("rejects disabling or isolating an existing test without deleting its identifier", () => {
+  const path = "app/src/test/java/example/CheckoutTest.kt";
+  const before = "@Test\\nfun checkoutRejectsInvalidTotal() { assertTrue(true) }";
+  const disabled = before.replace("@Test", "@Test\\n@Ignore");
+  assert.throws(() => validateAndApplyPatch(proposal([
+    { operation: "replace", path, content: disabled },
+  ]), new Map([[path, before]])), /disabled or isolated an existing test/);
+  const isolated = before.replace("@Test", "@Test\\n@Disabled");
+  assert.throws(() => validateAndApplyPatch(proposal([
+    { operation: "replace", path, content: isolated },
+  ]), new Map([[path, before]])), /disabled or isolated an existing test/);
+});
+
 test("allows a test-file rename only when existing cases and assertions remain", () => {
   const oldPath = "app/src/test/java/example/CheckoutTest.kt";
   const newPath = "app/src/test/java/example/CheckoutRegressionTest.kt";
