@@ -10,6 +10,7 @@ import {
   verifyWorkerProbeSequence, gitReferencePaths, waitForPRHead,
   isRepairWorkflowEvent, isValidRepairResumeEvent, androidCiDispatchInputs,
   isAutomaticallyResumableWorkerState, calculateWorkerPauseDelayMs, buildDiagnosticPayloads, combineProposals,
+  buildAccumulatedSourceContext,
 } from "./android-ci-auto-repair-coordinator.mjs";
 
 const sha = "a".repeat(40);
@@ -960,14 +961,22 @@ test("a non-actionable diagnostic batch blocks patches from other partial batche
   assert.match(result.diagnosis, /did not contain sufficient evidence/);
 });
 
-test("additional context requests retain all previously collected source files", () => {
-  const original = [
-    { path: "app/src/main/A.kt", content: "class A" },
-    { path: "app/src/main/B.kt", content: "class B" },
-  ];
-  const additions = [{ path: "app/src/main/C.kt", content: "class C" }];
-  const all = [...original, ...additions];
-  assert.deepEqual(all.map((file) => file.path), [
+test("additional context rounds preserve all accumulated source files and omissions", () => {
+  const sources = {
+    files: new Map([
+      ["app/src/main/A.kt", { path: "app/src/main/A.kt", content: "class A" }],
+      ["app/src/main/B.kt", { path: "app/src/main/B.kt", content: "class B" }],
+    ]),
+    omitted: [{ path: "app/src/main/Missing.kt", reason: "not present at exact PR head" }],
+  };
+  sources.files.set("app/src/main/C.kt", {
+    path: "app/src/main/C.kt", content: "class C",
+  });
+
+  const context = buildAccumulatedSourceContext(sources);
+  assert.deepEqual(context.files.map((file) => file.path), [
     "app/src/main/A.kt", "app/src/main/B.kt", "app/src/main/C.kt",
   ]);
+  assert.deepEqual(context.omissions, sources.omitted);
+  assert.equal(context.files.find((file) => file.path === "app/src/main/A.kt").content, "class A");
 });
