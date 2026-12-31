@@ -44,6 +44,11 @@ Error responses use an allowlisted `error` code and an `inference_invoked` boole
 | `AI_RESPONSE_EMPTY`, `AI_RESPONSE_NOT_JSON`, `AI_RESPONSE_TRUNCATED`, `AI_RESPONSE_SCHEMA_INVALID`, `AI_RESPONSE_UNSUPPORTED_SHAPE` | 502 | Invoked |
 | `AI_DAILY_QUOTA_EXHAUSTED` | 429 | Invoked; no automatic retry |
 | `AI_CAPACITY_UNAVAILABLE` | 429 | Invoked; separate bounded continuation only |
+| `AI_ACCOUNT_BLOCKED` | 403 | Invoked; owner account-access review |
+| `AI_MODEL_ACCESS_DENIED` | 403 | Invoked; owner model-access review |
+| `AI_MODEL_NOT_FOUND` | 400 | Invoked; owner model configuration review |
+| `AI_MODEL_DEPRECATED` | 410 | Invoked; owner model configuration review |
+| `AI_REQUEST_TIMEOUT`, `AI_REQUEST_ABORTED` | 408 | Invoked; no automatic retry |
 | `AI_MODEL_REQUIRES_PAID_PLAN` | 403 | Invoked; owner review, no plan/model change |
 
 The Worker never commits, dispatches CI, approves, merges, writes Git refs or reports a CI pass.
