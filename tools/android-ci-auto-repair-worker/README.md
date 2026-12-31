@@ -142,16 +142,25 @@ Inference now uses one logical Worker request per failed job per analysis round.
 
 ## Workers AI quota and provider-error handling
 
-The Worker classifies only these documented Workers AI provider codes and returns a sanitized machine-readable result. Raw provider messages, prompts, source, logs and model output are never copied into an error response.
+The Worker classifies documented Workers AI provider codes using structured error fields and bounded safe-message parsing. It returns only stable machine-readable labels, numeric codes and (for unrecognized failures) a numeric HTTP status. Raw provider messages, prompts, source, logs, account identifiers and model output are never copied into an error response.
 
 | Provider code | Meaning | Worker response | Coordinator state |
-| --- | --- | --- | --- |
+|---:|---|---|---|
+| `3006` | Provider request too large | HTTP 413 / `AI_PROVIDER_REQUEST_TOO_LARGE` | `BLOCKED_PROVIDER_INPUT_TOO_LARGE` |
+| `3007`, `3008` | Request timeout or abort | HTTP 408 / `AI_REQUEST_TIMEOUT`, `AI_REQUEST_ABORTED` | `PENDING_PROVIDER_UNAVAILABLE` (no automatic retry) |
+| `3023` | Account blocked | HTTP 403 / `AI_ACCOUNT_BLOCKED` | `BLOCKED_ACCOUNT_ACCESS` |
 | `3036` | Daily free Neurons allocation exhausted | HTTP 429 / `AI_DAILY_QUOTA_EXHAUSTED` | `PENDING_QUOTA` |
 | `3040` | Temporary inference capacity unavailable | HTTP 429 / `AI_CAPACITY_UNAVAILABLE` | `PENDING_PROVIDER_CAPACITY` |
+| `3041`, `5018` | Account not allowed to access the selected model | HTTP 403 / `AI_MODEL_ACCESS_DENIED` | `BLOCKED_MODEL_ACCESS` |
+| `3042` | Invalid model ID | HTTP 404 / `AI_MODEL_ID_INVALID` | `BLOCKED_MODEL_CONFIGURATION` |
+| `5007` | Model or task not found | HTTP 400 / `AI_MODEL_NOT_FOUND` | `BLOCKED_MODEL_CONFIGURATION` |
+| `5016` | Required model agreement not accepted | HTTP 403 / `AI_MODEL_AGREEMENT_REQUIRED` | `BLOCKED_MODEL_AGREEMENT` |
+| `5028` | Model deprecated | HTTP 410 / `AI_MODEL_DEPRECATED` | `BLOCKED_MODEL_CONFIGURATION` |
 | `5035` | Selected model requires Workers Paid | HTTP 403 / `AI_MODEL_REQUIRES_PAID_PLAN` | `BLOCKED_MODEL_REQUIRES_PAID_PLAN` |
 
-Other HTTP 429 responses remain `PENDING_PROVIDER_THROTTLE`; unclassified Worker 5xx responses become `PENDING_PROVIDER_UNAVAILABLE`. They are not relabelled as daily quota exhaustion.
+For unrecognized provider failures, the Worker returns `AI_PROVIDER_FAILURE` and may include only a validated numeric `provider_http_status`. The coordinator preserves that value for diagnosis but does not infer a provider code from the HTTP status alone. Unrecognized failures never trigger automatic model substitution, account changes, billing changes, or blind retries.
 
+All provider errors are based on Cloudflare's [Workers AI error reference](https://developers.cloudflare.com/workers-ai/platform/errors/).
 **Replay and retry safety:** the signed delivery ID is consumed by the replay guard before the Worker invokes Workers AI. Once an HTTP response has been received, the coordinator does not resend that same delivery ID or perform another immediate model request. It surfaces the classified state instead. Network retries retain the same delivery ID; the replay guard prevents duplicate inference if the first response was lost after the request had already been consumed.
 
 **Resume policy:**
