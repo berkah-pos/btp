@@ -701,6 +701,11 @@ private fun ProductEditorDialog(
                     supportingText = "Nama menjadi identitas utama produk. SKU dan barcode bersifat opsional.",
                     testTag = "product.editor.section.identity"
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bringIntoViewRequester(nameBringIntoViewRequester)
+                    ) {
                     OutlinedTextField(
                         value = name,
                         onValueChange = {
@@ -710,7 +715,6 @@ private fun ProductEditorDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(nameFocusRequester)
-                            .bringIntoViewRequester(nameBringIntoViewRequester)
                             .testTag("product.name"),
                         singleLine = true,
                         shape = MaterialTheme.shapes.medium,
@@ -724,6 +728,7 @@ private fun ProductEditorDialog(
                     )
                     if (invalidField == "name" && validationMessage != null) {
                         ProductEditorValidationMessage(validationMessage!!)
+                    }
                     }
                     OutlinedTextField(
                         value = sku,
@@ -788,6 +793,11 @@ private fun ProductEditorDialog(
                     supportingText = "Gunakan nominal Rupiah tanpa pemisah ribuan. Nilai HPP membantu menghitung laba.",
                     testTag = "product.editor.section.pricing"
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bringIntoViewRequester(averageCostBringIntoViewRequester)
+                    ) {
                     OutlinedTextField(
                         value = averageCost,
                         onValueChange = {
@@ -798,7 +808,6 @@ private fun ProductEditorDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(averageCostFocusRequester)
-                            .bringIntoViewRequester(averageCostBringIntoViewRequester)
                             .testTag("product.averageCost"),
                         singleLine = true,
                         shape = MaterialTheme.shapes.medium,
@@ -825,6 +834,12 @@ private fun ProductEditorDialog(
                     if (invalidField == "averageCost" && validationMessage != null) {
                         ProductEditorValidationMessage(validationMessage!!)
                     }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bringIntoViewRequester(priceBringIntoViewRequester)
+                    ) {
                     OutlinedTextField(
                         value = price,
                         onValueChange = {
@@ -834,7 +849,6 @@ private fun ProductEditorDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(priceFocusRequester)
-                            .bringIntoViewRequester(priceBringIntoViewRequester)
                             .testTag("product.price"),
                         singleLine = true,
                         shape = MaterialTheme.shapes.medium,
@@ -848,16 +862,18 @@ private fun ProductEditorDialog(
                         ),
                         isError = invalidField == "price",
                         label = { Text("Harga jual kasir *") },
-                        supportingText = {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Harga yang digunakan pada transaksi kasir.")
-                                if (invalidField == "price" && validationMessage != null) {
-                                    ProductEditorValidationMessage(validationMessage!!)
-                                }
-                            }
-                        }
+                        supportingText = { Text("Harga yang digunakan pada transaksi kasir.") }
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (invalidField == "price" && validationMessage != null) {
+                        ProductEditorValidationMessage(validationMessage!!)
+                    }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bringIntoViewRequester(stockBringIntoViewRequester),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Text(
                             "STOK AWAL",
                             style = MaterialTheme.typography.labelLarge,
@@ -893,7 +909,6 @@ private fun ProductEditorDialog(
                                 modifier = Modifier
                                     .weight(1f)
                                     .focusRequester(stockFocusRequester)
-                                    .bringIntoViewRequester(stockBringIntoViewRequester)
                                     .testTag("product.stock"),
                                 singleLine = true,
                                 shape = MaterialTheme.shapes.medium,
