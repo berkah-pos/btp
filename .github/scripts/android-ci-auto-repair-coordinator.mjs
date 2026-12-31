@@ -648,15 +648,16 @@ export function validateUpstream(event) {
   return { run, workflow };
 }
 
+// Only the original PR failure starts a session. Repair-dispatched CI failures
+// are consumed by that same session's waitForGate loop, preventing duplicate
+// coordinators from racing to repair the same head.
 export function isRepairWorkflowEvent(eventType) {
-  return eventType === "pull_request" || eventType === "workflow_dispatch";
+  return eventType === "pull_request";
 }
 
 export function isValidRepairResumeEvent(originEvent, resumeEvent) {
-  if (originEvent === "pull_request") {
-    return resumeEvent === "pull_request" || resumeEvent === "workflow_dispatch";
-  }
-  return originEvent === "workflow_dispatch" && resumeEvent === "workflow_dispatch";
+  return originEvent === "pull_request" &&
+    (resumeEvent === "pull_request" || resumeEvent === "workflow_dispatch");
 }
 
 export function androidCiDispatchInputs(workflowPath) {
