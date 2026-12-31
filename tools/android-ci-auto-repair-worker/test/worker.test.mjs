@@ -18,6 +18,7 @@ function envelope(overrides = {}) {
       number: 42,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
       head_ref: "fix/repair-cycle",
       head_sha: "a".repeat(40),
       head_repository_full_name: "berkah-pos/btp",
@@ -158,6 +159,7 @@ test("accepts a normal open same-repository PR through the Worker scope gate", a
       number: 312,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
       head_ref: "feature/catalog-search",
       head_sha: "b".repeat(40),
       head_repository_full_name: "berkah-pos/btp",
@@ -170,6 +172,26 @@ test("accepts a normal open same-repository PR through the Worker scope gate", a
   assert.equal(inferenceCalls(), 0);
 });
 
+test("rejects a foreign base repository before replay consumption or inference", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
+  const body = envelope({
+    pull_request: {
+      number: 313,
+      state: "open",
+      base_ref: "main",
+      base_repository_full_name: "contributor/btp",
+      head_ref: "feature/catalog-search",
+      head_sha: "d".repeat(40),
+      head_repository_full_name: "berkah-pos/btp",
+    },
+  });
+  const response = await worker.fetch(await makeRequest(body), env);
+  assert.equal(response.status, 422);
+  assert.deepEqual(await response.json(), { error: "PAYLOAD_NOT_ELIGIBLE" });
+  assert.equal(replayCalls(), 0);
+  assert.equal(inferenceCalls(), 0);
+});
+
 test("rejects fork pull requests before replay consumption or inference", async () => {
   const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
   const body = envelope({
@@ -177,6 +199,7 @@ test("rejects fork pull requests before replay consumption or inference", async 
       number: 313,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
       head_ref: "feature/fork-change",
       head_sha: "c".repeat(40),
       head_repository_full_name: "contributor/btp",
@@ -198,6 +221,7 @@ test("rejects unsafe Git branch refs before replay consumption or inference", as
         number: 314 + index,
         state: "open",
         base_ref: "main",
+        base_repository_full_name: "berkah-pos/btp",
         head_ref: ref,
         head_sha: String(index + 1).repeat(40),
         head_repository_full_name: "berkah-pos/btp",
