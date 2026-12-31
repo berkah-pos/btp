@@ -140,7 +140,7 @@ The coordinator reads `tools/android-ci-auto-repair-worker/attestations/main-pro
 
 The record must use schema version 1, source repository `berkah-pos/btp`, owner `Andisatriawan`, an ISO UTC `checked_at` no older than 30 days, an Issue #134 comment URL, and an exact `{repository,id,name,bypass_actors_empty:true}` entry for each affected active ruleset across BTP and Website. Its ruleset IDs and names are checked against live reads.
 
-It is accepted only when the latest file-changing commit is associated with a same-repository PR targeting `main`, authored and merged by `Andisatriawan`. This verifies provenance instead of trusting a JSON owner field alone. No positive attestation is created by this source-fix PR; the owner must verify and merge that record separately. Until then, protection checks fail closed with a distinct `BLOCKED_BYPASS_ATTESTATION_*` reason.
+It is accepted only when the latest file-changing commit is associated with a same-repository PR targeting `main`, with independently verified signed `base_repository_full_name` and `head_repository_full_name`, authored and merged by `Andisatriawan`. This verifies provenance instead of trusting a JSON owner field alone. No positive attestation is created by this source-fix PR; the owner must verify and merge that record separately. Until then, protection checks fail closed with a distinct `BLOCKED_BYPASS_ATTESTATION_*` reason.
 
 Completed `cancelled` workflows are not diagnosed as failures. A changed PR head is reported as superseded; cancellation at the same head stops without AI diagnosis. The stable required-check evaluator keeps cancelled runs pending until replacement CI completes.
 
