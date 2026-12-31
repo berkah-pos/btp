@@ -686,9 +686,6 @@ private fun ProductEditorDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
-                if (validationMessage != null) {
-                    ProductEditorValidationMessage(validationMessage!!)
-                }
             }
         },
         text = {
@@ -704,6 +701,11 @@ private fun ProductEditorDialog(
                     supportingText = "Nama menjadi identitas utama produk. SKU dan barcode bersifat opsional.",
                     testTag = "product.editor.section.identity"
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bringIntoViewRequester(nameBringIntoViewRequester)
+                    ) {
                     OutlinedTextField(
                         value = name,
                         onValueChange = {
@@ -713,7 +715,6 @@ private fun ProductEditorDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(nameFocusRequester)
-                            .bringIntoViewRequester(nameBringIntoViewRequester)
                             .testTag("product.name"),
                         singleLine = true,
                         shape = MaterialTheme.shapes.medium,
@@ -725,6 +726,10 @@ private fun ProductEditorDialog(
                         label = { Text("Nama produk *") },
                         supportingText = { Text("Nama wajib diisi.") }
                     )
+                    if (invalidField == "name" && validationMessage != null) {
+                        ProductEditorValidationMessage(validationMessage!!)
+                    }
+                    }
                     OutlinedTextField(
                         value = sku,
                         onValueChange = { sku = it },
@@ -788,6 +793,11 @@ private fun ProductEditorDialog(
                     supportingText = "Gunakan nominal Rupiah tanpa pemisah ribuan. Nilai HPP membantu menghitung laba.",
                     testTag = "product.editor.section.pricing"
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bringIntoViewRequester(averageCostBringIntoViewRequester)
+                    ) {
                     OutlinedTextField(
                         value = averageCost,
                         onValueChange = {
@@ -798,7 +808,6 @@ private fun ProductEditorDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(averageCostFocusRequester)
-                            .bringIntoViewRequester(averageCostBringIntoViewRequester)
                             .testTag("product.averageCost"),
                         singleLine = true,
                         shape = MaterialTheme.shapes.medium,
@@ -822,6 +831,15 @@ private fun ProductEditorDialog(
                             )
                         }
                     )
+                    if (invalidField == "averageCost" && validationMessage != null) {
+                        ProductEditorValidationMessage(validationMessage!!)
+                    }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bringIntoViewRequester(priceBringIntoViewRequester)
+                    ) {
                     OutlinedTextField(
                         value = price,
                         onValueChange = {
@@ -831,7 +849,6 @@ private fun ProductEditorDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(priceFocusRequester)
-                            .bringIntoViewRequester(priceBringIntoViewRequester)
                             .testTag("product.price"),
                         singleLine = true,
                         shape = MaterialTheme.shapes.medium,
@@ -847,7 +864,16 @@ private fun ProductEditorDialog(
                         label = { Text("Harga jual kasir *") },
                         supportingText = { Text("Harga yang digunakan pada transaksi kasir.") }
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (invalidField == "price" && validationMessage != null) {
+                        ProductEditorValidationMessage(validationMessage!!)
+                    }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bringIntoViewRequester(stockBringIntoViewRequester),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Text(
                             "STOK AWAL",
                             style = MaterialTheme.typography.labelLarge,
@@ -883,7 +909,6 @@ private fun ProductEditorDialog(
                                 modifier = Modifier
                                     .weight(1f)
                                     .focusRequester(stockFocusRequester)
-                                    .bringIntoViewRequester(stockBringIntoViewRequester)
                                     .testTag("product.stock"),
                                 singleLine = true,
                                 shape = MaterialTheme.shapes.medium,
@@ -922,6 +947,9 @@ private fun ProductEditorDialog(
                             ) {
                                 Icon(Icons.Filled.Add, contentDescription = "Tambah stok awal")
                             }
+                        }
+                        if (invalidField == "stock" && validationMessage != null) {
+                            ProductEditorValidationMessage(validationMessage!!)
                         }
                         if (product != null) {
                             BerkahPosStatusIndicator(

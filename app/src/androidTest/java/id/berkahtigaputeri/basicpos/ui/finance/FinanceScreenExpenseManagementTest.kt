@@ -83,6 +83,8 @@ class FinanceScreenExpenseManagementTest {
 
     @Test
     fun expenseCanBeCreatedEditedAndSoftDeletedFromTheComposeFlow() {
+        // Keep this CRUD flow independent of the emulator's current date/time zone.
+        viewModel.selectCustomPeriod("2000-01-01", "2100-01-01")
         scrollToExpenseAddAction()
         composeRule.onNodeWithTag("finance.expense.add")
             .assertIsDisplayed()
@@ -97,12 +99,20 @@ class FinanceScreenExpenseManagementTest {
         composeRule.onNodeWithTag("finance.expense.save").performClick()
         assertMessageVisible("Biaya operasional berhasil dicatat.")
 
+        // Use the same Room-backed observation that drives the visible expense list.
         composeRule.waitUntil(timeoutMillis = 10_000) {
-            viewModel.expenses.value.any { it.id == 1L }
+            viewModel.expenses.value.any {
+                it.description == "Sewa awal" && it.amountRupiah == 50_000L
+            }
         }
+        val createdExpenseId = viewModel.expenses.value.single {
+            it.description == "Sewa awal" && it.amountRupiah == 50_000L
+        }.id
+        check(createdExpenseId > 0L)
+
         composeRule.onNodeWithTag("finance.screen.list")
-            .performScrollToNode(hasTestTag("finance.expense.edit.1"))
-        composeRule.onNodeWithTag("finance.expense.edit.1").performClick()
+            .performScrollToNode(hasTestTag("finance.expense.edit.$createdExpenseId"))
+        composeRule.onNodeWithTag("finance.expense.edit.$createdExpenseId").performClick()
         composeRule.onNodeWithTag("finance.expense.category").performClick()
         composeRule.onNodeWithTag("finance.expense.category.GAJI").performClick()
         composeRule.onNodeWithTag("finance.expense.amount").performTextReplacement("60000")
@@ -111,18 +121,18 @@ class FinanceScreenExpenseManagementTest {
         assertMessageVisible("Biaya operasional berhasil diperbarui.")
 
         composeRule.waitUntil(timeoutMillis = 10_000) {
-            viewModel.expenses.value.any { it.id == 1L && it.amountRupiah == 60_000L }
+            viewModel.expenses.value.any { it.id == createdExpenseId && it.amountRupiah == 60_000L }
         }
         composeRule.onNodeWithTag("finance.screen.list")
-            .performScrollToNode(hasTestTag("finance.expense.delete.1"))
-        composeRule.onNodeWithTag("finance.expense.delete.1").performClick()
+            .performScrollToNode(hasTestTag("finance.expense.delete.$createdExpenseId"))
+        composeRule.onNodeWithTag("finance.expense.delete.$createdExpenseId").performClick()
         composeRule.onNodeWithTag("finance.expense.confirmDelete").performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
-            viewModel.expenses.value.any { it.id == 1L && it.isVoided }
+            viewModel.expenses.value.any { it.id == createdExpenseId && it.isVoided }
         }
         assertMessageVisible("Biaya dihapus dari perhitungan; jejak audit tetap disimpan.")
         composeRule.onNodeWithTag("finance.screen.list")
-            .performScrollToNode(hasTestTag("finance.expense.row.1"))
+            .performScrollToNode(hasTestTag("finance.expense.row.$createdExpenseId"))
         composeRule.onNodeWithText("DIHAPUS • jejak audit tetap disimpan").assertIsDisplayed()
     }
 
