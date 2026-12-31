@@ -686,9 +686,6 @@ private fun ProductEditorDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
-                if (validationMessage != null) {
-                    ProductEditorValidationMessage(validationMessage!!)
-                }
             }
         },
         text = {
@@ -725,6 +722,9 @@ private fun ProductEditorDialog(
                         label = { Text("Nama produk *") },
                         supportingText = { Text("Nama wajib diisi.") }
                     )
+                    if (invalidField == "name" && validationMessage != null) {
+                        ProductEditorValidationMessage(validationMessage!!)
+                    }
                     OutlinedTextField(
                         value = sku,
                         onValueChange = { sku = it },
@@ -822,6 +822,9 @@ private fun ProductEditorDialog(
                             )
                         }
                     )
+                    if (invalidField == "averageCost" && validationMessage != null) {
+                        ProductEditorValidationMessage(validationMessage!!)
+                    }
                     OutlinedTextField(
                         value = price,
                         onValueChange = {
@@ -847,6 +850,9 @@ private fun ProductEditorDialog(
                         label = { Text("Harga jual kasir *") },
                         supportingText = { Text("Harga yang digunakan pada transaksi kasir.") }
                     )
+                    if (invalidField == "price" && validationMessage != null) {
+                        ProductEditorValidationMessage(validationMessage!!)
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             "STOK AWAL",
@@ -922,6 +928,9 @@ private fun ProductEditorDialog(
                             ) {
                                 Icon(Icons.Filled.Add, contentDescription = "Tambah stok awal")
                             }
+                        }
+                        if (invalidField == "stock" && validationMessage != null) {
+                            ProductEditorValidationMessage(validationMessage!!)
                         }
                         if (product != null) {
                             BerkahPosStatusIndicator(
