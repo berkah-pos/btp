@@ -4,7 +4,7 @@ const ASSERTION_PATTERN = /\b(?:assert(?:Equals|NotEquals|True|False|Null|NotNul
 
 export function isTestFilePath(path) {
   return /(^|\/)(?:test|tests|androidTest|androidTests|spec|specs)(\/|$)/i.test(path) ||
-    /(?:Test|Tests|Spec)\.(?:kt|kts|java|js|jsx|ts|tsx|py|mjs|cjs)$/i.test(path) ||
+    /(?:Test|Tests|Spec|\.test|\.spec)\.(?:kt|kts|java|js|jsx|ts|tsx|py|mjs|cjs)$/i.test(path) ||
     /^test_[^/]+\.py$/i.test(path);
 }
 
@@ -157,6 +157,17 @@ function assertTestInvariants(path, before, after) {
   }
 }
 
+function assertExistingTestFileImmutable(path, before, after, destination = path) {
+  const containsExistingTests = extractTestIdentifiers(before).size > 0;
+  const sourceIsTest = isTestFilePath(path) || containsExistingTests;
+  const destinationIsTest = isTestFilePath(destination);
+  if ((sourceIsTest || destinationIsTest) && (after !== before || destination !== path)) {
+    throw new TypeError(
+      "AI repair may not modify, delete, or rename an existing test file; preserve its assertions and repair implementation source instead."
+    );
+  }
+}
+
 export function validateAndApplyPatch(proposal, baseFiles) {
   validateProposal(proposal);
   if (proposal.decision !== "patch") {
@@ -194,6 +205,7 @@ export function validateAndApplyPatch(proposal, baseFiles) {
 
     if (operation.operation === "replace") {
       requireTextFile(operation.path, operation.content);
+      assertExistingTestFileImmutable(operation.path, before, operation.content);
       assertTestInvariants(operation.path, before, operation.content);
       files.set(operation.path, operation.content);
       changed.add(operation.path);
@@ -201,6 +213,7 @@ export function validateAndApplyPatch(proposal, baseFiles) {
     }
 
     if (operation.operation === "delete") {
+      assertExistingTestFileImmutable(operation.path, before, null);
       assertTestInvariants(operation.path, before, null);
       files.delete(operation.path);
       changed.add(operation.path);
@@ -212,6 +225,7 @@ export function validateAndApplyPatch(proposal, baseFiles) {
       if (files.has(operation.new_path)) throw new TypeError("Rename destination already exists: " + operation.new_path);
       const renamedContent = operation.content === undefined ? before : operation.content;
       requireTextFile(operation.new_path, renamedContent);
+      assertExistingTestFileImmutable(operation.path, before, renamedContent, operation.new_path);
       assertTestInvariants(operation.path, before, renamedContent);
       files.delete(operation.path);
       files.set(operation.new_path, renamedContent);
