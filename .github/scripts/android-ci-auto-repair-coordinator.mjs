@@ -433,6 +433,44 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
     };
   }
 
+  const accessOrModelErrors = new Map([
+    [3023, ["AI_ACCOUNT_BLOCKED", 403, "BLOCKED_ACCOUNT_ACCESS"]],
+    [3041, ["AI_MODEL_ACCESS_DENIED", 403, "BLOCKED_MODEL_ACCESS"]],
+    [5007, ["AI_MODEL_NOT_FOUND", 400, "BLOCKED_MODEL_CONFIGURATION"]],
+    [5028, ["AI_MODEL_DEPRECATED", 410, "BLOCKED_MODEL_CONFIGURATION"]],
+  ]);
+  if (body?.inference_invoked === true && Number.isSafeInteger(body?.provider_code)) {
+    const expected = accessOrModelErrors.get(body.provider_code);
+    if (expected && status === expected[1] && body.error === expected[0]) {
+      return {
+        state: expected[2],
+        reason_code: body.error,
+        provider_code: body.provider_code,
+        inference_invoked: true,
+        retryable: false,
+        action_required: body.provider_code === 3023
+          ? "OWNER_ACCOUNT_ACCESS_REVIEW"
+          : body.provider_code === 3041
+            ? "OWNER_MODEL_ACCESS_REVIEW"
+            : "OWNER_MODEL_CONFIGURATION_REVIEW",
+        retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_OWNER_CONFIGURATION_IS_REASSESSED",
+      };
+    }
+  }
+
+  if (status === 408 && body?.inference_invoked === true &&
+      ((body?.error === "AI_REQUEST_TIMEOUT" && body?.provider_code === 3007) ||
+       (body?.error === "AI_REQUEST_ABORTED" && body?.provider_code === 3008))) {
+    return {
+      state: "PENDING_PROVIDER_UNAVAILABLE",
+      reason_code: body.error,
+      provider_code: body.provider_code,
+      inference_invoked: true,
+      retryable: false,
+      retry_policy: "NO_AUTOMATIC_RETRY_AFTER_REQUEST_TIMEOUT_OR_ABORT",
+    };
+  }
+
   if (status === 503 && body?.error === "AI_PROVIDER_FAILURE" &&
       body?.inference_invoked === true) {
     return {
@@ -582,13 +620,27 @@ export function buildWorkerPauseProposal(workerState) {
       case "BLOCKED_AI_RESPONSE_SCHEMA_INVALID":
       case "BLOCKED_AI_RESPONSE_UNSUPPORTED_SHAPE":
       case "BLOCKED_MODEL_REQUIRES_PAID_PLAN":
+      case "BLOCKED_ACCOUNT_ACCESS":
+      case "BLOCKED_MODEL_ACCESS":
+      case "BLOCKED_MODEL_CONFIGURATION":
       return {
         ...common,
         service_state: workerState.state,
-        action_required: workerState.state === "BLOCKED_MODEL_REQUIRES_PAID_PLAN"
-          ? "OWNER_MODEL_CONFIGURATION_REVIEW" : "OWNER_REVIEW_WORKER_FAILURE_CLASSIFICATION",
+        action_required: workerState.state === "BLOCKED_ACCOUNT_ACCESS"
+          ? "OWNER_ACCOUNT_ACCESS_REVIEW"
+          : workerState.state === "BLOCKED_MODEL_ACCESS"
+            ? "OWNER_MODEL_ACCESS_REVIEW"
+            : ["BLOCKED_MODEL_REQUIRES_PAID_PLAN", "BLOCKED_MODEL_CONFIGURATION"].includes(workerState.state)
+              ? "OWNER_MODEL_CONFIGURATION_REVIEW"
+              : "OWNER_REVIEW_WORKER_FAILURE_CLASSIFICATION",
         summary: "Auto-Repair is safely paused because a required Worker component or model response is not ready.",
-        diagnosis: workerState.state === "BLOCKED_AI_RESPONSE_TRUNCATED"
+        diagnosis: workerState.state === "BLOCKED_ACCOUNT_ACCESS"
+          ? "Cloudflare Workers AI returned provider code 3023, indicating the account is blocked. No automatic retry or account/billing change was attempted."
+          : workerState.state === "BLOCKED_MODEL_ACCESS"
+            ? "Cloudflare Workers AI returned provider code 3041, indicating the account is not allowed to access the requested model. No automatic model or account change was attempted."
+            : workerState.state === "BLOCKED_MODEL_CONFIGURATION"
+              ? "Cloudflare Workers AI reported that the configured model ID does not exist or has been deprecated (provider code 5007 or 5028). Owner model configuration review is required; no automatic model substitution was made."
+              : workerState.state === "BLOCKED_AI_RESPONSE_TRUNCATED"
           ? "Workers AI was invoked, but the response ended before a complete JSON object could be extracted. The response length, fence markers, and completion reason are recorded as shape-only diagnostics. No patch was applied."
           : workerState.state === "BLOCKED_AI_RESPONSE_EMPTY"
             ? "Workers AI was invoked but returned an empty text response. No patch was applied."
