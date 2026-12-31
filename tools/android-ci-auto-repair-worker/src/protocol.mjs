@@ -144,9 +144,13 @@ export function validateEnvelope(payload, expected = {}, now = Date.now()) {
   if (pr.state !== "open" || pr.base_ref !== "main") {
     throw new TypeError("Only open pull requests targeting main are eligible.");
   }
+  requireString(pr.base_repository_full_name, "pull_request.base_repository_full_name", 256);
+  if (pr.base_repository_full_name !== repository.full_name) {
+    throw new TypeError("Only same-repository base pull requests are eligible.");
+  }
   requireString(pr.head_ref, "pull_request.head_ref", 255);
   if (pr.head_ref === "main" || pr.head_repository_full_name !== repository.full_name) {
-    throw new TypeError("Only same-repository pull requests are eligible.");
+    throw new TypeError("Only same-repository head pull requests are eligible.");
   }
   if (typeof pr.head_sha !== "string" || !/^[0-9a-f]{40}$/i.test(pr.head_sha)) {
     throw new TypeError("pull_request.head_sha must be a full commit SHA.");
