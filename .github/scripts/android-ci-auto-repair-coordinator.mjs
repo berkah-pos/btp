@@ -37,7 +37,6 @@ const MAX_LOG_EVIDENCE_BYTES = 10_000; // Legacy helper only; live analysis uses
 const MAX_ANALYSIS_LOG_CHUNK_CHARS = 4_000;
 const SESSION_WINDOW_MS = 330 * 60 * 1000;
 const MAX_SINGLE_PROVIDER_WAIT_MS = 4 * 60 * 60 * 1000;
-const MAX_PROVIDER_RETRY_WAIT_MS = 24 * 60 * 60 * 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 
@@ -281,12 +280,22 @@ export function classifyWorkflowOutcomes(values) {
   };
 }
 
-function boundedRetryAfterSeconds(value) {
+function boundedRetryAfterSeconds(value, now = Date.now()) {
   const text = typeof value === "number" ? String(value) :
     typeof value === "string" ? value.trim() : "";
-  if (!/^\d{1,5}$/.test(text)) return null;
-  const seconds = Number(text);
-  return Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 86400
+  if (!text || !Number.isSafeInteger(now) || now < 0) return null;
+  let seconds;
+  if (/^\d{1,16}$/.test(text)) {
+    seconds = Number(text);
+  } else {
+    // HTTP Retry-After also permits an HTTP-date. Convert it to a relative
+    // delay here so the resumable session can preserve the provider's cooldown.
+    const retryAt = Date.parse(text);
+    if (!Number.isFinite(retryAt)) return null;
+    seconds = Math.max(1, Math.ceil((retryAt - now) / 1000));
+  }
+  const maximumSafeSeconds = Math.floor((Number.MAX_SAFE_INTEGER - now) / 1000);
+  return Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= maximumSafeSeconds
     ? seconds
     : null;
 }
@@ -1821,7 +1830,6 @@ async function repair(inputs, env = process.env) {
     ? 0 : Number(inputs.retry_not_before_epoch_ms);
   const now = Date.now();
   const latestSafeResumeTime = now + MAX_SINGLE_PROVIDER_WAIT_MS + 60_000;
-  const latestSafeRetryTime = now + MAX_PROVIDER_RETRY_WAIT_MS + 60_000;
   if (!Number.isSafeInteger(number) || !Number.isSafeInteger(originId) ||
       typeof inputs.session_id !== "string" || inputs.session_id.length < 16 ||
       !/^[0-9a-f]{40}$/i.test(resumeSha || "") ||
@@ -1830,7 +1838,6 @@ async function repair(inputs, env = process.env) {
       !Number.isSafeInteger(resumeAfterEpochMs) || resumeAfterEpochMs < 0 ||
       resumeAfterEpochMs > latestSafeResumeTime ||
       !Number.isSafeInteger(retryNotBeforeEpochMs) || retryNotBeforeEpochMs < 0 ||
-      retryNotBeforeEpochMs > latestSafeRetryTime ||
       (retryNotBeforeEpochMs > 0 && resumeAfterEpochMs > retryNotBeforeEpochMs)) {
     throw new Error("INVALID_COORDINATOR_INPUTS");
   }
