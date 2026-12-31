@@ -10,7 +10,7 @@ import {
   validateProposal,
   verifyRawBodySignature,
 } from "../src/protocol.mjs";
-import { validateAndApplyPatch } from "../src/patch-validator.mjs";
+import { validateAndApplyPatch, countAssertions } from "../src/patch-validator.mjs";
 
 const now = Date.now();
 const envelope = () => ({
@@ -332,7 +332,7 @@ const canaryAssertionFixture = () => ({
       '    assertEquals("broken", AutoRepairCanary.state())',
       "  }",
       "}",
-    ].join("\\n"),
+    ].join("\n"),
   }],
   context_requests: [],
   regression_test_plan: ["Keep the existing ready-state assertion unchanged."],
@@ -349,7 +349,7 @@ test("rejects a test patch that changes an existing assertion while keeping its 
     '    assertEquals("ready", AutoRepairCanary.state())',
     "  }",
     "}",
-  ].join("\\n");
+  ].join("\n");
   const proposal = canaryAssertionFixture();
   assert.equal(countAssertions(before), countAssertions(proposal.patch[0].content));
   assert.throws(
@@ -370,7 +370,7 @@ test("allows implementation repair while retaining the exact original assertion"
     '    assertEquals("ready", AutoRepairCanary.state())',
     "  }",
     "}",
-  ].join("\\n");
+  ].join("\n");
   const proposal = {
     schema_version: 1,
     decision: "patch",
@@ -379,14 +379,14 @@ test("allows implementation repair while retaining the exact original assertion"
     patch: [{
       operation: "replace",
       path: sourcePath,
-      content: 'package example\\ninternal object AutoRepairCanary { fun state(): String = "ready" }',
+      content: 'package example\ninternal object AutoRepairCanary { fun state(): String = "ready" }',
     }],
     context_requests: [],
     regression_test_plan: ["The existing readiness assertion remains unchanged."],
   };
   const applied = validateAndApplyPatch(proposal, new Map([
     [testPath, testSource],
-    [sourcePath, 'package example\\ninternal object AutoRepairCanary { fun state(): String = "broken" }'],
+    [sourcePath, 'package example\ninternal object AutoRepairCanary { fun state(): String = "broken" }'],
   ]));
   assert.equal(applied.files.get(testPath), testSource);
   assert.equal(applied.files.get(sourcePath).includes('"ready"'), true);
