@@ -10,7 +10,7 @@ import {
   verifyWorkerProbeSequence, gitReferencePaths, waitForPRHead, readPRAtExpectedHead,
   isRepairWorkflowEvent, isValidRepairResumeEvent, androidCiDispatchInputs,
   isAutomaticallyResumableWorkerState, calculateWorkerPauseDelayMs, buildDiagnosticPayloads,
-  buildCompleteFailureEvidence, combineProposals, buildAccumulatedSourceContext,
+  buildCompleteFailureEvidence, combineProposals, buildAccumulatedSourceContext, logPaths,
 } from "./android-ci-auto-repair-coordinator.mjs";
 
 const sha = "a".repeat(40);
@@ -305,6 +305,21 @@ test("diagnostic batching preserves every source file and every log byte beyond 
   assert.equal(firstLogBatch.map((request) => request.log_text).join(""), logs);
 });
 
+test("log source discovery ignores incidental workflow, artifact and warning path mentions", () => {
+  const jobs = [{
+    logs: [
+      "Checked .github/workflows/android-ci.yml: 4 jobs, 21 pinned Action references",
+      "w: file:///home/runner/work/btp/btp/app/src/main/java/id/berkahtigaputeri/basicpos/ui/cashier/CashierScreen.kt:834:89 Condition is always true.",
+      "gradle/verification-metadata.xml",
+      "e: file:///home/runner/work/btp/btp/app/src/main/java/id/berkahtigaputeri/basicpos/canary/AutoRepairCanary.kt:9:20 Unresolved reference",
+      "app/src/main/java/id/berkahtigaputeri/basicpos/canary/AutoRepairCanary.kt:9: Error: unresolved reference",
+      "Artifact upload path: app/src/main/java/id/berkahtigaputeri/basicpos/ui/settings/SettingsScreen.kt",
+    ].join("\n"),
+  }];
+  assert.deepEqual(logPaths(jobs), [
+    "app/src/main/java/id/berkahtigaputeri/basicpos/canary/AutoRepairCanary.kt",
+  ]);
+});
 test("diagnostic batching reports a single item larger than the actual Worker request budget", () => {
   const base = {
     schema_version: 1,
