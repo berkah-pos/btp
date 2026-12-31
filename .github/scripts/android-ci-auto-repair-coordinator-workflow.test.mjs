@@ -48,7 +48,7 @@ test("same repair session rechecks PR head against the Git ref before declaring 
   assert.ok(coordinatorSource.includes("readPRAtExpectedHead(ghToken, number, sha)"));
   assert.ok(coordinatorSource.includes("if (reconciled.superseded)"));
 });
-\ntest("the original repair session observes explicitly dispatched Android CI failures without a duplicate listener", () => {
+test("the original repair session observes explicitly dispatched Android CI failures without a duplicate listener", () => {
   assert.ok(coordinatorSource.includes("isRepairWorkflowEvent(run.event)"));
   assert.ok(coordinatorSource.includes("dispatchCoordinator(ghToken, pr, run, run.event)"));
   assert.ok(coordinatorSource.includes("isValidRepairResumeEvent(origin.event, resumeEvent)"));
