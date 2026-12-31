@@ -848,11 +848,15 @@ private fun ProductEditorDialog(
                         ),
                         isError = invalidField == "price",
                         label = { Text("Harga jual kasir *") },
-                        supportingText = { Text("Harga yang digunakan pada transaksi kasir.") }
+                        supportingText = {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Harga yang digunakan pada transaksi kasir.")
+                                if (invalidField == "price" && validationMessage != null) {
+                                    ProductEditorValidationMessage(validationMessage!!)
+                                }
+                            }
+                        }
                     )
-                    if (invalidField == "price" && validationMessage != null) {
-                        ProductEditorValidationMessage(validationMessage!!)
-                    }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             "STOK AWAL",
