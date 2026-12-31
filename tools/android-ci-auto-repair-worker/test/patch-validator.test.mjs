@@ -79,6 +79,48 @@ test("preserves existing test identifiers and does not reduce assertion count", 
   ]), new Map([[path, before]])), /reduced the existing test assertion count/);
 });
 
+test("rejects same-count assertion weakening in an existing test file", () => {
+  const path = "app/src/test/java/example/AutoRepairCanaryTest.kt";
+  const before = [
+    "import org.junit.Assert.assertEquals",
+    "import org.junit.Test",
+    "class AutoRepairCanaryTest {",
+    "  @Test",
+    "  fun stateReportsReady() {",
+    "    assertEquals(\"ready\", AutoRepairCanary.state())",
+    "  }",
+    "}",
+  ].join("\n");
+  const weakened = before.replace('assertEquals("ready",', 'assertEquals("broken",');
+  assert.equal(
+    (weakened.match(/assertEquals/g) ?? []).length,
+    (before.match(/assertEquals/g) ?? []).length,
+  );
+  assert.throws(() => validateAndApplyPatch(proposal([
+    { operation: "replace", path, content: weakened },
+  ]), new Map([[path, before]])), /byte-for-byte unchanged/);
+});
+
+test("permits append-only addition of a new asserted test case", () => {
+  const path = "app/src/test/java/example/CheckoutTest.kt";
+  const before = [
+    "import org.junit.Test",
+    "import org.junit.Assert.assertTrue",
+    "@Test",
+    "fun checkoutRejectsInvalidTotal() { assertTrue(true) }",
+    "",
+  ].join("\n");
+  const after = before + [
+    "@Test",
+    "fun checkoutPreservesTaxSnapshot() { assertTrue(true); assertNotNull(1) }",
+    "",
+  ].join("\n");
+  const result = validateAndApplyPatch(proposal([
+    { operation: "replace", path, content: after },
+  ]), new Map([[path, before]]));
+  assert.equal(result.files.get(path), after);
+});
+
 test("allows a test-file rename only when existing cases and assertions remain", () => {
   const oldPath = "app/src/test/java/example/CheckoutTest.kt";
   const newPath = "app/src/test/java/example/CheckoutRegressionTest.kt";
