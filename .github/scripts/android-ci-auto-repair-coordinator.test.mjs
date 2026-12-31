@@ -897,23 +897,37 @@ test("Worker failure classifier ignores mismatched HTTP and provider-code pairs"
 });
 
 
-test("staging mode admits only exact canary PR 209 and exact branch", () => {
+test("staging mode admits open same-repository PRs targeting main and rejects unsafe scope", () => {
   const ordinary = pull();
-  const canary = {
-    ...pull(),
-    number: 209,
-    head: { ...pull().head, ref: "auto-repair-canary/real-cycle-01" },
+  const feature = {
+    ...ordinary,
+    number: 312,
+    head: { ...ordinary.head, ref: "feature/catalog-search" },
   };
-  assert.equal(isAllowedRepairScope(ordinary, {}), false);
+  const canary = {
+    ...ordinary,
+    number: 209,
+    head: { ...ordinary.head, ref: "auto-repair-canary/real-cycle-01" },
+  };
+  assert.equal(isAllowedRepairScope(ordinary, {}), true);
+  assert.equal(isAllowedRepairScope(feature, {}), true);
   assert.equal(isAllowedRepairScope(canary, {}), true);
-  assert.equal(isAllowedRepairScope({ ...canary, number: 210 }, {}), false);
+  assert.equal(isAllowedRepairScope({ ...feature, state: "closed" }, {}), false);
+  assert.equal(isAllowedRepairScope({ ...feature, base: { ...feature.base, ref: "develop" } }, {}), false);
   assert.equal(isAllowedRepairScope({
-    ...canary, head: { ...canary.head, ref: "auto-repair-canary/another-pr" },
+    ...feature, head: { ...feature.head, repo: { full_name: "someone/fork" } },
   }, {}), false);
-  assert.equal(isAllowedRepairScope(canary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "active" }), false);
-  assert.equal(isAllowedRepairScope(canary, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "unknown" }), false);
+  assert.equal(isAllowedRepairScope({
+    ...feature, base: { ...feature.base, repo: { full_name: "someone/fork" } },
+  }, {}), false);
+  for (const ref of ["main", "../main", "feature/../main", "feature//name", "feature/.hidden", "feature/name.lock", "feature/name "]) {
+    assert.equal(isAllowedRepairScope({
+      ...feature, head: { ...feature.head, ref },
+    }, {}), false, ref);
+  }
+  assert.equal(isAllowedRepairScope(feature, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "active" }), false);
+  assert.equal(isAllowedRepairScope(feature, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "unknown" }), false);
 });
-
 
 test("live probe sequence rejects invalid HMAC, accepts first valid delivery, and rejects exact replay", async () => {
   const body = JSON.stringify({ schema_version: 1, delivery_id: "btp-probe-1234567890" });
