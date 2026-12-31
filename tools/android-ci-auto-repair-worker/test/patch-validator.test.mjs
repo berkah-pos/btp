@@ -90,7 +90,7 @@ test("rejects disabling or isolating an existing test without deleting its ident
   const isolated = before.replace("@Test", "@Test\n@Disabled");
   assert.throws(() => validateAndApplyPatch(proposal([
     { operation: "replace", path, content: isolated },
-  ]), new Map([[path, before]])), /disabled or isolated an existing test/);
+  ]), new Map([[path, before]])), /may not modify, delete, or rename an existing test file/i);
 });
 
 test("does not permit renaming an existing test file", () => {
