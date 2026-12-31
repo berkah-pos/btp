@@ -1483,8 +1483,15 @@ export function combineProposals(proposals) {
       diagnosis: diagnoses.join("\n\n") || "Evidence incomplete." };
   }
   if (nonActionable || patches.size === 0) {
-    return { decision: "non_actionable", summary: summaries.join(" | ") || "No actionable repair.",
-      diagnosis: diagnoses.join("\n\n") || "No valid patch was produced." };
+    return {
+      schema_version: 1,
+      decision: "non_actionable",
+      summary: summaries.join(" | ") || "No actionable repair.",
+      diagnosis: diagnoses.join("\n\n") || "No valid patch was produced.",
+      patch: [],
+      context_requests: [],
+      regression_test_plan: [],
+    };
   }
   return {
     schema_version: 1,
