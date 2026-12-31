@@ -27,6 +27,22 @@ test("trusted listener starts only from failed PR runs and keeps manual repair d
 });
 
 
+test("provider pauses resume the same repair session in bounded chunks without an attempt cap", () => {
+  assert.ok(coordinatorSource.includes("calculateWorkerPauseDelayMs("));
+  assert.ok(coordinatorSource.includes("isAutomaticallyResumableWorkerState(proposal.service_state)"));
+  assert.ok(coordinatorSource.includes("await sleep(pauseMs)"));
+  assert.ok(coordinatorSource.includes("workerRetryCount: nextRetryCount"));
+  assert.ok(coordinatorSource.includes("resumeAfterEpochMs"));
+  assert.ok(coordinatorSource.includes("retryNotBeforeEpochMs"));
+  assert.ok(coordinatorSource.includes("MAX_SINGLE_PROVIDER_WAIT_MS = 4 * 60 * 60 * 1000"));
+  assert.ok(coordinatorSource.includes("MAX_PROVIDER_RETRY_WAIT_MS = 24 * 60 * 60 * 1000"));
+  assert.ok(coordinatorSource.includes("SESSION_CONTINUED_FOR_PROVIDER_RETRY"));
+  assert.ok(coordinatorSource.includes("worker_retry_count"));
+  assert.ok(coordinatorSource.includes("resume_after_epoch_ms"));
+  assert.ok(coordinatorSource.includes("retry_not_before_epoch_ms"));
+  assert.ok(coordinatorSource.includes("boundedRetryAfterSeconds(retryAfterSeconds)"));
+});
+
 test("the original repair session observes explicitly dispatched Android CI failures without a duplicate listener", () => {
   assert.ok(coordinatorSource.includes("isRepairWorkflowEvent(run.event)"));
   assert.ok(coordinatorSource.includes("dispatchCoordinator(ghToken, pr, run, run.event)"));

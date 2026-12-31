@@ -39,6 +39,21 @@ on:
         required: false
         type: choice
         options: [pull_request, workflow_dispatch]
+      worker_retry_count:
+        description: Retry counter carried by the same resumable repair session
+        required: false
+        type: string
+        default: "0"
+      resume_after_epoch_ms:
+        description: Earliest UTC epoch milliseconds for the next provider availability recheck
+        required: false
+        type: string
+        default: "0"
+      retry_not_before_epoch_ms:
+        description: Provider Retry-After deadline preserved across bounded continuation chunks
+        required: false
+        type: string
+        default: "0"
 
 permissions:
   contents: read

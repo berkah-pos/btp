@@ -9,6 +9,7 @@ import {
   classifyWorkerFailureResponse, buildWorkerPauseProposal, isAllowedRepairScope,
   verifyWorkerProbeSequence, gitReferencePaths, waitForPRHead,
   isRepairWorkflowEvent, isValidRepairResumeEvent, androidCiDispatchInputs,
+  isAutomaticallyResumableWorkerState, calculateWorkerPauseDelayMs,
 } from "./android-ci-auto-repair-coordinator.mjs";
 
 const sha = "a".repeat(40);
@@ -27,6 +28,32 @@ const event = (workflowId = 432452966, name = "Android CI", eventType = "pull_re
     head_repository: { full_name: "berkah-pos/btp" },
     pull_requests: [{ number: 73 }],
   },
+});
+
+test("provider capacity and throttle use bounded exponential backoff with Retry-After", () => {
+  assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, null, () => 0.5), 15_000);
+  assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, 90, () => 0.5), 90_000);
+  assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, 86400, () => 0.5), 24 * 60 * 60 * 1000);
+  assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_THROTTLE", 1, null, () => 0.5), 22_500);
+  assert.ok(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 99, null, () => 1) <= 15 * 60 * 1000);
+});
+
+test("daily quota uses slower availability rechecks and never exceeds four hours", () => {
+  assert.equal(calculateWorkerPauseDelayMs("PENDING_QUOTA", 0, null, () => 0.5), 15 * 60 * 1000);
+  const later = calculateWorkerPauseDelayMs("PENDING_QUOTA", 4, null, () => 0.5);
+  assert.ok(later > 15 * 60 * 1000);
+  assert.ok(later <= 4 * 60 * 60 * 1000);
+  assert.equal(isAutomaticallyResumableWorkerState("PENDING_QUOTA"), true);
+  assert.equal(isAutomaticallyResumableWorkerState("PENDING_PROVIDER_CAPACITY"), true);
+  assert.equal(isAutomaticallyResumableWorkerState("PENDING_PROVIDER_THROTTLE"), true);
+  assert.equal(isAutomaticallyResumableWorkerState("PENDING_REPLAY_GUARD_UNAVAILABLE"), true);
+  assert.equal(isAutomaticallyResumableWorkerState("BLOCKED_AI_RESPONSE_INVALID"), false);
+  assert.equal(isAutomaticallyResumableWorkerState("BLOCKED_MODEL_REQUIRES_PAID_PLAN"), false);
+});
+
+test("worker pause retry schedule rejects invalid count and jitter inputs", () => {
+  assert.throws(() => calculateWorkerPauseDelayMs("PENDING_QUOTA", -1), /Invalid automatic Worker retry/);
+  assert.throws(() => calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, null, () => 2), /jitter source/);
 });
 
 test("GitHub reference reads use singular git/ref and updates use plural git/refs", () => {
