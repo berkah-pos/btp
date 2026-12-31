@@ -9,7 +9,7 @@ import {
   classifyWorkerFailureResponse, buildWorkerPauseProposal, isAllowedRepairScope,
   verifyWorkerProbeSequence, gitReferencePaths, waitForPRHead,
   isRepairWorkflowEvent, isValidRepairResumeEvent, androidCiDispatchInputs,
-  isAutomaticallyResumableWorkerState, calculateWorkerPauseDelayMs,
+  isAutomaticallyResumableWorkerState, calculateWorkerPauseDelayMs, buildDiagnosticPayloads, combineProposals,
 } from "./android-ci-auto-repair-coordinator.mjs";
 
 const sha = "a".repeat(40);
@@ -194,6 +194,95 @@ test("repair session identity binds the exact PR, initial head and failed run", 
   assert.notEqual(createSessionId(73, "b".repeat(40), 9001), id);
   assert.notEqual(createSessionId(73, sha, 9002), id);
   assert.throws(() => createSessionId(73, "bad", 9001), /Invalid/);
+});
+
+test("diagnostic batching preserves every source file and every log byte beyond former file and byte ceilings", () => {
+  const base = {
+    schema_version: 1,
+    delivery_id: "pending",
+    sent_at: 1798453924000,
+    repository: { id: "1474087252", full_name: REPOSITORY },
+    workflow: { id: 432452966, name: "Android CI" },
+    run: { id: 9001, attempt: 1, event: "pull_request", conclusion: "failure" },
+    pull_request: {
+      number: 73, state: "open", base_ref: "main", head_ref: "fix/repair-cycle",
+      head_sha: sha, head_repository_full_name: REPOSITORY,
+    },
+    failed_jobs: [{ name: "unit tests", conclusion: "failure", logs: "" }],
+    source_files: [],
+    source_context_omissions: [],
+  };
+  const files = Array.from({ length: 27 }, (_, index) => ({
+    path: "app/src/main/Source" + index + ".kt",
+    content: "class Source" + index + " { val payload = \"" + "x".repeat(1800) + "\" }",
+  }));
+  const logs = Array.from({ length: 900 }, (_, index) => "diagnostic-line-" + index).join("\n");
+  const requests = buildDiagnosticPayloads(base, files, [], logs, 12_000);
+  assert.ok(requests.length > 2);
+  for (const request of requests) {
+    assert.ok(measureModelInputBytes(request.payload) <= 12_000);
+  }
+
+  const sourceRequests = new Map();
+  for (const request of requests) {
+    if (!sourceRequests.has(request.source_batch)) sourceRequests.set(request.source_batch, request.payload.source_files);
+  }
+  const actualFiles = [...sourceRequests.values()].flat();
+  assert.equal(actualFiles.length, files.length);
+  assert.deepEqual(actualFiles.map((file) => file.path).sort(), files.map((file) => file.path).sort());
+  for (const file of files) {
+    assert.equal(actualFiles.find((item) => item.path === file.path).content, file.content);
+  }
+
+  const firstLogBatch = requests.filter((request) =>
+    request.source_batch === 0 && request.log_text.length > 0
+  ).sort((left, right) => left.log_offset - right.log_offset);
+  assert.ok(firstLogBatch.length > 1);
+  assert.equal(firstLogBatch.map((request) => request.log_text).join(""), logs);
+});
+
+test("diagnostic batching reports a single item larger than the actual Worker request budget", () => {
+  const base = {
+    schema_version: 1,
+    delivery_id: "pending",
+    sent_at: 1798453924000,
+    repository: { id: "1474087252", full_name: REPOSITORY },
+    workflow: { id: 432452966, name: "Android CI" },
+    run: { id: 9001, attempt: 1, event: "pull_request", conclusion: "failure" },
+    pull_request: {
+      number: 73, state: "open", base_ref: "main", head_ref: "fix/repair-cycle",
+      head_sha: sha, head_repository_full_name: REPOSITORY,
+    },
+    failed_jobs: [{ name: "unit tests", conclusion: "failure", logs: "" }],
+    source_files: [],
+    source_context_omissions: [],
+  };
+  assert.throws(
+    () => buildDiagnosticPayloads(base, [{
+      path: "app/src/Large.kt", content: "x".repeat(5000),
+    }], [], "failure", 2048),
+    (error) => error instanceof Error &&
+      error.message.startsWith("WORKER_EVIDENCE_ITEM_EXCEEDS_REQUEST_BUDGET:source:app/src/Large.kt:"),
+  );
+});
+
+test("default failure evidence preserves complete unmarked logs rather than a fixed tail excerpt", () => {
+  const input = "line-" + "x".repeat(100) + "\\n" + Array.from({ length: 800 }, (_, index) => "ordinary-log-line-" + index).join("\\n");
+  const evidence = formatLogEvidence(input);
+  assert.ok(evidence.includes("ordinary-log-line-0"));
+  assert.ok(evidence.includes("ordinary-log-line-799"));
+  assert.ok(evidence.includes("complete log evidence follows"));
+});
+
+test("default failure evidence retains head, high-signal failure and tail sections", () => {
+  const input = ["FIRST-LOG-LINE", ...Array.from({ length: 200 }, (_, index) => "noise-" + index),
+    "AutoRepairCanaryTest > stateReportsReady FAILED",
+    ...Array.from({ length: 200 }, (_, index) => "tail-noise-" + index),
+    "LAST-LOG-LINE"].join("\\n");
+  const evidence = formatLogEvidence(input);
+  assert.ok(evidence.includes("FIRST-LOG-LINE"));
+  assert.ok(evidence.includes("AutoRepairCanaryTest > stateReportsReady FAILED"));
+  assert.ok(evidence.includes("LAST-LOG-LINE"));
 });
 
 test("log chunking preserves all long Unicode text without truncation", () => {
@@ -819,4 +908,33 @@ test("live probe fails closed when an identical delivery is not rejected as repl
     }),
     /PROBE_DUPLICATE_REPLAY_NOT_REJECTED/,
   );
+});
+
+
+test("a non-actionable diagnostic batch blocks patches from other partial batches", () => {
+  const result = combineProposals([
+    {
+      decision: "patch",
+      summary: "Patch proposed from one partial source batch.",
+      diagnosis: "A candidate repair was returned.",
+      patch: [{
+        operation: "replace",
+        path: "app/src/main/java/example/Checkout.kt",
+        content: "class Checkout",
+      }],
+      context_requests: [],
+      regression_test_plan: ["Retain existing tests."],
+    },
+    {
+      decision: "non_actionable",
+      summary: "Another evidence batch could not diagnose the failure.",
+      diagnosis: "This batch did not contain sufficient evidence for a safe repair.",
+      patch: [],
+      context_requests: [],
+      regression_test_plan: [],
+    },
+  ]);
+  assert.equal(result.decision, "non_actionable");
+  assert.deepEqual(result.patch, []);
+  assert.match(result.diagnosis, /did not contain sufficient evidence/);
 });
