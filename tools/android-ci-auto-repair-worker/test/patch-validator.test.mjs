@@ -48,10 +48,10 @@ test("does not permit deletion of an existing test file", () => {
   const content = "@Test\nfun checkoutRejectsInvalidTotal() { assertTrue(true) }";
   assert.throws(() => validateAndApplyPatch(proposal([
     { operation: "delete", path },
-  ]), new Map([[path, content]])), /cannot delete|cannot delete/i);
+  ]), new Map([[path, content]])), /may not modify, delete, or rename an existing test file/i);
 });
 
-test("preserves existing test identifiers and does not reduce assertion count", () => {
+test("does not permit replacing any existing test file", () => {
   const path = "app/src/test/java/example/CheckoutTest.kt";
   const before = [
     "@Test",
@@ -59,24 +59,11 @@ test("preserves existing test identifiers and does not reduce assertion count", 
     "  assertTrue(true)",
     "  assertEquals(1, 1)",
     "}",
-  ].join("\n");
-  const removedTest = [
-    "@Test",
-    "fun checkoutAcceptsValidTotal() { assertTrue(true) }",
-  ].join("\n");
+  ].join("\\n");
+  const modified = before.replace("assertTrue(true)", "assertTrue(false)");
   assert.throws(() => validateAndApplyPatch(proposal([
-    { operation: "replace", path, content: removedTest },
-  ]), new Map([[path, before]])), /removed existing test case/);
-
-  const weakened = [
-    "@Test",
-    "fun checkoutRejectsInvalidTotal() {",
-    "  // assertions removed",
-    "}",
-  ].join("\n");
-  assert.throws(() => validateAndApplyPatch(proposal([
-    { operation: "replace", path, content: weakened },
-  ]), new Map([[path, before]])), /reduced the existing test assertion count/);
+    { operation: "replace", path, content: modified },
+  ]), new Map([[path, before]])), /may not modify, delete, or rename an existing test file/i);
 });
 
 test("rejects changing an existing assertion expectation while keeping the same assertion count", () => {
@@ -90,7 +77,7 @@ test("rejects changing an existing assertion expectation while keeping the same 
   const altered = before.replace('"ready"', '"broken"');
   assert.throws(() => validateAndApplyPatch(proposal([
     { operation: "replace", path, content: altered },
-  ]), new Map([[path, before]])), /changed or removed an existing test assertion/);
+  ]), new Map([[path, before]])), /may not modify, delete, or rename an existing test file/i);
 });
 
 test("rejects disabling or isolating an existing test without deleting its identifier", () => {
@@ -99,22 +86,46 @@ test("rejects disabling or isolating an existing test without deleting its ident
   const disabled = before.replace("@Test", "@Test\n@Ignore");
   assert.throws(() => validateAndApplyPatch(proposal([
     { operation: "replace", path, content: disabled },
-  ]), new Map([[path, before]])), /disabled or isolated an existing test/);
+  ]), new Map([[path, before]])), /may not modify, delete, or rename an existing test file/i);
   const isolated = before.replace("@Test", "@Test\n@Disabled");
   assert.throws(() => validateAndApplyPatch(proposal([
     { operation: "replace", path, content: isolated },
   ]), new Map([[path, before]])), /disabled or isolated an existing test/);
 });
 
-test("allows a test-file rename only when existing cases and assertions remain", () => {
+test("does not permit renaming an existing test file", () => {
   const oldPath = "app/src/test/java/example/CheckoutTest.kt";
   const newPath = "app/src/test/java/example/CheckoutRegressionTest.kt";
-  const content = "@Test\nfun checkoutRejectsInvalidTotal() { assertTrue(true) }";
-  const result = validateAndApplyPatch(proposal([
+  const content = "@Test\\nfun checkoutRejectsInvalidTotal() { assertTrue(true) }";
+  assert.throws(() => validateAndApplyPatch(proposal([
     { operation: "rename", path: oldPath, new_path: newPath },
-  ]), new Map([[oldPath, content]]));
-  assert.equal(result.files.has(oldPath), false);
-  assert.equal(result.files.get(newPath), content);
+  ]), new Map([[oldPath, content]])), /may not modify, delete, or rename an existing test file/i);
+});
+
+test("rejects replacing a discoverable test source outside conventional test directories", () => {
+  const path = "tools/checks/finance-regression.js";
+  const before = 'test("finance result stays exact", () => { assert.equal(total, 100); });';
+  const changed = 'test("finance result stays exact", () => { assert.equal(total, 0); });';
+  assert.throws(() => validateAndApplyPatch(proposal([
+    { operation: "replace", path, content: changed },
+  ]), new Map([[path, before]])), /may not modify, delete, or rename an existing test file/i);
+});
+
+test("recognizes dot-test and dot-spec filenames as immutable existing test files", () => {
+  const path = "tools/checks/finance.test.ts";
+  const before = "export const marker = true;";
+  assert.throws(() => validateAndApplyPatch(proposal([
+    { operation: "replace", path, content: "export const marker = false;" },
+  ]), new Map([[path, before]])), /may not modify, delete, or rename an existing test file/i);
+});
+
+test("allows adding a new test file without changing any existing test file", () => {
+  const path = "tools/checks/new-finance.test.ts";
+  const content = 'test("new regression", () => { assert.equal(1, 1); });';
+  const result = validateAndApplyPatch(proposal([
+    { operation: "add", path, content },
+  ]), new Map());
+  assert.equal(result.files.get(path), content);
 });
 
 test("rejects binary control bytes", () => {
