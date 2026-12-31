@@ -43,6 +43,15 @@ test("provider pauses resume the same repair session in bounded chunks without a
   assert.ok(coordinatorSource.includes("boundedRetryAfterSeconds(retryAfterSeconds)"));
 });
 
+
+test("failure evidence is chunked losslessly and all source files are packed under the Worker envelope", () => {
+  assert.ok(controllerSource.includes("extractDiagnosticLogEvidence"));
+  assert.ok(controllerSource.includes("packAnalysisPayloads"));
+  assert.match(controllerSource, /for \(const job of safeJobs\)/);
+  assert.match(controllerSource, /splitTextLossless\(evidence\.text, MAX_ANALYSIS_LOG_CHUNK_CHARS\)/);
+  assert.doesNotMatch(controllerSource, /MAX_SOURCE_CONTEXT_FILES|MAX_SOURCE_CONTEXT_BYTES|MAX_CONTEXT_REQUEST_ROUNDS/);
+});
+
 test("the original repair session observes explicitly dispatched Android CI failures without a duplicate listener", () => {
   assert.ok(coordinatorSource.includes("isRepairWorkflowEvent(run.event)"));
   assert.ok(coordinatorSource.includes("dispatchCoordinator(ghToken, pr, run, run.event)"));
