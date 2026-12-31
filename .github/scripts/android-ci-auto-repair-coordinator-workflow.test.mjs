@@ -112,16 +112,14 @@ test("disabled ingress probe is read-only and must return the authenticated disa
   assert.match(coordinatorSource, /duplicate_delivery_status/);
   assert.match(coordinatorSource, /No CI logs or repository source are included/);
   assert.match(workerSource, /configuredInteger\(env\.MAX_BODY_BYTES, 49_152\)/);
-  assert.match(workerSource, /isAllowedStagingCanaryRef/);
+  assert.match(workerSource, /isEligibleSameRepositoryPRBranch/);
   assert.match(workerSource, /WORKER_SCOPE_NOT_CONFIGURED/);
   assert.match(workerSource, /REPAIR_SCOPE_NOT_ALLOWED/);
-  assert.match(workerSource, /REPAIR_ALLOWED_PR_NUMBER/);
-  assert.match(workerSource, /REPAIR_ALLOWED_BRANCH/);
+  assert.doesNotMatch(workerSource, /REPAIR_ALLOWED_PR_NUMBER|REPAIR_ALLOWED_BRANCH/);
   for (const config of [stage, probeStage]) {
     assert.match(config, /MAX_BODY_BYTES = "49152"/);
-    assert.match(config, /REPAIR_SCOPE = "staging-canary"/);
-    assert.match(config, /REPAIR_ALLOWED_PR_NUMBER = "209"/);
-    assert.ok(config.includes('REPAIR_ALLOWED_BRANCH = "auto-repair-canary/real-cycle-01"'));
+    assert.match(config, /REPAIR_SCOPE = "staging-same-repo-pr"/);
+    assert.doesNotMatch(config, /REPAIR_ALLOWED_PR_NUMBER|REPAIR_ALLOWED_BRANCH/);
     assert.match(config, /preview_urls = false/);
     assert.match(config, /workers_dev = true/);
   }
@@ -133,16 +131,30 @@ test("disabled ingress probe is read-only and must return the authenticated disa
   assert.match(deploy, /github.actor == 'Andisatriawan'/);
 });
 
-test("staging mode admits only the one explicitly pinned canary PR", () => {
+test("staging mode admits safe open same-repository PRs targeting main", () => {
   assert.match(coordinator, /BTP_ANDROID_CI_AUTO_REPAIR_MODE: .*staging/);
-  const pinnedCanary = { number: 209, head: { ref: "auto-repair-canary/real-cycle-01" } };
-  assert.equal(isAllowedRepairScope({ number: 208, head: { ref: "feature/fix" } }, {}), false);
-  assert.equal(isAllowedRepairScope(pinnedCanary, {}), true);
+  const ordinary = {
+    number: 312,
+    state: "open",
+    base: { ref: "main", repo: { full_name: "berkah-pos/btp" } },
+    head: { ref: "feature/catalog-search", repo: { full_name: "berkah-pos/btp" } },
+  };
+  assert.equal(isAllowedRepairScope(ordinary, {}), true);
   assert.equal(isAllowedRepairScope({
-    number: 209, head: { ref: "auto-repair-canary/cycle-01" },
+    ...ordinary, head: { ...ordinary.head, repo: { full_name: "contributor/btp" } },
   }, {}), false);
-  assert.equal(isAllowedRepairScope(pinnedCanary, {
+  assert.equal(isAllowedRepairScope({
+    ...ordinary, base: { ...ordinary.base, ref: "develop" },
+  }, {}), false);
+  assert.equal(isAllowedRepairScope({ ...ordinary, state: "closed" }, {}), false);
+  assert.equal(isAllowedRepairScope({
+    ...ordinary, head: { ...ordinary.head, ref: "feature/../main" },
+  }, {}), false);
+  assert.equal(isAllowedRepairScope(ordinary, {
     BTP_ANDROID_CI_AUTO_REPAIR_MODE: "active",
+  }), false);
+  assert.equal(isAllowedRepairScope(ordinary, {
+    BTP_ANDROID_CI_AUTO_REPAIR_MODE: "unknown",
   }), false);
 });
 
