@@ -633,7 +633,7 @@ export function validateUpstream(event) {
       run.head_repository?.full_name !== REPOSITORY) {
     throw new Error("INELIGIBLE_REPOSITORY_OR_FORK");
   }
-  if (run.event !== "pull_request" || run.conclusion !== "failure") {
+  if (!isRepairWorkflowEvent(run.event) || run.conclusion !== "failure") {
     throw new Error("INELIGIBLE_EVENT_OR_CONCLUSION");
   }
   const workflow = ALLOWED_WORKFLOWS.find((entry) =>
@@ -646,6 +646,28 @@ export function validateUpstream(event) {
     throw new Error("INVALID_UPSTREAM_RUN_METADATA");
   }
   return { run, workflow };
+}
+
+export function isRepairWorkflowEvent(eventType) {
+  return eventType === "pull_request" || eventType === "workflow_dispatch";
+}
+
+export function isValidRepairResumeEvent(originEvent, resumeEvent) {
+  if (originEvent === "pull_request") {
+    return resumeEvent === "pull_request" || resumeEvent === "workflow_dispatch";
+  }
+  return originEvent === "workflow_dispatch" && resumeEvent === "workflow_dispatch";
+}
+
+export function androidCiDispatchInputs(workflowPath) {
+  if (!String(workflowPath).endsWith("/android-ci.yml")) return {};
+  return {
+    build_release: "false",
+    bootstrap_signed_candidate_only: "false",
+    acknowledge_public_candidate_artifact: "false",
+    approved_commit_sha: "",
+    production_version_code: "",
+  };
 }
 
 export function validatePR(pr, expected = {}) {
@@ -950,7 +972,7 @@ export async function startCoordinator(event, env = process.env) {
     return { state: "IGNORED_OUTSIDE_STAGING_SCOPE", pr_number: pr.number, head_sha: pr.head.sha };
   }
   await assertProtection(ghToken);
-  const session = await dispatchCoordinator(ghToken, pr, run, "pull_request");
+  const session = await dispatchCoordinator(ghToken, pr, run, run.event);
   return { state: "COORDINATOR_DISPATCHED", pr_number: pr.number, head_sha: pr.head.sha, session_id: session };
 }
 
@@ -1570,9 +1592,7 @@ async function writePatch(ghToken, number, expectedSha, proposal, sourceFiles) {
 async function dispatchChecks(ghToken, pr, expected) {
   for (const item of expected) {
     const workflow = await workflowDefinition(ghToken, item);
-    const inputs = item.path.endsWith("/android-ci.yml")
-      ? { build_release: "false", bootstrap_signed_candidate_only: "false" }
-      : {};
+    const inputs = androidCiDispatchInputs(item.path);
     await dispatch(ghToken, workflow.id, pr.head.ref, inputs);
   }
 }
@@ -1610,11 +1630,14 @@ async function repair(inputs, env = process.env) {
   const origin = await api(ghToken, "GET", "/repos/" + REPOSITORY + "/actions/runs/" + originId);
   if (origin.repository?.full_name !== REPOSITORY ||
       origin.head_repository?.full_name !== REPOSITORY ||
-      origin.event !== "pull_request" || origin.conclusion !== "failure" ||
+      !isRepairWorkflowEvent(origin.event) || origin.conclusion !== "failure" ||
       !/^[0-9a-f]{40}$/i.test(origin.head_sha || "") ||
       typeof origin.head_branch !== "string" || !origin.head_branch ||
       !ALLOWED_WORKFLOWS.some((item) => item.id === Number(origin.workflow_id) && item.name === origin.name)) {
     throw new Error("ORIGIN_RUN_NOT_ALLOWED");
+  }
+  if (!isValidRepairResumeEvent(origin.event, resumeEvent)) {
+    throw new Error("ORIGIN_AND_RESUME_EVENT_MISMATCH");
   }
   const associatedPRs = origin.pull_requests ?? [];
   if (associatedPRs.length && !associatedPRs.some((item) => Number(item.number) === number)) {
