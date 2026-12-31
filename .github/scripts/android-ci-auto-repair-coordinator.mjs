@@ -1667,7 +1667,7 @@ async function repair(inputs, env = process.env) {
   const originId = Number(inputs.origin_run_id);
   const resumeSha = inputs.resume_head_sha;
   const resumeEvent = inputs.resume_event;
-  const workerRetryCount = inputs.worker_retry_count === undefined
+  const initialWorkerRetryCount = inputs.worker_retry_count === undefined
     ? 0 : Number(inputs.worker_retry_count);
   const resumeAfterEpochMs = inputs.resume_after_epoch_ms === undefined
     ? 0 : Number(inputs.resume_after_epoch_ms);
@@ -1676,7 +1676,7 @@ async function repair(inputs, env = process.env) {
       typeof inputs.session_id !== "string" || inputs.session_id.length < 16 ||
       !/^[0-9a-f]{40}$/i.test(resumeSha || "") ||
       !["pull_request", "workflow_dispatch"].includes(resumeEvent) ||
-      !Number.isSafeInteger(workerRetryCount) || workerRetryCount < 0 ||
+      !Number.isSafeInteger(initialWorkerRetryCount) || initialWorkerRetryCount < 0 ||
       !Number.isSafeInteger(resumeAfterEpochMs) || resumeAfterEpochMs < 0 ||
       resumeAfterEpochMs > latestSafeResumeTime) {
     throw new Error("INVALID_COORDINATOR_INPUTS");
@@ -1721,7 +1721,7 @@ async function repair(inputs, env = process.env) {
   }
   let sha = resumeSha;
   let eventType = resumeEvent;
-  let workerRetryCount = inputs.worker_retry_count === undefined ? 0 : Number(inputs.worker_retry_count);
+  let workerRetryCount = initialWorkerRetryCount;
   const started = Date.now();
   while (true) {
     await assertProtection(ghToken);
