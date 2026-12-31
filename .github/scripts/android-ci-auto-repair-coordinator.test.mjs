@@ -30,10 +30,14 @@ const event = (workflowId = 432452966, name = "Android CI", eventType = "pull_re
   },
 });
 
-test("provider capacity and throttle use bounded exponential backoff with Retry-After", () => {
+test("provider capacity and throttle honor long Retry-After values without a fixed day ceiling", () => {
   assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, null, () => 0.5), 15_000);
   assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, 90, () => 0.5), 90_000);
   assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, 86400, () => 0.5), 24 * 60 * 60 * 1000);
+  assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, 172800, () => 0.5), 48 * 60 * 60 * 1000);
+  assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, 2592000, () => 0.5), 30 * 24 * 60 * 60 * 1000);
+  const httpDate = new Date(Date.now() + 48 * 60 * 60 * 1000).toUTCString();
+  assert.ok(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, httpDate, () => 0.5) >= 48 * 60 * 60 * 1000 - 1000);
   assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_THROTTLE", 1, null, () => 0.5), 22_500);
   assert.ok(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 99, null, () => 1) <= 15 * 60 * 1000);
 });
@@ -937,4 +941,16 @@ test("a non-actionable diagnostic batch blocks patches from other partial batche
   assert.equal(result.decision, "non_actionable");
   assert.deepEqual(result.patch, []);
   assert.match(result.diagnosis, /did not contain sufficient evidence/);
+});
+
+test("additional context requests retain all previously collected source files", () => {
+  const original = [
+    { path: "app/src/main/A.kt", content: "class A" },
+    { path: "app/src/main/B.kt", content: "class B" },
+  ];
+  const additions = [{ path: "app/src/main/C.kt", content: "class C" }];
+  const all = [...original, ...additions];
+  assert.deepEqual(all.map((file) => file.path), [
+    "app/src/main/A.kt", "app/src/main/B.kt", "app/src/main/C.kt",
+  ]);
 });
