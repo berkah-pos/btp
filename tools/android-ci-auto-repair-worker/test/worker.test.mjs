@@ -246,13 +246,14 @@ test("replay guard unavailability is explicitly pre-inference", async () => {
   assert.equal(inferenceCalls(), 0);
 });
 
-test("fails closed when exact PR and branch pins are missing", async () => {
+test("does not honor obsolete PR and branch pins after staging scope broadening", async () => {
   const { env, inferenceCalls, replayCalls } = createEnvironment({ enabled: false });
-  delete env.REPAIR_ALLOWED_PR_NUMBER;
+  env.REPAIR_ALLOWED_PR_NUMBER = "999";
+  env.REPAIR_ALLOWED_BRANCH = "auto-repair-canary/not-this-branch";
   const response = await worker.fetch(await makeRequest(envelope()), env);
-  assert.equal(response.status, 503);
-  assert.deepEqual(await response.json(), { error: "WORKER_SCOPE_NOT_CONFIGURED", inference_invoked: false });
-  assert.equal(replayCalls(), 0);
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: "REPAIR_DISABLED", inference_invoked: false });
+  assert.equal(replayCalls(), 1);
   assert.equal(inferenceCalls(), 0);
 });
 
