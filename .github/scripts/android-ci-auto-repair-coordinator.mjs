@@ -1450,12 +1450,13 @@ export function buildDiagnosticPayloads(basePayload, sourceFiles, omissions, log
   return requests;
 }
 
-function combineProposals(proposals) {
+export function combineProposals(proposals) {
   const contexts = new Set();
   const patches = new Map();
   const summaries = [];
   const diagnoses = [];
   const tests = new Set();
+  let nonActionable = false;
   for (const proposal of proposals) {
     if (proposal.decision === "need_context") {
       proposal.context_requests.forEach((item) => contexts.add(item));
@@ -1464,6 +1465,7 @@ function combineProposals(proposals) {
     summaries.push(proposal.summary);
     diagnoses.push(proposal.diagnosis);
     if (proposal.decision === "non_actionable") {
+      nonActionable = true;
       continue;
     }
     proposal.regression_test_plan.forEach((item) => tests.add(item));
@@ -1480,7 +1482,7 @@ function combineProposals(proposals) {
       summary: summaries.join(" | ") || "Additional source required.",
       diagnosis: diagnoses.join("\n\n") || "Evidence incomplete." };
   }
-  if (patches.size === 0) {
+  if (nonActionable || patches.size === 0) {
     return { decision: "non_actionable", summary: summaries.join(" | ") || "No actionable repair.",
       diagnosis: diagnoses.join("\n\n") || "No valid patch was produced." };
   }
