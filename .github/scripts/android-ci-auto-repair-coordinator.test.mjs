@@ -7,7 +7,7 @@ import {
   classifyWorkflowOutcomes, formatLogEvidence, measureModelInputBytes,
   verifyAttestationOwnerMerge, decodeAttestationFile, REPOSITORY, ATTESTATION_PATH,
   classifyWorkerFailureResponse, buildWorkerPauseProposal, isAllowedRepairScope,
-  verifyWorkerProbeSequence, gitReferencePaths, waitForPRHead,
+  verifyWorkerProbeSequence, gitReferencePaths, waitForPRHead, readPRAtExpectedHead,
   isRepairWorkflowEvent, isValidRepairResumeEvent, androidCiDispatchInputs,
   isAutomaticallyResumableWorkerState, calculateWorkerPauseDelayMs,
   extractDiagnosticLogEvidence, logPaths, packAnalysisPayloads,
@@ -114,6 +114,49 @@ test("fails closed when the PR branch ref has genuinely moved to another commit"
     waitForPRHead("test-token", 73, "fix/repair-cycle", updatedSha, request, async () => {}),
     /PR_HEAD_CHANGED/,
   );
+});
+
+test("reconciles a stale PR API response again at the next repair-loop head read", async () => {
+  const expectedSha = "b".repeat(40);
+  const oldPR = pull();
+  const newPR = { ...pull(), head: { ...pull().head, sha: expectedSha } };
+  let prReads = 0;
+  let refReads = 0;
+  const request = async (_token, method, path) => {
+    if (method === "GET" && path === "/repos/" + REPOSITORY + "/pulls/73") {
+      prReads += 1;
+      return prReads < 3 ? oldPR : newPR;
+    }
+    if (method === "GET" && path === gitReferencePaths(REPOSITORY, "fix/repair-cycle").read) {
+      refReads += 1;
+      return { object: { sha: expectedSha } };
+    }
+    throw new Error("Unexpected GitHub API request: " + method + " " + path);
+  };
+  const current = await readPRAtExpectedHead(
+    "test-token", 73, expectedSha, request, async () => {},
+  );
+  assert.equal(current.pr.head.sha, expectedSha);
+  assert.equal(current.superseded, undefined);
+  assert.equal(prReads, 3);
+  assert.equal(refReads, 1);
+});
+
+test("reports a superseding commit only when the actual PR branch ref moved", async () => {
+  const expectedSha = "b".repeat(40);
+  const competingSha = "c".repeat(40);
+  const request = async (_token, method, path) => {
+    if (method === "GET" && path === "/repos/" + REPOSITORY + "/pulls/73") return pull();
+    if (method === "GET" && path === gitReferencePaths(REPOSITORY, "fix/repair-cycle").read) {
+      return { object: { sha: competingSha } };
+    }
+    throw new Error("Unexpected GitHub API request: " + method + " " + path);
+  };
+  const current = await readPRAtExpectedHead(
+    "test-token", 73, expectedSha, request, async () => {},
+  );
+  assert.equal(current.superseded, true);
+  assert.equal(current.current_head_sha, competingSha);
 });
 
 test("only the original PR failure starts a coordinator; dispatched CI stays in the same session", () => {
