@@ -1,7 +1,74 @@
 import { isSafeRepositoryPath, validateProposal } from "./protocol.mjs";
 
 const ASSERTION_PATTERN = /\b(?:assert(?:Equals|NotEquals|True|False|Null|NotNull|That|Throws|All)?|expect|verify|shouldBe|shouldThrow|assertThat)\b/g;
+const ASSERTION_CALL_PATTERN = /\b(?:assert(?:[A-Za-z_$][\w$]*)?|expect|verify|assertThat)\s*\(/g;
 
+function skipBalancedCall(source, openingIndex) {
+  let depth = 0;
+  let quote = null;
+  let escaped = false;
+  for (let index = openingIndex; index < source.length; index += 1) {
+    const char = source[index];
+    const next = source[index + 1];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === quote) quote = null;
+      continue;
+    }
+    if (char === "\"") { quote = "\""; continue; }
+    if (char === "'") { quote = "'"; continue; }
+    if (char === "\x60") { quote = "\x60"; continue; }
+    if (char === "/" && next === "/") {
+      const end = source.indexOf("\n", index + 2);
+      if (end === -1) return source.length - 1;
+      index = end;
+      continue;
+    }
+    if (char === "/" && next === "*") {
+      const end = source.indexOf("*/", index + 2);
+      if (end === -1) return -1;
+      index = end + 1;
+      continue;
+    }
+    if (char === "(") depth += 1;
+    else if (char === ")") {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return -1;
+}
+
+function normalizeAssertion(value) {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+export function extractAssertionStatements(source) {
+  if (typeof source !== "string") return [];
+  const statements = [];
+  for (const match of source.matchAll(ASSERTION_CALL_PATTERN)) {
+    let end = skipBalancedCall(source, source.indexOf("(", match.index));
+    if (end < 0) continue;
+    // Include chained matchers such as expect(value).toBe(expected).
+    let cursor = end + 1;
+    while (cursor < source.length) {
+      const chain = source.slice(cursor).match(/^\s*\.\s*[A-Za-z_$][\w$]*\s*\(/);
+      if (!chain) break;
+      const opening = cursor + chain[0].lastIndexOf("(");
+      const chainEnd = skipBalancedCall(source, opening);
+      if (chainEnd < 0) break;
+      end = chainEnd;
+      cursor = end + 1;
+    }
+    statements.push(normalizeAssertion(source.slice(match.index, end + 1)));
+  }
+  // Kotest-style infix assertions (for example, "actual shouldBe expected").
+  for (const line of source.split("\n")) {
+    if (/\bshouldBe\b/.test(line)) statements.push(normalizeAssertion(line));
+  }
+  return [...new Set(statements)];
+}
 export function isTestFilePath(path) {
   return /(^|\/)(?:test|tests|androidTest|androidTests|spec|specs)(\/|$)/i.test(path) ||
     /(?:Test|Tests|Spec)\.(?:kt|kts|java|js|jsx|ts|tsx|py|mjs|cjs)$/i.test(path) ||
@@ -55,6 +122,14 @@ function assertTestInvariants(path, before, after) {
   const removed = [...identifiers].filter((identifier) => !afterIdentifiers.has(identifier));
   if (removed.length > 0) {
     throw new TypeError("A patch removed existing test case(s): " + removed.join(", "));
+  }
+  const previousAssertions = extractAssertionStatements(before);
+  const nextAssertions = new Set(extractAssertionStatements(after));
+  const changedAssertions = previousAssertions.filter((assertion) => !nextAssertions.has(assertion));
+  if (changedAssertions.length > 0) {
+    throw new TypeError(
+      "A patch changed or removed an existing test assertion contract; preserve its expected values and request owner review for test corrections.",
+    );
   }
   if (countAssertions(after) < countAssertions(before)) {
     throw new TypeError("A patch reduced the existing test assertion count.");
