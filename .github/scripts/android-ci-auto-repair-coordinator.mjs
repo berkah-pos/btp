@@ -1232,12 +1232,19 @@ async function readSource(ghToken, sha, path) {
   return { path, content, mode: entry.mode };
 }
 
-function logPaths(jobs) {
+export function logPaths(jobs) {
   const result = new Set();
-  const expression = /((?:app|gradle|scripts|tools|docs|\.github)\/[A-Za-z0-9_./@+-]+\.(?:kt|kts|java|xml|gradle|properties|toml|json|yml|yaml|mjs|js|py|md|txt))/g;
+  const expression = /((?:app|gradle|scripts|tools|docs|\\.github)\\/[A-Za-z0-9_./@+-]+\\.(?:kt|kts|java|xml|gradle|properties|toml|json|yml|yaml|mjs|js|py|md|txt))/g;
   for (const job of jobs) {
-    for (const match of String(job.logs ?? "").matchAll(expression)) {
-      if (isSafeRepositoryPath(match[1])) result.add(match[1]);
+    for (const line of String(job.logs ?? "").split(/\\r?\\n/)) {
+      // Only diagnostic locations should pull source into the model context.
+      // Incidental workflow, artifact and warning references are not evidence.
+      const compilerError = /^\\s*e:\\s+file:\/\\//i.test(line);
+      const positionedError = /\\.(?:kt|kts|java|xml|gradle|properties|toml|json|yml|yaml|mjs|js|py|md|txt):\\d+(?::\\d+)?:.*\\b(?:error|fatal error)\\b/i.test(line);
+      if (!compilerError && !positionedError) continue;
+      for (const match of line.matchAll(expression)) {
+        if (isSafeRepositoryPath(match[1])) result.add(match[1]);
+      }
     }
   }
   return [...result];
