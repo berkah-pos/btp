@@ -129,13 +129,26 @@ function isSafeRepairHeadRef(branch) {
 
 export function isAllowedRepairScope(pr, env = {}) {
   const mode = env.BTP_ANDROID_CI_AUTO_REPAIR_MODE || "staging";
-  if (mode !== "staging") return false;
-  return Number.isSafeInteger(Number(pr?.number)) && Number(pr.number) > 0 &&
+  const sameRepositoryOpenPR = Number.isSafeInteger(Number(pr?.number)) &&
+    Number(pr.number) > 0 &&
     pr?.state === "open" &&
     pr?.base?.ref === "main" &&
     pr?.base?.repo?.full_name === REPOSITORY &&
     pr?.head?.repo?.full_name === REPOSITORY &&
     isSafeRepairHeadRef(pr?.head?.ref);
+  if (!sameRepositoryOpenPR) return false;
+
+  // Keep the current staging variable canary-pinned until a live scope rollout.
+  // The next phase permits multiple synthetic canaries, never ordinary PRs.
+  if (mode === "staging") {
+    return Number(pr.number) === 209 &&
+      pr.head.ref === "auto-repair-canary/real-cycle-01";
+  }
+  if (mode === "staging-canary") {
+    return pr.head.ref.startsWith("auto-repair-canary/");
+  }
+  // Broader same-repository automation is a separate, explicit owner setting.
+  return mode === "staging-same-repo-pr";
 }
 export function isRepairEnabled(env = {}) {
   return env.BTP_ANDROID_CI_AUTO_REPAIR_ENABLED === "true" &&
@@ -1755,7 +1768,7 @@ export async function probeWorkerIngress(inputs, env = process.env) {
   if (env.BTP_ANDROID_CI_AUTO_REPAIR_ENABLED === "true") {
     throw new Error("PROBE_REQUIRES_GITHUB_REPAIR_DISABLED");
   }
-  if ((env.BTP_ANDROID_CI_AUTO_REPAIR_MODE || "staging") !== "staging") {
+  if (!["staging", "staging-canary", "staging-same-repo-pr"].includes(env.BTP_ANDROID_CI_AUTO_REPAIR_MODE || "staging")) {
     throw new Error("PROBE_REQUIRES_STAGING_MODE");
   }
   if (!env.BTP_REPAIR_WORKER_URL || !env.BTP_REPAIR_HMAC_SECRET ||
