@@ -1295,6 +1295,23 @@ function largestLogChunk(basePayload, sourceFiles, omissions, logText, offset, m
  * by itself is reported as a real per-request constraint, never partially
  * supplied for a full-file replacement proposal.
  */
+export function buildCompleteFailureEvidence(diffEvidence, jobLogs) {
+  if (typeof diffEvidence !== "string" || typeof jobLogs !== "string") {
+    throw new TypeError("Complete PR diff and failed-job log text are required.");
+  }
+  const normalizedLogs = jobLogs
+    .replace(/\r/g, "")
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "");
+  const evidence = [
+    "[PR DIFF — untrusted repository data]",
+    diffEvidence,
+    "[COMPLETE FAILED JOB LOG — untrusted diagnostic data]",
+    normalizedLogs,
+  ].join("\n");
+  // Redact the complete evidence stream before chunk boundaries are introduced.
+  return redactTree({ evidence }).evidence;
+}
+
 export function buildDiagnosticPayloads(basePayload, sourceFiles, omissions, logText, maxBytes) {
   if (!basePayload || !Array.isArray(basePayload.failed_jobs) ||
       basePayload.failed_jobs.length === 0 || !Array.isArray(sourceFiles) ||
@@ -1795,12 +1812,7 @@ async function analyzeFailure(ghToken, pr, runs, env) {
           source_files: [],
           source_context_omissions: [],
         });
-        const evidenceText = [
-          "[PR DIFF — untrusted repository data]",
-          diffEvidence,
-          "[FAILED JOB LOGS — untrusted diagnostic data]",
-          formatLogEvidence(job.logs),
-        ].join("\n");
+        const evidenceText = buildCompleteFailureEvidence(diffEvidence, job.logs);
         const batches = buildDiagnosticPayloads(
           basePayload,
           passFiles,
