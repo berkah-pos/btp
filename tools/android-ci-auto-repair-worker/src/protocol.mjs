@@ -69,6 +69,7 @@ export function isSafeRepositoryPath(value) {
 // a separate pattern so the Bearer scheme is preserved in the safe output.
 const SECRET_PATTERNS = [
   /(-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)[\s\S]*?(-----END [A-Z0-9 ]*PRIVATE KEY-----)/gi,
+  /(\bauthorization\s*[:=]\s*(?:(?:Bearer|Basic)\s+)?)[^\s,;]+/gi,
   /((?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|secret|client[_-]?secret)\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)/gi,
   /\b(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g,
   /\b(AKIA[0-9A-Z]{16})\b/g,
@@ -80,9 +81,10 @@ export function redactSensitiveText(value) {
   let result = value;
   result = result.replace(SECRET_PATTERNS[0], "$1[REDACTED PRIVATE KEY]$2");
   result = result.replace(SECRET_PATTERNS[1], "$1[REDACTED]");
-  result = result.replace(SECRET_PATTERNS[2], "[REDACTED TOKEN]");
-  result = result.replace(SECRET_PATTERNS[3], "[REDACTED AWS ACCESS KEY]");
-  result = result.replace(SECRET_PATTERNS[4], "$1[REDACTED]");
+  result = result.replace(SECRET_PATTERNS[2], "$1[REDACTED]");
+  result = result.replace(SECRET_PATTERNS[3], "[REDACTED TOKEN]");
+  result = result.replace(SECRET_PATTERNS[4], "[REDACTED AWS ACCESS KEY]");
+  result = result.replace(SECRET_PATTERNS[5], "$1[REDACTED]");
   return result;
 }
 
