@@ -314,13 +314,12 @@ test("log source discovery ignores incidental workflow, artifact and warning pat
       "e: file:///home/runner/work/btp/btp/app/src/main/java/id/berkahtigaputeri/basicpos/canary/AutoRepairCanary.kt:9:20 Unresolved reference",
       "app/src/main/java/id/berkahtigaputeri/basicpos/canary/AutoRepairCanary.kt:9: Error: unresolved reference",
       "Artifact upload path: app/src/main/java/id/berkahtigaputeri/basicpos/ui/settings/SettingsScreen.kt",
-    ].join("\\n"),
+    ].join("\n"),
   }];
   assert.deepEqual(logPaths(jobs), [
     "app/src/main/java/id/berkahtigaputeri/basicpos/canary/AutoRepairCanary.kt",
   ]);
 });
-
 test("diagnostic batching reports a single item larger than the actual Worker request budget", () => {
   const base = {
     schema_version: 1,
