@@ -9,7 +9,7 @@ import {
   classifyWorkerFailureResponse, buildWorkerPauseProposal, isAllowedRepairScope,
   verifyWorkerProbeSequence, gitReferencePaths, waitForPRHead,
   isRepairWorkflowEvent, isValidRepairResumeEvent, androidCiDispatchInputs,
-  isAutomaticallyResumableWorkerState, calculateWorkerPauseDelayMs, buildDiagnosticPayloads,
+  isAutomaticallyResumableWorkerState, calculateWorkerPauseDelayMs, buildDiagnosticPayloads, combineProposals,
 } from "./android-ci-auto-repair-coordinator.mjs";
 
 const sha = "a".repeat(40);
@@ -908,4 +908,33 @@ test("live probe fails closed when an identical delivery is not rejected as repl
     }),
     /PROBE_DUPLICATE_REPLAY_NOT_REJECTED/,
   );
+});
+
+
+test("a non-actionable diagnostic batch blocks patches from other partial batches", () => {
+  const result = combineProposals([
+    {
+      decision: "patch",
+      summary: "Patch proposed from one partial source batch.",
+      diagnosis: "A candidate repair was returned.",
+      patch: [{
+        operation: "replace",
+        path: "app/src/main/java/example/Checkout.kt",
+        content: "class Checkout",
+      }],
+      context_requests: [],
+      regression_test_plan: ["Retain existing tests."],
+    },
+    {
+      decision: "non_actionable",
+      summary: "Another evidence batch could not diagnose the failure.",
+      diagnosis: "This batch did not contain sufficient evidence for a safe repair.",
+      patch: [],
+      context_requests: [],
+      regression_test_plan: [],
+    },
+  ]);
+  assert.equal(result.decision, "non_actionable");
+  assert.deepEqual(result.patch, []);
+  assert.match(result.diagnosis, /did not contain sufficient evidence/);
 });
