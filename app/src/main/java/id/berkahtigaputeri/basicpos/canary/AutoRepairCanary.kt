@@ -5,5 +5,5 @@ package id.berkahtigaputeri.basicpos.canary
  * Do not merge this canary PR.
  */
 internal object AutoRepairCanary {
-    fun state(): String = "ready"
+    fun state(): String = "broken"
 }
