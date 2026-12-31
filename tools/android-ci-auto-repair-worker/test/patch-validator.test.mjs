@@ -117,6 +117,42 @@ test("allows a test-file rename only when existing cases and assertions remain",
   assert.equal(result.files.get(newPath), content);
 });
 
+test("does not permit edits to an existing test file even when test and assertion counts remain", () => {
+  const path = "app/src/test/java/example/CheckoutTest.kt";
+  const before = "@Test\\nfun checkoutRejectsInvalidTotal() { assertEquals(10, 10) }";
+  const changedExpectation = "@Test\\nfun checkoutRejectsInvalidTotal() { assertEquals(0, 10) }";
+  assert.equal(countAssertions(before), countAssertions(changedExpectation));
+  assert.throws(() => validateAndApplyPatch(proposal([
+    { operation: "replace", path, content: changedExpectation },
+  ]), new Map([[path, before]])), /may not modify, delete, or rename an existing test file/i);
+});
+
+test("does not permit deletion or renaming of an existing test file", () => {
+  const oldPath = "app/src/test/java/example/CheckoutTest.kt";
+  const newPath = "app/src/test/java/example/CheckoutRegressionTest.kt";
+  const before = "@Test\\nfun checkoutRejectsInvalidTotal() { assertTrue(true) }";
+  assert.throws(() => validateAndApplyPatch(proposal([
+    { operation: "delete", path: oldPath },
+  ]), new Map([[oldPath, before]])), /may not modify, delete, or rename an existing test file/i);
+  assert.throws(() => validateAndApplyPatch(proposal([
+    { operation: "rename", path: oldPath, new_path: newPath },
+  ]), new Map([[oldPath, before]])), /may not modify, delete, or rename an existing test file/i);
+});
+
+test("allows a new test file and protects test source outside conventional test folders", () => {
+  const newPath = "app/src/test/java/example/NewCheckoutTest.kt";
+  const newContent = "@Test\\nfun newlyAddedRegression() { assertTrue(true) }";
+  assert.equal(validateAndApplyPatch(proposal([
+    { operation: "add", path: newPath, content: newContent },
+  ]), new Map()).files.get(newPath), newContent);
+
+  const embeddedPath = "tools/validation/EmbeddedChecks.kt";
+  const embeddedBefore = "@Test\\nfun embeddedInvariant() { assertTrue(true) }";
+  assert.throws(() => validateAndApplyPatch(proposal([
+    { operation: "replace", path: embeddedPath, content: embeddedBefore + "\\n// changed" },
+  ]), new Map([[embeddedPath, embeddedBefore]])), /may not modify, delete, or rename an existing test file/i);
+});
+
 test("rejects binary control bytes", () => {
   assert.throws(() => validateAndApplyPatch(proposal([
     { operation: "add", path: "assets/output.bin", content: "a\u0001b" },
