@@ -49,6 +49,11 @@ on:
         required: false
         type: string
         default: "0"
+      retry_not_before_epoch_ms:
+        description: Provider Retry-After deadline preserved across bounded continuation chunks
+        required: false
+        type: string
+        default: "0"
 
 permissions:
   contents: read
