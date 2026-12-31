@@ -33,13 +33,8 @@ const MAIN_RULESET_IDENTITIES = new Map([
 const ATTESTATION_OWNER = "Andisatriawan";
 const EVIDENCE_URL_RE = /^https:\/\/github\.com\/berkah-pos\/Berkahtigaputeri\/issues\/134#issuecomment-\d+$/;
 const LOG_PART_SIZE = 40_000;
-const MAX_LOG_EVIDENCE_BYTES = 10_000;
-const MAX_SOURCE_CONTEXT_BYTES = 16_000;
-const MAX_SOURCE_CONTEXT_FILES = 20;
-const MAX_CONTEXT_REQUEST_ROUNDS = 2;
 const SESSION_WINDOW_MS = 330 * 60 * 1000;
 const MAX_SINGLE_PROVIDER_WAIT_MS = 4 * 60 * 60 * 1000;
-const MAX_PROVIDER_RETRY_WAIT_MS = 24 * 60 * 60 * 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 
@@ -86,6 +81,37 @@ export async function waitForPRHead(
     }
   }
   throw new Error("PR_HEAD_VISIBILITY_TIMEOUT");
+}
+
+export async function readPRAtExpectedHead(
+  ghToken, number, expectedSha, request = api, pause = sleep,
+) {
+  if (!Number.isSafeInteger(number) || number <= 0 ||
+      !/^[0-9a-f]{40}$/i.test(expectedSha || "") ||
+      typeof request !== "function" || typeof pause !== "function") {
+    throw new TypeError("Invalid expected PR head reconciliation inputs.");
+  }
+  const prPath = "/repos/" + REPOSITORY + "/pulls/" + number;
+  const initial = validatePR(await request(ghToken, "GET", prPath), { number });
+  if (initial.head.sha === expectedSha) return { pr: initial };
+
+  try {
+    return {
+      pr: await waitForPRHead(
+        ghToken, number, initial.head.ref, expectedSha, request, pause,
+      ),
+    };
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== "PR_HEAD_CHANGED") throw error;
+    const ref = await request(
+      ghToken, "GET", gitReferencePaths(REPOSITORY, initial.head.ref).read,
+    );
+    const currentSha = ref?.object?.sha;
+    if (!/^[0-9a-f]{40}$/i.test(currentSha || "") || currentSha === expectedSha) {
+      throw error;
+    }
+    return { superseded: true, current_head_sha: currentSha };
+  }
 }
 
 export function isAllowedRepairScope(pr, env = {}) {
@@ -255,11 +281,21 @@ export function classifyWorkflowOutcomes(values) {
 function boundedRetryAfterSeconds(value) {
   const text = typeof value === "number" ? String(value) :
     typeof value === "string" ? value.trim() : "";
-  if (!/^\d{1,5}$/.test(text)) return null;
-  const seconds = Number(text);
-  return Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 86400
-    ? seconds
-    : null;
+  let seconds = null;
+
+  if (/^\d{1,16}$/.test(text)) {
+    seconds = Number(text);
+  } else if (text) {
+    const retryAt = Date.parse(text);
+    if (Number.isFinite(retryAt)) {
+      seconds = Math.ceil((retryAt - Date.now()) / 1000);
+    }
+  }
+
+  if (!Number.isSafeInteger(seconds) || seconds < 1) return null;
+  const milliseconds = seconds * 1000;
+  if (!Number.isSafeInteger(milliseconds) || !Number.isSafeInteger(Date.now() + milliseconds)) return null;
+  return seconds;
 }
 
 export function sanitizeModelResponseDiagnostics(value) {
@@ -581,7 +617,7 @@ export function calculateWorkerPauseDelayMs(
   return Math.max(jittered, retryAfter ? retryAfter * 1000 : 0);
 }
 
-export function formatLogEvidence(logs, maxBytes = MAX_LOG_EVIDENCE_BYTES) {
+export function formatLogEvidence(logs, maxBytes = Number.MAX_SAFE_INTEGER) {
   if (typeof logs !== "string" || !Number.isSafeInteger(maxBytes) || maxBytes < 512) {
     throw new TypeError("Invalid diagnostic log input.");
   }
@@ -614,13 +650,30 @@ export function formatLogEvidence(logs, maxBytes = MAX_LOG_EVIDENCE_BYTES) {
   }
 
   if (!candidates.length) {
-    const tail = lines.slice(-Math.min(lines.length, 120)).join("\n");
-    const prefix = "[No high-signal failure marker found; bounded final log excerpt.]\n";
+    const completeLog = lines.join("\n");
+    const prefix = maxBytes === Number.MAX_SAFE_INTEGER
+      ? "[No high-signal failure marker found; complete log evidence follows.]\n"
+      : "[No high-signal failure marker found; bounded final log excerpt.]\n";
     const available = maxBytes - Buffer.byteLength(prefix, "utf8");
-    const raw = Buffer.from(tail, "utf8");
+    const raw = Buffer.from(completeLog, "utf8");
     return prefix + raw.subarray(Math.max(0, raw.length - available)).toString("utf8");
   }
 
+  // Retain useful beginning/end context in addition to every high-signal
+  // failure section. The measured request packer, not this selector, determines
+  // how the complete selected evidence is split across Worker requests.
+  if (lines.length > 0) {
+    candidates.push({
+      start: 0,
+      end: Math.min(lines.length - 1, 79),
+      score: 60,
+    });
+    candidates.push({
+      start: Math.max(0, lines.length - 80),
+      end: lines.length - 1,
+      score: 60,
+    });
+  }
   candidates.sort((a, b) => a.start - b.start || b.score - a.score);
   const merged = [];
   for (const candidate of candidates) {
@@ -955,6 +1008,32 @@ async function findPRFiles(ghToken, number) {
   return [...new Set(files)].sort();
 }
 
+
+async function findPRDiff(ghToken, number) {
+  const sections = [];
+  for (let page = 1; ; page += 1) {
+    const result = await api(ghToken, "GET",
+      "/repos/" + REPOSITORY + "/pulls/" + number + "/files?per_page=100&page=" + page);
+    if (!Array.isArray(result)) throw new Error("PR_DIFF_RESPONSE_INVALID");
+    for (const file of result) {
+      if (!isSafeRepositoryPath(file.filename)) continue;
+      const header = [
+        "diff --git a/" + file.filename + " b/" + file.filename,
+        "status: " + String(file.status ?? "unknown"),
+        "previous_filename: " + String(file.previous_filename ?? ""),
+        "additions: " + String(file.additions ?? "unknown"),
+        "deletions: " + String(file.deletions ?? "unknown"),
+      ].join("\n");
+      const patch = typeof file.patch === "string"
+        ? file.patch
+        : "[GitHub did not return a textual patch for this file; metadata retained.]";
+      sections.push(header + "\n" + patch);
+    }
+    if (result.length < 100) break;
+  }
+  return sections.join("\n\n");
+}
+
 function expectedChecks(branch, files, allPaths = false) {
   const input = JSON.stringify({ repository: REPOSITORY, branch, files, all_paths: allPaths });
   const result = spawnSync("python3", [".github/scripts/required-ci-gate.py", "--expected-checks-json"], {
@@ -1157,46 +1236,291 @@ function logPaths(jobs) {
   const result = new Set();
   const expression = /((?:app|gradle|scripts|tools|docs|\.github)\/[A-Za-z0-9_./@+-]+\.(?:kt|kts|java|xml|gradle|properties|toml|json|yml|yaml|mjs|js|py|md|txt))/g;
   for (const job of jobs) {
-    const evidence = formatLogEvidence(job.logs, MAX_LOG_EVIDENCE_BYTES);
-    for (const match of evidence.matchAll(expression)) {
+    for (const match of String(job.logs ?? "").matchAll(expression)) {
       if (isSafeRepositoryPath(match[1])) result.add(match[1]);
-      if (result.size >= 12) break;
     }
-    if (result.size >= 12) break;
   }
   return [...result];
+}
+
+export function buildAccumulatedSourceContext(sources) {
+  if (!(sources?.files instanceof Map) || !Array.isArray(sources.omitted)) {
+    throw new TypeError("Invalid accumulated source context.");
+  }
+  return {
+    files: [...sources.files.values()].map((file) => ({
+      path: file.path,
+      content: file.content,
+    })),
+    omissions: [...sources.omitted],
+  };
 }
 
 async function collectSources(ghToken, sha, paths) {
   const files = new Map();
   const omitted = [];
-  let totalBytes = 0;
   for (const path of paths) {
-    if (files.size >= MAX_SOURCE_CONTEXT_FILES) {
-      omitted.push({ path, reason: "source file count budget reached" });
-      continue;
-    }
     try {
       const file = await readSource(ghToken, sha, path);
       if (!file) {
         omitted.push({ path, reason: "not present at exact PR head" });
         continue;
       }
-      const fileBytes = Buffer.byteLength(file.content, "utf8");
-      if (totalBytes + fileBytes > MAX_SOURCE_CONTEXT_BYTES) {
-        omitted.push({ path, reason: "source context byte budget reached" });
-        continue;
-      }
       files.set(path, file);
-      totalBytes += fileBytes;
     } catch (error) {
       omitted.push({ path, reason: error instanceof Error ? error.message : "read failed" });
     }
   }
-  return { files, omitted: omitted.slice(0, 48) };
+  return { files, omitted };
 }
 
-function combineProposals(proposals) {
+
+function payloadWithEvidence(basePayload, sourceFiles, omissions, logText, contextBatch) {
+  return redactTree({
+    ...basePayload,
+    failed_jobs: basePayload.failed_jobs.map((job) => ({ ...job, logs: logText })),
+    source_files: sourceFiles,
+    source_context_omissions: omissions,
+    context_batch: contextBatch,
+  });
+}
+
+function safeChunkEnd(text, offset, proposedEnd) {
+  if (proposedEnd < text.length && proposedEnd > offset) {
+    const previous = text.charCodeAt(proposedEnd - 1);
+    const next = text.charCodeAt(proposedEnd);
+    if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+      return proposedEnd - 1;
+    }
+  }
+  return proposedEnd;
+}
+
+function largestLogChunk(basePayload, sourceFiles, omissions, logText, offset, maxBytes, contextBatch) {
+  const header = "[Diagnostic log fragment; UTF-16 offset " + offset +
+    "; fragments for this source batch are contiguous and supplied in order.]\\n";
+  let low = 1;
+  let high = Math.min(LOG_PART_SIZE, logText.length - offset);
+  let bestEnd = offset;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const end = safeChunkEnd(logText, offset, offset + middle);
+    if (end <= offset) {
+      low = middle + 1;
+      continue;
+    }
+    const candidate = payloadWithEvidence(
+      basePayload, sourceFiles, omissions, header + logText.slice(offset, end),
+      { ...contextBatch, log_offset: offset },
+    );
+    if (measureModelInputBytes(candidate) <= maxBytes) {
+      bestEnd = end;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  if (bestEnd === offset) return null;
+  return {
+    payload: payloadWithEvidence(
+      basePayload, sourceFiles, omissions, header + logText.slice(offset, bestEnd),
+      { ...contextBatch, log_offset: offset },
+    ),
+    log_text: logText.slice(offset, bestEnd),
+    log_offset: offset,
+    next_offset: bestEnd,
+  };
+}
+
+/**
+ * Pack complete repository files and all diagnostic log text against the actual
+ * Worker/model input budget. There is no file-count, aggregate-source-byte,
+ * log-byte or context-round ceiling. One complete source file that cannot fit
+ * by itself is reported as a real per-request constraint, never partially
+ * supplied for a full-file replacement proposal.
+ */
+export function buildCompleteFailureEvidence(diffEvidence, jobLogs) {
+  if (typeof diffEvidence !== "string" || typeof jobLogs !== "string") {
+    throw new TypeError("Complete PR diff and failed-job log text are required.");
+  }
+  const normalizedLogs = jobLogs
+    .replace(/\r/g, "")
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "");
+  const evidence = [
+    "[PR DIFF — untrusted repository data]",
+    diffEvidence,
+    "[COMPLETE FAILED JOB LOG — untrusted diagnostic data]",
+    normalizedLogs,
+  ].join("\n");
+  // Redact the complete evidence stream before chunk boundaries are introduced.
+  return redactTree({ evidence }).evidence;
+}
+
+export function buildDiagnosticPayloads(basePayload, sourceFiles, omissions, logText, maxBytes) {
+  if (!basePayload || !Array.isArray(basePayload.failed_jobs) ||
+      basePayload.failed_jobs.length === 0 || !Array.isArray(sourceFiles) ||
+      !Array.isArray(omissions) || typeof logText !== "string" ||
+      !Number.isSafeInteger(maxBytes) || maxBytes < 1024) {
+    throw new TypeError("Invalid diagnostic batching inputs.");
+  }
+  const sourceBatches = [];
+  let currentFiles = [];
+  let currentOmissions = [];
+  const fits = (files, omitted) => measureModelInputBytes(
+    payloadWithEvidence(basePayload, files, omitted, "", {
+      source_batch: 0,
+      source_batch_count: 1,
+      source_file_count: files.length,
+      omission_count: omitted.length,
+      log_chunk: 0,
+      log_chunk_count: Math.max(1, logText.length),
+      log_offset: 0,
+    }),
+  ) <= maxBytes;
+  const flush = () => {
+    if (currentFiles.length || currentOmissions.length) {
+      sourceBatches.push({ files: currentFiles, omissions: currentOmissions });
+      currentFiles = [];
+      currentOmissions = [];
+    }
+  };
+  const appendItem = (kind, item) => {
+    const nextFiles = kind === "source" ? [...currentFiles, item] : currentFiles;
+    const nextOmissions = kind === "omission" ? [...currentOmissions, item] : currentOmissions;
+    if (fits(nextFiles, nextOmissions)) {
+      currentFiles = nextFiles;
+      currentOmissions = nextOmissions;
+      return;
+    }
+    flush();
+    const singleFiles = kind === "source" ? [item] : [];
+    const singleOmissions = kind === "omission" ? [item] : [];
+    const measured = measureModelInputBytes(payloadWithEvidence(
+      basePayload, singleFiles, singleOmissions, "", {
+        source_batch: 0,
+        source_batch_count: 1,
+        source_file_count: singleFiles.length,
+        omission_count: singleOmissions.length,
+        log_chunk: 0,
+        log_chunk_count: Math.max(1, logText.length),
+        log_offset: 0,
+      },
+    ));
+    if (measured > maxBytes) {
+      const detail = kind === "source" ? item.path : item.path ?? "source-context-omission";
+      throw new Error("WORKER_EVIDENCE_ITEM_EXCEEDS_REQUEST_BUDGET:" +
+        kind + ":" + detail + ":" + measured + ":" + maxBytes);
+    }
+    currentFiles = singleFiles;
+    currentOmissions = singleOmissions;
+  };
+  for (const file of sourceFiles) appendItem("source", file);
+  for (const omission of omissions) appendItem("omission", omission);
+  flush();
+  if (sourceBatches.length === 0) sourceBatches.push({ files: [], omissions: [] });
+
+  const requests = [];
+  let needsLogOnlyBatch = false;
+  for (let batchIndex = 0; batchIndex < sourceBatches.length; batchIndex += 1) {
+    const batch = sourceBatches[batchIndex];
+    const contextBatch = {
+      source_batch: batchIndex,
+      source_batch_count: sourceBatches.length,
+      source_file_count: batch.files.length,
+      omission_count: batch.omissions.length,
+      log_chunk: 0,
+      // Reserve the maximum decimal width for the eventual chunk count before
+      // measuring. Finalization replaces this with a value no larger.
+      log_chunk_count: Math.max(1, logText.length),
+    };
+    if (!logText.length) {
+      requests.push({
+        payload: payloadWithEvidence(basePayload, batch.files, batch.omissions, "", contextBatch),
+        source_batch: batchIndex, log_chunk: 0, log_offset: 0, log_text: "",
+      });
+      continue;
+    }
+    let offset = 0;
+    let chunkIndex = 0;
+    const batchRequests = [];
+    while (offset < logText.length) {
+      const result = largestLogChunk(
+        basePayload, batch.files, batch.omissions, logText, offset, maxBytes,
+        { ...contextBatch, log_chunk: chunkIndex },
+      );
+      if (!result) break;
+      batchRequests.push({
+        payload: result.payload,
+        source_batch: batchIndex,
+        log_chunk: chunkIndex,
+        log_offset: result.log_offset,
+        log_text: result.log_text,
+      });
+      offset = result.next_offset;
+      chunkIndex += 1;
+    }
+    if (offset === logText.length) {
+      for (const request of batchRequests) {
+        request.payload.context_batch.log_chunk_count = batchRequests.length;
+        requests.push(request);
+      }
+    } else {
+      // This source batch leaves too little room for even one log character.
+      // Send its complete files separately and deliver the complete log stream
+      // in independently measured log-only requests below.
+      requests.push({
+        payload: payloadWithEvidence(basePayload, batch.files, batch.omissions, "", contextBatch),
+        source_batch: batchIndex, log_chunk: 0, log_offset: 0, log_text: "",
+      });
+      needsLogOnlyBatch = true;
+    }
+  }
+
+  if (needsLogOnlyBatch) {
+    let offset = 0;
+    const chunks = [];
+    const logBatch = {
+      source_batch: sourceBatches.length,
+      source_batch_count: sourceBatches.length + 1,
+      source_file_count: 0,
+      omission_count: 0,
+      log_only: true,
+      log_chunk_count: Math.max(1, logText.length),
+    };
+    while (offset < logText.length) {
+      const result = largestLogChunk(basePayload, [], [], logText, offset, maxBytes, {
+        ...logBatch, log_chunk: chunks.length,
+      });
+      if (!result) {
+        const measured = measureModelInputBytes(payloadWithEvidence(basePayload, [], [], "", logBatch));
+        throw new Error("WORKER_DIAGNOSTIC_ENVELOPE_EXCEEDS_REQUEST_BUDGET:" + measured + ":" + maxBytes);
+      }
+      chunks.push(result);
+      offset = result.next_offset;
+    }
+    for (let index = 0; index < chunks.length; index += 1) {
+      const chunk = chunks[index];
+      chunk.payload.context_batch.log_chunk_count = chunks.length;
+      requests.push({
+        payload: chunk.payload,
+        source_batch: logBatch.source_batch,
+        log_chunk: index,
+        log_offset: chunk.log_offset,
+        log_text: chunk.log_text,
+      });
+    }
+  }
+
+  for (const request of requests) {
+    const measured = measureModelInputBytes(request.payload);
+    if (measured > maxBytes) {
+      throw new Error("WORKER_DIAGNOSTIC_BATCH_BUDGET_MISMATCH:" + measured + ":" + maxBytes);
+    }
+  }
+  return requests;
+}
+
+export function combineProposals(proposals) {
   const contexts = new Set();
   const patches = new Map();
   const summaries = [];
@@ -1229,8 +1553,15 @@ function combineProposals(proposals) {
       diagnosis: diagnoses.join("\n\n") || "Evidence incomplete." };
   }
   if (nonActionable || patches.size === 0) {
-    return { decision: "non_actionable", summary: summaries.join(" | ") || "No actionable repair.",
-      diagnosis: diagnoses.join("\n\n") || "No valid patch was produced." };
+    return {
+      schema_version: 1,
+      decision: "non_actionable",
+      summary: summaries.join(" | ") || "No actionable repair.",
+      diagnosis: diagnoses.join("\n\n") || "No valid patch was produced.",
+      patch: [],
+      context_requests: [],
+      regression_test_plan: [],
+    };
   }
   return {
     schema_version: 1,
@@ -1493,58 +1824,76 @@ async function analyzeFailure(ghToken, pr, runs, env) {
   const changed = await findPRFiles(ghToken, pr.number);
   const sources = await collectSources(ghToken, pr.head.sha,
     [...new Set([...changed, ...logPaths(jobs)])]);
-  const sourceFiles = [...sources.files.values()].map((file) => ({
-    path: file.path, content: file.content,
-  }));
+  const diffEvidence = await findPRDiff(ghToken, pr.number);
   const requested = new Set();
-  let contextRounds = 0;
+  let inferenceInvoked = false;
 
   while (true) {
     const proposals = [];
-    const jobPayloads = jobs.map((job) => {
-      const payload = {
-        schema_version: 1,
-        delivery_id: "pending",
-        sent_at: Date.now(),
-        repository: { id: String(REPOSITORY_ID), full_name: REPOSITORY },
-        workflow: { id: job.workflow_id, name: job.workflow_name },
-        run: { id: job.run_id, attempt: job.run_attempt, event: job.event, conclusion: "failure" },
-        pull_request: {
-          number: pr.number, state: "open", base_ref: "main",
-          head_ref: pr.head.ref, head_sha: pr.head.sha,
-          head_repository_full_name: REPOSITORY,
-        },
-        failed_jobs: [{
-          name: job.name, conclusion: job.conclusion, logs: formatLogEvidence(job.logs),
-        }],
-        source_files: sourceFiles,
-        source_context_omissions: sources.omitted,
-      };
-      return redactTree(payload);
-    });
+    // Worker requests are stateless. Resend the complete accumulated source
+    // and omission set after every context request; batching keeps each request
+    // within the configured limit without discarding earlier evidence.
+    const accumulatedContext = buildAccumulatedSourceContext(sources);
+    const passFiles = accumulatedContext.files;
+    const passOmissions = accumulatedContext.omissions;
+    const jobPayloads = [];
     try {
-      for (const payload of jobPayloads) {
-        assertModelInputBudget(measureModelInputBytes(payload), env);
+      for (const job of jobs) {
+        const basePayload = redactTree({
+          schema_version: 1,
+          delivery_id: "pending",
+          sent_at: Date.now(),
+          repository: { id: String(REPOSITORY_ID), full_name: REPOSITORY },
+          workflow: { id: job.workflow_id, name: job.workflow_name },
+          run: { id: job.run_id, attempt: job.run_attempt, event: job.event, conclusion: "failure" },
+          pull_request: {
+            number: pr.number, state: "open", base_ref: "main",
+            head_ref: pr.head.ref, head_sha: pr.head.sha,
+            head_repository_full_name: REPOSITORY,
+          },
+          failed_jobs: [{ name: job.name, conclusion: job.conclusion, logs: "" }],
+          source_files: [],
+          source_context_omissions: [],
+        });
+        const evidenceText = buildCompleteFailureEvidence(diffEvidence, job.logs);
+        const batches = buildDiagnosticPayloads(
+          basePayload,
+          passFiles,
+          passOmissions,
+          evidenceText,
+          Number(env.BTP_REPAIR_MAX_INPUT_BYTES),
+        );
+        for (const batch of batches) jobPayloads.push(batch.payload);
       }
+      for (const payload of jobPayloads) assertModelInputBudget(measureModelInputBytes(payload), env);
     } catch (error) {
       const message = error instanceof Error ? error.message : "unknown";
-      const match = message.match(/^WORKER_MODEL_INPUT_BUDGET_EXCEEDED:(\d+):(\d+)$/);
-      if (match) {
+      const itemMatch = message.match(/^WORKER_EVIDENCE_ITEM_EXCEEDS_REQUEST_BUDGET:(source|omission):(.+):(\d+):(\d+)$/);
+      const envelopeMatch = message.match(/^WORKER_DIAGNOSTIC_ENVELOPE_EXCEEDS_REQUEST_BUDGET:(\d+):(\d+)$/);
+      const budgetMatch = message.match(/^WORKER_MODEL_INPUT_BUDGET_EXCEEDED:(\d+):(\d+)$/);
+      if (itemMatch || envelopeMatch || budgetMatch) {
+        const measured = itemMatch ? Number(itemMatch[3]) : Number((envelopeMatch ?? budgetMatch)[1]);
+        const budget = itemMatch ? Number(itemMatch[4]) : Number((envelopeMatch ?? budgetMatch)[2]);
         return {
           decision: "non_actionable",
-          reason_code: "MODEL_INPUT_BUDGET_EXCEEDED",
-          inference_invoked: contextRounds > 0,
-          model_input_bytes: Number(match[1]),
-          model_input_budget_bytes: Number(match[2]),
-          summary: "Diagnostic evidence exceeds the configured model input budget.",
-          diagnosis: "All job payloads were checked before inference. No model request was sent. The diagnostic log excerpt and source set must be reduced deterministically before a new repair attempt.",
+          reason_code: itemMatch ? "SINGLE_EVIDENCE_ITEM_EXCEEDS_REAL_WORKER_REQUEST_LIMIT" : "WORKER_ENVELOPE_EXCEEDS_REAL_REQUEST_LIMIT",
+          inference_invoked: inferenceInvoked,
+          model_input_bytes: measured,
+          model_input_budget_bytes: budget,
+          ...(itemMatch ? { evidence_kind: itemMatch[1], evidence_path: itemMatch[2] } : {}),
+          summary: "One diagnostic evidence item cannot fit within the configured Worker request limit.",
+          diagnosis: "All failed-job logs and tracked source paths were collected. Complete files and contiguous log segments were packed against the configured request budget without a file-count, aggregate-source-byte, log-byte or context-round ceiling. The reported item or minimal envelope exceeds the real per-request limit; no partial source file was used for a full-file replacement.",
           patch: [], context_requests: [], regression_test_plan: [],
         };
       }
       throw error;
     }
+
     try {
-      for (const payload of jobPayloads) proposals.push(await callWorker(payload, env));
+      for (const payload of jobPayloads) {
+        proposals.push(await callWorker(payload, env));
+        inferenceInvoked = true;
+      }
     } catch (error) {
       if (error?.workerState) return buildWorkerPauseProposal(error.workerState);
       throw error;
@@ -1554,34 +1903,24 @@ async function analyzeFailure(ghToken, pr, runs, env) {
     if (combined.decision !== "need_context") {
       return {
         ...combined,
-        inference_invoked: true,
+        inference_invoked: inferenceInvoked,
         ...(combined.decision === "non_actionable"
           ? { reason_code: "MODEL_RETURNED_NON_ACTIONABLE" }
           : {}),
       };
     }
-    if (contextRounds >= MAX_CONTEXT_REQUEST_ROUNDS) {
-      return {
-        decision: "non_actionable",
-        reason_code: "MODEL_CONTEXT_REQUEST_LIMIT_REACHED",
-        inference_invoked: true,
-        summary: "Additional context request limit reached.",
-        diagnosis: "The model requested more context beyond the bounded follow-up budget. No additional inference calls were made after the bounded context rounds.",
-        patch: [], context_requests: [], regression_test_plan: [],
-      };
-    }
     const newPaths = combined.context_requests.filter((path) =>
-      isSafeRepositoryPath(path) && !sources.files.has(path) && !requested.has(path)
+      isSafeRepositoryPath(path) && !requested.has(path)
     );
     if (!newPaths.length) throw new Error("WORKER_CONTEXT_NO_NEW_SAFE_SOURCE");
     newPaths.forEach((path) => requested.add(path));
-    const more = await collectSources(ghToken, pr.head.sha, newPaths);
-    for (const [path, file] of more.files) {
-      sources.files.set(path, file);
-      sourceFiles.push({ path: file.path, content: file.content });
+    const missingPaths = newPaths.filter((path) => !sources.files.has(path) &&
+      !sources.omitted.some((item) => item.path === path));
+    if (missingPaths.length) {
+      const more = await collectSources(ghToken, pr.head.sha, missingPaths);
+      for (const [path, file] of more.files) sources.files.set(path, file);
+      sources.omitted.push(...more.omitted);
     }
-    sources.omitted.push(...more.omitted);
-    contextRounds += 1;
   }
 }
 
@@ -1679,7 +2018,6 @@ async function repair(inputs, env = process.env) {
     ? 0 : Number(inputs.retry_not_before_epoch_ms);
   const now = Date.now();
   const latestSafeResumeTime = now + MAX_SINGLE_PROVIDER_WAIT_MS + 60_000;
-  const latestSafeRetryTime = now + MAX_PROVIDER_RETRY_WAIT_MS + 60_000;
   if (!Number.isSafeInteger(number) || !Number.isSafeInteger(originId) ||
       typeof inputs.session_id !== "string" || inputs.session_id.length < 16 ||
       !/^[0-9a-f]{40}$/i.test(resumeSha || "") ||
@@ -1688,7 +2026,6 @@ async function repair(inputs, env = process.env) {
       !Number.isSafeInteger(resumeAfterEpochMs) || resumeAfterEpochMs < 0 ||
       resumeAfterEpochMs > latestSafeResumeTime ||
       !Number.isSafeInteger(retryNotBeforeEpochMs) || retryNotBeforeEpochMs < 0 ||
-      retryNotBeforeEpochMs > latestSafeRetryTime ||
       (retryNotBeforeEpochMs > 0 && resumeAfterEpochMs > retryNotBeforeEpochMs)) {
     throw new Error("INVALID_COORDINATOR_INPUTS");
   }
@@ -1754,13 +2091,17 @@ async function repair(inputs, env = process.env) {
   const started = Date.now();
   while (true) {
     await assertProtection(ghToken);
-    const pr = validatePR(await api(ghToken, "GET", "/repos/" + REPOSITORY + "/pulls/" + number),
-      { number });
-    if (!isAllowedRepairScope(pr, env)) throw new Error("REPAIR_SCOPE_CHANGED_OUTSIDE_ALLOWED_MODE");
-    if (pr.head.sha !== sha) {
-      return { state: "SUPERSEDED_BY_NEWER_COMMIT", pr_number: number,
-        expected_head_sha: sha, current_head_sha: pr.head.sha };
+    const reconciled = await readPRAtExpectedHead(ghToken, number, sha);
+    if (reconciled.superseded) {
+      return {
+        state: "SUPERSEDED_BY_NEWER_COMMIT",
+        pr_number: number,
+        expected_head_sha: sha,
+        current_head_sha: reconciled.current_head_sha,
+      };
     }
+    const pr = reconciled.pr;
+    if (!isAllowedRepairScope(pr, env)) throw new Error("REPAIR_SCOPE_CHANGED_OUTSIDE_ALLOWED_MODE");
     const files = await findPRFiles(ghToken, number);
     const expected = expectedChecks(pr.head.ref, files, Number(pr.changed_files) > 300);
     const gate = await waitForGate(ghToken, number, expected, sha, eventType, started);

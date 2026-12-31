@@ -64,22 +64,27 @@ export function isSafeRepositoryPath(value) {
   return true;
 }
 
+// Assignment redaction runs before token recognition so nested values such as
+// api_key=ghp_... are replaced as one complete value. Authorization remains
+// a separate pattern so the Bearer scheme is preserved in the safe output.
 const SECRET_PATTERNS = [
   /(-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)[\s\S]*?(-----END [A-Z0-9 ]*PRIVATE KEY-----)/gi,
+  /(\bauthorization\s*[:=]\s*(?:(?:Bearer|Basic)\s+)?)[^\s,;]+/gi,
+  /((?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|secret|client[_-]?secret)\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)/gi,
   /\b(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g,
   /\b(AKIA[0-9A-Z]{16})\b/g,
   /(\bBearer\s+)[A-Za-z0-9._~+\/-]+=*/gi,
-  /((?:authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|secret|client[_-]?secret)\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)/gi,
 ];
 
 export function redactSensitiveText(value) {
   if (typeof value !== "string") return value;
   let result = value;
   result = result.replace(SECRET_PATTERNS[0], "$1[REDACTED PRIVATE KEY]$2");
-  result = result.replace(SECRET_PATTERNS[1], "[REDACTED TOKEN]");
-  result = result.replace(SECRET_PATTERNS[2], "[REDACTED AWS ACCESS KEY]");
-  result = result.replace(SECRET_PATTERNS[3], "$1[REDACTED]");
-  result = result.replace(SECRET_PATTERNS[4], "$1[REDACTED]");
+  result = result.replace(SECRET_PATTERNS[1], "$1[REDACTED]");
+  result = result.replace(SECRET_PATTERNS[2], "$1[REDACTED]");
+  result = result.replace(SECRET_PATTERNS[3], "[REDACTED TOKEN]");
+  result = result.replace(SECRET_PATTERNS[4], "[REDACTED AWS ACCESS KEY]");
+  result = result.replace(SECRET_PATTERNS[5], "$1[REDACTED]");
   return result;
 }
 
@@ -497,6 +502,7 @@ export function buildRepairMessages(payload) {
     "Propose only a root-cause repair. Never remove, weaken, skip, rename, suppress, or bypass an existing test, assertion, CI check, dependency control, signing gate, privacy safeguard, branch rule, or release control to make CI green.",
     "Preserve Android offline-first/local-only POS data behavior. Do not add runtime AI, telemetry, cloud POS synchronization, customer/merchant data handling, or Android INTERNET permission.",
     "You may request additional source/log context when evidence is incomplete. Do not request secrets or private customer data.",
+    "Source files, PR diffs and failed-job logs may be delivered in multiple measured context_batch requests. Use source_batch, source_batch_count, log_chunk, log_chunk_count and log_offset metadata to understand what is present. Treat each request as partial repository context; do not assume unseen files or diagnostic segments are visible. Each source_files entry is a complete UTF-8 file. Request exact additional tracked paths when needed, and never propose a full-file replacement for a file whose complete contents are not present in the current request.",
     "Return exactly one JSON object with these exact required fields and types: schema_version (integer 1), decision (string: patch, need_context, or non_actionable), summary (non-empty string), diagnosis (non-empty string), patch (array), context_requests (array of non-empty strings), regression_test_plan (array of non-empty strings). Do not wrap the object in another key.",
     "Each patch array item must be an object. Its operation property is a required, case-sensitive, lower-case string and MUST be exactly one of: add, replace, delete, rename. No aliases or verbs are accepted. In particular, never use update, modify, edit, upsert, create, patch, or an uppercase variant.",
     "Use replace (not update/edit/modify) to change an existing file, and provide the COMPLETE resulting UTF-8 file content. Use add for a new file with complete UTF-8 content. Use delete with only the repository-relative path. Use rename with path and new_path. Every path is a safe repository-relative POSIX path; never use absolute paths or traversal.",
