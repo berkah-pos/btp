@@ -33,10 +33,8 @@ const MAIN_RULESET_IDENTITIES = new Map([
 const ATTESTATION_OWNER = "Andisatriawan";
 const EVIDENCE_URL_RE = /^https:\/\/github\.com\/berkah-pos\/Berkahtigaputeri\/issues\/134#issuecomment-\d+$/;
 const LOG_PART_SIZE = 40_000;
-const MAX_LOG_EVIDENCE_BYTES = 10_000;
-const MAX_SOURCE_CONTEXT_BYTES = 16_000;
-const MAX_SOURCE_CONTEXT_FILES = 20;
-const MAX_CONTEXT_REQUEST_ROUNDS = 2;
+const MAX_LOG_EVIDENCE_BYTES = 10_000; // Legacy helper only; live analysis uses lossless diagnostic chunks.
+const MAX_ANALYSIS_LOG_CHUNK_CHARS = 4_000;
 const SESSION_WINDOW_MS = 330 * 60 * 1000;
 const MAX_SINGLE_PROVIDER_WAIT_MS = 4 * 60 * 60 * 1000;
 const MAX_PROVIDER_RETRY_WAIT_MS = 24 * 60 * 60 * 1000;
@@ -667,6 +665,163 @@ export function formatLogEvidence(logs, maxBytes = MAX_LOG_EVIDENCE_BYTES) {
   return bytes.subarray(0, maxBytes).toString("utf8");
 }
 
+
+export function extractDiagnosticLogEvidence(logs) {
+  if (typeof logs !== "string") throw new TypeError("Invalid diagnostic log input.");
+  const normalized = logs.replace(/\r/g, "").replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "");
+  const lines = normalized.split("\n");
+  const anchors = [
+    { pattern: /\b[A-Za-z0-9_$.-]*(?:Test|Tests)\s*>\s*.+\bFAILED\b/i, before: 3, after: 9 },
+    { pattern: /\b(?:AssertionError|ComparisonFailure|TestFailure|CompilationError)\b/i, before: 3, after: 8 },
+    { pattern: /^\s*e:\s+file:\/\/|^\s*error:\s+/i, before: 2, after: 7 },
+    { pattern: /^>\s*Task\s+.+\bFAILED\b/i, before: 3, after: 8 },
+    { pattern: /^\s*\* What went wrong:|Execution failed for task|FAILURE: Build failed/i, before: 3, after: 9 },
+    { pattern: /^\s*Caused by:|^\s*Suppressed:|^\s*at .+\(.+:\d+\)/i, before: 1, after: 5 },
+    { pattern: /\b\d+\s+tests? completed,\s*\d+\s+failed\b/i, before: 3, after: 5 },
+    { pattern: /^\s*BUILD FAILED\b|^\s*Process completed with exit code [1-9]/i, before: 3, after: 4 },
+  ];
+  const candidates = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    for (const anchor of anchors) {
+      if (anchor.pattern.test(lines[index])) {
+        candidates.push({
+          start: Math.max(0, index - anchor.before),
+          end: Math.min(lines.length - 1, index + anchor.after),
+        });
+      }
+    }
+  }
+
+  candidates.sort((a, b) => a.start - b.start);
+  const ranges = [];
+  for (const candidate of candidates) {
+    const previous = ranges.at(-1);
+    if (previous && candidate.start <= previous.end + 1) {
+      previous.end = Math.max(previous.end, candidate.end);
+    } else {
+      ranges.push({ ...candidate });
+    }
+  }
+
+  // Without a recognized marker, preserve the complete log instead of guessing
+  // that a short tail contains the only useful error.
+  if (!ranges.length && lines.length) ranges.push({ start: 0, end: lines.length - 1 });
+  const includedLines = ranges.reduce((sum, range) => sum + range.end - range.start + 1, 0);
+  const omittedLines = Math.max(0, lines.length - includedLines);
+  const includedRanges = ranges.map(range => ({
+    start: range.start + 1,
+    end: range.end + 1,
+  }));
+  const sections = ranges.map(range =>
+    "<<< DIAGNOSTIC LINES " + (range.start + 1) + "-" + (range.end + 1) + " >>>\n" +
+    lines.slice(range.start, range.end + 1).join("\n")
+  );
+  const summary = "[Failure evidence: " + includedLines + " of " + lines.length +
+    " log lines retained in " + ranges.length + " diagnostic window(s); " +
+    omittedLines + " non-diagnostic line(s) omitted. Included ranges: " +
+    (includedRanges.map(range => range.start + "-" + range.end).join(", ") || "none") + ".]\n";
+  return {
+    text: summary + sections.join("\n\n"),
+    totalLines: lines.length,
+    includedLines,
+    omittedLines,
+    includedRanges,
+  };
+}
+
+export function logPaths(jobs) {
+  const result = new Set();
+  const expression = /((?:app|gradle|scripts|tools|docs|\.github)\/[A-Za-z0-9_./@+-]+\.(?:kt|kts|java|xml|gradle|properties|toml|json|yml|yaml|mjs|js|py|md|txt))/g;
+  for (const job of jobs) {
+    for (const match of String(job.logs ?? "").matchAll(expression)) {
+      if (isSafeRepositoryPath(match[1])) result.add(match[1]);
+    }
+  }
+  return [...result];
+}
+
+export function packAnalysisPayloads(pr, job, logText, sources, env = {}) {
+  const budget = Number(env.BTP_REPAIR_MAX_INPUT_BYTES);
+  if (!Number.isSafeInteger(budget) || budget < 1024 || budget > WORKER_LIMIT) {
+    throw new Error("WORKER_INPUT_BUDGET_NOT_CONFIGURED");
+  }
+  const base = redactTree({
+    schema_version: 1,
+    delivery_id: "pending",
+    sent_at: Date.now(),
+    repository: { id: String(REPOSITORY_ID), full_name: REPOSITORY },
+    workflow: { id: job.workflow_id, name: job.workflow_name },
+    run: { id: job.run_id, attempt: job.run_attempt, event: job.event, conclusion: "failure" },
+    pull_request: {
+      number: pr.number, state: "open", base_ref: "main",
+      head_ref: pr.head.ref, head_sha: pr.head.sha,
+      head_repository_full_name: REPOSITORY,
+    },
+    failed_jobs: [{ name: job.name, conclusion: job.conclusion, logs: logText }],
+    source_files: [],
+    source_context_omissions: [],
+  });
+  const empty = () => ({
+    ...base,
+    source_files: [],
+    source_context_omissions: [],
+  });
+  const hasItems = payload => payload.source_files.length > 0 ||
+    payload.source_context_omissions.length > 0;
+  const payloads = [];
+  let current = empty();
+  const flush = () => {
+    if (hasItems(current)) payloads.push(current);
+    current = empty();
+  };
+  const add = (field, value) => {
+    const candidate = { ...current, [field]: [...current[field], value] };
+    if (measureModelInputBytes(candidate) <= budget) {
+      current = candidate;
+      return true;
+    }
+    if (hasItems(current)) {
+      flush();
+      const fresh = { ...current, [field]: [value] };
+      if (measureModelInputBytes(fresh) <= budget) {
+        current = fresh;
+        return true;
+      }
+    }
+    return false;
+  };
+
+  for (const file of sources.files.values()) {
+    const safeFile = redactTree({
+      file: { path: file.path, content: file.content },
+    }).file;
+    if (add("source_files", safeFile)) continue;
+    const omission = {
+      path: String(file.path),
+      reason: "Full file cannot fit safely inside one configured Worker request; patch context omitted.",
+    };
+    if (!add("source_context_omissions", omission)) {
+      throw new Error("WORKER_INPUT_BUDGET_TOO_SMALL_FOR_SOURCE_METADATA");
+    }
+  }
+  for (const item of sources.omitted) {
+    const omission = redactTree({
+      item: {
+        path: String(item.path ?? "unknown"),
+        reason: String(item.reason ?? "source unavailable").slice(0, 400),
+      },
+    }).item;
+    if (!add("source_context_omissions", omission)) {
+      throw new Error("WORKER_INPUT_BUDGET_TOO_SMALL_FOR_OMISSION_METADATA");
+    }
+  }
+  if (hasItems(current) || payloads.length === 0) payloads.push(current);
+  for (const payload of payloads) {
+    assertModelInputBudget(measureModelInputBytes(payload), env);
+  }
+  return payloads;
+}
+
 export function validateUpstream(event) {
   const run = event?.workflow_run;
   if (!run || event?.repository?.full_name !== REPOSITORY ||
@@ -1153,47 +1308,22 @@ async function readSource(ghToken, sha, path) {
   return { path, content, mode: entry.mode };
 }
 
-function logPaths(jobs) {
-  const result = new Set();
-  const expression = /((?:app|gradle|scripts|tools|docs|\.github)\/[A-Za-z0-9_./@+-]+\.(?:kt|kts|java|xml|gradle|properties|toml|json|yml|yaml|mjs|js|py|md|txt))/g;
-  for (const job of jobs) {
-    const evidence = formatLogEvidence(job.logs, MAX_LOG_EVIDENCE_BYTES);
-    for (const match of evidence.matchAll(expression)) {
-      if (isSafeRepositoryPath(match[1])) result.add(match[1]);
-      if (result.size >= 12) break;
-    }
-    if (result.size >= 12) break;
-  }
-  return [...result];
-}
-
 async function collectSources(ghToken, sha, paths) {
   const files = new Map();
   const omitted = [];
-  let totalBytes = 0;
   for (const path of paths) {
-    if (files.size >= MAX_SOURCE_CONTEXT_FILES) {
-      omitted.push({ path, reason: "source file count budget reached" });
-      continue;
-    }
     try {
       const file = await readSource(ghToken, sha, path);
       if (!file) {
         omitted.push({ path, reason: "not present at exact PR head" });
         continue;
       }
-      const fileBytes = Buffer.byteLength(file.content, "utf8");
-      if (totalBytes + fileBytes > MAX_SOURCE_CONTEXT_BYTES) {
-        omitted.push({ path, reason: "source context byte budget reached" });
-        continue;
-      }
       files.set(path, file);
-      totalBytes += fileBytes;
     } catch (error) {
       omitted.push({ path, reason: error instanceof Error ? error.message : "read failed" });
     }
   }
-  return { files, omitted: omitted.slice(0, 48) };
+  return { files, omitted };
 }
 
 function combineProposals(proposals) {
@@ -1490,61 +1620,35 @@ async function analyzeFailure(ghToken, pr, runs, env) {
   const jobs = [];
   for (const run of runs) jobs.push(...await failedJobLogs(ghToken, run));
   if (!jobs.length) throw new Error("FAILED_WORKFLOW_WITHOUT_FAILED_JOB_LOGS");
-  const changed = await findPRFiles(ghToken, pr.number);
-  const sources = await collectSources(ghToken, pr.head.sha,
-    [...new Set([...changed, ...logPaths(jobs)])]);
-  const sourceFiles = [...sources.files.values()].map((file) => ({
-    path: file.path, content: file.content,
+
+  // Redact each complete job log before splitting so credentials cannot be
+  // fragmented across chunk boundaries and evade the normal redaction rules.
+  const safeJobs = jobs.map(job => ({
+    ...job,
+    logs: redactTree({ logs: job.logs }).logs,
   }));
-  const requested = new Set();
-  let contextRounds = 0;
+  const changed = await findPRFiles(ghToken, pr.number);
+  const initialPaths = [...new Set([...changed, ...logPaths(safeJobs)])];
+  const sources = await collectSources(ghToken, pr.head.sha, initialPaths);
+  const requested = new Set(initialPaths);
 
   while (true) {
     const proposals = [];
-    const jobPayloads = jobs.map((job) => {
-      const payload = {
-        schema_version: 1,
-        delivery_id: "pending",
-        sent_at: Date.now(),
-        repository: { id: String(REPOSITORY_ID), full_name: REPOSITORY },
-        workflow: { id: job.workflow_id, name: job.workflow_name },
-        run: { id: job.run_id, attempt: job.run_attempt, event: job.event, conclusion: "failure" },
-        pull_request: {
-          number: pr.number, state: "open", base_ref: "main",
-          head_ref: pr.head.ref, head_sha: pr.head.sha,
-          head_repository_full_name: REPOSITORY,
-        },
-        failed_jobs: [{
-          name: job.name, conclusion: job.conclusion, logs: formatLogEvidence(job.logs),
-        }],
-        source_files: sourceFiles,
-        source_context_omissions: sources.omitted,
-      };
-      return redactTree(payload);
-    });
     try {
-      for (const payload of jobPayloads) {
-        assertModelInputBudget(measureModelInputBytes(payload), env);
+      for (const job of safeJobs) {
+        const evidence = extractDiagnosticLogEvidence(job.logs);
+        const chunks = splitTextLossless(evidence.text, MAX_ANALYSIS_LOG_CHUNK_CHARS);
+        for (let index = 0; index < chunks.length; index += 1) {
+          const logText = [
+            "[Complete diagnostic evidence chunk " + (index + 1) + "/" + chunks.length + ".",
+            "Original log lines: " + evidence.totalLines + "; included: " + evidence.includedLines +
+              "; omitted non-diagnostic lines: " + evidence.omittedLines + ".]",
+            chunks[index],
+          ].join("\n");
+          const payloads = packAnalysisPayloads(pr, job, logText, sources, env);
+          for (const payload of payloads) proposals.push(await callWorker(payload, env));
+        }
       }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "unknown";
-      const match = message.match(/^WORKER_MODEL_INPUT_BUDGET_EXCEEDED:(\d+):(\d+)$/);
-      if (match) {
-        return {
-          decision: "non_actionable",
-          reason_code: "MODEL_INPUT_BUDGET_EXCEEDED",
-          inference_invoked: contextRounds > 0,
-          model_input_bytes: Number(match[1]),
-          model_input_budget_bytes: Number(match[2]),
-          summary: "Diagnostic evidence exceeds the configured model input budget.",
-          diagnosis: "All job payloads were checked before inference. No model request was sent. The diagnostic log excerpt and source set must be reduced deterministically before a new repair attempt.",
-          patch: [], context_requests: [], regression_test_plan: [],
-        };
-      }
-      throw error;
-    }
-    try {
-      for (const payload of jobPayloads) proposals.push(await callWorker(payload, env));
     } catch (error) {
       if (error?.workerState) return buildWorkerPauseProposal(error.workerState);
       throw error;
@@ -1560,31 +1664,38 @@ async function analyzeFailure(ghToken, pr, runs, env) {
           : {}),
       };
     }
-    if (contextRounds >= MAX_CONTEXT_REQUEST_ROUNDS) {
+
+    const newPaths = combined.context_requests.filter(path =>
+      isSafeRepositoryPath(path) && !sources.files.has(path) && !requested.has(path)
+    );
+    if (!newPaths.length) {
       return {
         decision: "non_actionable",
-        reason_code: "MODEL_CONTEXT_REQUEST_LIMIT_REACHED",
+        reason_code: "WORKER_CONTEXT_NO_NEW_SAFE_SOURCE",
         inference_invoked: true,
-        summary: "Additional context request limit reached.",
-        diagnosis: "The model requested more context beyond the bounded follow-up budget. No additional inference calls were made after the bounded context rounds.",
+        summary: "The model requested no new safe repository context.",
+        diagnosis: combined.diagnosis + "\n\nNo additional unique, safe path remained to retrieve. " +
+          "Unavailable context is listed in source_context_omissions.",
         patch: [], context_requests: [], regression_test_plan: [],
       };
     }
-    const newPaths = combined.context_requests.filter((path) =>
-      isSafeRepositoryPath(path) && !sources.files.has(path) && !requested.has(path)
-    );
-    if (!newPaths.length) throw new Error("WORKER_CONTEXT_NO_NEW_SAFE_SOURCE");
-    newPaths.forEach((path) => requested.add(path));
+    newPaths.forEach(path => requested.add(path));
     const more = await collectSources(ghToken, pr.head.sha, newPaths);
-    for (const [path, file] of more.files) {
-      sources.files.set(path, file);
-      sourceFiles.push({ path: file.path, content: file.content });
-    }
     sources.omitted.push(...more.omitted);
-    contextRounds += 1;
+    if (more.files.size === 0) {
+      return {
+        decision: "non_actionable",
+        reason_code: "WORKER_CONTEXT_UNAVAILABLE",
+        inference_invoked: true,
+        summary: "The requested additional source context was unavailable at the exact PR head.",
+        diagnosis: combined.diagnosis + "\n\n" +
+          more.omitted.map(item => item.path + ": " + item.reason).join("\n"),
+        patch: [], context_requests: [], regression_test_plan: [],
+      };
+    }
+    for (const [path, file] of more.files) sources.files.set(path, file);
   }
 }
-
 async function writePatch(ghToken, number, expectedSha, proposal, sourceFiles) {
   const base = new Map([...sourceFiles].map(([path, item]) => [path, item.content]));
   const applied = validateAndApplyPatch(proposal, base);
