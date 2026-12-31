@@ -57,7 +57,7 @@ function configuredInteger(value, fallback) {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-const WORKERS_AI_PROVIDER_CODES = new Set([3036, 3040, 5035]);
+const WORKERS_AI_PROVIDER_CODES = new Set([3006, 3007, 3008, 3023, 3036, 3040, 3041, 3042, 5007, 5016, 5018, 5028, 5035]);
 
 function safeRetryAfterSeconds(error) {
   let current = error;
@@ -83,8 +83,20 @@ function safeRetryAfterSeconds(error) {
 
 function workersAIProviderCode(error) {
   let current = error;
-  for (let depth = 0; current && depth < 3; depth += 1) {
-    for (const candidate of [current.code, current.internalCode, current.error_code]) {
+  for (let depth = 0; current && depth < 4; depth += 1) {
+    const nestedCodes = [
+      current.code,
+      current.internalCode,
+      current.error_code,
+      current.errors?.[0]?.code,
+      current.error?.code,
+      current.data?.code,
+      current.data?.errors?.[0]?.code,
+      current.response?.data?.code,
+      current.response?.data?.errors?.[0]?.code,
+      current.response?.errors?.[0]?.code,
+    ];
+    for (const candidate of nestedCodes) {
       const text = typeof candidate === "number" ? String(candidate) :
         typeof candidate === "string" ? candidate.trim() : "";
       if (/^\d{4}$/.test(text)) {
@@ -94,8 +106,29 @@ function workersAIProviderCode(error) {
     }
 
     const message = typeof current.message === "string" ? current.message : "";
-    const match = message.match(/\b(?:internal\s+)?(?:error\s+)?code\s*[:=]?\s*(3036|3040|5035)\b/i);
+    const match = message.match(/(?:\b(?:internal\s+)?(?:error\s+)?code\s*[:=]?\s*|["']code["']\s*:\s*)(3006|3007|3008|3023|3036|3040|3041|3042|5007|5016|5018|5028|5035)\b/i);
     if (match) return Number(match[1]);
+    current = current.cause;
+  }
+  return null;
+}
+
+function safeProviderHttpStatus(error) {
+  let current = error;
+  for (let depth = 0; current && depth < 4; depth += 1) {
+    const candidates = [
+      current.status,
+      current.statusCode,
+      current.response?.status,
+      current.response?.statusCode,
+      current.cause?.status,
+      current.cause?.response?.status,
+    ];
+    for (const candidate of candidates) {
+      if (Number.isSafeInteger(candidate) && candidate >= 400 && candidate <= 599) {
+        return candidate;
+      }
+    }
     current = current.cause;
   }
   return null;
@@ -105,10 +138,105 @@ export function classifyWorkersAIError(error) {
   const providerCode = workersAIProviderCode(error);
   const retryAfterSeconds = safeRetryAfterSeconds(error);
 
+  if (providerCode === 3023) {
+    return {
+      error: "AI_ACCOUNT_BLOCKED",
+      provider_code: 3023,
+      http_status: 403,
+      inference_invoked: true,
+      retryable: false,
+      action_required: "OWNER_ACCOUNT_ACCESS_REVIEW",
+      retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_ACCOUNT_ACCESS_IS_REASSESSED",
+    };
+  }
+
+  if ([3041, 5018].includes(providerCode)) {
+    return {
+      error: "AI_MODEL_ACCESS_DENIED",
+      provider_code: providerCode,
+      http_status: 403,
+      inference_invoked: true,
+      retryable: false,
+      action_required: "OWNER_MODEL_ACCESS_REVIEW",
+      retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_MODEL_ACCESS_IS_REASSESSED",
+    };
+  }
+
+  if (providerCode === 5016) {
+    return {
+      error: "AI_MODEL_AGREEMENT_REQUIRED",
+      provider_code: 5016,
+      http_status: 403,
+      inference_invoked: true,
+      retryable: false,
+      action_required: "OWNER_MODEL_AGREEMENT_REVIEW",
+      retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_MODEL_AGREEMENT_IS_RESOLVED",
+    };
+  }
+
+  if (providerCode === 5007) {
+    return {
+      error: "AI_MODEL_NOT_FOUND",
+      provider_code: 5007,
+      http_status: 400,
+      inference_invoked: true,
+      retryable: false,
+      action_required: "OWNER_MODEL_CONFIGURATION_REVIEW",
+      retry_policy: "NO_AUTOMATIC_MODEL_SUBSTITUTION",
+    };
+  }
+
+  if (providerCode === 3042) {
+    return {
+      error: "AI_MODEL_ID_INVALID",
+      provider_code: 3042,
+      http_status: 404,
+      inference_invoked: true,
+      retryable: false,
+      action_required: "OWNER_MODEL_CONFIGURATION_REVIEW",
+      retry_policy: "NO_AUTOMATIC_MODEL_SUBSTITUTION",
+    };
+  }
+
+  if (providerCode === 5028) {
+    return {
+      error: "AI_MODEL_DEPRECATED",
+      provider_code: 5028,
+      http_status: 410,
+      inference_invoked: true,
+      retryable: false,
+      action_required: "OWNER_MODEL_CONFIGURATION_REVIEW",
+      retry_policy: "NO_AUTOMATIC_MODEL_SUBSTITUTION",
+    };
+  }
+
+  if (providerCode === 3006) {
+    return {
+      error: "AI_PROVIDER_REQUEST_TOO_LARGE",
+      provider_code: 3006,
+      http_status: 413,
+      inference_invoked: true,
+      retryable: false,
+      retry_policy: "NO_AUTOMATIC_RETRY_WITH_UNCHANGED_MODEL_INPUT",
+    };
+  }
+
+  if (providerCode === 3007 || providerCode === 3008) {
+    return {
+      error: providerCode === 3007 ? "AI_REQUEST_TIMEOUT" : "AI_REQUEST_ABORTED",
+      provider_code: providerCode,
+      http_status: 408,
+      inference_invoked: true,
+      retryable: false,
+      retry_policy: "NO_AUTOMATIC_RETRY_AFTER_REQUEST_TIMEOUT_OR_ABORT",
+    };
+  }
+
   if (providerCode === 3036) {
     return {
       error: "AI_DAILY_QUOTA_EXHAUSTED",
       provider_code: 3036,
+      http_status: 429,
       inference_invoked: true,
       retryable: false,
       resume_condition: "PROVIDER_QUOTA_AVAILABILITY_RECONFIRMED",
@@ -120,6 +248,7 @@ export function classifyWorkersAIError(error) {
     return {
       error: "AI_CAPACITY_UNAVAILABLE",
       provider_code: 3040,
+      http_status: 429,
       inference_invoked: true,
       retryable: true,
       retry_policy: "EXPONENTIAL_BACKOFF_WITH_JITTER_ON_SEPARATE_CONTINUATION",
@@ -131,6 +260,7 @@ export function classifyWorkersAIError(error) {
     return {
       error: "AI_MODEL_REQUIRES_PAID_PLAN",
       provider_code: 5035,
+      http_status: 403,
       inference_invoked: true,
       retryable: false,
       action_required: "OWNER_MODEL_CONFIGURATION_REVIEW",
@@ -138,11 +268,13 @@ export function classifyWorkersAIError(error) {
     };
   }
 
+  const providerHttpStatus = safeProviderHttpStatus(error);
   return {
     error: "AI_PROVIDER_FAILURE",
     inference_invoked: true,
     retryable: false,
     retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED",
+    ...(providerHttpStatus ? { provider_http_status: providerHttpStatus } : {}),
   };
 }
 
@@ -198,15 +330,12 @@ async function runInference(env, payload) {
     });
   } catch (error) {
     const failure = classifyWorkersAIError(error);
-    const status = failure.provider_code === 3036 || failure.provider_code === 3040
-      ? 429
-      : failure.provider_code === 5035
-        ? 403
-        : 503;
+    const status = Number.isSafeInteger(failure.http_status) ? failure.http_status : 503;
+    const { http_status: _internalHttpStatus, ...safeFailure } = failure;
     const headers = failure.retry_after_seconds
       ? { "retry-after": String(failure.retry_after_seconds) }
       : {};
-    throw createSafeWorkerFailure(failure.error, status, failure, headers);
+    throw createSafeWorkerFailure(failure.error, status, safeFailure, headers);
   }
 
   const inspected = inspectModelProposalResponse(result);
