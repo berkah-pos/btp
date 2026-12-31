@@ -859,6 +859,60 @@ test("pre-inference Worker failures explicitly confirm that Workers AI was not i
   }
 });
 
+test("classifies documented Workers AI account, model, input and timeout codes precisely", () => {
+  const cases = [
+    [403, { error: "AI_ACCOUNT_BLOCKED", provider_code: 3023, inference_invoked: true }, "BLOCKED_ACCOUNT_ACCESS", "OWNER_ACCOUNT_ACCESS_REVIEW"],
+    [403, { error: "AI_MODEL_ACCESS_DENIED", provider_code: 3041, inference_invoked: true }, "BLOCKED_MODEL_ACCESS", "OWNER_MODEL_ACCESS_REVIEW"],
+    [403, { error: "AI_MODEL_ACCESS_DENIED", provider_code: 5018, inference_invoked: true }, "BLOCKED_MODEL_ACCESS", "OWNER_MODEL_ACCESS_REVIEW"],
+    [403, { error: "AI_MODEL_AGREEMENT_REQUIRED", provider_code: 5016, inference_invoked: true }, "BLOCKED_MODEL_AGREEMENT", "OWNER_MODEL_AGREEMENT_REVIEW"],
+    [400, { error: "AI_MODEL_NOT_FOUND", provider_code: 5007, inference_invoked: true }, "BLOCKED_MODEL_CONFIGURATION", "OWNER_MODEL_CONFIGURATION_REVIEW"],
+    [404, { error: "AI_MODEL_ID_INVALID", provider_code: 3042, inference_invoked: true }, "BLOCKED_MODEL_CONFIGURATION", "OWNER_MODEL_CONFIGURATION_REVIEW"],
+    [410, { error: "AI_MODEL_DEPRECATED", provider_code: 5028, inference_invoked: true }, "BLOCKED_MODEL_CONFIGURATION", "OWNER_MODEL_CONFIGURATION_REVIEW"],
+    [413, { error: "AI_PROVIDER_REQUEST_TOO_LARGE", provider_code: 3006, inference_invoked: true }, "BLOCKED_PROVIDER_INPUT_TOO_LARGE", "OWNER_INPUT_BUDGET_REVIEW"],
+    [408, { error: "AI_REQUEST_TIMEOUT", provider_code: 3007, inference_invoked: true }, "PENDING_PROVIDER_UNAVAILABLE", null],
+    [408, { error: "AI_REQUEST_ABORTED", provider_code: 3008, inference_invoked: true }, "PENDING_PROVIDER_UNAVAILABLE", null],
+  ];
+  for (const [status, body, expectedState, action] of cases) {
+    const state = classifyWorkerFailureResponse(status, body);
+    assert.equal(state.state, expectedState, body.error);
+    assert.equal(state.reason_code, body.error);
+    assert.equal(state.provider_code, body.provider_code);
+    assert.equal(state.provider_http_status, status);
+    assert.equal(state.inference_invoked, true);
+    assert.equal(state.retryable, false);
+    if (action) assert.equal(state.action_required, action);
+    const proposal = buildWorkerPauseProposal(state);
+    assert.equal(proposal.service_state, expectedState);
+    assert.deepEqual(proposal.patch, []);
+    assert.doesNotMatch(JSON.stringify(proposal), /raw provider message|private diagnostic|token-secret/i);
+  }
+});
+
+test("unrecognized provider errors preserve only safe numeric HTTP metadata", () => {
+  const state = classifyWorkerFailureResponse(503, {
+    error: "AI_PROVIDER_FAILURE",
+    inference_invoked: true,
+    provider_http_status: 504,
+  });
+  const proposal = buildWorkerPauseProposal(state);
+  assert.equal(state.state, "PENDING_PROVIDER_UNAVAILABLE");
+  assert.equal(state.provider_http_status, 504);
+  assert.equal(proposal.provider_http_status, 504);
+  assert.equal(proposal.inference_invoked, true);
+  assert.deepEqual(proposal.patch, []);
+  assert.doesNotMatch(JSON.stringify(proposal), /private provider message|account token|prompt contents/i);
+});
+
+test("mismatched documented provider status and code never become a specific provider state", () => {
+  const state = classifyWorkerFailureResponse(503, {
+    error: "AI_ACCOUNT_BLOCKED",
+    provider_code: 3023,
+    inference_invoked: true,
+  });
+  assert.equal(state.state, "PENDING_PROVIDER_UNAVAILABLE");
+  assert.notEqual(state.state, "BLOCKED_ACCOUNT_ACCESS");
+});
+
 test("post-inference provider failures confirm that the model call was invoked without leaking details", () => {
   const state = classifyWorkerFailureResponse(503, {
     error: "AI_PROVIDER_FAILURE",

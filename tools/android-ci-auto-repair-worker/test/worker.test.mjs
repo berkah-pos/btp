@@ -18,6 +18,7 @@ function envelope(overrides = {}) {
       number: 42,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
       head_ref: "auto-repair-canary/test-fixture",
       head_sha: "a".repeat(40),
       head_repository_full_name: "berkah-pos/btp",
@@ -160,6 +161,7 @@ test("rejects a non-canary PR at the Worker boundary before replay consumption o
       number: 43,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
       head_ref: "feature/ordinary-pr",
       head_sha: "b".repeat(40),
       head_repository_full_name: "berkah-pos/btp",
@@ -179,6 +181,7 @@ test("rejects a different canary PR even when its branch has the allowed prefix"
       number: 209,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
       head_ref: "auto-repair-canary/another-pr",
       head_sha: "d".repeat(40),
       head_repository_full_name: "berkah-pos/btp",
@@ -198,6 +201,7 @@ test("rejects the right branch when PR number is not the pinned canary", async (
       number: 209,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
       head_ref: "auto-repair-canary/test-fixture",
       head_sha: "e".repeat(40),
       head_repository_full_name: "berkah-pos/btp",
@@ -218,6 +222,7 @@ test("rejects traversal-like canary branch names at the Worker boundary", async 
       number: 44,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
       head_ref: "auto-repair-canary/../main",
       head_sha: "c".repeat(40),
       head_repository_full_name: "berkah-pos/btp",
@@ -239,6 +244,7 @@ test("staging-general accepts ordinary same-repository PRs without canary pins",
       number: 314,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
       head_ref: "feature/ordinary-pos-fix",
       head_sha: "f".repeat(40),
       head_repository_full_name: "berkah-pos/btp",
@@ -251,6 +257,26 @@ test("staging-general accepts ordinary same-repository PRs without canary pins",
   assert.equal(inferenceCalls(), 1);
 });
 
+test("staging-general rejects a foreign base repository before replay consumption or inference", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ scope: "staging-general" });
+  const body = envelope({
+    pull_request: {
+      number: 318,
+      state: "open",
+      base_ref: "main",
+      base_repository_full_name: "contributor/btp",
+      head_ref: "feature/base-spoof",
+      head_sha: "4".repeat(40),
+      head_repository_full_name: "berkah-pos/btp",
+    },
+  });
+  const response = await worker.fetch(await makeRequest(body), env);
+  assert.equal(response.status, 422);
+  assert.deepEqual(await response.json(), { error: "PAYLOAD_NOT_ELIGIBLE" });
+  assert.equal(replayCalls(), 0);
+  assert.equal(inferenceCalls(), 0);
+});
+
 test("staging-general rejects fork PRs before replay consumption or inference", async () => {
   const { env, inferenceCalls, replayCalls } = createEnvironment({ scope: "staging-general" });
   delete env.REPAIR_ALLOWED_PR_NUMBER;
@@ -260,6 +286,7 @@ test("staging-general rejects fork PRs before replay consumption or inference", 
       number: 315,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
       head_ref: "contribution/fix",
       head_sha: "1".repeat(40),
       head_repository_full_name: "external/btp",
@@ -283,6 +310,7 @@ test("staging-general rejects unsafe or main-branch PR refs before replay consum
         number: 316 + index,
         state: "open",
         base_ref: "main",
+        base_repository_full_name: "berkah-pos/btp",
         head_ref: headRef,
         head_sha: String(index + 3).repeat(40),
         head_repository_full_name: "berkah-pos/btp",
@@ -495,6 +523,81 @@ test("classifies an unrecognized provider failure as an attempted inference with
     retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED",
   });
   assert.doesNotMatch(JSON.stringify(body), /private provider endpoint|account diagnostics/);
+  assert.equal(inferenceCalls(), 1);
+});
+
+test("classifies documented Workers AI account, model, size and timeout errors safely", async () => {
+  const cases = [
+    [3023, 403, "AI_ACCOUNT_BLOCKED", "OWNER_ACCOUNT_ACCESS_REVIEW"],
+    [3041, 403, "AI_MODEL_ACCESS_DENIED", "OWNER_MODEL_ACCESS_REVIEW"],
+    [5018, 403, "AI_MODEL_ACCESS_DENIED", "OWNER_MODEL_ACCESS_REVIEW"],
+    [5016, 403, "AI_MODEL_AGREEMENT_REQUIRED", "OWNER_MODEL_AGREEMENT_REVIEW"],
+    [5007, 400, "AI_MODEL_NOT_FOUND", "OWNER_MODEL_CONFIGURATION_REVIEW"],
+    [3042, 404, "AI_MODEL_ID_INVALID", "OWNER_MODEL_CONFIGURATION_REVIEW"],
+    [5028, 410, "AI_MODEL_DEPRECATED", "OWNER_MODEL_CONFIGURATION_REVIEW"],
+    [3006, 413, "AI_PROVIDER_REQUEST_TOO_LARGE", null],
+    [3007, 408, "AI_REQUEST_TIMEOUT", null],
+    [3008, 408, "AI_REQUEST_ABORTED", null],
+  ];
+  for (const [code, status, expectedError, actionRequired] of cases) {
+    const aiError = Object.assign(
+      new Error("private provider diagnostic for code " + code),
+      { code, status },
+    );
+    const { env, inferenceCalls } = createEnvironment({ aiError });
+    const response = await worker.fetch(await makeRequest(envelope({
+      delivery_id: "delivery-provider-code-" + code,
+    })), env);
+    const body = await response.json();
+    assert.equal(response.status, status, String(code));
+    assert.equal(body.error, expectedError, String(code));
+    assert.equal(body.provider_code, code, String(code));
+    assert.equal(body.inference_invoked, true, String(code));
+    assert.equal(body.retryable, false, String(code));
+    if (actionRequired) assert.equal(body.action_required, actionRequired, String(code));
+    assert.doesNotMatch(JSON.stringify(body), /private provider diagnostic/i);
+    assert.equal(inferenceCalls(), 1, String(code));
+  }
+});
+
+test("extracts allowlisted provider codes from nested objects and structured error messages", async () => {
+  const cases = [
+    [Object.assign(new Error("private nested diagnostic"), { errors: [{ code: 3023 }] }), 403, "AI_ACCOUNT_BLOCKED", 3023],
+    [new Error('Workers AI returned {"errors":[{"code":5018,"message":"private"}]}'), 403, "AI_MODEL_ACCESS_DENIED", 5018],
+    [new Error("Workers AI internal error code 3042: private details"), 404, "AI_MODEL_ID_INVALID", 3042],
+  ];
+  for (const [aiError, status, expectedError, providerCode] of cases) {
+    const { env, inferenceCalls } = createEnvironment({ aiError });
+    const response = await worker.fetch(await makeRequest(envelope({
+      delivery_id: "delivery-provider-shape-" + providerCode,
+    })), env);
+    const body = await response.json();
+    assert.equal(response.status, status);
+    assert.equal(body.error, expectedError);
+    assert.equal(body.provider_code, providerCode);
+    assert.equal(body.inference_invoked, true);
+    assert.doesNotMatch(JSON.stringify(body), /private nested diagnostic|private details|"message":"private"/i);
+    assert.equal(inferenceCalls(), 1);
+  }
+});
+
+test("keeps only safe numeric HTTP context for unrecognized provider failures", async () => {
+  const aiError = Object.assign(
+    new Error("private provider endpoint and account diagnostics"),
+    { status: 504 },
+  );
+  const { env, inferenceCalls } = createEnvironment({ aiError });
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.deepEqual(body, {
+    error: "AI_PROVIDER_FAILURE",
+    inference_invoked: true,
+    retryable: false,
+    retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED",
+    provider_http_status: 504,
+  });
+  assert.doesNotMatch(JSON.stringify(body), /private provider endpoint|account diagnostics/i);
   assert.equal(inferenceCalls(), 1);
 });
 

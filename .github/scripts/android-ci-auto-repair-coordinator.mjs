@@ -427,12 +427,54 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
     };
   }
 
+  const documentedProviderFailures = new Map([
+    [3023, ["AI_ACCOUNT_BLOCKED", 403, "BLOCKED_ACCOUNT_ACCESS", "OWNER_ACCOUNT_ACCESS_REVIEW"]],
+    [3041, ["AI_MODEL_ACCESS_DENIED", 403, "BLOCKED_MODEL_ACCESS", "OWNER_MODEL_ACCESS_REVIEW"]],
+    [5018, ["AI_MODEL_ACCESS_DENIED", 403, "BLOCKED_MODEL_ACCESS", "OWNER_MODEL_ACCESS_REVIEW"]],
+    [5016, ["AI_MODEL_AGREEMENT_REQUIRED", 403, "BLOCKED_MODEL_AGREEMENT", "OWNER_MODEL_AGREEMENT_REVIEW"]],
+    [5007, ["AI_MODEL_NOT_FOUND", 400, "BLOCKED_MODEL_CONFIGURATION", "OWNER_MODEL_CONFIGURATION_REVIEW"]],
+    [3042, ["AI_MODEL_ID_INVALID", 404, "BLOCKED_MODEL_CONFIGURATION", "OWNER_MODEL_CONFIGURATION_REVIEW"]],
+    [5028, ["AI_MODEL_DEPRECATED", 410, "BLOCKED_MODEL_CONFIGURATION", "OWNER_MODEL_CONFIGURATION_REVIEW"]],
+    [3006, ["AI_PROVIDER_REQUEST_TOO_LARGE", 413, "BLOCKED_PROVIDER_INPUT_TOO_LARGE", "OWNER_INPUT_BUDGET_REVIEW"]],
+  ]);
+  if (body?.inference_invoked === true && Number.isSafeInteger(body?.provider_code)) {
+    const expected = documentedProviderFailures.get(body.provider_code);
+    if (expected && status === expected[1] && body.error === expected[0]) {
+      return {
+        state: expected[2],
+        reason_code: body.error,
+        provider_code: body.provider_code,
+        provider_http_status: status,
+        inference_invoked: true,
+        retryable: false,
+        action_required: expected[3],
+        retry_policy: "NO_AUTOMATIC_RETRY_OR_CONFIGURATION_CHANGE",
+      };
+    }
+    if ((body.provider_code === 3007 && status === 408 && body.error === "AI_REQUEST_TIMEOUT") ||
+        (body.provider_code === 3008 && status === 408 && body.error === "AI_REQUEST_ABORTED")) {
+      return {
+        state: "PENDING_PROVIDER_UNAVAILABLE",
+        reason_code: body.error,
+        provider_code: body.provider_code,
+        provider_http_status: status,
+        inference_invoked: true,
+        retryable: false,
+        retry_policy: "NO_AUTOMATIC_RETRY_AFTER_REQUEST_TIMEOUT_OR_ABORT",
+      };
+    }
+  }
+
   if (status === 503 && body?.error === "AI_PROVIDER_FAILURE" &&
       body?.inference_invoked === true) {
+    const providerHttpStatus = Number.isSafeInteger(body?.provider_http_status) &&
+      body.provider_http_status >= 400 && body.provider_http_status <= 599
+      ? body.provider_http_status : null;
     return {
       state: "PENDING_PROVIDER_UNAVAILABLE",
       reason_code: "AI_PROVIDER_FAILURE",
       provider_code: null,
+      ...(providerHttpStatus ? { provider_http_status: providerHttpStatus } : {}),
       inference_invoked: true,
       retryable: false,
       retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED",
@@ -515,6 +557,9 @@ export function buildWorkerPauseProposal(workerState) {
     provider_code: workerState.provider_code ?? null,
     ...(typeof workerState.inference_invoked === "boolean"
       ? { inference_invoked: workerState.inference_invoked } : {}),
+    ...(Number.isSafeInteger(workerState.provider_http_status) &&
+        workerState.provider_http_status >= 400 && workerState.provider_http_status <= 599
+      ? { provider_http_status: workerState.provider_http_status } : {}),
     ...(workerState.response_diagnostics
       ? { response_diagnostics: sanitizeModelResponseDiagnostics(workerState.response_diagnostics) } : {}),
     retryable: workerState.retryable === true,
@@ -560,6 +605,26 @@ export function buildWorkerPauseProposal(workerState) {
           : workerState.inference_invoked === false
             ? "The Worker confirms that inference was not invoked. The request failed before the model call; use the safe reason code to inspect Worker configuration or dependency state. No model inference was performed for this request."
             : "The Worker returned a server error without enough safe metadata to establish whether inference was invoked. Raw provider diagnostics are intentionally not exposed. Do not retry until the Worker is updated to report a safe execution phase.",
+      };
+    case "BLOCKED_ACCOUNT_ACCESS":
+    case "BLOCKED_MODEL_ACCESS":
+    case "BLOCKED_MODEL_AGREEMENT":
+    case "BLOCKED_MODEL_CONFIGURATION":
+    case "BLOCKED_PROVIDER_INPUT_TOO_LARGE":
+      return {
+        ...common,
+        service_state: workerState.state,
+        action_required: workerState.action_required ?? "OWNER_PROVIDER_CONFIGURATION_REVIEW",
+        summary: "Workers AI returned a documented account, model, or input-limit error; no patch was applied.",
+        diagnosis: workerState.state === "BLOCKED_ACCOUNT_ACCESS"
+          ? "Workers AI provider code 3023 indicates the account is blocked. Review account access with the owner; no automatic retry, billing change, or account change was attempted."
+          : workerState.state === "BLOCKED_MODEL_ACCESS"
+            ? "Workers AI provider code 3041 or 5018 indicates this account is not allowed to access the selected model. Review model access with the owner; no automatic model substitution was attempted."
+            : workerState.state === "BLOCKED_MODEL_AGREEMENT"
+              ? "Workers AI provider code 5016 indicates required model terms have not been accepted. Owner review is required; the coordinator did not accept terms or change account settings."
+              : workerState.state === "BLOCKED_PROVIDER_INPUT_TOO_LARGE"
+                ? "Workers AI provider code 3006 indicates the model request exceeds the provider input limit. No unchanged retry was attempted; reduce the evidence batch within the existing Worker body budget and revalidate."
+                : "Workers AI reported that the configured model is missing, invalid, or deprecated (provider code 5007, 3042, or 5028). Owner model configuration review is required; no automatic model substitution was attempted.",
       };
     case "BLOCKED_WORKER_CONFIGURATION":
       case "BLOCKED_WORKER_SCOPE_NOT_CONFIGURED":
@@ -1814,6 +1879,7 @@ export async function probeWorkerIngress(inputs, env = process.env) {
       number: pr.number,
       state: "open",
       base_ref: "main",
+      base_repository_full_name: pr.base.repo.full_name,
       head_ref: pr.head.ref,
       head_sha: pr.head.sha,
       head_repository_full_name: REPOSITORY,

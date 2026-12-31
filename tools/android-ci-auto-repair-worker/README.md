@@ -33,17 +33,23 @@ The Worker returns one of:
 - `need_context`: requests additional source/log evidence.
 - `non_actionable`: a reasoned, explicit non-actionable result.
 
-Error responses use an allowlisted `error` code and an `inference_invoked` boolean where the execution phase is known. Pre-inference failures (configuration, exact canary scope, input preparation, or replay guard) return `inference_invoked: false`. Provider failures and invalid model responses after entering `env.AI.run()` return `inference_invoked: true`. **True means the Workers AI binding call was invoked; it does not prove the provider accepted the request, that tokens were processed, or that Neurons were charged.** False means the code did not call `env.AI.run()`. Legacy or unclassified gateway failures may omit the boolean; the coordinator must preserve that as unknown rather than converting it to false. Raw provider messages, model output, credentials and request bodies are never returned.
+Error responses use an allowlisted `error` code and an `inference_invoked` boolean where the execution phase is known. Pre-inference failures (configuration, PR scope, input preparation, or replay guard) return `inference_invoked: false`. Provider failures and invalid model responses after entering `env.AI.run()` return `inference_invoked: true`. **True means the Workers AI binding call was invoked; it does not prove the provider accepted the request, that tokens were processed, or that Neurons were charged.** Raw provider messages, model output, credentials and request bodies are never returned. Unrecognized provider failures may include only a validated numeric `provider_http_status`.
 
 | Safe Worker error | HTTP | Inference |
 | --- | ---: | --- |
 | `WORKER_CONFIGURATION_INCOMPLETE`, `WORKER_SCOPE_NOT_CONFIGURED` | 503 | Not invoked |
 | `WORKERS_AI_BINDING_UNAVAILABLE`, `MODEL_ID_NOT_CONFIGURED`, `WORKER_INPUT_PREPARATION_FAILED` | 503 | Not invoked |
 | `REPLAY_GUARD_UNAVAILABLE`, `REPLAY_GUARD_REJECTED` | 503 | Not invoked |
-| `AI_PROVIDER_FAILURE` | 503 | Invoked |
+| `AI_PROVIDER_FAILURE` | 503 | Invoked; safe numeric provider HTTP status may be included |
 | `AI_RESPONSE_EMPTY`, `AI_RESPONSE_NOT_JSON`, `AI_RESPONSE_TRUNCATED`, `AI_RESPONSE_SCHEMA_INVALID`, `AI_RESPONSE_UNSUPPORTED_SHAPE` | 502 | Invoked |
 | `AI_DAILY_QUOTA_EXHAUSTED` | 429 | Invoked; no automatic retry |
 | `AI_CAPACITY_UNAVAILABLE` | 429 | Invoked; separate bounded continuation only |
+| `AI_ACCOUNT_BLOCKED`, `AI_MODEL_ACCESS_DENIED`, `AI_MODEL_AGREEMENT_REQUIRED` | 403 | Invoked; owner account/model review |
+| `AI_MODEL_NOT_FOUND` | 400 | Invoked; owner model configuration review |
+| `AI_MODEL_ID_INVALID` | 404 | Invoked; owner model configuration review |
+| `AI_MODEL_DEPRECATED` | 410 | Invoked; owner model configuration review |
+| `AI_PROVIDER_REQUEST_TOO_LARGE` | 413 | Invoked; reduce model evidence batch before a separate continuation |
+| `AI_REQUEST_TIMEOUT`, `AI_REQUEST_ABORTED` | 408 | Invoked; no automatic retry |
 | `AI_MODEL_REQUIRES_PAID_PLAN` | 403 | Invoked; owner review, no plan/model change |
 
 The Worker never commits, dispatches CI, approves, merges, writes Git refs or reports a CI pass.
@@ -134,7 +140,7 @@ The coordinator reads `tools/android-ci-auto-repair-worker/attestations/main-pro
 
 The record must use schema version 1, source repository `berkah-pos/btp`, owner `Andisatriawan`, an ISO UTC `checked_at` no older than 30 days, an Issue #134 comment URL, and an exact `{repository,id,name,bypass_actors_empty:true}` entry for each affected active ruleset across BTP and Website. Its ruleset IDs and names are checked against live reads.
 
-It is accepted only when the latest file-changing commit is associated with a same-repository PR targeting `main`, authored and merged by `Andisatriawan`. This verifies provenance instead of trusting a JSON owner field alone. No positive attestation is created by this source-fix PR; the owner must verify and merge that record separately. Until then, protection checks fail closed with a distinct `BLOCKED_BYPASS_ATTESTATION_*` reason.
+It is accepted only when the latest file-changing commit is associated with a same-repository PR targeting `main`, with independently verified signed `base_repository_full_name` and `head_repository_full_name`, authored and merged by `Andisatriawan`. This verifies provenance instead of trusting a JSON owner field alone. No positive attestation is created by this source-fix PR; the owner must verify and merge that record separately. Until then, protection checks fail closed with a distinct `BLOCKED_BYPASS_ATTESTATION_*` reason.
 
 Completed `cancelled` workflows are not diagnosed as failures. A changed PR head is reported as superseded; cancellation at the same head stops without AI diagnosis. The stable required-check evaluator keeps cancelled runs pending until replacement CI completes.
 
@@ -142,16 +148,25 @@ Inference now uses one logical Worker request per failed job per analysis round.
 
 ## Workers AI quota and provider-error handling
 
-The Worker classifies only these documented Workers AI provider codes and returns a sanitized machine-readable result. Raw provider messages, prompts, source, logs and model output are never copied into an error response.
+The Worker classifies documented Workers AI provider codes using structured error fields and bounded safe-message parsing. It returns only stable machine-readable labels, numeric codes and (for unrecognized failures) a numeric HTTP status. Raw provider messages, prompts, source, logs, account identifiers and model output are never copied into an error response.
 
 | Provider code | Meaning | Worker response | Coordinator state |
-| --- | --- | --- | --- |
+|---:|---|---|---|
+| `3006` | Provider request too large | HTTP 413 / `AI_PROVIDER_REQUEST_TOO_LARGE` | `BLOCKED_PROVIDER_INPUT_TOO_LARGE` |
+| `3007`, `3008` | Request timeout or abort | HTTP 408 / `AI_REQUEST_TIMEOUT`, `AI_REQUEST_ABORTED` | `PENDING_PROVIDER_UNAVAILABLE` (no automatic retry) |
+| `3023` | Account blocked | HTTP 403 / `AI_ACCOUNT_BLOCKED` | `BLOCKED_ACCOUNT_ACCESS` |
 | `3036` | Daily free Neurons allocation exhausted | HTTP 429 / `AI_DAILY_QUOTA_EXHAUSTED` | `PENDING_QUOTA` |
 | `3040` | Temporary inference capacity unavailable | HTTP 429 / `AI_CAPACITY_UNAVAILABLE` | `PENDING_PROVIDER_CAPACITY` |
+| `3041`, `5018` | Account not allowed to access the selected model | HTTP 403 / `AI_MODEL_ACCESS_DENIED` | `BLOCKED_MODEL_ACCESS` |
+| `3042` | Invalid model ID | HTTP 404 / `AI_MODEL_ID_INVALID` | `BLOCKED_MODEL_CONFIGURATION` |
+| `5007` | Model or task not found | HTTP 400 / `AI_MODEL_NOT_FOUND` | `BLOCKED_MODEL_CONFIGURATION` |
+| `5016` | Required model agreement not accepted | HTTP 403 / `AI_MODEL_AGREEMENT_REQUIRED` | `BLOCKED_MODEL_AGREEMENT` |
+| `5028` | Model deprecated | HTTP 410 / `AI_MODEL_DEPRECATED` | `BLOCKED_MODEL_CONFIGURATION` |
 | `5035` | Selected model requires Workers Paid | HTTP 403 / `AI_MODEL_REQUIRES_PAID_PLAN` | `BLOCKED_MODEL_REQUIRES_PAID_PLAN` |
 
-Other HTTP 429 responses remain `PENDING_PROVIDER_THROTTLE`; unclassified Worker 5xx responses become `PENDING_PROVIDER_UNAVAILABLE`. They are not relabelled as daily quota exhaustion.
+For unrecognized provider failures, the Worker returns `AI_PROVIDER_FAILURE` and may include only a validated numeric `provider_http_status`. The coordinator preserves that value for diagnosis but does not infer a provider code from the HTTP status alone. Unrecognized failures never trigger automatic model substitution, account changes, billing changes, or blind retries.
 
+All provider errors are based on Cloudflare's [Workers AI error reference](https://developers.cloudflare.com/workers-ai/platform/errors/).
 **Replay and retry safety:** the signed delivery ID is consumed by the replay guard before the Worker invokes Workers AI. Once an HTTP response has been received, the coordinator does not resend that same delivery ID or perform another immediate model request. It surfaces the classified state instead. Network retries retain the same delivery ID; the replay guard prevents duplicate inference if the first response was lost after the request had already been consumed.
 
 **Resume policy:**
@@ -159,4 +174,4 @@ Other HTTP 429 responses remain `PENDING_PROVIDER_THROTTLE`; unclassified Worker
 - `PENDING_PROVIDER_CAPACITY` and unclassified throttling expose a bounded provider `Retry-After` hint when one is supplied. Otherwise the intended next continuation uses exponential backoff with jitter and a new delivery ID.
 - `BLOCKED_MODEL_REQUIRES_PAID_PLAN` requires owner review of the selected model. There is no automatic plan upgrade, credit purchase, paid-model fallback or billing change.
 
-The coordinator returns these states as structured results and writes them to the GitHub Actions step summary. The trusted invocation workflow is now present in PR #204, with a failed-workflow detector and a separate resumable workflow_dispatch repair job. It is not yet merged into main, and no Cloudflare staging Worker, HMAC secret, or live inference endpoint has been deployed. Quota exhaustion is surfaced as PENDING_QUOTA; it does not trigger paid fallback, automatic plan upgrade, or duplicate inference. Do not treat this source/CI state as live quota monitoring or operational repair.
+The coordinator returns these states as structured results and writes them to the GitHub Actions step summary. The detector and repair workflow are merged to main. The staging Worker was owner-deployed in active phase (deployment run #13); its current scope is `staging-general`, while the coordinator remains in legacy `staging` mode pinned to synthetic PR #209 until live repair acceptance is completed. Quota exhaustion is surfaced as `PENDING_QUOTA`; it does not trigger paid fallback, automatic plan upgrade, or duplicate inference. Do not treat this source/CI state as live quota monitoring or operational repair.

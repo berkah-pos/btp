@@ -23,6 +23,7 @@ const envelope = () => ({
     number: 42,
     state: "open",
     base_ref: "main",
+    base_repository_full_name: "berkah-pos/btp",
     head_ref: "fix/example",
     head_sha: "a".repeat(40),
     head_repository_full_name: "berkah-pos/btp",
@@ -39,6 +40,24 @@ test("signs the exact raw body and verifies its HMAC-SHA-256", async () => {
   assert.equal(await verifyRawBodySignature(raw + " ", "x".repeat(48), signature), false);
   assert.equal(await verifyRawBodySignature(raw, "y".repeat(48), signature), false);
   assert.equal(await verifyRawBodySignature(raw, "x".repeat(48), "sha256=bad"), false);
+});
+
+test("requires the exact same-repository base identity in the signed PR envelope", () => {
+  const wrongBase = envelope();
+  wrongBase.pull_request.base_repository_full_name = "contributor/btp";
+  assert.throws(() => validateEnvelope(wrongBase, {
+    repositoryId: "1474087252",
+    repositoryName: "berkah-pos/btp",
+    workflows: [{ id: 432452966, name: "Android CI" }],
+  }, now), /same-repository base/);
+
+  const missingBase = envelope();
+  delete missingBase.pull_request.base_repository_full_name;
+  assert.throws(() => validateEnvelope(missingBase, {
+    repositoryId: "1474087252",
+    repositoryName: "berkah-pos/btp",
+    workflows: [{ id: 432452966, name: "Android CI" }],
+  }, now), /base_repository_full_name/);
 });
 
 test("accepts only an open same-repository PR targeting main with a full SHA", () => {
