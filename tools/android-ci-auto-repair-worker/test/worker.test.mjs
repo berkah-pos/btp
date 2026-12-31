@@ -498,6 +498,81 @@ test("classifies an unrecognized provider failure as an attempted inference with
   assert.equal(inferenceCalls(), 1);
 });
 
+test("classifies documented Workers AI account, model, size and timeout errors safely", async () => {
+  const cases = [
+    [3023, 403, "AI_ACCOUNT_BLOCKED", "OWNER_ACCOUNT_ACCESS_REVIEW"],
+    [3041, 403, "AI_MODEL_ACCESS_DENIED", "OWNER_MODEL_ACCESS_REVIEW"],
+    [5018, 403, "AI_MODEL_ACCESS_DENIED", "OWNER_MODEL_ACCESS_REVIEW"],
+    [5016, 403, "AI_MODEL_AGREEMENT_REQUIRED", "OWNER_MODEL_AGREEMENT_REVIEW"],
+    [5007, 400, "AI_MODEL_NOT_FOUND", "OWNER_MODEL_CONFIGURATION_REVIEW"],
+    [3042, 404, "AI_MODEL_ID_INVALID", "OWNER_MODEL_CONFIGURATION_REVIEW"],
+    [5028, 410, "AI_MODEL_DEPRECATED", "OWNER_MODEL_CONFIGURATION_REVIEW"],
+    [3006, 413, "AI_PROVIDER_REQUEST_TOO_LARGE", null],
+    [3007, 408, "AI_REQUEST_TIMEOUT", null],
+    [3008, 408, "AI_REQUEST_ABORTED", null],
+  ];
+  for (const [code, status, expectedError, actionRequired] of cases) {
+    const aiError = Object.assign(
+      new Error("private provider diagnostic for code " + code),
+      { code, status },
+    );
+    const { env, inferenceCalls } = createEnvironment({ aiError });
+    const response = await worker.fetch(await makeRequest(envelope({
+      delivery_id: "delivery-provider-code-" + code,
+    })), env);
+    const body = await response.json();
+    assert.equal(response.status, status, String(code));
+    assert.equal(body.error, expectedError, String(code));
+    assert.equal(body.provider_code, code, String(code));
+    assert.equal(body.inference_invoked, true, String(code));
+    assert.equal(body.retryable, false, String(code));
+    if (actionRequired) assert.equal(body.action_required, actionRequired, String(code));
+    assert.doesNotMatch(JSON.stringify(body), /private provider diagnostic/i);
+    assert.equal(inferenceCalls(), 1, String(code));
+  }
+});
+
+test("extracts allowlisted provider codes from nested objects and structured error messages", async () => {
+  const cases = [
+    [Object.assign(new Error("private nested diagnostic"), { errors: [{ code: 3023 }] }), 403, "AI_ACCOUNT_BLOCKED", 3023],
+    [new Error('Workers AI returned {"errors":[{"code":5018,"message":"private"}]}'), 403, "AI_MODEL_ACCESS_DENIED", 5018],
+    [new Error("Workers AI internal error code 3042: private details"), 404, "AI_MODEL_ID_INVALID", 3042],
+  ];
+  for (const [aiError, status, expectedError, providerCode] of cases) {
+    const { env, inferenceCalls } = createEnvironment({ aiError });
+    const response = await worker.fetch(await makeRequest(envelope({
+      delivery_id: "delivery-provider-shape-" + providerCode,
+    })), env);
+    const body = await response.json();
+    assert.equal(response.status, status);
+    assert.equal(body.error, expectedError);
+    assert.equal(body.provider_code, providerCode);
+    assert.equal(body.inference_invoked, true);
+    assert.doesNotMatch(JSON.stringify(body), /private nested diagnostic|private details|"message":"private"/i);
+    assert.equal(inferenceCalls(), 1);
+  }
+});
+
+test("keeps only safe numeric HTTP context for unrecognized provider failures", async () => {
+  const aiError = Object.assign(
+    new Error("private provider endpoint and account diagnostics"),
+    { status: 504 },
+  );
+  const { env, inferenceCalls } = createEnvironment({ aiError });
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.deepEqual(body, {
+    error: "AI_PROVIDER_FAILURE",
+    inference_invoked: true,
+    retryable: false,
+    retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED",
+    provider_http_status: 504,
+  });
+  assert.doesNotMatch(JSON.stringify(body), /private provider endpoint|account diagnostics/i);
+  assert.equal(inferenceCalls(), 1);
+});
+
 test("rejects oversize requests before parsing or inference", async () => {
   const { env, inferenceCalls } = createEnvironment();
   env.MAX_BODY_BYTES = "32";
