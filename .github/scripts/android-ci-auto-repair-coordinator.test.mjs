@@ -207,7 +207,7 @@ test("complete failure evidence retains the full redacted job log before lossles
   const rawToken = "ghp_" + "A".repeat(36);
   const log = [first, "middle diagnostic " + "x".repeat(12_000),
     "Authorization: Bearer private-bearer-value",
-    "github token=" + rawToken, last].join("\n");
+    "api_key=" + rawToken, last].join("\n");
   const evidence = buildCompleteFailureEvidence("diff marker", log);
   assert.ok(evidence.includes("diff marker"));
   assert.ok(evidence.includes(first));
@@ -215,7 +215,7 @@ test("complete failure evidence retains the full redacted job log before lossles
   assert.ok(evidence.indexOf(first) < evidence.indexOf(last));
   assert.doesNotMatch(evidence, /private-bearer-value|ghp_A{36}/);
   assert.match(evidence, /Bearer \[REDACTED\]/);
-  assert.match(evidence, /github token=\[REDACTED\]/i);
+  assert.match(evidence, /api_key=\[REDACTED\]/i);
 });
 
 test("diagnostic batching preserves every source file and every log byte beyond former file and byte ceilings", () => {
