@@ -113,19 +113,24 @@ test("disabled ingress probe is read-only and must return the authenticated disa
   assert.match(coordinatorSource, /No CI logs or repository source are included/);
   assert.match(workerSource, /configuredInteger\(env\.MAX_BODY_BYTES, 49_152\)/);
   assert.match(workerSource, /isAllowedStagingCanaryRef/);
+  assert.match(workerSource, /isAllowedStagingGeneralPR/);
   assert.match(workerSource, /WORKER_SCOPE_NOT_CONFIGURED/);
   assert.match(workerSource, /REPAIR_SCOPE_NOT_ALLOWED/);
   assert.match(workerSource, /REPAIR_ALLOWED_PR_NUMBER/);
   assert.match(workerSource, /REPAIR_ALLOWED_BRANCH/);
-  for (const config of [stage, probeStage]) {
-    assert.match(config, /MAX_BODY_BYTES = "49152"/);
-    assert.match(config, /REPAIR_SCOPE = "staging-canary"/);
-    assert.match(config, /REPAIR_ALLOWED_PR_NUMBER = "209"/);
-    assert.ok(config.includes('REPAIR_ALLOWED_BRANCH = "auto-repair-canary/real-cycle-01"'));
-    assert.match(config, /preview_urls = false/);
-    assert.match(config, /workers_dev = true/);
-  }
+  assert.match(probeStage, /MAX_BODY_BYTES = "49152"/);
+  assert.match(probeStage, /REPAIR_SCOPE = "staging-canary"/);
+  assert.match(probeStage, /REPAIR_ALLOWED_PR_NUMBER = "209"/);
+  assert.ok(probeStage.includes('REPAIR_ALLOWED_BRANCH = "auto-repair-canary/real-cycle-01"'));
+  assert.match(probeStage, /preview_urls = false/);
+  assert.match(probeStage, /workers_dev = true/);
   assert.match(probeStage, /REPAIR_ENABLED = "false"/);
+
+  assert.match(stage, /MAX_BODY_BYTES = "49152"/);
+  assert.match(stage, /REPAIR_SCOPE = "staging-general"/);
+  assert.doesNotMatch(stage, /REPAIR_ALLOWED_PR_NUMBER|REPAIR_ALLOWED_BRANCH/);
+  assert.match(stage, /preview_urls = false/);
+  assert.match(stage, /workers_dev = true/);
   assert.match(stage, /REPAIR_ENABLED = "true"/);
   assert.match(deploy, /default: probe/);
   assert.match(deploy, /confirm_probe_passed/);
@@ -133,15 +138,26 @@ test("disabled ingress probe is read-only and must return the authenticated disa
   assert.match(deploy, /github.actor == 'Andisatriawan'/);
 });
 
-test("staging mode admits only the one explicitly pinned canary PR", () => {
+test("legacy staging mode stays pinned while staging-general accepts eligible same-repository PRs", () => {
   assert.match(coordinator, /BTP_ANDROID_CI_AUTO_REPAIR_MODE: .*staging/);
-  const pinnedCanary = { number: 209, head: { ref: "auto-repair-canary/real-cycle-01" } };
-  assert.equal(isAllowedRepairScope({ number: 208, head: { ref: "feature/fix" } }, {}), false);
+  const makePR = (number, ref) => ({
+    number,
+    state: "open",
+    base: { ref: "main", repo: { full_name: "berkah-pos/btp" } },
+    head: { ref, sha: "a".repeat(40), repo: { full_name: "berkah-pos/btp" } },
+  });
+  const pinnedCanary = makePR(209, "auto-repair-canary/real-cycle-01");
+  const ordinary = makePR(208, "feature/fix");
+  assert.equal(isAllowedRepairScope(makePR(208, "feature/fix"), {}), false);
   assert.equal(isAllowedRepairScope(pinnedCanary, {}), true);
+  assert.equal(isAllowedRepairScope(makePR(209, "auto-repair-canary/cycle-01"), {}), false);
+  assert.equal(isAllowedRepairScope(ordinary, {
+    BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-general",
+  }), true);
   assert.equal(isAllowedRepairScope({
-    number: 209, head: { ref: "auto-repair-canary/cycle-01" },
-  }, {}), false);
-  assert.equal(isAllowedRepairScope(pinnedCanary, {
+    ...ordinary, head: { ...ordinary.head, repo: { full_name: "external/btp" } },
+  }, { BTP_ANDROID_CI_AUTO_REPAIR_MODE: "staging-general" }), false);
+  assert.equal(isAllowedRepairScope(ordinary, {
     BTP_ANDROID_CI_AUTO_REPAIR_MODE: "active",
   }), false);
 });
