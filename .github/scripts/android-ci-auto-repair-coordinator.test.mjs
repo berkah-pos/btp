@@ -33,6 +33,7 @@ const event = (workflowId = 432452966, name = "Android CI", eventType = "pull_re
 test("provider capacity and throttle use bounded exponential backoff with Retry-After", () => {
   assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, null, () => 0.5), 15_000);
   assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, 90, () => 0.5), 90_000);
+  assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 0, 86400, () => 0.5), 24 * 60 * 60 * 1000);
   assert.equal(calculateWorkerPauseDelayMs("PENDING_PROVIDER_THROTTLE", 1, null, () => 0.5), 22_500);
   assert.ok(calculateWorkerPauseDelayMs("PENDING_PROVIDER_CAPACITY", 99, null, () => 1) <= 15 * 60 * 1000);
 });
