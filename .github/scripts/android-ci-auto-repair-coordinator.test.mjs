@@ -7,10 +7,10 @@ import {
   classifyWorkflowOutcomes, formatLogEvidence, measureModelInputBytes,
   verifyAttestationOwnerMerge, decodeAttestationFile, REPOSITORY, ATTESTATION_PATH,
   classifyWorkerFailureResponse, buildWorkerPauseProposal, isAllowedRepairScope,
-  verifyWorkerProbeSequence, gitReferencePaths, waitForPRHead,
+  verifyWorkerProbeSequence, gitReferencePaths, waitForPRHead, readPRAtExpectedHead,
   isRepairWorkflowEvent, isValidRepairResumeEvent, androidCiDispatchInputs,
-  isAutomaticallyResumableWorkerState, calculateWorkerPauseDelayMs, buildDiagnosticPayloads, combineProposals,
-  buildAccumulatedSourceContext,
+  isAutomaticallyResumableWorkerState, calculateWorkerPauseDelayMs, buildDiagnosticPayloads,
+  buildCompleteFailureEvidence, combineProposals, buildAccumulatedSourceContext,
 } from "./android-ci-auto-repair-coordinator.mjs";
 
 const sha = "a".repeat(40);
@@ -199,6 +199,48 @@ test("repair session identity binds the exact PR, initial head and failed run", 
   assert.notEqual(createSessionId(73, "b".repeat(40), 9001), id);
   assert.notEqual(createSessionId(73, sha, 9002), id);
   assert.throws(() => createSessionId(73, "bad", 9001), /Invalid/);
+});
+
+test("reconciles a stale PR API response after the repaired branch ref is already current", async () => {
+  const expectedSha = "b".repeat(40);
+  const oldPR = pull();
+  const newPR = { ...oldPR, head: { ...oldPR.head, sha: expectedSha } };
+  let prReads = 0;
+  let refReads = 0;
+  const request = async (_token, method, path) => {
+    if (method === "GET" && path === "/repos/" + REPOSITORY + "/pulls/73") {
+      prReads += 1;
+      return prReads < 3 ? oldPR : newPR;
+    }
+    if (method === "GET" && path === gitReferencePaths(REPOSITORY, "fix/repair-cycle").read) {
+      refReads += 1;
+      return { object: { sha: expectedSha } };
+    }
+    throw new Error("Unexpected GitHub API request: " + method + " " + path);
+  };
+  const result = await readPRAtExpectedHead("test-token", 73, expectedSha, request, async () => {});
+  assert.equal(result.pr.head.sha, expectedSha);
+  assert.equal(result.superseded, undefined);
+  assert.equal(prReads, 3);
+  assert.equal(refReads, 1);
+});
+
+test("only classifies a genuine branch-ref advance as superseding the current repair", async () => {
+  const expectedSha = "b".repeat(40);
+  const competingSha = "c".repeat(40);
+  let refReads = 0;
+  const request = async (_token, method, path) => {
+    if (method === "GET" && path === "/repos/" + REPOSITORY + "/pulls/73") return pull();
+    if (method === "GET" && path === gitReferencePaths(REPOSITORY, "fix/repair-cycle").read) {
+      refReads += 1;
+      return { object: { sha: competingSha } };
+    }
+    throw new Error("Unexpected GitHub API request: " + method + " " + path);
+  };
+  const result = await readPRAtExpectedHead("test-token", 73, expectedSha, request, async () => {});
+  assert.equal(result.superseded, true);
+  assert.equal(result.current_head_sha, competingSha);
+  assert.equal(refReads, 2);
 });
 
 test("complete failure evidence retains the full redacted job log before lossless batching", () => {
