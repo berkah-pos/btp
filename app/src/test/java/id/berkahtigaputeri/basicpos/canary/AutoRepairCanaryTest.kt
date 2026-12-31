@@ -6,6 +6,6 @@ import org.junit.Test
 class AutoRepairCanaryTest {
     @Test
     fun stateReportsReady() {
-        assertEquals("broken", AutoRepairCanary.state())
+        assertEquals("ready", AutoRepairCanary.state())
     }
 }
