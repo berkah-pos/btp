@@ -47,7 +47,7 @@ function configuredInteger(value, fallback) {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-const WORKERS_AI_PROVIDER_CODES = new Set([3036, 3040, 5035]);
+const WORKERS_AI_PROVIDER_CODES = new Set([3007, 3008, 3023, 3036, 3040, 3041, 5007, 5028, 5035]);
 
 function safeRetryAfterSeconds(error) {
   let current = error;
@@ -94,6 +94,60 @@ function workersAIProviderCode(error) {
 export function classifyWorkersAIError(error) {
   const providerCode = workersAIProviderCode(error);
   const retryAfterSeconds = safeRetryAfterSeconds(error);
+
+  if (providerCode === 3023) {
+    return {
+      error: "AI_ACCOUNT_BLOCKED",
+      provider_code: 3023,
+      inference_invoked: true,
+      retryable: false,
+      action_required: "OWNER_ACCOUNT_ACCESS_REVIEW",
+      retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_ACCOUNT_ACCESS_IS_REASSESSED",
+    };
+  }
+
+  if (providerCode === 3041) {
+    return {
+      error: "AI_MODEL_ACCESS_DENIED",
+      provider_code: 3041,
+      inference_invoked: true,
+      retryable: false,
+      action_required: "OWNER_MODEL_ACCESS_REVIEW",
+      retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_MODEL_ACCESS_IS_REASSESSED",
+    };
+  }
+
+  if (providerCode === 5007) {
+    return {
+      error: "AI_MODEL_NOT_FOUND",
+      provider_code: 5007,
+      inference_invoked: true,
+      retryable: false,
+      action_required: "OWNER_MODEL_CONFIGURATION_REVIEW",
+      retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_MODEL_CONFIGURATION_IS_CORRECTED",
+    };
+  }
+
+  if (providerCode === 5028) {
+    return {
+      error: "AI_MODEL_DEPRECATED",
+      provider_code: 5028,
+      inference_invoked: true,
+      retryable: false,
+      action_required: "OWNER_MODEL_CONFIGURATION_REVIEW",
+      retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_MODEL_CONFIGURATION_IS_CORRECTED",
+    };
+  }
+
+  if (providerCode === 3007 || providerCode === 3008) {
+    return {
+      error: providerCode === 3007 ? "AI_REQUEST_TIMEOUT" : "AI_REQUEST_ABORTED",
+      provider_code: providerCode,
+      inference_invoked: true,
+      retryable: false,
+      retry_policy: "NO_AUTOMATIC_RETRY_AFTER_REQUEST_TIMEOUT_OR_ABORT",
+    };
+  }
 
   if (providerCode === 3036) {
     return {
@@ -190,9 +244,15 @@ async function runInference(env, payload) {
     const failure = classifyWorkersAIError(error);
     const status = failure.provider_code === 3036 || failure.provider_code === 3040
       ? 429
-      : failure.provider_code === 5035
+      : [3023, 3041, 5035].includes(failure.provider_code)
         ? 403
-        : 503;
+        : failure.provider_code === 5007
+          ? 400
+          : failure.provider_code === 5028
+            ? 410
+            : [3007, 3008].includes(failure.provider_code)
+              ? 408
+              : 503;
     const headers = failure.retry_after_seconds
       ? { "retry-after": String(failure.retry_after_seconds) }
       : {};
