@@ -56,9 +56,19 @@ function safeRetryAfterSeconds(error) {
     for (const candidate of candidates) {
       const text = typeof candidate === "number" ? String(candidate) :
         typeof candidate === "string" ? candidate.trim() : "";
-      if (!/^\d{1,5}$/.test(text)) continue;
-      const seconds = Number(text);
-      if (Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 86400) return seconds;
+      let seconds;
+      if (/^\d{1,16}$/.test(text)) {
+        seconds = Number(text);
+      } else {
+        // HTTP Retry-After also permits an HTTP-date.
+        const retryAt = Date.parse(text);
+        if (!Number.isFinite(retryAt)) continue;
+        seconds = Math.max(1, Math.ceil((retryAt - Date.now()) / 1000));
+      }
+      const maximumSafeSeconds = Math.floor((Number.MAX_SAFE_INTEGER - Date.now()) / 1000);
+      if (Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= maximumSafeSeconds) {
+        return seconds;
+      }
     }
     current = current.cause;
   }
