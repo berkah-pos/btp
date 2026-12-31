@@ -21,6 +21,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -101,8 +102,10 @@ class FinanceScreenExpenseManagementTest {
 
         // Read the persisted Room row to use its generated key; the UI flow below
         // still verifies that the newly-created record becomes observable.
-        val persistedExpense = database.posDao().getAllOperatingExpensesForBackup().single {
-            it.description == "Sewa awal" && it.amountRupiah == 50_000L
+        val persistedExpense = runBlocking {
+            database.posDao().getAllOperatingExpensesForBackup().single {
+                it.description == "Sewa awal" && it.amountRupiah == 50_000L
+            }
         }
         val createdExpenseId = persistedExpense.id
         check(createdExpenseId > 0L)
