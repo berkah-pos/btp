@@ -540,6 +540,45 @@ export function buildWorkerPauseProposal(workerState) {
   }
 }
 
+export function isAutomaticallyResumableWorkerState(state) {
+  return [
+    "PENDING_QUOTA",
+    "PENDING_PROVIDER_CAPACITY",
+    "PENDING_PROVIDER_THROTTLE",
+    "PENDING_REPLAY_GUARD_UNAVAILABLE",
+  ].includes(state);
+}
+
+export function calculateWorkerPauseDelayMs(
+  state,
+  retryCount,
+  retryAfterSeconds = null,
+  random = Math.random,
+) {
+  if (!isAutomaticallyResumableWorkerState(state) ||
+      !Number.isSafeInteger(retryCount) || retryCount < 0 ||
+      typeof random !== "function") {
+    throw new TypeError("Invalid automatic Worker retry inputs.");
+  }
+  const sample = random();
+  if (!Number.isFinite(sample) || sample < 0 || sample > 1) {
+    throw new TypeError("Retry jitter source must return a value from 0 to 1.");
+  }
+
+  if (state === "PENDING_QUOTA") {
+    // Free-tier daily quota must not be hammered. Re-check slowly, up to a
+    // 3.5-hour base interval; jitter keeps each pause below four hours so a
+    // single GitHub job can resume the same session.
+    const base = Math.min(15 * 60 * 1000 * (2 ** Math.min(retryCount, 8)), 3.5 * 60 * 60 * 1000);
+    return Math.round(base * (0.9 + sample * 0.2));
+  }
+
+  const base = Math.min(15_000 * (1.5 ** Math.min(retryCount, 12)), 12 * 60 * 1000);
+  const jittered = Math.round(base * (0.75 + sample * 0.5));
+  const retryAfter = boundedRetryAfterSeconds(retryAfterSeconds);
+  return Math.max(jittered, retryAfter ? retryAfter * 1000 : 0);
+}
+
 export function formatLogEvidence(logs, maxBytes = MAX_LOG_EVIDENCE_BYTES) {
   if (typeof logs !== "string" || !Number.isSafeInteger(maxBytes) || maxBytes < 512) {
     throw new TypeError("Invalid diagnostic log input.");
@@ -960,6 +999,8 @@ async function dispatchCoordinator(ghToken, pr, run, resumeEvent) {
     session_id: session,
     resume_head_sha: pr.head.sha,
     resume_event: resumeEvent,
+    worker_retry_count: "0",
+    resume_after_epoch_ms: "0",
   });
   return session;
 }
@@ -1598,7 +1639,10 @@ async function dispatchChecks(ghToken, pr, expected) {
   }
 }
 
-async function continueSession(ghToken, pr, inputs, resumeEvent) {
+async function continueSession(
+  ghToken, pr, inputs, resumeEvent,
+  continuation = {},
+) {
   const workflow = await workflowDefinition(ghToken, {
     name: "Android CI Auto-Repair Coordinator",
     path: COORDINATOR_WORKFLOW_PATH,
@@ -1609,6 +1653,8 @@ async function continueSession(ghToken, pr, inputs, resumeEvent) {
     session_id: String(inputs.session_id),
     resume_head_sha: pr.head.sha,
     resume_event: resumeEvent,
+    worker_retry_count: String(continuation.workerRetryCount ?? inputs.worker_retry_count ?? 0),
+    resume_after_epoch_ms: String(continuation.resumeAfterEpochMs ?? 0),
   });
 }
 
@@ -1621,11 +1667,22 @@ async function repair(inputs, env = process.env) {
   const originId = Number(inputs.origin_run_id);
   const resumeSha = inputs.resume_head_sha;
   const resumeEvent = inputs.resume_event;
+  const workerRetryCount = inputs.worker_retry_count === undefined
+    ? 0 : Number(inputs.worker_retry_count);
+  const resumeAfterEpochMs = inputs.resume_after_epoch_ms === undefined
+    ? 0 : Number(inputs.resume_after_epoch_ms);
+  const latestSafeResumeTime = Date.now() + 4 * 60 * 60 * 1000 + 60_000;
   if (!Number.isSafeInteger(number) || !Number.isSafeInteger(originId) ||
       typeof inputs.session_id !== "string" || inputs.session_id.length < 16 ||
       !/^[0-9a-f]{40}$/i.test(resumeSha || "") ||
-      !["pull_request", "workflow_dispatch"].includes(resumeEvent)) {
+      !["pull_request", "workflow_dispatch"].includes(resumeEvent) ||
+      !Number.isSafeInteger(workerRetryCount) || workerRetryCount < 0 ||
+      !Number.isSafeInteger(resumeAfterEpochMs) || resumeAfterEpochMs < 0 ||
+      resumeAfterEpochMs > latestSafeResumeTime) {
     throw new Error("INVALID_COORDINATOR_INPUTS");
+  }
+  if (resumeAfterEpochMs > Date.now()) {
+    await sleep(resumeAfterEpochMs - Date.now());
   }
   await assertProtection(ghToken);
   const origin = await api(ghToken, "GET", "/repos/" + REPOSITORY + "/actions/runs/" + originId);
@@ -1664,6 +1721,7 @@ async function repair(inputs, env = process.env) {
   }
   let sha = resumeSha;
   let eventType = resumeEvent;
+  let workerRetryCount = inputs.worker_retry_count === undefined ? 0 : Number(inputs.worker_retry_count);
   const started = Date.now();
   while (true) {
     await assertProtection(ghToken);
@@ -1690,11 +1748,46 @@ async function repair(inputs, env = process.env) {
         conclusions: gate.outcomes.map((run) => run.conclusion) };
     }
     if (gate.state === "continue") {
-      await continueSession(ghToken, gate.pr, inputs, eventType);
+      await continueSession(ghToken, gate.pr, inputs, eventType, {
+        workerRetryCount,
+        resumeAfterEpochMs: 0,
+      });
       return { state: "SESSION_CONTINUED", pr_number: number, head_sha: sha };
     }
     const proposal = await analyzeFailure(ghToken, gate.pr, gate.failures, env);
     if (proposal.service_state) {
+      if (isAutomaticallyResumableWorkerState(proposal.service_state)) {
+        const pauseMs = calculateWorkerPauseDelayMs(
+          proposal.service_state,
+          workerRetryCount,
+          proposal.retry_after_seconds,
+        );
+        const nextRetryCount = workerRetryCount + 1;
+        const resumeAfterEpochMs = Date.now() + pauseMs;
+        const current = validatePR(
+          await api(ghToken, "GET", "/repos/" + REPOSITORY + "/pulls/" + number),
+          { number, branch: pr.head.ref, sha },
+        );
+        if (Date.now() - started + pauseMs >= SESSION_WINDOW_MS) {
+          await continueSession(ghToken, current, inputs, eventType, {
+            workerRetryCount: nextRetryCount,
+            resumeAfterEpochMs,
+          });
+          return {
+            state: "SESSION_CONTINUED_FOR_PROVIDER_RETRY",
+            pr_number: number,
+            head_sha: sha,
+            worker_state: proposal.service_state,
+            retry_after_ms: pauseMs,
+            worker_retry_count: nextRetryCount,
+          };
+        }
+        await sleep(pauseMs);
+        workerRetryCount = nextRetryCount;
+        // The next loop iteration re-reads the PR/head and performs a fresh Worker
+        // request with a new delivery ID. A consumed/replayed request is never resent.
+        continue;
+      }
       return {
         state: proposal.service_state,
         pr_number: number,
