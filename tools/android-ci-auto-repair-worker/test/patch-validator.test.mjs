@@ -48,7 +48,7 @@ test("does not permit deletion of an existing test file", () => {
   const content = "@Test\nfun checkoutRejectsInvalidTotal() { assertTrue(true) }";
   assert.throws(() => validateAndApplyPatch(proposal([
     { operation: "delete", path },
-  ]), new Map([[path, content]])), /cannot delete|cannot delete/i);
+  ]), new Map([[path, content]])), /cannot delete or move/i);
 });
 
 test("preserves existing test identifiers and does not reduce assertion count", () => {
@@ -76,13 +76,49 @@ test("preserves existing test identifiers and does not reduce assertion count", 
   ].join("\n");
   assert.throws(() => validateAndApplyPatch(proposal([
     { operation: "replace", path, content: weakened },
-  ]), new Map([[path, before]])), /reduced the existing test assertion count/);
+  ]), new Map([[path, before]])), /changed or removed existing test assertion|reduced the existing test assertion count/);
+});
+
+test("rejects an assertion whose expected value changes even when assertion count is unchanged", () => {
+  const path = "app/src/test/java/example/AutoRepairCanaryTest.kt";
+  const before = [
+    "@Test",
+    "fun stateReportsReady() {",
+    '  assertEquals("ready", AutoRepairCanary.state())',
+    "}",
+  ].join("\n");
+  const weakened = before.replace('"ready"', '"broken"');
+  assert.equal((before.match(/assertEquals/g) ?? []).length, (weakened.match(/assertEquals/g) ?? []).length);
+  assert.throws(() => validateAndApplyPatch(proposal([
+    { operation: "replace", path, content: weakened },
+  ]), new Map([[path, before]])), /changed or removed existing test assertion/);
+});
+
+test("allows additive coverage while preserving every existing assertion expression", () => {
+  const path = "app/src/test/java/example/CheckoutTest.kt";
+  const before = [
+    "@Test",
+    "fun checkoutRejectsInvalidTotal() {",
+    '  assertEquals("INVALID_TOTAL", Checkout.validate(0))',
+    "}",
+  ].join("\n");
+  const after = before + [
+    "",
+    "@Test",
+    "fun checkoutAcceptsValidTotal() {",
+    '  assertEquals("OK", Checkout.validate(100))',
+    "}",
+  ].join("\n");
+  const result = validateAndApplyPatch(proposal([
+    { operation: "replace", path, content: after },
+  ]), new Map([[path, before]]));
+  assert.equal(result.files.get(path), after);
 });
 
 test("allows a test-file rename only when existing cases and assertions remain", () => {
   const oldPath = "app/src/test/java/example/CheckoutTest.kt";
   const newPath = "app/src/test/java/example/CheckoutRegressionTest.kt";
-  const content = "@Test\nfun checkoutRejectsInvalidTotal() { assertTrue(true) }";
+  const content = '@Test\nfun checkoutRejectsInvalidTotal() { assertEquals("INVALID_TOTAL", "INVALID_TOTAL") }';
   const result = validateAndApplyPatch(proposal([
     { operation: "rename", path: oldPath, new_path: newPath },
   ]), new Map([[oldPath, content]]));
