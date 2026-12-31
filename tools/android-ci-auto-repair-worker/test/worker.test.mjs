@@ -289,7 +289,7 @@ test("staging-general rejects unsafe or main-branch PR refs before replay consum
       },
     });
     const response = await worker.fetch(await makeRequest(body), env);
-    assert.equal(response.status, 422, headRef);
+    assert.equal(response.status, headRef === "main" ? 422 : 403, headRef);
   }
   assert.equal(replayCalls(), 0);
   assert.equal(inferenceCalls(), 0);
