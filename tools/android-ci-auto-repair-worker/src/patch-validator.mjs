@@ -75,6 +75,10 @@ export function validateAndApplyPatch(proposal, baseFiles) {
   const sources = new Set();
 
   for (const operation of proposal.patch) {
+    if (isTestFilePath(operation.path) ||
+        (operation.operation === "rename" && isTestFilePath(operation.new_path))) {
+      throw new TypeError("Auto-Repair cannot modify, add, delete, or rename test files.");
+    }
     if (!isSafeRepositoryPath(operation.path)) {
       throw new TypeError("Unsafe patch source path.");
     }
