@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   validateUpstream, validatePR, splitTextLossless, matchesRun, createSessionId,
   assertEnabled, isRepairEnabled, validateAttestation, ATTESTATION_MAX_AGE_MS,
-  classifyWorkflowOutcomes, formatLogEvidence, measureModelInputBytes,
+  classifyWorkflowOutcomes, formatLogEvidence, measureModelInputBytes, chunkSourceFiles,
   verifyAttestationOwnerMerge, decodeAttestationFile, REPOSITORY, ATTESTATION_PATH,
   classifyWorkerFailureResponse, buildWorkerPauseProposal, isAllowedRepairScope,
   verifyWorkerProbeSequence, gitReferencePaths, waitForPRHead,
@@ -321,6 +321,39 @@ test("attestation expires and rejects malformed timestamp, future time, wrong ow
   assert.ok(validateAttestation({ ...record, evidence_url: "https://example.com" }, now)
     .includes("ATTESTATION_EVIDENCE_REFERENCE_INVALID"));
 });
+test("source context is chunked across any number of files without truncating individual files", () => {
+  const files = Array.from({ length: 41 }, (_, index) => ({
+    path: "app/src/main/java/example/Source" + index + ".kt",
+    content: "x".repeat(900),
+  }));
+  const chunks = chunkSourceFiles(files, 3_000);
+  assert.ok(chunks.length > 1);
+  assert.equal(chunks.flat().length, files.length);
+  assert.deepEqual(chunks.flat().map((file) => file.path).sort(),
+    files.map((file) => file.path).sort());
+  for (const chunk of chunks) {
+    if (chunk.length > 1) {
+      const bytes = chunk.reduce((sum, file) =>
+        sum + Buffer.byteLength(file.path, "utf8") +
+          Buffer.byteLength(file.content, "utf8") + 32, 0);
+      assert.ok(bytes <= 3_000);
+    }
+  }
+
+  const large = { path: "app/src/main/java/example/Large.kt", content: "y".repeat(20_000) };
+  const [largeChunk] = chunkSourceFiles([large], 3_000);
+  assert.equal(largeChunk.length, 1);
+  assert.equal(largeChunk[0].content, large.content);
+});
+
+test("coordinator has no fixed source-file count or context-request round ceiling", () => {
+  const source = readFileSync(new URL("./android-ci-auto-repair-coordinator.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /MAX_SOURCE_CONTEXT_FILES|MAX_CONTEXT_REQUEST_ROUNDS/);
+  assert.doesNotMatch(source, /result\\.size >= 12|files\\.size >= 20/);
+  assert.match(source, /chunkSourceFiles/);
+  assert.match(source, /while \\(queue\\.length\\)/);
+});
+
 test("cancelled workflow runs are separate from failures", () => {
   const result = classifyWorkflowOutcomes([
     { status: "completed", conclusion: "success" },
