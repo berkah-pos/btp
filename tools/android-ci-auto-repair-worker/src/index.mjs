@@ -29,11 +29,17 @@ function createSafeWorkerFailure(error, status, details = {}, headers = {}) {
   return failure;
 }
 
-function isAllowedStagingCanaryRef(branch) {
-  if (typeof branch !== "string" || !branch.startsWith("auto-repair-canary/")) return false;
-  const parts = branch.split("/");
-  return /^auto-repair-canary\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) &&
-    parts.every((part) => part && part !== "." && part !== "..");
+function isEligibleSameRepositoryPRBranch(branch) {
+  if (typeof branch !== "string" || !branch || branch.length > 255 ||
+      branch === "main" || branch.startsWith("/") || branch.endsWith("/") ||
+      branch.endsWith(".") || branch.includes("..") || branch.includes("@{") ||
+      /[\x00-\x20\x7f~^:?*\[\]\\]/.test(branch)) {
+    return false;
+  }
+  return branch.split("/").every((part) =>
+    part.length > 0 && !part.startsWith(".") && !part.endsWith(".") &&
+    !part.toLowerCase().endsWith(".lock")
+  );
 }
 
 function configuredInteger(value, fallback) {
@@ -284,15 +290,10 @@ export default {
     // The staging Worker independently enforces the same canary-only boundary as
     // the coordinator. Reject out-of-scope PRs before consuming replay state or
     // invoking Workers AI. Missing scope configuration fails closed.
-    const allowedPrNumber = configuredInteger(env.REPAIR_ALLOWED_PR_NUMBER, 0);
-    const allowedBranch = env.REPAIR_ALLOWED_BRANCH;
-    if (env.REPAIR_SCOPE !== "staging-canary" ||
-        !allowedPrNumber ||
-        !isAllowedStagingCanaryRef(allowedBranch)) {
+    if (env.REPAIR_SCOPE !== "staging-same-repo-pr") {
       return json({ error: "WORKER_SCOPE_NOT_CONFIGURED", inference_invoked: false }, 503);
     }
-    if (Number(payload.pull_request.number) !== allowedPrNumber ||
-        payload.pull_request.head_ref !== allowedBranch) {
+    if (!isEligibleSameRepositoryPRBranch(payload.pull_request.head_ref)) {
       return json({ error: "REPAIR_SCOPE_NOT_ALLOWED", inference_invoked: false }, 403);
     }
 
