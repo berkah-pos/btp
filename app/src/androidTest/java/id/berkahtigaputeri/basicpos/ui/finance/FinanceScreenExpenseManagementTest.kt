@@ -21,7 +21,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import id.berkahtigaputeri.basicpos.data.local.BerkahPosDatabase
 import id.berkahtigaputeri.basicpos.data.repository.PosRepositoryImpl
-import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -100,18 +99,16 @@ class FinanceScreenExpenseManagementTest {
         composeRule.onNodeWithTag("finance.expense.save").performClick()
         assertMessageVisible("Biaya operasional berhasil dicatat.")
 
-        // Read the persisted Room row to use its generated key; the UI flow below
-        // still verifies that the newly-created record becomes observable.
-        val persistedExpense = runBlocking {
-            database.posDao().getAllOperatingExpensesForBackup().single {
+        // Use the same Room-backed observation that drives the visible expense list.
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            viewModel.expenses.value.any {
                 it.description == "Sewa awal" && it.amountRupiah == 50_000L
             }
         }
-        val createdExpenseId = persistedExpense.id
+        val createdExpenseId = viewModel.expenses.value.single {
+            it.description == "Sewa awal" && it.amountRupiah == 50_000L
+        }.id
         check(createdExpenseId > 0L)
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            viewModel.expenses.value.any { it.id == createdExpenseId }
-        }
 
         composeRule.onNodeWithTag("finance.screen.list")
             .performScrollToNode(hasTestTag("finance.expense.edit.$createdExpenseId"))
