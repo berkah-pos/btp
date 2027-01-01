@@ -328,11 +328,18 @@ export function sanitizeModelResponseDiagnostics(value) {
       value.response_length >= 0 && value.response_length <= 1_000_000) {
     result.response_length = value.response_length;
   }
+  if (Number.isSafeInteger(value.quote_count) &&
+      value.quote_count >= 0 && value.quote_count <= 1_000_000) {
+    result.quote_count = value.quote_count;
+  }
   for (const key of [
     "starts_with_fence",
     "ends_with_fence",
     "has_opening_brace",
     "has_closing_brace",
+    "quote_count_is_odd",
+    "trailing_comma_detected",
+    "parses_after_trailing_comma_strip",
   ]) {
     if (typeof value[key] === "boolean") result[key] = value[key];
   }
