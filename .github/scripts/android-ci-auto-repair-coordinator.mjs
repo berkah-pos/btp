@@ -472,13 +472,24 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
         retry_policy: "NO_AUTOMATIC_RETRY_OR_CONFIGURATION_CHANGE",
       };
     }
+    const timeoutByClass = body.provider_code === null &&
+      body.provider_error_class === "TIMEOUT_ERROR" &&
+      body.error === "AI_REQUEST_TIMEOUT";
+    const abortByClass = body.provider_code === null &&
+      body.provider_error_class === "ABORT_ERROR" &&
+      body.error === "AI_REQUEST_ABORTED";
     if ((body.provider_code === 3007 && status === 408 && body.error === "AI_REQUEST_TIMEOUT") ||
-        (body.provider_code === 3008 && status === 408 && body.error === "AI_REQUEST_ABORTED")) {
+        (body.provider_code === 3008 && status === 408 && body.error === "AI_REQUEST_ABORTED") ||
+        (status === 408 && (timeoutByClass || abortByClass))) {
       return {
         state: "PENDING_PROVIDER_UNAVAILABLE",
         reason_code: body.error,
-        provider_code: body.provider_code,
-        provider_http_status: status,
+        provider_code: body.provider_code ?? null,
+        provider_http_status: Number.isSafeInteger(body.provider_http_status)
+          ? body.provider_http_status : status,
+        ...(providerErrorClass ? { provider_error_class: providerErrorClass } : {}),
+        ...(retryAfter ? { retry_after_seconds: retryAfter } : {}),
+        ...(inferenceDurationMs !== null ? { inference_duration_ms: inferenceDurationMs } : {}),
         inference_invoked: true,
         retryable: false,
         retry_policy: "NO_AUTOMATIC_RETRY_AFTER_REQUEST_TIMEOUT_OR_ABORT",
