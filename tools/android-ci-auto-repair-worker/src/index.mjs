@@ -171,6 +171,7 @@ function safeProviderErrorClass(error) {
 
 export function classifyWorkersAIError(error) {
   const providerCode = workersAIProviderCode(error);
+  const providerErrorClass = safeProviderErrorClass(error);
   const retryAfterSeconds = safeRetryAfterSeconds(error);
 
   if (providerCode === 3023) {
@@ -256,14 +257,31 @@ export function classifyWorkersAIError(error) {
     };
   }
 
-  if (providerCode === 3007 || providerCode === 3008) {
+  if (providerCode === 3007 || providerErrorClass === "TIMEOUT_ERROR") {
     return {
-      error: providerCode === 3007 ? "AI_REQUEST_TIMEOUT" : "AI_REQUEST_ABORTED",
-      provider_code: providerCode,
+      error: "AI_REQUEST_TIMEOUT",
+      provider_code: providerCode === 3007 ? 3007 : null,
+      provider_error_class: providerErrorClass,
       http_status: 408,
+      ...(safeProviderHttpStatus(error) ? { provider_http_status: safeProviderHttpStatus(error) } : {}),
       inference_invoked: true,
       retryable: false,
       retry_policy: "NO_AUTOMATIC_RETRY_AFTER_REQUEST_TIMEOUT_OR_ABORT",
+      ...(retryAfterSeconds ? { retry_after_seconds: retryAfterSeconds } : {}),
+    };
+  }
+
+  if (providerCode === 3008 || providerErrorClass === "ABORT_ERROR") {
+    return {
+      error: "AI_REQUEST_ABORTED",
+      provider_code: providerCode === 3008 ? 3008 : null,
+      provider_error_class: providerErrorClass,
+      http_status: 408,
+      ...(safeProviderHttpStatus(error) ? { provider_http_status: safeProviderHttpStatus(error) } : {}),
+      inference_invoked: true,
+      retryable: false,
+      retry_policy: "NO_AUTOMATIC_RETRY_AFTER_REQUEST_TIMEOUT_OR_ABORT",
+      ...(retryAfterSeconds ? { retry_after_seconds: retryAfterSeconds } : {}),
     };
   }
 
