@@ -943,6 +943,27 @@ test("unrecognized provider errors preserve safe diagnostics without enabling bl
   assert.doesNotMatch(JSON.stringify(proposal), /private provider message|account token|prompt contents/i);
 });
 
+test("explicit runtime timeout class is retained as timeout and remains non-resumable", () => {
+  const state = classifyWorkerFailureResponse(408, {
+    error: "AI_REQUEST_TIMEOUT",
+    provider_code: null,
+    provider_error_class: "TIMEOUT_ERROR",
+    provider_http_status: 504,
+    inference_invoked: true,
+    inference_duration_ms: 21_000,
+    retryable: false,
+  });
+  const proposal = buildWorkerPauseProposal(state);
+  assert.equal(proposal.service_state, "PENDING_PROVIDER_UNAVAILABLE");
+  assert.equal(proposal.reason_code, "AI_REQUEST_TIMEOUT");
+  assert.equal(proposal.provider_code, null);
+  assert.equal(proposal.provider_error_class, "TIMEOUT_ERROR");
+  assert.equal(proposal.provider_http_status, 504);
+  assert.equal(proposal.inference_duration_ms, 21_000);
+  assert.equal(proposal.retryable, false);
+  assert.equal(isAutomaticallyResumableWorkerState(proposal.service_state), false);
+});
+
 test("mismatched documented provider status and code never become a specific provider state", () => {
   const state = classifyWorkerFailureResponse(503, {
     error: "AI_ACCOUNT_BLOCKED",
