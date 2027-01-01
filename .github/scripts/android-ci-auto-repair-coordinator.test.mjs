@@ -944,14 +944,16 @@ test("unrecognized provider errors preserve safe diagnostics without enabling bl
   assert.doesNotMatch(JSON.stringify(proposal), /private provider message|account token|prompt contents/i);
 });
 
-test("final repair pause result preserves safe provider diagnostics from the Worker summary", () => {
+test("final repair pause result preserves safe provider shape metadata end to end", () => {
   const providerState = classifyWorkerFailureResponse(503, {
     error: "AI_PROVIDER_FAILURE",
     provider_code: null,
-    provider_error_class: "TIMEOUT_ERROR",
-    provider_http_status: 504,
+    provider_error_class: "UNKNOWN",
+    provider_error_shape: "OBJECT",
+    provider_error_fields: ["message", "response", "response.status", "privateAccountId"],
+    provider_http_status: 502,
     retry_after_seconds: 31,
-    inference_duration_ms: 21_000,
+    inference_duration_ms: 124,
     inference_invoked: true,
     retryable: false,
   });
@@ -961,23 +963,27 @@ test("final repair pause result preserves safe provider diagnostics from the Wor
   assert.equal(finalResult.state, "PENDING_PROVIDER_UNAVAILABLE");
   assert.equal(finalResult.reason_code, "AI_PROVIDER_FAILURE");
   assert.equal(finalResult.provider_code, null);
-  assert.equal(finalResult.provider_error_class, "TIMEOUT_ERROR");
-  assert.equal(finalResult.provider_http_status, 504);
+  assert.equal(finalResult.provider_error_class, "UNKNOWN");
+  assert.equal(finalResult.provider_error_shape, "OBJECT");
+  assert.deepEqual(finalResult.provider_error_fields, ["message", "response", "response.status"]);
+  assert.equal(finalResult.provider_http_status, 502);
   assert.equal(finalResult.retry_after_seconds, 31);
-  assert.equal(finalResult.inference_duration_ms, 21_000);
+  assert.equal(finalResult.inference_duration_ms, 124);
   assert.equal(finalResult.inference_invoked, true);
   assert.equal(finalResult.retryable, undefined);
   assert.equal(finalResult.pr_number, 209);
   assert.equal(finalResult.head_sha, sha);
-  assert.doesNotMatch(JSON.stringify(finalResult), /private provider message|account token|prompt contents/i);
+  assert.doesNotMatch(JSON.stringify(finalResult), /private provider message|privateAccountId|account token|prompt contents/i);
 });
 
-test("final repair pause result rejects unsafe provider metadata values", () => {
+test("final repair pause result rejects unsafe provider metadata values", () => {test("final repair pause result rejects unsafe provider metadata values", () => {
   const result = buildRepairPauseResult(209, sha, {
     service_state: "PENDING_PROVIDER_UNAVAILABLE",
     reason_code: "AI_PROVIDER_FAILURE",
     provider_code: null,
     provider_error_class: "PRIVATE_EXCEPTION_NAME",
+    provider_error_shape: "PRIVATE_RUNTIME_SHAPE",
+    provider_error_fields: ["privateAccountId", "privateStack"],
     provider_http_status: 999,
     inference_duration_ms: -1,
     retry_after_seconds: 90000,
@@ -986,6 +992,8 @@ test("final repair pause result rejects unsafe provider metadata values", () => 
   });
 
   assert.equal(result.provider_error_class, undefined);
+  assert.equal(result.provider_error_shape, undefined);
+  assert.equal(result.provider_error_fields, undefined);
   assert.equal(result.provider_http_status, undefined);
   assert.equal(result.inference_duration_ms, undefined);
   assert.equal(result.retry_after_seconds, null);
