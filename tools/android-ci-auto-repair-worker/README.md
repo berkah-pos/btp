@@ -147,6 +147,9 @@ Completed `cancelled` workflows are not diagnosed as failures. A changed PR head
 
 Inference now uses one logical Worker request per failed job per analysis round. Log parts are recombined losslessly with explicit markers and one source set is included in each request. The source-group × log-part cross-product has been removed. Every job payload is preflighted against the configured model-input budget before the first inference request, preventing partial model spend when a later job is oversized. Up to two bounded `need_context` follow-up rounds are allowed.
 
+**Malformed JSON diagnostics:** when the extracted model body fails strict `JSON.parse`, the Worker reports only a quote count/parity flag, whether a trailing comma was detected outside JSON strings, and whether a diagnostic-only removal of those trailing commas would parse. These measurements never repair or normalize the candidate: the original response must still pass strict JSON parsing and the unchanged proposal schema validator. Quote parity is only a clue; paired unescaped quotes inside source code can leave an even count. Raw model text, parse excerpts, and parser messages are never returned.
+
+
 ## Workers AI quota and provider-error handling
 
 The Worker classifies documented Workers AI provider codes using structured error fields, nested safe-message parsing, and primitive-string errors. For unrecognized failures it returns only an allowlisted exception class, a coarse error-shape tag, up to 16 allowlisted field names (never values), bounded inference duration, an optional numeric HTTP status and bounded Retry-After seconds. Raw provider messages, exception stacks, response bodies, prompts, source, logs, account identifiers and model output are never copied into an error response.
