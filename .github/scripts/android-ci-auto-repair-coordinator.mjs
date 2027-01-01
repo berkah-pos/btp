@@ -375,6 +375,13 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
   ]);
   const providerErrorClass = safeProviderErrorClasses.has(body?.provider_error_class)
     ? body.provider_error_class : null;
+  const safeProviderMessageClasses = new Set([
+    "NETWORK_TRANSPORT_FAILURE", "REQUEST_TIMEOUT", "PROVIDER_CAPACITY",
+    "PROVIDER_QUOTA", "MODEL_NOT_FOUND", "MODEL_ACCESS_DENIED",
+    "INPUT_REJECTED", "PROVIDER_INTERNAL", "UNKNOWN_MESSAGE",
+  ]);
+  const providerMessageClass = safeProviderMessageClasses.has(body?.provider_message_class)
+    ? body.provider_message_class : null;
   const safeProviderErrorShapes = new Set([
     "NULL", "UNDEFINED", "STRING", "NUMBER", "BOOLEAN", "SYMBOL",
     "BIGINT", "ARRAY", "ERROR", "FUNCTION", "OBJECT", "UNKNOWN",
@@ -551,6 +558,7 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
       provider_code: null,
       ...(providerHttpStatus ? { provider_http_status: providerHttpStatus } : {}),
       ...(providerErrorClass ? { provider_error_class: providerErrorClass } : {}),
+      ...(providerMessageClass ? { provider_message_class: providerMessageClass } : {}),
       ...(providerErrorShape ? { provider_error_shape: providerErrorShape } : {}),
       ...(providerErrorFields.length ? { provider_error_fields: providerErrorFields } : {}),
       ...(retryAfter ? { retry_after_seconds: retryAfter } : {}),
@@ -642,6 +650,8 @@ export function buildWorkerPauseProposal(workerState) {
       ? { provider_http_status: workerState.provider_http_status } : {}),
     ...(typeof workerState.provider_error_class === "string"
       ? { provider_error_class: workerState.provider_error_class } : {}),
+    ...(typeof workerState.provider_message_class === "string"
+      ? { provider_message_class: workerState.provider_message_class } : {}),
     ...(typeof workerState.provider_error_shape === "string"
       ? { provider_error_shape: workerState.provider_error_shape } : {}),
     ...(Array.isArray(workerState.provider_error_fields)
@@ -802,6 +812,14 @@ export function buildRepairPauseResult(prNumber, headSha, proposal) {
   }
   if (allowedProviderErrorClasses.has(proposal.provider_error_class)) {
     result.provider_error_class = proposal.provider_error_class;
+  }
+  const allowedProviderMessageClasses = new Set([
+    "NETWORK_TRANSPORT_FAILURE", "REQUEST_TIMEOUT", "PROVIDER_CAPACITY",
+    "PROVIDER_QUOTA", "MODEL_NOT_FOUND", "MODEL_ACCESS_DENIED",
+    "INPUT_REJECTED", "PROVIDER_INTERNAL", "UNKNOWN_MESSAGE",
+  ]);
+  if (allowedProviderMessageClasses.has(proposal.provider_message_class)) {
+    result.provider_message_class = proposal.provider_message_class;
   }
   const allowedProviderErrorShapes = new Set([
     "NULL", "UNDEFINED", "STRING", "NUMBER", "BOOLEAN", "SYMBOL",
@@ -2526,6 +2544,9 @@ async function main() {
   }
   if (typeof result.provider_error_class === "string") {
     console.log("Android CI Auto-Repair provider_error_class: " + result.provider_error_class);
+  }
+  if (typeof result.provider_message_class === "string") {
+    console.log("Android CI Auto-Repair provider_message_class: " + result.provider_message_class);
   }
   if (typeof result.provider_error_shape === "string") {
     console.log("Android CI Auto-Repair provider_error_shape: " + result.provider_error_shape);

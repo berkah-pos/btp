@@ -581,6 +581,25 @@ test("classifies an unrecognized primitive-string provider failure without expos
   assert.equal(inferenceCalls(), 1);
 });
 
+test("classifies a network transport error by safe message category without exposing its message", async () => {
+  const { env, inferenceCalls } = createEnvironment({
+    aiError: new Error("Network connection lost. private account diagnostic"),
+  });
+  const response = await worker.fetch(await makeRequest(envelope({
+    delivery_id: "delivery-provider-network-transport",
+  })), env);
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "AI_PROVIDER_FAILURE");
+  assert.equal(body.provider_error_class, "ERROR");
+  assert.equal(body.provider_message_class, "NETWORK_TRANSPORT_FAILURE");
+  assert.equal(body.provider_error_shape, "ERROR");
+  assert.deepEqual(body.provider_error_fields, ["message", "name"]);
+  assert.equal(body.retryable, false);
+  assert.doesNotMatch(JSON.stringify(body), /Network connection lost|private account diagnostic/i);
+  assert.equal(inferenceCalls(), 1);
+});
+
 test("classifies an unrecognized provider failure with safe error class and inference duration only", async () => {
   const { env, inferenceCalls } = createEnvironment({
     aiError: new Error("private provider endpoint and account diagnostics"),
@@ -591,6 +610,7 @@ test("classifies an unrecognized provider failure with safe error class and infe
   assert.equal(body.error, "AI_PROVIDER_FAILURE");
   assert.equal(body.provider_code, null);
   assert.equal(body.provider_error_class, "ERROR");
+  assert.equal(body.provider_message_class, "UNKNOWN_MESSAGE");
   assert.equal(body.inference_invoked, true);
   assert.equal(body.retryable, false);
   assert.equal(body.retry_policy, "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED");

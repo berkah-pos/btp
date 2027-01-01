@@ -948,8 +948,9 @@ test("final repair pause result preserves safe provider shape metadata end to en
   const providerState = classifyWorkerFailureResponse(503, {
     error: "AI_PROVIDER_FAILURE",
     provider_code: null,
-    provider_error_class: "UNKNOWN",
-    provider_error_shape: "OBJECT",
+    provider_error_class: "ERROR",
+    provider_message_class: "NETWORK_TRANSPORT_FAILURE",
+    provider_error_shape: "ERROR",
     provider_error_fields: ["message", "response", "response.status", "privateAccountId"],
     provider_http_status: 502,
     retry_after_seconds: 31,
@@ -963,8 +964,9 @@ test("final repair pause result preserves safe provider shape metadata end to en
   assert.equal(finalResult.state, "PENDING_PROVIDER_UNAVAILABLE");
   assert.equal(finalResult.reason_code, "AI_PROVIDER_FAILURE");
   assert.equal(finalResult.provider_code, null);
-  assert.equal(finalResult.provider_error_class, "UNKNOWN");
-  assert.equal(finalResult.provider_error_shape, "OBJECT");
+  assert.equal(finalResult.provider_error_class, "ERROR");
+  assert.equal(finalResult.provider_message_class, "NETWORK_TRANSPORT_FAILURE");
+  assert.equal(finalResult.provider_error_shape, "ERROR");
   assert.deepEqual(finalResult.provider_error_fields, ["message", "response", "response.status"]);
   assert.equal(finalResult.provider_http_status, 502);
   assert.equal(finalResult.retry_after_seconds, 31);
@@ -982,6 +984,7 @@ test("final repair pause result rejects unsafe provider metadata values", () => 
     reason_code: "AI_PROVIDER_FAILURE",
     provider_code: null,
     provider_error_class: "PRIVATE_EXCEPTION_NAME",
+    provider_message_class: "PRIVATE_PROVIDER_MESSAGE",
     provider_error_shape: "PRIVATE_RUNTIME_SHAPE",
     provider_error_fields: ["privateAccountId", "privateStack"],
     provider_http_status: 999,
@@ -992,6 +995,7 @@ test("final repair pause result rejects unsafe provider metadata values", () => 
   });
 
   assert.equal(result.provider_error_class, undefined);
+  assert.equal(result.provider_message_class, undefined);
   assert.equal(result.provider_error_shape, undefined);
   assert.equal(result.provider_error_fields, undefined);
   assert.equal(result.provider_http_status, undefined);

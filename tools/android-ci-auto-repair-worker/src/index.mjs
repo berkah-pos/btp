@@ -168,6 +168,67 @@ const SAFE_PROVIDER_ERROR_CLASSES = new Map([
   ["DOMException", "DOM_EXCEPTION"],
 ]);
 
+function safeProviderMessageClass(error) {
+  let current = error;
+  for (let depth = 0; current !== null && current !== undefined && depth < 4; depth += 1) {
+    const messages = [];
+    if (typeof current === "string") messages.push(current);
+    try {
+      if (typeof current.message === "string") messages.push(current.message);
+    } catch {
+      // Never let an exotic provider getter break error classification.
+    }
+    try {
+      if (typeof current.error === "string") messages.push(current.error);
+    } catch {
+      // Ignore inaccessible provider fields.
+    }
+    try {
+      if (typeof current.data?.message === "string") messages.push(current.data.message);
+    } catch {
+      // Ignore inaccessible nested provider fields.
+    }
+    try {
+      if (typeof current.response?.data?.message === "string") messages.push(current.response.data.message);
+    } catch {
+      // Ignore inaccessible nested provider fields.
+    }
+
+    for (const message of messages) {
+      const value = message.toLowerCase();
+      if (/network connection lost|networkerror|failed to fetch|fetch failed|connection reset|connection refused|socket hang.?up|econnreset|econnrefused|dns lookup failed/.test(value)) {
+        return "NETWORK_TRANSPORT_FAILURE";
+      }
+      if (/timed? out|timeout|deadline exceeded/.test(value)) return "REQUEST_TIMEOUT";
+      if (/daily free allocation|quota exhausted|neuron allocation|quota limit/.test(value)) {
+        return "PROVIDER_QUOTA";
+      }
+      if (/capacity temporarily exceeded|out of capacity|provider overloaded|at capacity/.test(value)) {
+        return "PROVIDER_CAPACITY";
+      }
+      if (/no such model|model not found|invalid model id|model name is invalid/.test(value)) {
+        return "MODEL_NOT_FOUND";
+      }
+      if (/workers paid plan|paid plan required|not entitled|not allowed to access this model|model access denied/.test(value)) {
+        return "MODEL_ACCESS_DENIED";
+      }
+      if (/invalid request|invalid input|incomplete request|request is too large|payload too large/.test(value)) {
+        return "INPUT_REJECTED";
+      }
+      if (/internal error|upstream error|service unavailable|provider unavailable|http 5[0-9]{2}/.test(value)) {
+        return "PROVIDER_INTERNAL";
+      }
+    }
+
+    try {
+      current = current.cause;
+    } catch {
+      break;
+    }
+  }
+  return "UNKNOWN_MESSAGE";
+}
+
 function safeProviderErrorClass(error) {
   let fallback = "UNKNOWN";
   let current = error;
@@ -249,6 +310,7 @@ function safeProviderErrorFields(error) {
 export function classifyWorkersAIError(error) {
   const providerCode = workersAIProviderCode(error);
   const providerErrorClass = safeProviderErrorClass(error);
+  const providerMessageClass = safeProviderMessageClass(error);
   const providerErrorShape = safeProviderErrorShape(error);
   const providerErrorFields = safeProviderErrorFields(error);
   const retryAfterSeconds = safeRetryAfterSeconds(error);
@@ -405,6 +467,7 @@ export function classifyWorkersAIError(error) {
     error: "AI_PROVIDER_FAILURE",
     provider_code: null,
     provider_error_class: providerErrorClass,
+    provider_message_class: providerMessageClass,
     provider_error_shape: providerErrorShape,
     ...(providerErrorFields.length ? { provider_error_fields: providerErrorFields } : {}),
     inference_invoked: true,
