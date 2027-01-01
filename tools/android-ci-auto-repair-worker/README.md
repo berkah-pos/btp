@@ -149,7 +149,7 @@ Inference now uses one logical Worker request per failed job per analysis round.
 
 ## Workers AI quota and provider-error handling
 
-The Worker classifies documented Workers AI provider codes using structured error fields and bounded safe-message parsing. It returns only stable machine-readable labels, numeric codes and (for unrecognized failures) a numeric HTTP status. Raw provider messages, prompts, source, logs, account identifiers and model output are never copied into an error response.
+The Worker classifies documented Workers AI provider codes using structured error fields and bounded safe-message parsing. For unrecognized failures it returns only an allowlisted exception class, bounded inference duration, an optional numeric HTTP status and bounded Retry-After seconds. Raw provider messages, exception stacks, response bodies, prompts, source, logs, account identifiers and model output are never copied into an error response.
 
 | Provider code | Meaning | Worker response | Coordinator state |
 |---:|---|---|---|
@@ -165,7 +165,7 @@ The Worker classifies documented Workers AI provider codes using structured erro
 | `5028` | Model deprecated | HTTP 410 / `AI_MODEL_DEPRECATED` | `BLOCKED_MODEL_CONFIGURATION` |
 | `5035` | Selected model requires Workers Paid | HTTP 403 / `AI_MODEL_REQUIRES_PAID_PLAN` | `BLOCKED_MODEL_REQUIRES_PAID_PLAN` |
 
-For unrecognized provider failures, the Worker returns `AI_PROVIDER_FAILURE` and may include only a validated numeric `provider_http_status`. The coordinator preserves that value for diagnosis but does not infer a provider code from the HTTP status alone. Unrecognized failures never trigger automatic model substitution, account changes, billing changes, or blind retries.
+For unrecognized provider failures, the Worker returns `AI_PROVIDER_FAILURE` with `provider_code: null`, an allowlisted `provider_error_class`, and a bounded `inference_duration_ms`. A validated numeric `provider_http_status` and bounded `retry_after_seconds` are included when the thrown error exposes them. The coordinator preserves these fields in its step summary and logs without exposing exception messages, stacks, response bodies, prompts, source, logs, account identifiers, or model output. A Retry-After hint is diagnostic only for an unclassified error: `PENDING_PROVIDER_UNAVAILABLE` remains non-resumable until provider state is reassessed. Unrecognized failures never trigger automatic model substitution, account changes, billing changes, or blind retries.
 
 All provider errors are based on Cloudflare's [Workers AI error reference](https://developers.cloudflare.com/workers-ai/platform/errors/).
 **Replay and retry safety:** the signed delivery ID is consumed by the replay guard before the Worker invokes Workers AI. Once an HTTP response has been received, the coordinator does not resend that same delivery ID or perform another immediate model request. It surfaces the classified state instead. Network retries retain the same delivery ID; the replay guard prevents duplicate inference if the first response was lost after the request had already been consumed.
