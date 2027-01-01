@@ -808,6 +808,10 @@ test("model response errors retain distinct safe classifications and diagnostics
         has_closing_brace: false,
         finish_reason: "length",
         json_extraction: "none",
+        quote_count: 138,
+        quote_count_is_odd: false,
+        trailing_comma_detected: true,
+        parses_after_trailing_comma_strip: false,
         schema_issue: schemaIssue ?? "untrusted-secret-schema-value",
         raw_model_text: "do not forward this",
         secret: "do not forward this either",
@@ -818,6 +822,10 @@ test("model response errors retain distinct safe classifications and diagnostics
     assert.equal(state.inference_invoked, true);
     assert.equal(state.retryable, false);
     assert.equal(state.response_diagnostics.response_length, 32768);
+    assert.equal(state.response_diagnostics.quote_count, 138);
+    assert.equal(state.response_diagnostics.quote_count_is_odd, false);
+    assert.equal(state.response_diagnostics.trailing_comma_detected, true);
+    assert.equal(state.response_diagnostics.parses_after_trailing_comma_strip, false);
     assert.equal(state.response_diagnostics.finish_reason, "length");
     assert.equal("raw_model_text" in state.response_diagnostics, false);
     assert.equal("secret" in state.response_diagnostics, false);
@@ -829,6 +837,9 @@ test("model response errors retain distinct safe classifications and diagnostics
     assert.equal(proposal.inference_invoked, true);
     assert.equal(proposal.patch.length, 0);
     assert.equal(proposal.response_diagnostics.response_length, 32768);
+    assert.equal(proposal.response_diagnostics.quote_count, 138);
+    assert.equal(proposal.response_diagnostics.trailing_comma_detected, true);
+    assert.equal(proposal.response_diagnostics.parses_after_trailing_comma_strip, false);
     assert.doesNotMatch(JSON.stringify(proposal), /do not forward this/);
   }
 });
