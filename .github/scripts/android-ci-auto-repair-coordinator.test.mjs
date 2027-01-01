@@ -914,19 +914,54 @@ test("classifies documented Workers AI account, model, input and timeout codes p
   }
 });
 
-test("unrecognized provider errors preserve only safe numeric HTTP metadata", () => {
+test("unrecognized provider errors preserve safe diagnostics without enabling blind retries", () => {
   const state = classifyWorkerFailureResponse(503, {
     error: "AI_PROVIDER_FAILURE",
-    inference_invoked: true,
+    provider_code: null,
+    provider_error_class: "TIMEOUT_ERROR",
     provider_http_status: 504,
+    retry_after_seconds: 31,
+    inference_duration_ms: 21_000,
+    inference_invoked: true,
+    retryable: false,
   });
   const proposal = buildWorkerPauseProposal(state);
   assert.equal(state.state, "PENDING_PROVIDER_UNAVAILABLE");
+  assert.equal(state.provider_code, null);
+  assert.equal(state.provider_error_class, "TIMEOUT_ERROR");
   assert.equal(state.provider_http_status, 504);
+  assert.equal(state.retry_after_seconds, 31);
+  assert.equal(state.inference_duration_ms, 21_000);
+  assert.equal(proposal.provider_error_class, "TIMEOUT_ERROR");
   assert.equal(proposal.provider_http_status, 504);
+  assert.equal(proposal.retry_after_seconds, 31);
+  assert.equal(proposal.inference_duration_ms, 21_000);
   assert.equal(proposal.inference_invoked, true);
+  assert.equal(proposal.retryable, false);
+  assert.equal(isAutomaticallyResumableWorkerState(proposal.service_state), false);
   assert.deepEqual(proposal.patch, []);
   assert.doesNotMatch(JSON.stringify(proposal), /private provider message|account token|prompt contents/i);
+});
+
+test("explicit runtime timeout class is retained as timeout and remains non-resumable", () => {
+  const state = classifyWorkerFailureResponse(408, {
+    error: "AI_REQUEST_TIMEOUT",
+    provider_code: null,
+    provider_error_class: "TIMEOUT_ERROR",
+    provider_http_status: 504,
+    inference_invoked: true,
+    inference_duration_ms: 21_000,
+    retryable: false,
+  });
+  const proposal = buildWorkerPauseProposal(state);
+  assert.equal(proposal.service_state, "PENDING_PROVIDER_UNAVAILABLE");
+  assert.equal(proposal.reason_code, "AI_REQUEST_TIMEOUT");
+  assert.equal(proposal.provider_code, null);
+  assert.equal(proposal.provider_error_class, "TIMEOUT_ERROR");
+  assert.equal(proposal.provider_http_status, 504);
+  assert.equal(proposal.inference_duration_ms, 21_000);
+  assert.equal(proposal.retryable, false);
+  assert.equal(isAutomaticallyResumableWorkerState(proposal.service_state), false);
 });
 
 test("mismatched documented provider status and code never become a specific provider state", () => {

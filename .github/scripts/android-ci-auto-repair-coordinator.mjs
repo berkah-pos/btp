@@ -369,6 +369,15 @@ export function sanitizeModelResponseDiagnostics(value) {
 export function classifyWorkerFailureResponse(status, body, retryAfterHeader = null) {
   const retryAfter = boundedRetryAfterSeconds(body?.retry_after_seconds) ??
     boundedRetryAfterSeconds(retryAfterHeader);
+  const safeProviderErrorClasses = new Set([
+    "ERROR", "TYPE_ERROR", "RANGE_ERROR", "ABORT_ERROR",
+    "TIMEOUT_ERROR", "INTERNAL_ERROR", "DOM_EXCEPTION", "UNKNOWN",
+  ]);
+  const providerErrorClass = safeProviderErrorClasses.has(body?.provider_error_class)
+    ? body.provider_error_class : null;
+  const inferenceDurationMs = Number.isSafeInteger(body?.inference_duration_ms) &&
+    body.inference_duration_ms >= 0 && body.inference_duration_ms <= 24 * 60 * 60 * 1000
+    ? body.inference_duration_ms : null;
 
   if (status === 422 && body?.error === "PAYLOAD_NOT_ELIGIBLE") {
     return {
@@ -463,18 +472,49 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
         retry_policy: "NO_AUTOMATIC_RETRY_OR_CONFIGURATION_CHANGE",
       };
     }
+    const timeoutByClass = body.provider_code === null &&
+      body.provider_error_class === "TIMEOUT_ERROR" &&
+      body.error === "AI_REQUEST_TIMEOUT";
+    const abortByClass = body.provider_code === null &&
+      body.provider_error_class === "ABORT_ERROR" &&
+      body.error === "AI_REQUEST_ABORTED";
     if ((body.provider_code === 3007 && status === 408 && body.error === "AI_REQUEST_TIMEOUT") ||
-        (body.provider_code === 3008 && status === 408 && body.error === "AI_REQUEST_ABORTED")) {
+        (body.provider_code === 3008 && status === 408 && body.error === "AI_REQUEST_ABORTED") ||
+        (status === 408 && (timeoutByClass || abortByClass))) {
       return {
         state: "PENDING_PROVIDER_UNAVAILABLE",
         reason_code: body.error,
-        provider_code: body.provider_code,
-        provider_http_status: status,
+        provider_code: body.provider_code ?? null,
+        provider_http_status: Number.isSafeInteger(body.provider_http_status)
+          ? body.provider_http_status : status,
+        ...(providerErrorClass ? { provider_error_class: providerErrorClass } : {}),
+        ...(retryAfter ? { retry_after_seconds: retryAfter } : {}),
+        ...(inferenceDurationMs !== null ? { inference_duration_ms: inferenceDurationMs } : {}),
         inference_invoked: true,
         retryable: false,
         retry_policy: "NO_AUTOMATIC_RETRY_AFTER_REQUEST_TIMEOUT_OR_ABORT",
       };
     }
+  }
+
+  if (status === 408 && body?.inference_invoked === true &&
+      body?.provider_code === null &&
+      ((body?.error === "AI_REQUEST_TIMEOUT" && providerErrorClass === "TIMEOUT_ERROR") ||
+       (body?.error === "AI_REQUEST_ABORTED" && providerErrorClass === "ABORT_ERROR"))) {
+    return {
+      state: "PENDING_PROVIDER_UNAVAILABLE",
+      reason_code: body.error,
+      provider_code: null,
+      ...(Number.isSafeInteger(body?.provider_http_status) &&
+          body.provider_http_status >= 400 && body.provider_http_status <= 599
+        ? { provider_http_status: body.provider_http_status } : {}),
+      provider_error_class: providerErrorClass,
+      ...(retryAfter ? { retry_after_seconds: retryAfter } : {}),
+      ...(inferenceDurationMs !== null ? { inference_duration_ms: inferenceDurationMs } : {}),
+      inference_invoked: true,
+      retryable: false,
+      retry_policy: "NO_AUTOMATIC_RETRY_AFTER_REQUEST_TIMEOUT_OR_ABORT",
+    };
   }
 
   if (status === 503 && body?.error === "AI_PROVIDER_FAILURE" &&
@@ -487,6 +527,9 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
       reason_code: "AI_PROVIDER_FAILURE",
       provider_code: null,
       ...(providerHttpStatus ? { provider_http_status: providerHttpStatus } : {}),
+      ...(providerErrorClass ? { provider_error_class: providerErrorClass } : {}),
+      ...(retryAfter ? { retry_after_seconds: retryAfter } : {}),
+      ...(inferenceDurationMs !== null ? { inference_duration_ms: inferenceDurationMs } : {}),
       inference_invoked: true,
       retryable: false,
       retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED",
@@ -572,6 +615,12 @@ export function buildWorkerPauseProposal(workerState) {
     ...(Number.isSafeInteger(workerState.provider_http_status) &&
         workerState.provider_http_status >= 400 && workerState.provider_http_status <= 599
       ? { provider_http_status: workerState.provider_http_status } : {}),
+    ...(typeof workerState.provider_error_class === "string"
+      ? { provider_error_class: workerState.provider_error_class } : {}),
+    ...(Number.isSafeInteger(workerState.inference_duration_ms) &&
+        workerState.inference_duration_ms >= 0 &&
+        workerState.inference_duration_ms <= 24 * 60 * 60 * 1000
+      ? { inference_duration_ms: workerState.inference_duration_ms } : {}),
     ...(workerState.response_diagnostics
       ? { response_diagnostics: sanitizeModelResponseDiagnostics(workerState.response_diagnostics) } : {}),
     retryable: workerState.retryable === true,
@@ -2386,6 +2435,18 @@ async function main() {
   }
   if (typeof result.inference_invoked === "boolean") {
     console.log("Android CI Auto-Repair inference_invoked: " + result.inference_invoked);
+  }
+  if (typeof result.provider_error_class === "string") {
+    console.log("Android CI Auto-Repair provider_error_class: " + result.provider_error_class);
+  }
+  if (Number.isSafeInteger(result.provider_http_status)) {
+    console.log("Android CI Auto-Repair provider_http_status: " + result.provider_http_status);
+  }
+  if (Number.isSafeInteger(result.retry_after_seconds)) {
+    console.log("Android CI Auto-Repair retry_after_seconds: " + result.retry_after_seconds);
+  }
+  if (Number.isSafeInteger(result.inference_duration_ms)) {
+    console.log("Android CI Auto-Repair inference_duration_ms: " + result.inference_duration_ms);
   }
   if (result.response_diagnostics) {
     console.log("Android CI Auto-Repair response_diagnostics: " +

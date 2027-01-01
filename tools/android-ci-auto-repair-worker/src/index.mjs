@@ -61,20 +61,31 @@ const WORKERS_AI_PROVIDER_CODES = new Set([3006, 3007, 3008, 3023, 3036, 3040, 3
 
 function safeRetryAfterSeconds(error) {
   let current = error;
-  for (let depth = 0; current && depth < 3; depth += 1) {
+  for (let depth = 0; current && depth < 4; depth += 1) {
+    const responseHeaders = current.response?.headers ?? current.headers;
+    const headerValue = typeof responseHeaders?.get === "function"
+      ? responseHeaders.get("retry-after")
+      : responseHeaders?.["retry-after"] ?? responseHeaders?.["Retry-After"];
     const candidates = [
       current.retryAfterSeconds,
       current.retry_after_seconds,
       current.retryAfter,
-      current.response?.headers?.get?.("retry-after"),
-      current.headers?.get?.("retry-after"),
+      headerValue,
     ];
     for (const candidate of candidates) {
       const text = typeof candidate === "number" ? String(candidate) :
         typeof candidate === "string" ? candidate.trim() : "";
-      if (!/^\d{1,5}$/.test(text)) continue;
-      const seconds = Number(text);
-      if (Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 86400) return seconds;
+      if (/^\d{1,5}$/.test(text)) {
+        const seconds = Number(text);
+        if (Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 86400) return seconds;
+        continue;
+      }
+      // Retry-After also permits an HTTP date. Preserve only bounded future waits.
+      const retryAt = Date.parse(text);
+      if (Number.isFinite(retryAt)) {
+        const seconds = Math.ceil((retryAt - Date.now()) / 1000);
+        if (Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 86400) return seconds;
+      }
     }
     current = current.cause;
   }
@@ -125,8 +136,10 @@ function safeProviderHttpStatus(error) {
       current.cause?.response?.status,
     ];
     for (const candidate of candidates) {
-      if (Number.isSafeInteger(candidate) && candidate >= 400 && candidate <= 599) {
-        return candidate;
+      const numeric = typeof candidate === "string" && /^\d{3}$/.test(candidate)
+        ? Number(candidate) : candidate;
+      if (Number.isSafeInteger(numeric) && numeric >= 400 && numeric <= 599) {
+        return numeric;
       }
     }
     current = current.cause;
@@ -134,8 +147,31 @@ function safeProviderHttpStatus(error) {
   return null;
 }
 
+const SAFE_PROVIDER_ERROR_CLASSES = new Map([
+  ["Error", "ERROR"],
+  ["TypeError", "TYPE_ERROR"],
+  ["RangeError", "RANGE_ERROR"],
+  ["AbortError", "ABORT_ERROR"],
+  ["TimeoutError", "TIMEOUT_ERROR"],
+  ["InternalError", "INTERNAL_ERROR"],
+  ["DOMException", "DOM_EXCEPTION"],
+]);
+
+function safeProviderErrorClass(error) {
+  let fallback = "UNKNOWN";
+  let current = error;
+  for (let depth = 0; current && depth < 4; depth += 1) {
+    const safeClass = SAFE_PROVIDER_ERROR_CLASSES.get(current.name);
+    if (safeClass && safeClass !== "ERROR") return safeClass;
+    if (safeClass) fallback = safeClass;
+    current = current.cause;
+  }
+  return fallback;
+}
+
 export function classifyWorkersAIError(error) {
   const providerCode = workersAIProviderCode(error);
+  const providerErrorClass = safeProviderErrorClass(error);
   const retryAfterSeconds = safeRetryAfterSeconds(error);
 
   if (providerCode === 3023) {
@@ -221,14 +257,31 @@ export function classifyWorkersAIError(error) {
     };
   }
 
-  if (providerCode === 3007 || providerCode === 3008) {
+  if (providerCode === 3007 || providerErrorClass === "TIMEOUT_ERROR") {
     return {
-      error: providerCode === 3007 ? "AI_REQUEST_TIMEOUT" : "AI_REQUEST_ABORTED",
-      provider_code: providerCode,
+      error: "AI_REQUEST_TIMEOUT",
+      provider_code: providerCode === 3007 ? 3007 : null,
+      provider_error_class: providerErrorClass,
       http_status: 408,
+      ...(safeProviderHttpStatus(error) ? { provider_http_status: safeProviderHttpStatus(error) } : {}),
       inference_invoked: true,
       retryable: false,
       retry_policy: "NO_AUTOMATIC_RETRY_AFTER_REQUEST_TIMEOUT_OR_ABORT",
+      ...(retryAfterSeconds ? { retry_after_seconds: retryAfterSeconds } : {}),
+    };
+  }
+
+  if (providerCode === 3008 || providerErrorClass === "ABORT_ERROR") {
+    return {
+      error: "AI_REQUEST_ABORTED",
+      provider_code: providerCode === 3008 ? 3008 : null,
+      provider_error_class: providerErrorClass,
+      http_status: 408,
+      ...(safeProviderHttpStatus(error) ? { provider_http_status: safeProviderHttpStatus(error) } : {}),
+      inference_invoked: true,
+      retryable: false,
+      retry_policy: "NO_AUTOMATIC_RETRY_AFTER_REQUEST_TIMEOUT_OR_ABORT",
+      ...(retryAfterSeconds ? { retry_after_seconds: retryAfterSeconds } : {}),
     };
   }
 
@@ -271,10 +324,13 @@ export function classifyWorkersAIError(error) {
   const providerHttpStatus = safeProviderHttpStatus(error);
   return {
     error: "AI_PROVIDER_FAILURE",
+    provider_code: null,
+    provider_error_class: safeProviderErrorClass(error),
     inference_invoked: true,
     retryable: false,
     retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED",
     ...(providerHttpStatus ? { provider_http_status: providerHttpStatus } : {}),
+    ...(retryAfterSeconds ? { retry_after_seconds: retryAfterSeconds } : {}),
   };
 }
 
@@ -321,6 +377,7 @@ async function runInference(env, payload) {
   }
 
   let result;
+  const inferenceStartedAtMs = Date.now();
   try {
     result = await env.AI.run(env.MODEL_ID, {
       messages,
@@ -331,11 +388,18 @@ async function runInference(env, payload) {
   } catch (error) {
     const failure = classifyWorkersAIError(error);
     const status = Number.isSafeInteger(failure.http_status) ? failure.http_status : 503;
+    const elapsedMs = Date.now() - inferenceStartedAtMs;
+    const inferenceDurationMs = Number.isSafeInteger(elapsedMs) &&
+      elapsedMs >= 0 && elapsedMs <= 24 * 60 * 60 * 1000 ? elapsedMs : null;
     const { http_status: _internalHttpStatus, ...safeFailure } = failure;
+    const safeDetails = {
+      ...safeFailure,
+      ...(inferenceDurationMs !== null ? { inference_duration_ms: inferenceDurationMs } : {}),
+    };
     const headers = failure.retry_after_seconds
       ? { "retry-after": String(failure.retry_after_seconds) }
       : {};
-    throw createSafeWorkerFailure(failure.error, status, safeFailure, headers);
+    throw createSafeWorkerFailure(failure.error, status, safeDetails, headers);
   }
 
   const inspected = inspectModelProposalResponse(result);
