@@ -257,6 +257,18 @@ test("staging-general accepts ordinary same-repository PRs without canary pins",
   assert.equal(inferenceCalls(), 1);
 });
 
+test("staging-general rejects a missing base repository identity before replay consumption or inference", async () => {
+  const { env, inferenceCalls, replayCalls } = createEnvironment({ scope: "staging-general" });
+  const body = envelope();
+  delete body.pull_request.base_repository_full_name;
+
+  const response = await worker.fetch(await makeRequest(body), env);
+  assert.equal(response.status, 422);
+  assert.deepEqual(await response.json(), { error: "PAYLOAD_NOT_ELIGIBLE" });
+  assert.equal(replayCalls(), 0);
+  assert.equal(inferenceCalls(), 0);
+});
+
 test("staging-general rejects a foreign base repository before replay consumption or inference", async () => {
   const { env, inferenceCalls, replayCalls } = createEnvironment({ scope: "staging-general" });
   const body = envelope({

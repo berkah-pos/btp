@@ -11,7 +11,9 @@ import {
   isRepairWorkflowEvent, isValidRepairResumeEvent, androidCiDispatchInputs,
   isAutomaticallyResumableWorkerState, calculateWorkerPauseDelayMs, buildDiagnosticPayloads,
   buildCompleteFailureEvidence, combineProposals, buildAccumulatedSourceContext, logPaths,
+  buildDiagnosticBasePayload, buildWorkerPullRequestIdentity, ALLOWED_WORKFLOWS,
 } from "./android-ci-auto-repair-coordinator.mjs";
+import { validateEnvelope as validateWorkerEnvelope } from "../../tools/android-ci-auto-repair-worker/src/protocol.mjs";
 
 const sha = "a".repeat(40);
 const pull = () => ({
@@ -19,6 +21,30 @@ const pull = () => ({
   state: "open",
   base: { ref: "main", repo: { full_name: "berkah-pos/btp" } },
   head: { ref: "fix/repair-cycle", sha, repo: { full_name: "berkah-pos/btp" } },
+});
+
+test("coordinator diagnostic payload is validated by the Worker’s shared envelope contract", () => {
+  const workflow = ALLOWED_WORKFLOWS.find((item) => item.id === 432452966);
+  const payload = buildDiagnosticBasePayload(pull(), {
+    workflow_id: workflow.id,
+    workflow_name: workflow.name,
+    run_id: 9001,
+    run_attempt: 1,
+    event: "pull_request",
+    name: "Unit tests, lint, and release-bundle checks",
+    conclusion: "failure",
+  });
+
+  assert.deepEqual(payload.pull_request, buildWorkerPullRequestIdentity(pull()));
+  assert.equal(payload.pull_request.base_repository_full_name, "berkah-pos/btp");
+  assert.equal(
+    validateWorkerEnvelope(payload, {
+      repositoryId: "1474087252",
+      repositoryName: REPOSITORY,
+      workflows: ALLOWED_WORKFLOWS,
+    }),
+    payload,
+  );
 });
 const event = (workflowId = 432452966, name = "Android CI", eventType = "pull_request") => ({
   repository: { full_name: "berkah-pos/btp" },
@@ -911,6 +937,27 @@ test("mismatched documented provider status and code never become a specific pro
   });
   assert.equal(state.state, "PENDING_PROVIDER_UNAVAILABLE");
   assert.notEqual(state.state, "BLOCKED_ACCOUNT_ACCESS");
+});
+
+test("PAYLOAD_NOT_ELIGIBLE is classified as pre-replay and pre-inference", () => {
+  const state = classifyWorkerFailureResponse(422, { error: "PAYLOAD_NOT_ELIGIBLE" });
+  assert.equal(state.state, "BLOCKED_PAYLOAD_NOT_ELIGIBLE");
+  assert.equal(state.reason_code, "PAYLOAD_NOT_ELIGIBLE");
+  assert.equal(state.inference_invoked, false);
+  assert.equal(state.retryable, false);
+  assert.equal(
+    state.retry_policy,
+    "CORRECT_COORDINATOR_ENVELOPE_BEFORE_REPAIR_CONTINUATION",
+  );
+
+  const proposal = buildWorkerPauseProposal(state);
+  assert.equal(proposal.service_state, "BLOCKED_PAYLOAD_NOT_ELIGIBLE");
+  assert.equal(proposal.inference_invoked, false);
+  assert.equal(proposal.retryable, false);
+  assert.match(proposal.diagnosis, /before replay-guard consumption and before Workers AI inference/i);
+  assert.deepEqual(proposal.patch, []);
+  assert.equal(classifyWorkerFailureResponse(400, { error: "PAYLOAD_NOT_ELIGIBLE" }), null);
+  assert.equal(classifyWorkerFailureResponse(422, { error: "UNRELATED_ERROR" }), null);
 });
 
 test("post-inference provider failures confirm that the model call was invoked without leaking details", () => {

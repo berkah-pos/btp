@@ -33,5 +33,8 @@ jobs:
       - name: Check JavaScript syntax
         run: npm --prefix tools/android-ci-auto-repair-worker run check
 
+      - name: Run coordinator, shared-envelope and workflow-contract tests
+        run: node --test .github/scripts/android-ci-auto-repair-coordinator.test.mjs .github/scripts/android-ci-auto-repair-coordinator-workflow.test.mjs
+
       - name: Run offline protocol, replay and patch validation tests
         run: npm --prefix tools/android-ci-auto-repair-worker test

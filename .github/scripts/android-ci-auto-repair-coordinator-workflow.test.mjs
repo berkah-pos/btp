@@ -16,6 +16,23 @@ const security = readFileSync(new URL("./check-actions-security.py", import.meta
 const controllerSource = readFileSync(new URL("./android-ci-auto-repair-coordinator.mjs", import.meta.url), "utf8");
 const preflightSource = readFileSync(new URL("./android-ci-auto-repair-preflight.mjs", import.meta.url), "utf8");
 
+function readConfiguredWorkerWorkflows(config, label) {
+  const match = config.match(/^EXPECTED_WORKFLOWS_JSON = '([^']+)'$/m);
+  assert.ok(match, label + " must declare EXPECTED_WORKFLOWS_JSON");
+  return JSON.parse(match[1]);
+}
+
+test("all Worker workflow allowlists exactly match the coordinator's canonical identities", () => {
+  const expected = ALLOWED_WORKFLOWS.map(({ id, name }) => ({ id, name }));
+  for (const [label, config] of [
+    ["production", prod],
+    ["staging", stage],
+    ["staging probe", probeStage],
+  ]) {
+    assert.deepEqual(readConfiguredWorkerWorkflows(config, label), expected, label);
+  }
+});
+
 test("trusted listener starts only from failed PR runs and keeps manual repair dispatcher available", () => {
   assert.match(coordinator, /workflow_run:/);
   assert.match(coordinator, /workflow_dispatch:/);
