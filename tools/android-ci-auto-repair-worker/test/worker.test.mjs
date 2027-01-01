@@ -599,7 +599,7 @@ test("preserves bounded Retry-After and safe HTTP status for an unrecognized pro
   const retryAt = new Date(Date.now() + 30_000).toUTCString();
   const aiError = Object.assign(
     new Error("private provider endpoint and account diagnostics"),
-    { name: "TimeoutError", status: "504", response: { headers: new Headers({ "retry-after": retryAt }) } },
+    { status: "504", response: { headers: new Headers({ "retry-after": retryAt }) } },
   );
   const { env, inferenceCalls } = createEnvironment({ aiError });
   const response = await worker.fetch(await makeRequest(envelope()), env);
@@ -607,7 +607,7 @@ test("preserves bounded Retry-After and safe HTTP status for an unrecognized pro
   assert.equal(response.status, 503);
   assert.equal(body.error, "AI_PROVIDER_FAILURE");
   assert.equal(body.provider_code, null);
-  assert.equal(body.provider_error_class, "TIMEOUT_ERROR");
+  assert.equal(body.provider_error_class, "ERROR");
   assert.equal(body.provider_http_status, 504);
   assert.equal(body.inference_invoked, true);
   assert.equal(body.retryable, false);
@@ -618,6 +618,26 @@ test("preserves bounded Retry-After and safe HTTP status for an unrecognized pro
   assert.equal(response.headers.get("retry-after"), String(body.retry_after_seconds));
   assert.doesNotMatch(JSON.stringify(body), /private provider endpoint|account diagnostics/i);
   assert.equal(inferenceCalls(), 1);
+});
+
+test("maps an explicit runtime TimeoutError without inventing a provider code", async () => {
+  const aiError = Object.assign(
+    new Error("private timeout diagnostic"),
+    { name: "TimeoutError" },
+  );
+  const { env, inferenceCalls } = createEnvironment({ aiError });
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  const body = await response.json();
+  assert.equal(response.status, 408);
+  assert.equal(body.error, "AI_REQUEST_TIMEOUT");
+  assert.equal(body.provider_code, null);
+  assert.equal(body.provider_error_class, "TIMEOUT_ERROR");
+  assert.equal(body.inference_invoked, true);
+  assert.equal(body.retryable, false);
+  assert.equal(body.retry_policy, "NO_AUTOMATIC_RETRY_AFTER_REQUEST_TIMEOUT_OR_ABORT");
+  assert.ok(Number.isSafeInteger(body.inference_duration_ms));
+  assert.equal(inferenceCalls(), 1);
+  assert.doesNotMatch(JSON.stringify(body), /private timeout diagnostic/i);
 });
 
 test("does not invent a documented provider classification for unsupported code 5006", async () => {
