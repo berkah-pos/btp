@@ -328,7 +328,7 @@ function inspectJsonSyntax(candidate) {
       normalized.push(character);
       if (escaped) {
         escaped = false;
-      } else if (character === "\\\\") {
+      } else if (character === "\\") {
         escaped = true;
       } else if (character === '"') {
         inString = false;
@@ -344,7 +344,7 @@ function inspectJsonSyntax(candidate) {
 
     if (character === ",") {
       let next = index + 1;
-      while (next < value.length && /\\s/.test(value[next])) next += 1;
+      while (next < value.length && /\s/.test(value[next])) next += 1;
       if (value[next] === "}" || value[next] === "]") {
         trailingCommaDetected = true;
         continue;
