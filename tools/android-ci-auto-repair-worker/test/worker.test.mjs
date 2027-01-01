@@ -521,6 +521,66 @@ test("distinguishes missing model configuration before inference", async () => {
   assert.equal(inferenceCalls(), 0);
 });
 
+test("parses documented Workers AI provider codes from a primitive thrown string", async () => {
+  const { env, inferenceCalls } = createEnvironment({
+    aiError: "Workers AI internal error code 3040: private capacity diagnostic",
+  });
+  const response = await worker.fetch(await makeRequest(envelope({
+    delivery_id: "delivery-provider-primitive-string-3040",
+  })), env);
+  const body = await response.json();
+  assert.equal(response.status, 429);
+  assert.equal(body.error, "AI_CAPACITY_UNAVAILABLE");
+  assert.equal(body.provider_code, 3040);
+  assert.equal(body.inference_invoked, true);
+  assert.equal(body.retryable, true);
+  assert.doesNotMatch(JSON.stringify(body), /private capacity diagnostic/i);
+  assert.equal(inferenceCalls(), 1);
+});
+
+test("reports only allowlisted shape and field names for an unrecognized plain-object provider failure", async () => {
+  const aiError = {
+    message: "private provider diagnostic",
+    response: { status: 502, headers: { "x-private-account": "never-expose" } },
+    privateAccountId: "never-expose",
+    privateStack: "never-expose",
+  };
+  const { env, inferenceCalls } = createEnvironment({ aiError });
+  const response = await worker.fetch(await makeRequest(envelope({
+    delivery_id: "delivery-provider-plain-object",
+  })), env);
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "AI_PROVIDER_FAILURE");
+  assert.equal(body.provider_code, null);
+  assert.equal(body.provider_error_class, "UNKNOWN");
+  assert.equal(body.provider_error_shape, "OBJECT");
+  assert.deepEqual(body.provider_error_fields, ["message", "response", "response.status"]);
+  assert.equal(body.provider_http_status, 502);
+  assert.equal(body.inference_invoked, true);
+  assert.equal(body.retryable, false);
+  assert.doesNotMatch(JSON.stringify(body), /private provider diagnostic|privateAccountId|privateStack|never-expose/i);
+  assert.equal(inferenceCalls(), 1);
+});
+
+test("classifies an unrecognized primitive-string provider failure without exposing its contents", async () => {
+  const { env, inferenceCalls } = createEnvironment({
+    aiError: "private provider detail that has no documented code",
+  });
+  const response = await worker.fetch(await makeRequest(envelope({
+    delivery_id: "delivery-provider-primitive-string-unknown",
+  })), env);
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "AI_PROVIDER_FAILURE");
+  assert.equal(body.provider_code, null);
+  assert.equal(body.provider_error_class, "UNKNOWN");
+  assert.equal(body.provider_error_shape, "STRING");
+  assert.equal(body.provider_error_fields, undefined);
+  assert.doesNotMatch(JSON.stringify(body), /private provider detail/i);
+  assert.equal(inferenceCalls(), 1);
+});
+
 test("classifies an unrecognized provider failure with safe error class and inference duration only", async () => {
   const { env, inferenceCalls } = createEnvironment({
     aiError: new Error("private provider endpoint and account diagnostics"),
