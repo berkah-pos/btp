@@ -261,6 +261,17 @@ test("diagnoses trailing commas inside fenced JSON without accepting normalized 
   assert.equal("proposal" in result, false);
 });
 
+test("does not mistake comma-brace text inside a JSON string for a trailing comma", () => {
+  const proposal = validProposalFixture();
+  proposal.summary = "Literal ,} characters are harmless inside a string";
+  const malformed = JSON.stringify(proposal).replace('"decision":"patch"', '"decision":');
+  const result = inspectModelProposalResponse({ response: malformed, finish_reason: "stop" });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "AI_RESPONSE_NOT_JSON");
+  assert.equal(result.diagnostics.trailing_comma_detected, false);
+  assert.equal(result.diagnostics.parses_after_trailing_comma_strip, false);
+});
 test("reports quote parity as a clue but does not misclassify paired unescaped Kotlin quotes", () => {
   const proposal = validProposalFixture();
   proposal.patch[0].content = 'val state = "broken";';
