@@ -25,7 +25,7 @@ POST `/v1/diagnose` with:
 | `X-BTP-Delivery-Id` | unique delivery ID, matching `delivery_id` |
 | `X-BTP-Signature` | `sha256=<64 lowercase hex characters>` over the exact raw request body |
 
-The schema uses `schema_version: 1`, exact repository metadata, open same-repository PR identity, the exact full head SHA, and a workflow identity that must match both name and ID in `EXPECTED_WORKFLOWS_JSON`. The allowlist is limited to Android CI, POS/Room instrumentation, CI Admission, required-gate signal, the two offline Worker test workflows and artifact-manifest validation. Each failed run is sent with its own exact workflow identity. Source and logs must be redacted by the trusted Actions sender before transmission; the Worker performs a second defensive redaction pass.
+The schema uses `schema_version: 1`, exact repository metadata, open same-repository PR identity (including both base and head repository names), the exact full head SHA, and a workflow identity that must match both name and ID in `EXPECTED_WORKFLOWS_JSON`. The active allowlist contains six exact identities: Android CI, POS/Room instrumentation, CI Admission, Required CI Gate Signal, Android CI Auto-Repair Worker Tests, and Android PR Repair Worker Tests. The production, staging, and staging-probe Wrangler configurations are checked in CI against the coordinator's `ALLOWED_WORKFLOWS` list. Historical artifact cleanup and unrelated workflows are intentionally excluded. Each failed run is sent with its own exact workflow identity. Source and logs must be redacted by the trusted Actions sender before transmission; the Worker performs a second defensive redaction pass.
 
 The Worker returns one of:
 
@@ -33,10 +33,11 @@ The Worker returns one of:
 - `need_context`: requests additional source/log evidence.
 - `non_actionable`: a reasoned, explicit non-actionable result.
 
-Error responses use an allowlisted `error` code and an `inference_invoked` boolean where the execution phase is known. Pre-inference failures (configuration, PR scope, input preparation, or replay guard) return `inference_invoked: false`. Provider failures and invalid model responses after entering `env.AI.run()` return `inference_invoked: true`. **True means the Workers AI binding call was invoked; it does not prove the provider accepted the request, that tokens were processed, or that Neurons were charged.** Raw provider messages, model output, credentials and request bodies are never returned. Unrecognized provider failures may include only a validated numeric `provider_http_status`.
+Error responses use an allowlisted `error` code and an `inference_invoked` boolean where the execution phase is known. `PAYLOAD_NOT_ELIGIBLE` is returned for envelope validation failures before replay-guard consumption and before inference; the coordinator classifies this exact HTTP 422 response as `BLOCKED_PAYLOAD_NOT_ELIGIBLE`. Pre-inference failures (configuration, PR scope, input preparation, or replay guard) return `inference_invoked: false`. Provider failures and invalid model responses after entering `env.AI.run()` return `inference_invoked: true`. **True means the Workers AI binding call was invoked; it does not prove the provider accepted the request, that tokens were processed, or that Neurons were charged.** Raw provider messages, model output, credentials and request bodies are never returned. Unrecognized provider failures may include only a validated numeric `provider_http_status`.
 
 | Safe Worker error | HTTP | Inference |
 | --- | ---: | --- |
+| `PAYLOAD_NOT_ELIGIBLE` | 422 | Not invoked; rejected before replay-guard consumption |
 | `WORKER_CONFIGURATION_INCOMPLETE`, `WORKER_SCOPE_NOT_CONFIGURED` | 503 | Not invoked |
 | `WORKERS_AI_BINDING_UNAVAILABLE`, `MODEL_ID_NOT_CONFIGURED`, `WORKER_INPUT_PREPARATION_FAILED` | 503 | Not invoked |
 | `REPLAY_GUARD_UNAVAILABLE`, `REPLAY_GUARD_REJECTED` | 503 | Not invoked |
