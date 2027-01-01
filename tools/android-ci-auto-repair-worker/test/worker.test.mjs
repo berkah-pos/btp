@@ -521,19 +521,21 @@ test("distinguishes missing model configuration before inference", async () => {
   assert.equal(inferenceCalls(), 0);
 });
 
-test("classifies an unrecognized provider failure as an attempted inference without leaking details", async () => {
+test("classifies an unrecognized provider failure with safe error class and inference duration only", async () => {
   const { env, inferenceCalls } = createEnvironment({
     aiError: new Error("private provider endpoint and account diagnostics"),
   });
   const response = await worker.fetch(await makeRequest(envelope()), env);
   assert.equal(response.status, 503);
   const body = await response.json();
-  assert.deepEqual(body, {
-    error: "AI_PROVIDER_FAILURE",
-    inference_invoked: true,
-    retryable: false,
-    retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED",
-  });
+  assert.equal(body.error, "AI_PROVIDER_FAILURE");
+  assert.equal(body.provider_code, null);
+  assert.equal(body.provider_error_class, "ERROR");
+  assert.equal(body.inference_invoked, true);
+  assert.equal(body.retryable, false);
+  assert.equal(body.retry_policy, "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED");
+  assert.ok(Number.isSafeInteger(body.inference_duration_ms));
+  assert.ok(body.inference_duration_ms >= 0 && body.inference_duration_ms <= 120_000);
   assert.doesNotMatch(JSON.stringify(body), /private provider endpoint|account diagnostics/);
   assert.equal(inferenceCalls(), 1);
 });
@@ -593,24 +595,48 @@ test("extracts allowlisted provider codes from nested objects and structured err
   }
 });
 
-test("keeps only safe numeric HTTP context for unrecognized provider failures", async () => {
+test("preserves bounded Retry-After and safe HTTP status for an unrecognized provider failure", async () => {
+  const retryAt = new Date(Date.now() + 30_000).toUTCString();
   const aiError = Object.assign(
     new Error("private provider endpoint and account diagnostics"),
-    { status: 504 },
+    { name: "TimeoutError", status: "504", response: { headers: new Headers({ "retry-after": retryAt }) } },
   );
   const { env, inferenceCalls } = createEnvironment({ aiError });
   const response = await worker.fetch(await makeRequest(envelope()), env);
   const body = await response.json();
   assert.equal(response.status, 503);
-  assert.deepEqual(body, {
-    error: "AI_PROVIDER_FAILURE",
-    inference_invoked: true,
-    retryable: false,
-    retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED",
-    provider_http_status: 504,
-  });
+  assert.equal(body.error, "AI_PROVIDER_FAILURE");
+  assert.equal(body.provider_code, null);
+  assert.equal(body.provider_error_class, "TIMEOUT_ERROR");
+  assert.equal(body.provider_http_status, 504);
+  assert.equal(body.inference_invoked, true);
+  assert.equal(body.retryable, false);
+  assert.equal(body.retry_policy, "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED");
+  assert.ok(Number.isSafeInteger(body.retry_after_seconds));
+  assert.ok(body.retry_after_seconds >= 1 && body.retry_after_seconds <= 60);
+  assert.ok(Number.isSafeInteger(body.inference_duration_ms));
+  assert.equal(response.headers.get("retry-after"), String(body.retry_after_seconds));
   assert.doesNotMatch(JSON.stringify(body), /private provider endpoint|account diagnostics/i);
   assert.equal(inferenceCalls(), 1);
+});
+
+test("does not invent a documented provider classification for unsupported code 5006", async () => {
+  const aiError = Object.assign(
+    new Error("private provider diagnostic"),
+    { code: 5006, status: 400 },
+  );
+  const { env, inferenceCalls } = createEnvironment({ aiError });
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "AI_PROVIDER_FAILURE");
+  assert.equal(body.provider_code, null);
+  assert.equal(body.provider_http_status, 400);
+  assert.equal(body.provider_error_class, "ERROR");
+  assert.equal(body.inference_invoked, true);
+  assert.equal(body.retryable, false);
+  assert.equal(inferenceCalls(), 1);
+  assert.doesNotMatch(JSON.stringify(body), /private provider diagnostic/i);
 });
 
 test("rejects oversize requests before parsing or inference", async () => {
