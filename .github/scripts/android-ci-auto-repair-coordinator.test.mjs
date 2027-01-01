@@ -12,6 +12,7 @@ import {
   isAutomaticallyResumableWorkerState, calculateWorkerPauseDelayMs, buildDiagnosticPayloads,
   buildCompleteFailureEvidence, combineProposals, buildAccumulatedSourceContext, logPaths,
   buildDiagnosticBasePayload, buildWorkerPullRequestIdentity, ALLOWED_WORKFLOWS,
+  buildRepairPauseResult,
 } from "./android-ci-auto-repair-coordinator.mjs";
 import { validateEnvelope as validateWorkerEnvelope } from "../../tools/android-ci-auto-repair-worker/src/protocol.mjs";
 
@@ -941,6 +942,54 @@ test("unrecognized provider errors preserve safe diagnostics without enabling bl
   assert.equal(isAutomaticallyResumableWorkerState(proposal.service_state), false);
   assert.deepEqual(proposal.patch, []);
   assert.doesNotMatch(JSON.stringify(proposal), /private provider message|account token|prompt contents/i);
+});
+
+test("final repair pause result preserves safe provider diagnostics from the Worker summary", () => {
+  const providerState = classifyWorkerFailureResponse(503, {
+    error: "AI_PROVIDER_FAILURE",
+    provider_code: null,
+    provider_error_class: "TIMEOUT_ERROR",
+    provider_http_status: 504,
+    retry_after_seconds: 31,
+    inference_duration_ms: 21_000,
+    inference_invoked: true,
+    retryable: false,
+  });
+  const proposal = buildWorkerPauseProposal(providerState);
+  const finalResult = buildRepairPauseResult(209, sha, proposal);
+
+  assert.equal(finalResult.state, "PENDING_PROVIDER_UNAVAILABLE");
+  assert.equal(finalResult.reason_code, "AI_PROVIDER_FAILURE");
+  assert.equal(finalResult.provider_code, null);
+  assert.equal(finalResult.provider_error_class, "TIMEOUT_ERROR");
+  assert.equal(finalResult.provider_http_status, 504);
+  assert.equal(finalResult.retry_after_seconds, 31);
+  assert.equal(finalResult.inference_duration_ms, 21_000);
+  assert.equal(finalResult.inference_invoked, true);
+  assert.equal(finalResult.retryable, undefined);
+  assert.equal(finalResult.pr_number, 209);
+  assert.equal(finalResult.head_sha, sha);
+  assert.doesNotMatch(JSON.stringify(finalResult), /private provider message|account token|prompt contents/i);
+});
+
+test("final repair pause result rejects unsafe provider metadata values", () => {
+  const result = buildRepairPauseResult(209, sha, {
+    service_state: "PENDING_PROVIDER_UNAVAILABLE",
+    reason_code: "AI_PROVIDER_FAILURE",
+    provider_code: null,
+    provider_error_class: "PRIVATE_EXCEPTION_NAME",
+    provider_http_status: 999,
+    inference_duration_ms: -1,
+    retry_after_seconds: 90000,
+    inference_invoked: true,
+    retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED",
+  });
+
+  assert.equal(result.provider_error_class, undefined);
+  assert.equal(result.provider_http_status, undefined);
+  assert.equal(result.inference_duration_ms, undefined);
+  assert.equal(result.retry_after_seconds, null);
+  assert.equal(result.inference_invoked, true);
 });
 
 test("explicit runtime timeout class is retained as timeout and remains non-resumable", () => {
