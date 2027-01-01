@@ -375,6 +375,29 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
   ]);
   const providerErrorClass = safeProviderErrorClasses.has(body?.provider_error_class)
     ? body.provider_error_class : null;
+  const safeProviderErrorShapes = new Set([
+    "NULL", "UNDEFINED", "STRING", "NUMBER", "BOOLEAN", "SYMBOL",
+    "BIGINT", "ARRAY", "ERROR", "FUNCTION", "OBJECT", "UNKNOWN",
+  ]);
+  const providerErrorShape = safeProviderErrorShapes.has(body?.provider_error_shape)
+    ? body.provider_error_shape : null;
+  const safeProviderErrorFieldNames = new Set([
+    "name", "message", "code", "internalCode", "error_code", "status", "statusCode",
+    "cause", "response", "errors", "data", "error", "retryAfter", "retryAfterSeconds",
+    "retry_after_seconds", "cause.name", "cause.message", "cause.code",
+    "cause.internalCode", "cause.error_code", "cause.status", "cause.statusCode",
+    "cause.cause", "cause.response", "cause.errors", "cause.data", "cause.error",
+    "response.code", "response.internalCode", "response.error_code", "response.status",
+    "response.statusCode", "response.message", "data.code", "data.internalCode",
+    "data.error_code", "data.status", "data.statusCode", "data.message",
+    "error.code", "error.internalCode", "error.error_code", "error.status",
+    "error.statusCode", "error.message", "errors.0.code", "errors.0.internalCode",
+    "errors.0.error_code", "errors.0.status", "errors.0.statusCode", "errors.0.message",
+  ]);
+  const providerErrorFields = Array.isArray(body?.provider_error_fields)
+    ? [...new Set(body.provider_error_fields.filter((field) =>
+        safeProviderErrorFieldNames.has(field)))].slice(0, 16)
+    : [];
   const inferenceDurationMs = Number.isSafeInteger(body?.inference_duration_ms) &&
     body.inference_duration_ms >= 0 && body.inference_duration_ms <= 24 * 60 * 60 * 1000
     ? body.inference_duration_ms : null;
@@ -528,6 +551,8 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
       provider_code: null,
       ...(providerHttpStatus ? { provider_http_status: providerHttpStatus } : {}),
       ...(providerErrorClass ? { provider_error_class: providerErrorClass } : {}),
+      ...(providerErrorShape ? { provider_error_shape: providerErrorShape } : {}),
+      ...(providerErrorFields.length ? { provider_error_fields: providerErrorFields } : {}),
       ...(retryAfter ? { retry_after_seconds: retryAfter } : {}),
       ...(inferenceDurationMs !== null ? { inference_duration_ms: inferenceDurationMs } : {}),
       inference_invoked: true,
@@ -617,6 +642,10 @@ export function buildWorkerPauseProposal(workerState) {
       ? { provider_http_status: workerState.provider_http_status } : {}),
     ...(typeof workerState.provider_error_class === "string"
       ? { provider_error_class: workerState.provider_error_class } : {}),
+    ...(typeof workerState.provider_error_shape === "string"
+      ? { provider_error_shape: workerState.provider_error_shape } : {}),
+    ...(Array.isArray(workerState.provider_error_fields)
+      ? { provider_error_fields: workerState.provider_error_fields } : {}),
     ...(Number.isSafeInteger(workerState.inference_duration_ms) &&
         workerState.inference_duration_ms >= 0 &&
         workerState.inference_duration_ms <= 24 * 60 * 60 * 1000
@@ -773,6 +802,31 @@ export function buildRepairPauseResult(prNumber, headSha, proposal) {
   }
   if (allowedProviderErrorClasses.has(proposal.provider_error_class)) {
     result.provider_error_class = proposal.provider_error_class;
+  }
+  const allowedProviderErrorShapes = new Set([
+    "NULL", "UNDEFINED", "STRING", "NUMBER", "BOOLEAN", "SYMBOL",
+    "BIGINT", "ARRAY", "ERROR", "FUNCTION", "OBJECT", "UNKNOWN",
+  ]);
+  if (allowedProviderErrorShapes.has(proposal.provider_error_shape)) {
+    result.provider_error_shape = proposal.provider_error_shape;
+  }
+  const allowedProviderErrorFields = new Set([
+    "name", "message", "code", "internalCode", "error_code", "status", "statusCode",
+    "cause", "response", "errors", "data", "error", "retryAfter", "retryAfterSeconds",
+    "retry_after_seconds", "cause.name", "cause.message", "cause.code",
+    "cause.internalCode", "cause.error_code", "cause.status", "cause.statusCode",
+    "cause.cause", "cause.response", "cause.errors", "cause.data", "cause.error",
+    "response.code", "response.internalCode", "response.error_code", "response.status",
+    "response.statusCode", "response.message", "data.code", "data.internalCode",
+    "data.error_code", "data.status", "data.statusCode", "data.message",
+    "error.code", "error.internalCode", "error.error_code", "error.status",
+    "error.statusCode", "error.message", "errors.0.code", "errors.0.internalCode",
+    "errors.0.error_code", "errors.0.status", "errors.0.statusCode", "errors.0.message",
+  ]);
+  if (Array.isArray(proposal.provider_error_fields)) {
+    const fields = [...new Set(proposal.provider_error_fields.filter((field) =>
+      allowedProviderErrorFields.has(field)))].slice(0, 16);
+    if (fields.length) result.provider_error_fields = fields;
   }
   if (Number.isSafeInteger(proposal.inference_duration_ms) &&
       proposal.inference_duration_ms >= 0 &&
@@ -2472,6 +2526,12 @@ async function main() {
   }
   if (typeof result.provider_error_class === "string") {
     console.log("Android CI Auto-Repair provider_error_class: " + result.provider_error_class);
+  }
+  if (typeof result.provider_error_shape === "string") {
+    console.log("Android CI Auto-Repair provider_error_shape: " + result.provider_error_shape);
+  }
+  if (Array.isArray(result.provider_error_fields) && result.provider_error_fields.length) {
+    console.log("Android CI Auto-Repair provider_error_fields: " + result.provider_error_fields.join(","));
   }
   if (Number.isSafeInteger(result.provider_http_status)) {
     console.log("Android CI Auto-Repair provider_http_status: " + result.provider_http_status);

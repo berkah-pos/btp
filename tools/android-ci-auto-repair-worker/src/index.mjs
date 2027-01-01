@@ -94,18 +94,18 @@ function safeRetryAfterSeconds(error) {
 
 function workersAIProviderCode(error) {
   let current = error;
-  for (let depth = 0; current && depth < 4; depth += 1) {
+  for (let depth = 0; current !== null && current !== undefined && depth < 4; depth += 1) {
     const nestedCodes = [
-      current.code,
-      current.internalCode,
-      current.error_code,
-      current.errors?.[0]?.code,
-      current.error?.code,
-      current.data?.code,
-      current.data?.errors?.[0]?.code,
-      current.response?.data?.code,
-      current.response?.data?.errors?.[0]?.code,
-      current.response?.errors?.[0]?.code,
+      current?.code,
+      current?.internalCode,
+      current?.error_code,
+      current?.errors?.[0]?.code,
+      current?.error?.code,
+      current?.data?.code,
+      current?.data?.errors?.[0]?.code,
+      current?.response?.data?.code,
+      current?.response?.data?.errors?.[0]?.code,
+      current?.response?.errors?.[0]?.code,
     ];
     for (const candidate of nestedCodes) {
       const text = typeof candidate === "number" ? String(candidate) :
@@ -116,10 +116,21 @@ function workersAIProviderCode(error) {
       }
     }
 
-    const message = typeof current.message === "string" ? current.message : "";
-    const match = message.match(/(?:\b(?:internal\s+)?(?:error\s+)?code\s*[:=]?\s*|["']code["']\s*:\s*)(3006|3007|3008|3023|3036|3040|3041|3042|5007|5016|5018|5028|5035)\b/i);
-    if (match) return Number(match[1]);
-    current = current.cause;
+    // Workers AI bindings can reject with a primitive string or a plain object,
+    // not only an Error instance. Parse only known numeric provider codes.
+    const messages = [
+      typeof current === "string" ? current : null,
+      typeof current?.message === "string" ? current.message : null,
+      typeof current?.error === "string" ? current.error : null,
+      typeof current?.data?.message === "string" ? current.data.message : null,
+      typeof current?.response?.data?.message === "string" ? current.response.data.message : null,
+    ];
+    for (const message of messages) {
+      if (typeof message !== "string") continue;
+      const match = message.match(/(?:\b(?:internal\s+)?(?:error\s+)?code\s*[:=]?\s*|["']code["']\s*:\s*)(3006|3007|3008|3023|3036|3040|3041|3042|5007|5016|5018|5028|5035)\b/i);
+      if (match) return Number(match[1]);
+    }
+    current = current?.cause;
   }
   return null;
 }
@@ -169,9 +180,77 @@ function safeProviderErrorClass(error) {
   return fallback;
 }
 
+const SAFE_PROVIDER_ERROR_FIELD_NAMES = new Set([
+  "name", "message", "code", "internalCode", "error_code", "status", "statusCode",
+  "cause", "response", "errors", "data", "error", "retryAfter", "retryAfterSeconds",
+  "retry_after_seconds",
+]);
+
+function safeProviderErrorShape(error) {
+  if (error === null) return "NULL";
+  if (error === undefined) return "UNDEFINED";
+  if (typeof error === "string") return "STRING";
+  if (typeof error === "number") return "NUMBER";
+  if (typeof error === "boolean") return "BOOLEAN";
+  if (typeof error === "symbol") return "SYMBOL";
+  if (typeof error === "bigint") return "BIGINT";
+  if (Array.isArray(error)) return "ARRAY";
+  if (error instanceof Error) return "ERROR";
+  if (typeof error === "function") return "FUNCTION";
+  if (typeof error === "object") return "OBJECT";
+  return "UNKNOWN";
+}
+
+function safeProviderErrorFields(error) {
+  const found = new Set();
+  let current = error;
+  for (let depth = 0; current !== null && current !== undefined && depth < 4 && found.size < 16; depth += 1) {
+    if ((typeof current === "object" && current !== null) || typeof current === "function") {
+      for (const field of SAFE_PROVIDER_ERROR_FIELD_NAMES) {
+        try {
+          if (field in current) found.add(depth === 0 ? field : "cause." + field);
+        } catch {
+          // Ignore exotic or inaccessible provider properties.
+        }
+      }
+      const nested = [
+        ["response", "response"],
+        ["data", "data"],
+        ["error", "error"],
+        ["errors.0", "errors"],
+      ];
+      for (const [prefix, property] of nested) {
+        let value = null;
+        try {
+          const candidate = current[property];
+          value = property === "errors" && Array.isArray(candidate) ? candidate[0] : candidate;
+        } catch {
+          continue;
+        }
+        if (!value || typeof value !== "object") continue;
+        for (const field of ["code", "internalCode", "error_code", "status", "statusCode", "message"]) {
+          try {
+            if (field in value) found.add(prefix + "." + field);
+          } catch {
+            // Field names only; never read or expose provider values here.
+          }
+        }
+      }
+    }
+    try {
+      current = current?.cause;
+    } catch {
+      break;
+    }
+  }
+  return [...found].sort().slice(0, 16);
+}
+
 export function classifyWorkersAIError(error) {
   const providerCode = workersAIProviderCode(error);
   const providerErrorClass = safeProviderErrorClass(error);
+  const providerErrorShape = safeProviderErrorShape(error);
+  const providerErrorFields = safeProviderErrorFields(error);
   const retryAfterSeconds = safeRetryAfterSeconds(error);
 
   if (providerCode === 3023) {
@@ -325,7 +404,9 @@ export function classifyWorkersAIError(error) {
   return {
     error: "AI_PROVIDER_FAILURE",
     provider_code: null,
-    provider_error_class: safeProviderErrorClass(error),
+    provider_error_class: providerErrorClass,
+    provider_error_shape: providerErrorShape,
+    ...(providerErrorFields.length ? { provider_error_fields: providerErrorFields } : {}),
     inference_invoked: true,
     retryable: false,
     retry_policy: "NO_AUTOMATIC_RETRY_UNTIL_PROVIDER_STATE_IS_REASSESSED",
