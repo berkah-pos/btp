@@ -168,12 +168,6 @@ const SAFE_PROVIDER_ERROR_CLASSES = new Map([
   ["DOMException", "DOM_EXCEPTION"],
 ]);
 
-const SAFE_PROVIDER_MESSAGE_CLASSES = new Set([
-  "NETWORK_TRANSPORT_FAILURE", "REQUEST_TIMEOUT", "PROVIDER_CAPACITY",
-  "PROVIDER_QUOTA", "MODEL_NOT_FOUND", "MODEL_ACCESS_DENIED",
-  "INPUT_REJECTED", "PROVIDER_INTERNAL", "UNKNOWN_MESSAGE",
-]);
-
 function safeProviderMessageClass(error) {
   let current = error;
   for (let depth = 0; current !== null && current !== undefined && depth < 4; depth += 1) {
