@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import {
-  signRawBody, redactTree, isSafeRepositoryPath, validateProposal,
+  signRawBody, redactTree, isSafeRepositoryPath, validateProposal, validateEnvelope,
 } from "../../tools/android-ci-auto-repair-worker/src/protocol.mjs";
 import { validateAndApplyPatch } from "../../tools/android-ci-auto-repair-worker/src/patch-validator.mjs";
 
@@ -369,6 +369,18 @@ export function sanitizeModelResponseDiagnostics(value) {
 export function classifyWorkerFailureResponse(status, body, retryAfterHeader = null) {
   const retryAfter = boundedRetryAfterSeconds(body?.retry_after_seconds) ??
     boundedRetryAfterSeconds(retryAfterHeader);
+
+  if (status === 422 && body?.error === "PAYLOAD_NOT_ELIGIBLE") {
+    return {
+      state: "BLOCKED_PAYLOAD_NOT_ELIGIBLE",
+      reason_code: "PAYLOAD_NOT_ELIGIBLE",
+      provider_code: null,
+      inference_invoked: false,
+      retryable: false,
+      retry_policy: "CORRECT_COORDINATOR_ENVELOPE_BEFORE_REPAIR_CONTINUATION",
+    };
+  }
+
   const preInferenceStates = new Map([
     ["WORKER_CONFIGURATION_INCOMPLETE", "BLOCKED_WORKER_CONFIGURATION"],
     ["WORKER_SCOPE_NOT_CONFIGURED", "BLOCKED_WORKER_SCOPE_NOT_CONFIGURED"],
@@ -570,6 +582,14 @@ export function buildWorkerPauseProposal(workerState) {
   };
 
   switch (workerState.state) {
+    case "BLOCKED_PAYLOAD_NOT_ELIGIBLE":
+      return {
+        ...common,
+        service_state: workerState.state,
+        action_required: "OWNER_REVIEW_COORDINATOR_WORKER_CONTRACT",
+        summary: "The Worker rejected the signed diagnostic envelope before replay consumption or model inference.",
+        diagnosis: "The Worker returned HTTP 422 PAYLOAD_NOT_ELIGIBLE during shared envelope validation. This check occurs before replay-guard consumption and before Workers AI inference. Correct the coordinator-generated envelope against the Worker protocol; do not weaken Worker validation. The delivery ID was not consumed and no model inference was invoked. No patch was applied.",
+      };
     case "PENDING_QUOTA":
       return {
         ...common,
@@ -871,6 +891,19 @@ export function validatePR(pr, expected = {}) {
     throw new Error("PR_HEAD_CHANGED");
   }
   return pr;
+}
+
+export function buildWorkerPullRequestIdentity(pr) {
+  const current = validatePR(pr);
+  return {
+    number: current.number,
+    state: current.state,
+    base_ref: current.base.ref,
+    base_repository_full_name: current.base.repo.full_name,
+    head_ref: current.head.ref,
+    head_sha: current.head.sha,
+    head_repository_full_name: current.head.repo.full_name,
+  };
 }
 
 export function createSessionId(prNumber, initialHeadSha, originRunId) {
@@ -1370,6 +1403,38 @@ async function collectSources(ghToken, sha, paths) {
 }
 
 
+export function buildDiagnosticBasePayload(pr, job) {
+  const currentPr = validatePR(pr);
+  if (!job || !Number.isSafeInteger(job.workflow_id) ||
+      typeof job.workflow_name !== "string" || !job.workflow_name ||
+      !Number.isSafeInteger(job.run_id) || !Number.isSafeInteger(job.run_attempt) ||
+      typeof job.event !== "string" || !job.event ||
+      typeof job.name !== "string" || !job.name ||
+      typeof job.conclusion !== "string" || !job.conclusion) {
+    throw new TypeError("Invalid failed-job diagnostic envelope inputs.");
+  }
+
+  return redactTree({
+    schema_version: 1,
+    // callWorker replaces this valid placeholder with one random delivery ID
+    // shared by the exact signed request and any network retry.
+    delivery_id: "btp-" + "0".repeat(32),
+    sent_at: Date.now(),
+    repository: { id: String(REPOSITORY_ID), full_name: REPOSITORY },
+    workflow: { id: job.workflow_id, name: job.workflow_name },
+    run: {
+      id: job.run_id,
+      attempt: job.run_attempt,
+      event: job.event,
+      conclusion: "failure",
+    },
+    pull_request: buildWorkerPullRequestIdentity(currentPr),
+    failed_jobs: [{ name: job.name, conclusion: job.conclusion, logs: "" }],
+    source_files: [],
+    source_context_omissions: [],
+  });
+}
+
 function payloadWithEvidence(basePayload, sourceFiles, omissions, logText, contextBatch) {
   return redactTree({
     ...basePayload,
@@ -1754,6 +1819,16 @@ async function callWorker(payload, env, options = {}) {
     delivery_id: "btp-" + randomUUID().replace(/-/g, ""),
     sent_at: Date.now(),
   };
+  try {
+    validateEnvelope(request, {
+      repositoryId: String(REPOSITORY_ID),
+      repositoryName: REPOSITORY,
+      workflows: ALLOWED_WORKFLOWS,
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "unknown";
+    throw new Error("WORKER_ENVELOPE_INVALID:" + detail);
+  }
   const body = JSON.stringify(request);
   const bodyBytes = Buffer.byteLength(body, "utf8");
   if (bodyBytes > WORKER_LIMIT) throw new Error("WORKER_REQUEST_TOO_LARGE");
@@ -1810,6 +1885,12 @@ async function callWorker(payload, env, options = {}) {
         response.headers.get("retry-after"),
       );
       if (workerState) {
+        if (workerState.state === "BLOCKED_PAYLOAD_NOT_ELIGIBLE") {
+          console.error(
+            "Android CI Auto-Repair Worker rejected payload: PAYLOAD_NOT_ELIGIBLE " +
+            "(HTTP 422; inference_invoked=false; replay_guard_consumed=false).",
+          );
+        }
         const pause = new Error(workerState.state);
         pause.workerState = workerState;
         throw pause;
@@ -1875,15 +1956,7 @@ export async function probeWorkerIngress(inputs, env = process.env) {
       event: origin.event,
       conclusion: "failure",
     },
-    pull_request: {
-      number: pr.number,
-      state: "open",
-      base_ref: "main",
-      base_repository_full_name: pr.base.repo.full_name,
-      head_ref: pr.head.ref,
-      head_sha: pr.head.sha,
-      head_repository_full_name: REPOSITORY,
-    },
+    pull_request: buildWorkerPullRequestIdentity(pr),
     failed_jobs: [{
       name: "synthetic-staging-ingress-probe",
       conclusion: "failure",
@@ -1935,22 +2008,7 @@ async function analyzeFailure(ghToken, pr, runs, env) {
     const jobPayloads = [];
     try {
       for (const job of jobs) {
-        const basePayload = redactTree({
-          schema_version: 1,
-          delivery_id: "pending",
-          sent_at: Date.now(),
-          repository: { id: String(REPOSITORY_ID), full_name: REPOSITORY },
-          workflow: { id: job.workflow_id, name: job.workflow_name },
-          run: { id: job.run_id, attempt: job.run_attempt, event: job.event, conclusion: "failure" },
-          pull_request: {
-            number: pr.number, state: "open", base_ref: "main",
-            head_ref: pr.head.ref, head_sha: pr.head.sha,
-            head_repository_full_name: REPOSITORY,
-          },
-          failed_jobs: [{ name: job.name, conclusion: job.conclusion, logs: "" }],
-          source_files: [],
-          source_context_omissions: [],
-        });
+        const basePayload = buildDiagnosticBasePayload(pr, job);
         const evidenceText = buildCompleteFailureEvidence(diffEvidence, job.logs);
         const batches = buildDiagnosticPayloads(
           basePayload,
