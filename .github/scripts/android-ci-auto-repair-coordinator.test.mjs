@@ -976,7 +976,7 @@ test("final repair pause result preserves safe provider shape metadata end to en
   assert.doesNotMatch(JSON.stringify(finalResult), /private provider message|privateAccountId|account token|prompt contents/i);
 });
 
-test("final repair pause result rejects unsafe provider metadata values", () => {test("final repair pause result rejects unsafe provider metadata values", () => {
+test("final repair pause result rejects unsafe provider metadata values", () => {
   const result = buildRepairPauseResult(209, sha, {
     service_state: "PENDING_PROVIDER_UNAVAILABLE",
     reason_code: "AI_PROVIDER_FAILURE",
