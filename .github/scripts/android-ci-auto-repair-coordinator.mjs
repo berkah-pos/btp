@@ -497,6 +497,26 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
     }
   }
 
+  if (status === 408 && body?.inference_invoked === true &&
+      body?.provider_code === null &&
+      ((body?.error === "AI_REQUEST_TIMEOUT" && providerErrorClass === "TIMEOUT_ERROR") ||
+       (body?.error === "AI_REQUEST_ABORTED" && providerErrorClass === "ABORT_ERROR"))) {
+    return {
+      state: "PENDING_PROVIDER_UNAVAILABLE",
+      reason_code: body.error,
+      provider_code: null,
+      ...(Number.isSafeInteger(body?.provider_http_status) &&
+          body.provider_http_status >= 400 && body.provider_http_status <= 599
+        ? { provider_http_status: body.provider_http_status } : {}),
+      provider_error_class: providerErrorClass,
+      ...(retryAfter ? { retry_after_seconds: retryAfter } : {}),
+      ...(inferenceDurationMs !== null ? { inference_duration_ms: inferenceDurationMs } : {}),
+      inference_invoked: true,
+      retryable: false,
+      retry_policy: "NO_AUTOMATIC_RETRY_AFTER_REQUEST_TIMEOUT_OR_ABORT",
+    };
+  }
+
   if (status === 503 && body?.error === "AI_PROVIDER_FAILURE" &&
       body?.inference_invoked === true) {
     const providerHttpStatus = Number.isSafeInteger(body?.provider_http_status) &&
