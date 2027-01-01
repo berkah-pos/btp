@@ -214,12 +214,19 @@ function safeProviderErrorFields(error) {
         }
       }
       const nested = [
-        ["response", current.response],
-        ["data", current.data],
-        ["error", current.error],
-        ["errors.0", Array.isArray(current.errors) ? current.errors[0] : null],
+        ["response", "response"],
+        ["data", "data"],
+        ["error", "error"],
+        ["errors.0", "errors"],
       ];
-      for (const [prefix, value] of nested) {
+      for (const [prefix, property] of nested) {
+        let value = null;
+        try {
+          const candidate = current[property];
+          value = property === "errors" && Array.isArray(candidate) ? candidate[0] : candidate;
+        } catch {
+          continue;
+        }
         if (!value || typeof value !== "object") continue;
         for (const field of ["code", "internalCode", "error_code", "status", "statusCode", "message"]) {
           try {
