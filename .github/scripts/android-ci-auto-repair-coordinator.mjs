@@ -735,6 +735,56 @@ export function buildWorkerPauseProposal(workerState) {
   }
 }
 
+export function buildRepairPauseResult(prNumber, headSha, proposal) {
+  if (!Number.isSafeInteger(prNumber) || prNumber < 1 ||
+      typeof headSha !== "string" || !/^[a-f0-9]{40}$/i.test(headSha) ||
+      !proposal || typeof proposal.service_state !== "string") {
+    throw new TypeError("Invalid repair pause result inputs.");
+  }
+
+  const allowedProviderErrorClasses = new Set([
+    "ERROR", "TYPE_ERROR", "RANGE_ERROR", "ABORT_ERROR",
+    "TIMEOUT_ERROR", "INTERNAL_ERROR", "DOM_EXCEPTION", "UNKNOWN",
+  ]);
+  const result = {
+    state: proposal.service_state,
+    pr_number: prNumber,
+    head_sha: headSha,
+    reason_code: typeof proposal.reason_code === "string"
+      ? proposal.reason_code : proposal.service_state,
+    provider_code: Number.isSafeInteger(proposal.provider_code) && proposal.provider_code > 0
+      ? proposal.provider_code : null,
+    retry_after_seconds: Number.isSafeInteger(proposal.retry_after_seconds) &&
+      proposal.retry_after_seconds >= 1 && proposal.retry_after_seconds <= 86400
+      ? proposal.retry_after_seconds : null,
+    retry_policy: proposal.retry_policy,
+    resume_condition: proposal.resume_condition,
+    action_required: proposal.action_required,
+    summary: proposal.summary,
+    diagnosis: proposal.diagnosis,
+  };
+
+  if (typeof proposal.inference_invoked === "boolean") {
+    result.inference_invoked = proposal.inference_invoked;
+  }
+  if (Number.isSafeInteger(proposal.provider_http_status) &&
+      proposal.provider_http_status >= 400 && proposal.provider_http_status <= 599) {
+    result.provider_http_status = proposal.provider_http_status;
+  }
+  if (allowedProviderErrorClasses.has(proposal.provider_error_class)) {
+    result.provider_error_class = proposal.provider_error_class;
+  }
+  if (Number.isSafeInteger(proposal.inference_duration_ms) &&
+      proposal.inference_duration_ms >= 0 &&
+      proposal.inference_duration_ms <= 24 * 60 * 60 * 1000) {
+    result.inference_duration_ms = proposal.inference_duration_ms;
+  }
+  if (proposal.response_diagnostics) {
+    result.response_diagnostics = sanitizeModelResponseDiagnostics(proposal.response_diagnostics);
+  }
+  return result;
+}
+
 export function isAutomaticallyResumableWorkerState(state) {
   return [
     "PENDING_QUOTA",
@@ -2365,23 +2415,7 @@ async function repair(inputs, env = process.env) {
         // request with a new delivery ID. A consumed/replayed request is never resent.
         continue;
       }
-      return {
-        state: proposal.service_state,
-        pr_number: number,
-        head_sha: sha,
-        reason_code: proposal.reason_code,
-        ...(typeof proposal.inference_invoked === "boolean"
-          ? { inference_invoked: proposal.inference_invoked } : {}),
-        ...(proposal.response_diagnostics
-          ? { response_diagnostics: sanitizeModelResponseDiagnostics(proposal.response_diagnostics) } : {}),
-        provider_code: proposal.provider_code,
-        retry_after_seconds: proposal.retry_after_seconds ?? null,
-        retry_policy: proposal.retry_policy,
-        resume_condition: proposal.resume_condition,
-        action_required: proposal.action_required,
-        summary: proposal.summary,
-        diagnosis: proposal.diagnosis,
-      };
+      return buildRepairPauseResult(number, sha, proposal);
     }
     if (proposal.decision !== "patch") {
       return {
