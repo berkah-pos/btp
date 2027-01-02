@@ -38,6 +38,74 @@ const MAX_SINGLE_PROVIDER_WAIT_MS = 4 * 60 * 60 * 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 
+const MAX_CONTEXT_FOLLOW_UPS = 1;
+const PROMPT04_UPDATE_PRESERVATION = Object.freeze({
+  id: "PROMPT04_UPDATE_APK_REPLACEMENT_PRESERVATION",
+  title: "Preserve the previously verified APK when a replacement download or promotion fails.",
+  acceptance_criteria: Object.freeze([
+    "A failed promotion must leave the existing verified destination APK present and byte-identical to its pre-promotion contents.",
+    "A failed replacement or exception may remove only the incomplete temporary download; it must never delete the previously verified destination as generic cleanup.",
+    "A successful promotion may replace the destination only after the temporary APK is fully downloaded and has passed the existing maximum-size, Content-Length, SHA-256, HTTPS-host, Application ID, versionCode, versionName, non-debuggable, and installed-signer continuity checks.",
+    "Promotion must not leave the destination missing if the underlying file move/rename fails; use a safe backup/restore or atomic replace strategy appropriate to the Android filesystem and verify failure paths.",
+    "Keep the update cache inside the application's private files directory. Do not change Android permissions, Application ID, namespace, network hosts, POS local-first boundaries, signing configuration, or Production release/versionCode policy.",
+    "Preserve both regression tests: failed promotion preserves old bytes; successful promotion replaces old bytes with the verified temporary file. Do not delete, weaken, skip, or rewrite these assertions to obtain green CI.",
+  ]),
+  required_source_paths: Object.freeze([
+    "app/src/main/java/id/berkahtigaputeri/basicpos/data/update/AppUpdateManager.kt",
+    "app/src/main/java/id/berkahtigaputeri/basicpos/data/update/UpdateIntegrity.kt",
+    "app/src/test/java/id/berkahtigaputeri/basicpos/licensing/UpdateIntegrityTest.kt",
+  ]),
+});
+
+export function repairTaskContractForPR(pr) {
+  const current = validatePR(pr);
+  if (current.number !== 247 ||
+      current.head.ref !== "feat/prompt04-update-download-preservation" ||
+      current.base.ref !== "main") return null;
+  return {
+    id: PROMPT04_UPDATE_PRESERVATION.id,
+    title: PROMPT04_UPDATE_PRESERVATION.title,
+    acceptance_criteria: [...PROMPT04_UPDATE_PRESERVATION.acceptance_criteria],
+    required_source_paths: [...PROMPT04_UPDATE_PRESERVATION.required_source_paths],
+  };
+}
+
+export function buildInitialRepairSourcePaths(pr, changedPaths, jobs) {
+  if (!Array.isArray(changedPaths) || !Array.isArray(jobs)) {
+    throw new TypeError("Invalid initial repair source path inputs.");
+  }
+  const contract = repairTaskContractForPR(pr);
+  const ordered = [
+    ...(contract?.required_source_paths ?? []),
+    ...changedPaths,
+    ...logPaths(jobs),
+  ];
+  return [...new Set(ordered.filter(isSafeRepositoryPath))];
+}
+
+export function buildContextFollowUpLimitResult({
+  contextRequests = [],
+  followUpCount = 0,
+  inferenceInvoked = false,
+} = {}) {
+  if (!Array.isArray(contextRequests) ||
+      !Number.isSafeInteger(followUpCount) || followUpCount < 0) {
+    throw new TypeError("Invalid context follow-up limit result.");
+  }
+  return {
+    decision: "non_actionable",
+    reason_code: "WORKER_CONTEXT_FOLLOWUP_LIMIT_REACHED",
+    inference_invoked: inferenceInvoked === true,
+    context_follow_up_count: followUpCount,
+    context_request_count: contextRequests.length,
+    summary: "The model requested more context after the single focused follow-up; the repair stopped without applying a patch.",
+    diagnosis: "The coordinator supplied the prioritized task sources and one additional measured context pass. A further request would create another inference round, so this session stopped safely. The next repair cycle may use the complete updated failure evidence and history.",
+    patch: [],
+    context_requests: [],
+    regression_test_plan: [],
+  };
+}
+
 export function gitReferencePaths(repository, branch) {
   if (typeof repository !== "string" || !repository.trim() ||
       typeof branch !== "string" || !branch.trim() ||
@@ -1654,6 +1722,7 @@ export function buildDiagnosticBasePayload(pr, job) {
     throw new TypeError("Invalid failed-job diagnostic envelope inputs.");
   }
 
+  const repairContract = repairTaskContractForPR(currentPr);
   return redactTree({
     schema_version: 1,
     // callWorker replaces this valid placeholder with one random delivery ID
@@ -1669,6 +1738,7 @@ export function buildDiagnosticBasePayload(pr, job) {
       conclusion: "failure",
     },
     pull_request: buildWorkerPullRequestIdentity(currentPr),
+    ...(repairContract ? { repair_contract: repairContract } : {}),
     failed_jobs: [{ name: job.name, conclusion: job.conclusion, logs: "" }],
     source_files: [],
     source_context_omissions: [],
@@ -2232,10 +2302,11 @@ async function analyzeFailure(ghToken, pr, runs, env) {
   if (!jobs.length) throw new Error("FAILED_WORKFLOW_WITHOUT_FAILED_JOB_LOGS");
   const changed = await findPRFiles(ghToken, pr.number);
   const sources = await collectSources(ghToken, pr.head.sha,
-    [...new Set([...changed, ...logPaths(jobs)])]);
+    buildInitialRepairSourcePaths(pr, changed, jobs));
   const diffEvidence = await findPRDiff(ghToken, pr.number);
   const requested = new Set();
   let inferenceInvoked = false;
+  let contextFollowUpCount = 0;
 
   while (true) {
     const proposals = [];
@@ -2304,6 +2375,14 @@ async function analyzeFailure(ghToken, pr, runs, env) {
       };
     }
     const requestedPaths = combined.context_requests;
+    if (contextFollowUpCount >= MAX_CONTEXT_FOLLOW_UPS) {
+      return buildContextFollowUpLimitResult({
+        contextRequests: requestedPaths,
+        followUpCount: contextFollowUpCount,
+        inferenceInvoked,
+      });
+    }
+    contextFollowUpCount += 1;
     const newPaths = requestedPaths.filter((path) =>
       isSafeRepositoryPath(path) && !requested.has(path)
     );
