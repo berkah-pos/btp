@@ -527,6 +527,7 @@ async function runInference(env, payload) {
       messages,
       temperature: 0,
       max_tokens: 8192,
+      response_format: { type: "json_object" },
       chat_template_kwargs: { enable_thinking: false },
     });
   } catch (error) {
