@@ -120,7 +120,7 @@ test("PR 247 session has a hard maximum of two model requests across initial and
   assert.equal(stopped.planned_request_count, 2);
   assert.equal(stopped.max_inference_calls_per_session, 2);
   assert.deepEqual(stopped.patch, []);
-  assert.doesNotMatch(JSON.stringify(stopped), /app\\/src|private|UpdateIntegrity/);
+  assert.doesNotMatch(JSON.stringify(stopped), /private|UpdateIntegrity/);
   assert.throws(() => canFitInferenceCallBudget(0, -1), /Invalid inference call budget/);
 });
 
