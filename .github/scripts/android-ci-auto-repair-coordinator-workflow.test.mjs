@@ -47,7 +47,7 @@ test("trusted listener starts only from failed PR runs and keeps manual repair d
 test("cumulative two-call inference budget is initialized and persisted across every workflow continuation", () => {
   assert.match(coordinator, /session_inference_call_count:\s*$/m);
   assert.match(coordinatorSource, /session_inference_call_count:\s*"0"/);
-  assert.match(coordinator, /continuation\.inferenceCallCount \?\? inputs\.session_inference_call_count/);
+  assert.match(coordinatorSource, /continuation\.inferenceCallCount \?\? inputs\.session_inference_call_count/);
   assert.match(coordinatorSource, /parseSessionInferenceCallCount\(/);
   assert.match(coordinatorSource, /analyzeFailure\(ghToken, gate\.pr, gate\.failures, env, inferenceBudget\)/);
   assert.match(coordinatorSource, /inferenceBudget\.count \+= 1/);
