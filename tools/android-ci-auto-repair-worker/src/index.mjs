@@ -497,7 +497,15 @@ async function consumeDelivery(env, deliveryId, sentAt, maxAgeMs, payload) {
       } : {}),
     }),
   });
-  return response.status;
+  let body = null;
+  if (response.status !== 204) {
+    try {
+      body = await response.json();
+    } catch {
+      body = null;
+    }
+  }
+  return { status: response.status, body };
 }
 
 async function runInference(env, payload) {
@@ -660,16 +668,35 @@ export default {
       return json({ error: "WORKER_SCOPE_NOT_CONFIGURED", inference_invoked: false }, 503);
     }
 
-    let replayStatus;
+    let replayResult;
     try {
-      replayStatus = await consumeDelivery(env, deliveryIdHeader, timestamp, maxAgeMs, payload);
+      replayResult = await consumeDelivery(env, deliveryIdHeader, timestamp, maxAgeMs, payload);
     } catch {
       return json({ error: "REPLAY_GUARD_UNAVAILABLE", inference_invoked: false }, 503);
     }
-    if (replayStatus === 409) {
+    if (replayResult.status === 409 && replayResult.body?.error === "REPLAY_DETECTED") {
       return json({ error: "REPLAY_DETECTED", inference_invoked: false }, 409);
     }
-    if (replayStatus !== 204) {
+    if (replayResult.status === 429 &&
+        replayResult.body?.error === "SESSION_BUDGET_EXHAUSTED" &&
+        replayResult.body?.retryable === false) {
+      return json({
+        error: "SESSION_BUDGET_EXHAUSTED",
+        inference_invoked: false,
+        retryable: false,
+        retry_policy: "NO_AUTOMATIC_RETRY_WITHIN_THIS_REPAIR_SESSION",
+      }, 429);
+    }
+    if (replayResult.status === 409 &&
+        replayResult.body?.error === "SESSION_BUDGET_SEQUENCE_INVALID" &&
+        replayResult.body?.retryable === false) {
+      return json({
+        error: "SESSION_BUDGET_SEQUENCE_INVALID",
+        inference_invoked: false,
+        retryable: false,
+      }, 409);
+    }
+    if (replayResult.status !== 204) {
       return json({ error: "REPLAY_GUARD_REJECTED", inference_invoked: false }, 503);
     }
 
