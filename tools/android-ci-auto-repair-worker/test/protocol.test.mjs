@@ -243,6 +243,56 @@ test("extracts a JSON proposal wrapped in a Markdown json fence", () => {
   assert.equal(result.diagnostics.json_extraction, "fenced");
 });
 
+test("diagnoses trailing commas inside fenced JSON without accepting normalized output", () => {
+  const proposal = validProposalFixture();
+  proposal.summary = "Keep literal ,} text inside this string unchanged";
+  const valid = JSON.stringify(proposal);
+  const malformed = valid.slice(0, -1) + ",}";
+  const fence = String.fromCharCode(96).repeat(3);
+  const response = fence + "json\n" + malformed + "\n" + fence;
+  const result = inspectModelProposalResponse({ response, finish_reason: "stop" });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "AI_RESPONSE_NOT_JSON");
+  assert.equal(result.diagnostics.json_extraction, "fenced");
+  assert.equal(result.diagnostics.trailing_comma_detected, true);
+  assert.equal(result.diagnostics.parses_after_trailing_comma_strip, true);
+  assert.equal(result.diagnostics.quote_count_is_odd, false);
+  assert.equal("proposal" in result, false);
+});
+
+test("does not mistake comma-brace text inside a JSON string for a trailing comma", () => {
+  const proposal = validProposalFixture();
+  proposal.summary = "Literal ,} characters are harmless inside a string";
+  const malformed = JSON.stringify(proposal).replace('"decision":"patch"', '"decision":');
+  const result = inspectModelProposalResponse({ response: malformed, finish_reason: "stop" });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "AI_RESPONSE_NOT_JSON");
+  assert.equal(result.diagnostics.trailing_comma_detected, false);
+  assert.equal(result.diagnostics.parses_after_trailing_comma_strip, false);
+});
+test("reports quote parity as a clue but does not misclassify paired unescaped Kotlin quotes", () => {
+  const proposal = validProposalFixture();
+  proposal.patch[0].content = 'val state = "broken";';
+  const valid = JSON.stringify(proposal);
+  const escapedNeedle = String.fromCharCode(92) + '"broken' + String.fromCharCode(92) + '"';
+  const malformed = valid.replace(escapedNeedle, '"broken"');
+  assert.notEqual(malformed, valid);
+  assert.throws(() => JSON.parse(malformed));
+
+  const fence = String.fromCharCode(96).repeat(3);
+  const response = fence + "json\n" + malformed + "\n" + fence;
+  const result = inspectModelProposalResponse({ response, finish_reason: "stop" });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "AI_RESPONSE_NOT_JSON");
+  assert.equal(result.diagnostics.json_extraction, "fenced");
+  assert.equal(result.diagnostics.quote_count_is_odd, false);
+  assert.equal(result.diagnostics.trailing_comma_detected, false);
+  assert.equal(result.diagnostics.parses_after_trailing_comma_strip, false);
+  assert.equal("proposal" in result, false);
+});
 test("extracts one balanced JSON object surrounded by harmless prose", () => {
   const text = "Proposal follows:\n" + JSON.stringify(validProposalFixture()) + "\nEnd.";
   const result = inspectModelProposalResponse({ response: text });

@@ -290,10 +290,16 @@ function safeCompletionReason(result) {
   return "unknown";
 }
 
-function responseDiagnostics(text, result, jsonExtraction = "none") {
+function responseDiagnostics(text, result, jsonExtraction = "none", jsonSyntax = null) {
   const value = typeof text === "string" ? text.trim() : "";
   const fence = String.fromCharCode(96).repeat(3);
   return {
+    ...(jsonSyntax && Number.isSafeInteger(jsonSyntax.quote_count) ? {
+      quote_count: jsonSyntax.quote_count,
+      quote_count_is_odd: jsonSyntax.quote_count_is_odd === true,
+      trailing_comma_detected: jsonSyntax.trailing_comma_detected === true,
+      parses_after_trailing_comma_strip: jsonSyntax.parses_after_trailing_comma_strip === true,
+    } : {}),
     response_length: typeof text === "string" ? text.length : 0,
     starts_with_fence: value.startsWith(fence),
     ends_with_fence: value.endsWith(fence),
@@ -302,6 +308,66 @@ function responseDiagnostics(text, result, jsonExtraction = "none") {
     finish_reason: safeCompletionReason(result),
     json_extraction: ["raw", "fenced", "embedded", "none"].includes(jsonExtraction)
       ? jsonExtraction : "none",
+  };
+}
+
+function inspectJsonSyntax(candidate) {
+  const value = typeof candidate === "string" ? candidate : "";
+  const quoteCount = (value.match(/"/g) ?? []).length;
+  let inString = false;
+  let escaped = false;
+  let trailingCommaDetected = false;
+  const normalized = [];
+
+  // Remove only commas that occur outside JSON strings and immediately before
+  // an object/array closer. This is diagnostic-only; normalized text is never
+  // accepted as a proposal.
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index];
+    if (inString) {
+      normalized.push(character);
+      if (escaped) {
+        escaped = false;
+      } else if (character === "\\") {
+        escaped = true;
+      } else if (character === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (character === '"') {
+      inString = true;
+      normalized.push(character);
+      continue;
+    }
+
+    if (character === ",") {
+      let next = index + 1;
+      while (next < value.length && /\s/.test(value[next])) next += 1;
+      if (value[next] === "}" || value[next] === "]") {
+        trailingCommaDetected = true;
+        continue;
+      }
+    }
+    normalized.push(character);
+  }
+
+  let parsesAfterTrailingCommaStrip = false;
+  if (trailingCommaDetected) {
+    try {
+      JSON.parse(normalized.join(""));
+      parsesAfterTrailingCommaStrip = true;
+    } catch {
+      // A comma-only normalization is a diagnostic, never a repair path.
+    }
+  }
+
+  return {
+    quote_count: quoteCount,
+    quote_count_is_odd: quoteCount % 2 === 1,
+    trailing_comma_detected: trailingCommaDetected,
+    parses_after_trailing_comma_strip: parsesAfterTrailingCommaStrip,
   };
 }
 
@@ -452,7 +518,7 @@ export function inspectModelProposalResponse(result) {
       return {
         ok: false,
         error,
-        diagnostics: responseDiagnostics(text, result, "none"),
+        diagnostics: responseDiagnostics(text, result, "none", inspectJsonSyntax(candidateSource)),
       };
     }
 
@@ -466,7 +532,7 @@ export function inspectModelProposalResponse(result) {
       return {
         ok: false,
         error: finishReason === "length" ? "AI_RESPONSE_TRUNCATED" : "AI_RESPONSE_NOT_JSON",
-        diagnostics: responseDiagnostics(text, result, extraction),
+        diagnostics: responseDiagnostics(text, result, extraction, inspectJsonSyntax(candidate)),
       };
     }
   }
