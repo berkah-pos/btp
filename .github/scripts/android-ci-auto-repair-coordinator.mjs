@@ -2380,6 +2380,12 @@ async function analyzeFailure(ghToken, pr, runs, env, inferenceBudget = { count:
   const sources = await collectSources(ghToken, pr.head.sha,
     buildInitialRepairSourcePaths(pr, changed, jobs));
   const diffEvidence = await findPRDiff(ghToken, pr.number);
+  const prompt04Contract = repairTaskContractForPR(pr);
+  if (prompt04Contract &&
+      (typeof inferenceBudget.sessionId !== "string" ||
+       !/^[A-Za-z0-9._:-]{16,128}$/.test(inferenceBudget.sessionId))) {
+    throw new TypeError("Prompt 04 inference budget requires the trusted repair session ID.");
+  }
   const requested = new Set();
   let inferenceInvoked = false;
   let contextFollowUpCount = 0;
@@ -2405,7 +2411,13 @@ async function analyzeFailure(ghToken, pr, runs, env, inferenceBudget = { count:
           evidenceText,
           Number(env.BTP_REPAIR_MAX_INPUT_BYTES),
         );
-        for (const batch of batches) jobPayloads.push(batch.payload);
+        for (const batch of batches) {
+          if (prompt04Contract) {
+            batch.payload.repair_session_id = inferenceBudget.sessionId;
+            batch.payload.session_inference_call_count = inferenceBudget.count + jobPayloads.length + 1;
+          }
+          jobPayloads.push(batch.payload);
+        }
       }
       for (const payload of jobPayloads) assertModelInputBudget(measureModelInputBytes(payload), env);
     } catch (error) {
@@ -2612,6 +2624,7 @@ async function repair(inputs, env = process.env) {
     count: parseSessionInferenceCallCount(
       inputs.session_inference_call_count === undefined ? "0" : inputs.session_inference_call_count
     ),
+    sessionId: inputs.session_id,
   };
   const resumeAfterEpochMs = inputs.resume_after_epoch_ms === undefined
     ? 0 : Number(inputs.resume_after_epoch_ms);
