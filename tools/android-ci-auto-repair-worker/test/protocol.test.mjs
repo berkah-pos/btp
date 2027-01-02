@@ -225,6 +225,8 @@ test("trusted Prompt 04 repair contract is schema-validated and placed in system
   assert.match(messages[0].content, /Successful promotion replaces it only after verification/);
   assert.match(messages[0].content, /all task-contract required_source_paths/);
   assert.doesNotMatch(messages[1].content, /PROMPT04_UPDATE_APK_REPLACEMENT_PRESERVATION/);
+  assert.doesNotMatch(messages[1].content, /btp-247-abcdef123456-9000123456/);
+  assert.doesNotMatch(messages[1].content, /session_inference_call_count/);
 
   const missingBudget = structuredClone(payload);
   delete missingBudget.repair_session_id;
