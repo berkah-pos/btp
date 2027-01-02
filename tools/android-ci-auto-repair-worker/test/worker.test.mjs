@@ -68,12 +68,32 @@ function createEnvironment(options = {}) {
           fetch: async (_url, init) => {
             replayCalls += 1;
             const body = JSON.parse(init.body);
-            if (accepted.has(body.delivery_id)) return new Response("Replay", { status: 409 });
+            if (accepted.has(body.delivery_id)) {
+              return new Response(JSON.stringify({ error: "REPLAY_DETECTED", retryable: false }), {
+                status: 409,
+                headers: { "content-type": "application/json" },
+              });
+            }
             if (body.repair_session_id !== undefined) {
-              const expected = (sessionCounts.get(body.repair_session_id) ?? 0) + 1;
-              if (body.session_inference_call_count !== expected ||
-                  body.session_inference_call_count > 2) {
-                return new Response("Session inference budget rejected", { status: 409 });
+              const current = sessionCounts.get(body.repair_session_id) ?? 0;
+              const expected = current + 1;
+              if (current >= 2 || body.session_inference_call_count > 2) {
+                return new Response(JSON.stringify({
+                  error: "SESSION_BUDGET_EXHAUSTED",
+                  retryable: false,
+                }), {
+                  status: 429,
+                  headers: { "content-type": "application/json" },
+                });
+              }
+              if (body.session_inference_call_count !== expected) {
+                return new Response(JSON.stringify({
+                  error: "SESSION_BUDGET_SEQUENCE_INVALID",
+                  retryable: false,
+                }), {
+                  status: 409,
+                  headers: { "content-type": "application/json" },
+                });
               }
               sessionCounts.set(body.repair_session_id, body.session_inference_call_count);
             }
@@ -497,10 +517,12 @@ test("Prompt 04 session counter rejects replayed counts before a third Workers A
   const replayedSession = await worker.fetch(await makeRequest(
     prompt04Payload(1, "delivery-prompt04-call-0003"),
   ), env);
-  assert.equal(replayedSession.status, 409);
+  assert.equal(replayedSession.status, 429);
   assert.deepEqual(await replayedSession.json(), {
-    error: "REPLAY_DETECTED",
+    error: "SESSION_BUDGET_EXHAUSTED",
     inference_invoked: false,
+    retryable: false,
+    retry_policy: "NO_AUTOMATIC_RETRY_WITHIN_THIS_REPAIR_SESSION",
   });
   assert.equal(inferenceCalls(), 2);
 });
