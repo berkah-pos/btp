@@ -1562,6 +1562,68 @@ export function buildAccumulatedSourceContext(sources) {
   };
 }
 
+export function prioritizeRequestedSourceFiles(sourceFiles, requestedPaths = []) {
+  if (!Array.isArray(sourceFiles) || !Array.isArray(requestedPaths)) {
+    throw new TypeError("Invalid requested source prioritization inputs.");
+  }
+  const byPath = new Map(sourceFiles.map((file) => [file.path, file]));
+  const ordered = [];
+  const seen = new Set();
+  for (const path of requestedPaths) {
+    if (!isSafeRepositoryPath(path) || seen.has(path)) continue;
+    const file = byPath.get(path);
+    if (file) {
+      ordered.push(file);
+      seen.add(path);
+    }
+  }
+  for (const file of sourceFiles) {
+    if (!seen.has(file.path)) {
+      ordered.push(file);
+      seen.add(file.path);
+    }
+  }
+  return ordered;
+}
+
+export function buildContextRequestNoProgressResult({
+  contextRequests = [],
+  requestedPaths = [],
+  sources,
+  inferenceInvoked = false,
+} = {}) {
+  if (!Array.isArray(contextRequests) || !Array.isArray(requestedPaths) ||
+      !(sources?.files instanceof Map) || !Array.isArray(sources.omitted)) {
+    throw new TypeError("Invalid no-progress context result inputs.");
+  }
+  const safePaths = [...new Set(contextRequests.filter(isSafeRepositoryPath))];
+  const requested = new Set(requestedPaths);
+  const repeatedCount = safePaths.filter((path) => requested.has(path)).length;
+  const unavailableCount = safePaths.filter((path) =>
+    sources.omitted.some((item) => item.path === path)
+  ).length;
+  return {
+    decision: "non_actionable",
+    reason_code: unavailableCount > 0
+      ? "WORKER_CONTEXT_SOURCE_UNAVAILABLE"
+      : "WORKER_CONTEXT_NO_NEW_SAFE_SOURCE",
+    inference_invoked: inferenceInvoked === true,
+    context_request_count: contextRequests.length,
+    safe_context_request_count: safePaths.length,
+    repeated_context_request_count: repeatedCount,
+    unavailable_context_request_count: unavailableCount,
+    available_source_count: sources.files.size,
+    omitted_source_count: sources.omitted.length,
+    summary: "No additional safe repository source could be supplied to continue the repair.",
+    diagnosis: unavailableCount > 0
+      ? "The model requested repository source that the coordinator could not read at the exact PR head. The repair stopped without applying a patch."
+      : "The model repeated prior context requests or supplied no new safe repository-relative path. The repair stopped without applying a patch.",
+    patch: [],
+    context_requests: [],
+    regression_test_plan: [],
+  };
+}
+
 async function collectSources(ghToken, sha, paths) {
   const files = new Map();
   const omitted = [];
@@ -2181,7 +2243,7 @@ async function analyzeFailure(ghToken, pr, runs, env) {
     // and omission set after every context request; batching keeps each request
     // within the configured limit without discarding earlier evidence.
     const accumulatedContext = buildAccumulatedSourceContext(sources);
-    const passFiles = accumulatedContext.files;
+    const passFiles = prioritizeRequestedSourceFiles(accumulatedContext.files, [...requested]);
     const passOmissions = accumulatedContext.omissions;
     const jobPayloads = [];
     try {
@@ -2241,10 +2303,18 @@ async function analyzeFailure(ghToken, pr, runs, env) {
           : {}),
       };
     }
-    const newPaths = combined.context_requests.filter((path) =>
+    const requestedPaths = combined.context_requests;
+    const newPaths = requestedPaths.filter((path) =>
       isSafeRepositoryPath(path) && !requested.has(path)
     );
-    if (!newPaths.length) throw new Error("WORKER_CONTEXT_NO_NEW_SAFE_SOURCE");
+    if (!newPaths.length) {
+      return buildContextRequestNoProgressResult({
+        contextRequests: requestedPaths,
+        requestedPaths: [...requested],
+        sources,
+        inferenceInvoked,
+      });
+    }
     newPaths.forEach((path) => requested.add(path));
     const missingPaths = newPaths.filter((path) => !sources.files.has(path) &&
       !sources.omitted.some((item) => item.path === path));
@@ -2252,6 +2322,15 @@ async function analyzeFailure(ghToken, pr, runs, env) {
       const more = await collectSources(ghToken, pr.head.sha, missingPaths);
       for (const [path, file] of more.files) sources.files.set(path, file);
       sources.omitted.push(...more.omitted);
+    }
+    const unavailablePaths = newPaths.filter((path) => !sources.files.has(path));
+    if (unavailablePaths.length) {
+      return buildContextRequestNoProgressResult({
+        contextRequests: unavailablePaths,
+        requestedPaths: [...requested],
+        sources,
+        inferenceInvoked,
+      });
     }
   }
 }

@@ -253,6 +253,15 @@ export function validateProposal(proposal) {
     if (typeof request !== "string" || request.length === 0 || request.length > 2000) {
       throw new TypeError("context_requests must contain short, non-empty strings.");
     }
+    if (!isSafeRepositoryPath(request)) {
+      throw new TypeError("context_requests must contain safe repository-relative paths.");
+    }
+  }
+  if (proposal.decision === "need_context" && proposal.context_requests.length === 0) {
+    throw new TypeError("need_context decision requires at least one source path.");
+  }
+  if (proposal.decision !== "need_context" && proposal.context_requests.length > 0) {
+    throw new TypeError("Only need_context decisions may request source paths.");
   }
   for (const test of proposal.regression_test_plan) {
     if (typeof test !== "string" || test.length === 0 || test.length > 4000) {
@@ -438,6 +447,8 @@ const PROPOSAL_SCHEMA_ISSUES = new Set([
   "PATCH_CONTENT_INVALID",
   "PATCH_RENAME_DESTINATION_INVALID",
   "CONTEXT_REQUEST_INVALID",
+  "CONTEXT_REQUESTS_EMPTY",
+  "CONTEXT_REQUEST_UNEXPECTED",
   "REGRESSION_TEST_INVALID",
   "PATCH_DECISION_EMPTY",
   "NON_PATCH_HAS_OPERATIONS",
@@ -460,7 +471,10 @@ function classifyProposalSchemaIssue(error) {
   else if (message === "Patch path is unsafe.") issue = "PATCH_PATH_INVALID";
   else if (message === "Text patch content is required and must not contain NUL bytes.") issue = "PATCH_CONTENT_INVALID";
   else if (message === "Rename destination is unsafe.") issue = "PATCH_RENAME_DESTINATION_INVALID";
-  else if (message === "context_requests must contain short, non-empty strings.") issue = "CONTEXT_REQUEST_INVALID";
+  else if (message === "context_requests must contain short, non-empty strings." ||
+      message === "context_requests must contain safe repository-relative paths.") issue = "CONTEXT_REQUEST_INVALID";
+  else if (message === "need_context decision requires at least one source path.") issue = "CONTEXT_REQUESTS_EMPTY";
+  else if (message === "Only need_context decisions may request source paths.") issue = "CONTEXT_REQUEST_UNEXPECTED";
   else if (message === "regression_test_plan must contain short, non-empty strings.") issue = "REGRESSION_TEST_INVALID";
   else if (message === "A patch decision must contain at least one operation.") issue = "PATCH_DECISION_EMPTY";
   else if (message === "Non-patch decisions must not contain file operations.") issue = "NON_PATCH_HAS_OPERATIONS";
@@ -572,6 +586,7 @@ export function buildRepairMessages(payload) {
     "Propose only a root-cause repair. Never remove, weaken, skip, rename, suppress, or bypass an existing test, assertion, CI check, dependency control, signing gate, privacy safeguard, branch rule, or release control to make CI green.",
     "Preserve Android offline-first/local-only POS data behavior. Do not add runtime AI, telemetry, cloud POS synchronization, customer/merchant data handling, or Android INTERNET permission.",
     "You may request additional source/log context when evidence is incomplete. Do not request secrets or private customer data.",
+    "A need_context decision MUST include one or more exact, safe, repository-relative file paths in context_requests. Never put explanations, directory names, absolute paths, traversal paths, or secret locations in context_requests. If the needed file is already present in this request's source_files, use that source instead of requesting it again. If no additional safe file path is genuinely needed, return patch or non_actionable, not need_context.",
     "Source files, PR diffs and failed-job logs may be delivered in multiple measured context_batch requests. Use source_batch, source_batch_count, log_chunk, log_chunk_count and log_offset metadata to understand what is present. Treat each request as partial repository context; do not assume unseen files or diagnostic segments are visible. Each source_files entry is a complete UTF-8 file. Request exact additional tracked paths when needed, and never propose a full-file replacement for a file whose complete contents are not present in the current request.",
     "Return exactly one JSON object with these exact required fields and types: schema_version (integer 1), decision (string: patch, need_context, or non_actionable), summary (non-empty string), diagnosis (non-empty string), patch (array), context_requests (array of non-empty strings), regression_test_plan (array of non-empty strings). Do not wrap the object in another key.",
     "Each patch array item must be an object. Its operation property is a required, case-sensitive, lower-case string and MUST be exactly one of: add, replace, delete, rename. No aliases or verbs are accepted. In particular, never use update, modify, edit, upsert, create, patch, or an uppercase variant.",

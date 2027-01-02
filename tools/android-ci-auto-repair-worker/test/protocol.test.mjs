@@ -373,6 +373,38 @@ test("classifies unsupported response shapes without echoing model content", () 
   });
 });
 
+test("requires need_context proposals to request safe repository-relative source paths", () => {
+  const proposal = validProposalFixture();
+  proposal.decision = "need_context";
+  proposal.patch = [];
+  proposal.context_requests = [];
+  assert.throws(
+    () => validateProposal(proposal),
+    /need_context decision requires at least one source path/,
+  );
+  const emptyResult = inspectModelProposalResponse({ response: JSON.stringify(proposal) });
+  assert.equal(emptyResult.error, "AI_RESPONSE_SCHEMA_INVALID");
+  assert.equal(emptyResult.schema_issue, "CONTEXT_REQUESTS_EMPTY");
+
+  proposal.context_requests = ["../outside/Private.kt"];
+  assert.throws(
+    () => validateProposal(proposal),
+    /safe repository-relative paths/,
+  );
+  const unsafeResult = inspectModelProposalResponse({ response: JSON.stringify(proposal) });
+  assert.equal(unsafeResult.error, "AI_RESPONSE_SCHEMA_INVALID");
+  assert.equal(unsafeResult.schema_issue, "CONTEXT_REQUEST_INVALID");
+
+  proposal.context_requests = ["app/src/main/Repository.kt"];
+  assert.equal(validateProposal(proposal).decision, "need_context");
+
+  proposal.decision = "non_actionable";
+  assert.throws(
+    () => validateProposal(proposal),
+    /Only need_context decisions may request source paths/,
+  );
+});
+
 test("does not accept a context-only decision carrying file operations", () => {
   const proposal = {
     schema_version: 1,
@@ -380,7 +412,7 @@ test("does not accept a context-only decision carrying file operations", () => {
     summary: "Need more source",
     diagnosis: "The relevant call site was not supplied.",
     patch: [{ operation: "delete", path: "app/src/main/Example.kt" }],
-    context_requests: ["Provide the owning repository implementation."],
+    context_requests: ["app/src/main/Repository.kt"],
     regression_test_plan: [],
   };
   assert.throws(() => validateProposal(proposal), /Non-patch decisions/);
