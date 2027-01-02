@@ -1809,6 +1809,36 @@ function largestLogChunk(basePayload, sourceFiles, omissions, logText, offset, m
  * by itself is reported as a real per-request constraint, never partially
  * supplied for a full-file replacement proposal.
  */
+export function buildRepairJobLogEvidence(pr, jobLogs) {
+  if (typeof jobLogs !== "string") throw new TypeError("Failed-job logs must be text.");
+  if (!repairTaskContractForPR(pr)) return jobLogs;
+
+  const normalized = jobLogs
+    .replace(/\r/g, "")
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/file:\/\/\/home\/runner\/work\/btp\/btp\//g, "");
+  const lines = normalized.split("\n");
+  const highSignal = /promoteVerifiedDownload|UpdateIntegrityTest\.kt:\d+|Unresolved reference|testDebugUnitTest FAILED|Execution failed for task.*testDebugUnitTest|FAILURE: Build failed|BUILD FAILED/i;
+  const selected = new Set();
+  for (let index = 0; index < lines.length; index += 1) {
+    if (!highSignal.test(lines[index])) continue;
+    for (let offset = Math.max(0, index - 2); offset <= Math.min(lines.length - 1, index + 2); offset += 1) {
+      selected.add(offset);
+    }
+  }
+  if (!selected.size) {
+    const start = Math.max(0, lines.length - 40);
+    for (let index = start; index < lines.length; index += 1) selected.add(index);
+  }
+  const excerpts = [...selected].sort((left, right) => left - right)
+    .map((index) => "[" + (index + 1) + "] " + lines[index].slice(0, 1200));
+  return [
+    "[Focused Prompt 04 failure evidence; high-signal compiler/test/build lines from the complete failed-job log.]",
+    "[Omitted " + Math.max(0, lines.length - selected.size) + " low-signal log lines; full source artifact remains in GitHub Actions.]",
+    ...excerpts,
+  ].join("\n");
+}
+
 export function buildCompleteFailureEvidence(diffEvidence, jobLogs) {
   if (typeof diffEvidence !== "string" || typeof jobLogs !== "string") {
     throw new TypeError("Complete PR diff and failed-job log text are required.");
@@ -2320,7 +2350,8 @@ async function analyzeFailure(ghToken, pr, runs, env) {
     try {
       for (const job of jobs) {
         const basePayload = buildDiagnosticBasePayload(pr, job);
-        const evidenceText = buildCompleteFailureEvidence(diffEvidence, job.logs);
+        const focusedLogs = buildRepairJobLogEvidence(pr, job.logs);
+        const evidenceText = buildCompleteFailureEvidence(diffEvidence, focusedLogs);
         const batches = buildDiagnosticPayloads(
           basePayload,
           passFiles,
