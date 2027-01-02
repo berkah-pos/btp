@@ -1,7 +1,6 @@
 const DELIVERY_ID_PATTERN = /^[A-Za-z0-9._:-]{16,128}$/;
 const SESSION_ID_PATTERN = /^[A-Za-z0-9._:-]{16,128}$/;
 const MAX_SESSION_INFERENCE_CALLS = 2;
-const SESSION_BUDGET_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
 export class ReplayGuard {
   constructor(state) {
@@ -51,12 +50,11 @@ export class ReplayGuard {
 
       if (sessionKey) {
         const session = this.storage.kv.get(sessionKey);
-        const currentCount = Number.isSafeInteger(session?.call_count) &&
-          session.expires_at > Date.now() ? session.call_count : 0;
+        const currentCount = Number.isSafeInteger(session?.call_count)
+          ? session.call_count : 0;
         if (body.session_inference_call_count !== currentCount + 1) return false;
         this.storage.kv.put(sessionKey, {
           call_count: body.session_inference_call_count,
-          expires_at: Date.now() + SESSION_BUDGET_RETENTION_MS,
         });
       }
 
@@ -73,17 +71,13 @@ export class ReplayGuard {
 
   async alarm() {
     const now = Date.now();
-    let remaining = false;
-    for (const prefix of ["delivery:", "session:"]) {
-      const entries = await this.storage.list({ prefix, limit: 1000 });
-      if (entries.size === 1000) remaining = true;
-      for (const [key, entry] of entries) {
-        const expiresAt = prefix === "delivery:" ? entry : entry?.expires_at;
-        if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) {
-          await this.storage.delete(key);
-        } else {
-          remaining = true;
-        }
+    const entries = await this.storage.list({ prefix: "delivery:", limit: 1000 });
+    let remaining = entries.size === 1000;
+    for (const [key, expiresAt] of entries) {
+      if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) {
+        await this.storage.delete(key);
+      } else {
+        remaining = true;
       }
     }
     if (remaining) await this.storage.setAlarm(now + 60_000);
