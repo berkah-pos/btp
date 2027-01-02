@@ -234,6 +234,8 @@ test("trusted Prompt 04 acceptance contract is included in the signed diagnostic
     name: "Unit tests, lint, and release-bundle checks",
     conclusion: "failure",
   });
+  payload.repair_session_id = "btp-247-abcdef123456-9000123456";
+  payload.session_inference_call_count = 1;
 
   assert.equal(payload.repair_contract.id, "PROMPT04_UPDATE_APK_REPLACEMENT_PRESERVATION");
   assert.match(payload.repair_contract.acceptance_criteria.join("\n"), /byte-identical/);
