@@ -44,6 +44,11 @@ on:
         required: false
         type: string
         default: "0"
+      session_inference_call_count:
+        description: Trusted coordinator's cumulative inference request count for this repair session (maximum 2)
+        required: false
+        type: string
+        default: "0"
       resume_after_epoch_ms:
         description: Earliest UTC epoch milliseconds for the next provider availability recheck
         required: false
