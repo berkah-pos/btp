@@ -100,6 +100,20 @@ test("durably accepts exactly two sequential inference requests per repair sessi
   assert.ok(sessionState.expires_at > Date.now() + 89 * 24 * 60 * 60 * 1000);
 });
 
+test("serializes concurrent distinct deliveries against the same session counter", async () => {
+  const { guard, storage } = makeGuard();
+  const sessionId = "btp-247-concurrent-123456789012";
+  const expires = Date.now() + 60_000;
+  const results = await Promise.all([
+    guard.fetch(request("delivery-session-race-0001", expires, { sessionId, callCount: 1 })),
+    guard.fetch(request("delivery-session-race-0002", expires, { sessionId, callCount: 1 })),
+    guard.fetch(request("delivery-session-race-0003", expires, { sessionId, callCount: 1 })),
+  ]);
+  assert.equal(results.filter((response) => response.status === 204).length, 1);
+  assert.equal(results.filter((response) => response.status === 409).length, 2);
+  assert.equal(storage.values.get("session:" + sessionId).call_count, 1);
+});
+
 test("rejects incomplete or out-of-range session budget metadata", async () => {
   const { guard } = makeGuard();
   const expires = Date.now() + 60_000;
