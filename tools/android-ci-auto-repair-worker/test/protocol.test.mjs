@@ -241,14 +241,13 @@ test("trusted Prompt 04 repair contract is schema-validated and placed in system
 
   const overBudget = structuredClone(payload);
   overBudget.session_inference_call_count = 3;
-  assert.throws(
-    () => validateEnvelope(overBudget, {
-      repositoryId: "1474087252",
-      repositoryName: "berkah-pos/btp",
-      workflows: [{ id: 432452966, name: "Android CI" }],
-    }),
-    /exceeds the two-request session budget/,
-  );
+  assert.equal(validateEnvelope(overBudget, {
+    repositoryId: "1474087252",
+    repositoryName: "berkah-pos/btp",
+    workflows: [{ id: 432452966, name: "Android CI" }],
+  }), overBudget);
+  // A positive sequence above the budget must reach ReplayGuard so it can
+  // return the explicit SESSION_BUDGET_EXHAUSTED code instead of PAYLOAD_NOT_ELIGIBLE.
 
   const unsafe = structuredClone(payload);
   unsafe.repair_contract.required_source_paths[1] = "../outside/secret.kt";
