@@ -11,18 +11,97 @@ import {
   isRepairWorkflowEvent, isValidRepairResumeEvent, androidCiDispatchInputs,
   isAutomaticallyResumableWorkerState, calculateWorkerPauseDelayMs, buildDiagnosticPayloads,
   buildCompleteFailureEvidence, combineProposals, buildAccumulatedSourceContext,
-  prioritizeRequestedSourceFiles, buildContextRequestNoProgressResult, logPaths,
-  buildDiagnosticBasePayload, buildWorkerPullRequestIdentity, ALLOWED_WORKFLOWS,
+  prioritizeRequestedSourceFiles, buildContextRequestNoProgressResult,
+  repairTaskContractForPR, buildInitialRepairSourcePaths, buildContextFollowUpLimitResult,
+  logPaths, buildDiagnosticBasePayload, buildWorkerPullRequestIdentity, ALLOWED_WORKFLOWS,
   buildRepairPauseResult,
 } from "./android-ci-auto-repair-coordinator.mjs";
 import { validateEnvelope as validateWorkerEnvelope } from "../../tools/android-ci-auto-repair-worker/src/protocol.mjs";
 
 const sha = "a".repeat(40);
+const prompt04PR = () => ({
+  number: 247,
+  state: "open",
+  base: { ref: "main", repo: { full_name: REPOSITORY } },
+  head: {
+    ref: "feat/prompt04-update-download-preservation",
+    sha: "b".repeat(40),
+    repo: { full_name: REPOSITORY },
+  },
+});
+
+const PROMPT04_PATHS = [
+  "app/src/main/java/id/berkahtigaputeri/basicpos/data/update/AppUpdateManager.kt",
+  "app/src/main/java/id/berkahtigaputeri/basicpos/data/update/UpdateIntegrity.kt",
+  "app/src/test/java/id/berkahtigaputeri/basicpos/licensing/UpdateIntegrityTest.kt",
+];
+
 const pull = () => ({
   number: 73,
   state: "open",
   base: { ref: "main", repo: { full_name: "berkah-pos/btp" } },
   head: { ref: "fix/repair-cycle", sha, repo: { full_name: "berkah-pos/btp" } },
+});
+
+test("PR #247 gets the trusted Prompt 04 contract and three source files first", () => {
+  const contract = repairTaskContractForPR(prompt04PR());
+  assert.equal(contract.id, "PROMPT04_UPDATE_APK_REPLACEMENT_PRESERVATION");
+  assert.equal(contract.acceptance_criteria.length, 6);
+  assert.deepEqual(contract.required_source_paths, PROMPT04_PATHS);
+
+  const sources = buildInitialRepairSourcePaths(
+    prompt04PR(),
+    ["app/src/test/java/id/berkahtigaputeri/basicpos/licensing/UpdateIntegrityTest.kt"],
+    [{ logs: "e: file:///runner/app/src/main/java/id/berkahtigaputeri/basicpos/data/update/UpdateIntegrity.kt:10: Unresolved reference" }],
+  );
+  assert.deepEqual(sources.slice(0, 3), PROMPT04_PATHS);
+  assert.equal(new Set(sources).size, sources.length);
+  assert.equal(sources.includes("app/src/main/java/id/berkahtigaputeri/basicpos/data/update/UpdateIntegrity.kt"), true);
+});
+
+test("task contract is not attached to unrelated pull requests", () => {
+  assert.equal(repairTaskContractForPR(pull()), null);
+  assert.deepEqual(
+    buildInitialRepairSourcePaths(pull(), ["app/src/main/Other.kt"], []),
+    ["app/src/main/Other.kt"],
+  );
+});
+
+test("Prompt 04 context is one measured initial request with the three complete source files", () => {
+  const workflow = ALLOWED_WORKFLOWS.find((item) => item.id === 432452966);
+  const payload = buildDiagnosticBasePayload(prompt04PR(), {
+    workflow_id: workflow.id,
+    workflow_name: workflow.name,
+    run_id: 9001,
+    run_attempt: 1,
+    event: "pull_request",
+    name: "Unit tests, lint, and release-bundle checks",
+    conclusion: "failure",
+  });
+  const files = PROMPT04_PATHS.map((path, index) => ({
+    path,
+    content: "source-file-" + index + "\n" + "x".repeat([17_300, 1_800, 4_800][index]),
+  }));
+  const ordered = buildInitialRepairSourcePaths(prompt04PR(), [], []);
+  assert.deepEqual(ordered, PROMPT04_PATHS);
+  const requests = buildDiagnosticPayloads(payload, files, [], "two exact unresolved references to promoteVerifiedDownload", 49_152);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0].payload.source_files.map((file) => file.path), PROMPT04_PATHS);
+});
+
+test("context follow-up ceiling stops after one additional model round without leaking requested paths", () => {
+  const result = buildContextFollowUpLimitResult({
+    contextRequests: ["app/src/private/Extra.kt", "app/src/private/Other.kt"],
+    followUpCount: 1,
+    inferenceInvoked: true,
+  });
+  assert.equal(result.decision, "non_actionable");
+  assert.equal(result.reason_code, "WORKER_CONTEXT_FOLLOWUP_LIMIT_REACHED");
+  assert.equal(result.context_follow_up_count, 1);
+  assert.equal(result.context_request_count, 2);
+  assert.equal(result.inference_invoked, true);
+  assert.deepEqual(result.patch, []);
+  assert.doesNotMatch(JSON.stringify(result), /private|Extra\.kt|Other\.kt/);
 });
 
 test("prioritizes a requested source file before ordinary context files without dropping sources", () => {
