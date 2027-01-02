@@ -14,7 +14,7 @@ import {
   prioritizeRequestedSourceFiles, buildContextRequestNoProgressResult,
   repairTaskContractForPR, buildInitialRepairSourcePaths, buildContextFollowUpLimitResult,
   canFitInferenceCallBudget, buildInferenceCallBudgetResult, MAX_INFERENCE_CALLS_PER_SESSION,
-  parseSessionInferenceCallCount, buildRepairJobLogEvidence, logPaths, buildDiagnosticBasePayload,
+  parseSessionInferenceCallCount, attachSessionInferenceBudget, buildRepairJobLogEvidence, logPaths, buildDiagnosticBasePayload,
   buildWorkerPullRequestIdentity, ALLOWED_WORKFLOWS,
   buildRepairPauseResult,
 } from "./android-ci-auto-repair-coordinator.mjs";
@@ -91,6 +91,17 @@ test("Prompt 04 context is one measured initial request with the three complete 
   const requests = buildDiagnosticPayloads(payload, files, [], "two exact unresolved references to promoteVerifiedDownload", 49_152);
   assert.equal(requests.length, 1);
   assert.deepEqual(requests[0].payload.source_files.map((file) => file.path), PROMPT04_PATHS);
+});
+
+test("each Prompt 04 diagnostic payload receives the next monotonic session request number", () => {
+  const session = "btp-247-abcdef123456-9000123456";
+  const initial = attachSessionInferenceBudget([{ delivery_id: "first" }, { delivery_id: "second" }], session, 0);
+  assert.deepEqual(initial.map((item) => item.session_inference_call_count), [1, 2]);
+  assert.deepEqual(initial.map((item) => item.repair_session_id), [session, session]);
+  const continued = attachSessionInferenceBudget([{ delivery_id: "follow-up" }], session, 1);
+  assert.equal(continued[0].session_inference_call_count, 2);
+  assert.throws(() => attachSessionInferenceBudget([{}], "../unsafe-session-id", 0), /Invalid session inference metadata/);
+  assert.throws(() => attachSessionInferenceBudget([{}], session, 3), /Invalid session inference metadata/);
 });
 
 test("session inference call count accepts only canonical persisted values from zero through two", () => {
