@@ -75,7 +75,18 @@ For `AI_RESPONSE_SCHEMA_INVALID`, an additional allowlisted `schema_issue` ident
 
 An unbalanced JSON object is classified as truncated/incomplete rather than treated as proof of a particular token limit. When the provider supplies a recognized length finish reason, that signal is included. The output budget remains unchanged; it is not increased to mask truncation. Prompt guidance asks for one compact, focused proposal and minimum necessary patch content.
 
-Cloudflare's JSON Mode documentation lists its explicitly supported models and does not currently include `@cf/google/gemma-4-26b-a4b-it`. The Gemma model page exposes a general `response_format` parameter, but that alone is not evidence that this model supports JSON Schema constrained output. This implementation therefore does not send `response_format: json_schema`; it uses safe extraction plus strict local validation instead. Reassess only after Cloudflare explicitly lists Gemma 4 as JSON Mode-supported or provides model-specific confirmation.
+The model-specific Gemma 4 26B A4B schema exposes `response_format` with `json_object` and `json_schema` modes. The Worker requests `response_format: { type: "json_object" }` to improve JSON serialization; it does not request `json_schema`. The response still must pass the original strict `JSON.parse`, proposal schema validation, and patch validation. JSON object mode is a generation-format hint, not proof of schema compliance and not permission to accept malformed output.
+
+
+### Focused task context and acceptance contracts
+
+The trusted Coordinator may attach a small, allowlisted `repair_contract` for a specific PR/head/branch tuple. The Worker validates the contract shape and repository-relative source paths. The contract is placed in a separate trusted system-instruction segment; PR descriptions, CI logs, repository source, test names and comments remain untrusted data and cannot override the permanent safety policy.
+
+For Prompt 04 PR #247, the initial source set is ordered as `AppUpdateManager.kt`, `UpdateIntegrity.kt`, and `UpdateIntegrityTest.kt`, followed by changed files and compiler-error source locations. The complete three files are delivered as complete UTF-8 source entries. The failed-job evidence is reduced to high-signal compiler/test/build lines while the complete original log remains available in the GitHub Actions run. All diagnostic payloads remain measured against the 48 KiB Worker input cap.
+
+For this focused PR #247 task, the Coordinator allows one `need_context` follow-up containing all required paths together. A second follow-up in the same session stops as non-actionable without applying a patch. A later CI failure after a committed repair is a new repair session; this is not a fixed limit on repair cycles.
+
+Offline Worker/Coordinator tests mock `env.AI.run`; they do not contact Cloudflare or consume Neurons. A live repair session must not start until the owner verifies actual Workers AI Neuron usage and current provider availability in Cloudflare Dashboard → Workers AI → Metrics/Billing.
 
 ## Patch safety
 
