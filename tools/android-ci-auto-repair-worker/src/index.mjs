@@ -478,7 +478,7 @@ export function classifyWorkersAIError(error) {
   };
 }
 
-async function consumeDelivery(env, deliveryId, sentAt, maxAgeMs) {
+async function consumeDelivery(env, deliveryId, sentAt, maxAgeMs, payload) {
   const namespace = env.REPLAY_GUARD;
   if (!namespace || typeof namespace.idFromName !== "function") {
     throw new Error("Replay guard binding is unavailable.");
@@ -491,6 +491,10 @@ async function consumeDelivery(env, deliveryId, sentAt, maxAgeMs) {
     body: JSON.stringify({
       delivery_id: deliveryId,
       expires_at: sentAt + maxAgeMs * 2,
+      ...(payload.repair_session_id ? {
+        repair_session_id: payload.repair_session_id,
+        session_inference_call_count: payload.session_inference_call_count,
+      } : {}),
     }),
   });
   return response.status;
@@ -658,7 +662,7 @@ export default {
 
     let replayStatus;
     try {
-      replayStatus = await consumeDelivery(env, deliveryIdHeader, timestamp, maxAgeMs);
+      replayStatus = await consumeDelivery(env, deliveryIdHeader, timestamp, maxAgeMs, payload);
     } catch {
       return json({ error: "REPLAY_GUARD_UNAVAILABLE", inference_invoked: false }, 503);
     }
