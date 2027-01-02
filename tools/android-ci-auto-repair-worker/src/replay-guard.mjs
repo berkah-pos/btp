@@ -33,8 +33,7 @@ export class ReplayGuard {
         (hasSessionId && (
           !SESSION_ID_PATTERN.test(body.repair_session_id) ||
           !Number.isSafeInteger(body.session_inference_call_count) ||
-          body.session_inference_call_count < 1 ||
-          body.session_inference_call_count > MAX_SESSION_INFERENCE_CALLS
+          body.session_inference_call_count < 1
         ))) {
       return new Response("Invalid replay key", { status: 400 });
     }
@@ -43,26 +42,60 @@ export class ReplayGuard {
     const sessionKey = hasSessionId ? "session:" + body.repair_session_id : null;
     // SQLite-backed DOs expose synchronous KV methods. Keep the read/decision/write
     // in one synchronous SQLite transaction so concurrent duplicate deliveries
-    // cannot both win.
-    const accepted = this.storage.transactionSync(() => {
+    // cannot both win and the session budget cannot be reset by a new delivery ID.
+    const outcome = this.storage.transactionSync(() => {
       const existingDelivery = this.storage.kv.get(key);
-      if (Number.isSafeInteger(existingDelivery) && existingDelivery > Date.now()) return false;
+      if (Number.isSafeInteger(existingDelivery) && existingDelivery > Date.now()) {
+        return "REPLAY_DETECTED";
+      }
 
       if (sessionKey) {
         const session = this.storage.kv.get(sessionKey);
         const currentCount = Number.isSafeInteger(session?.call_count)
           ? session.call_count : 0;
-        if (body.session_inference_call_count !== currentCount + 1) return false;
+        if (currentCount >= MAX_SESSION_INFERENCE_CALLS ||
+            body.session_inference_call_count > MAX_SESSION_INFERENCE_CALLS) {
+          return "SESSION_BUDGET_EXHAUSTED";
+        }
+        if (body.session_inference_call_count !== currentCount + 1) {
+          return "SESSION_BUDGET_SEQUENCE_INVALID";
+        }
         this.storage.kv.put(sessionKey, {
           call_count: body.session_inference_call_count,
         });
       }
 
       this.storage.kv.put(key, body.expires_at);
-      return true;
+      return "ACCEPTED";
     });
 
-    if (!accepted) return new Response("Replay or session budget sequence rejected", { status: 409 });
+    if (outcome === "REPLAY_DETECTED") {
+      return new Response(JSON.stringify({
+        error: "REPLAY_DETECTED",
+        retryable: false,
+      }), {
+        status: 409,
+        headers: { "content-type": "application/json; charset=utf-8" },
+      });
+    }
+    if (outcome === "SESSION_BUDGET_EXHAUSTED") {
+      return new Response(JSON.stringify({
+        error: "SESSION_BUDGET_EXHAUSTED",
+        retryable: false,
+      }), {
+        status: 429,
+        headers: { "content-type": "application/json; charset=utf-8" },
+      });
+    }
+    if (outcome === "SESSION_BUDGET_SEQUENCE_INVALID") {
+      return new Response(JSON.stringify({
+        error: "SESSION_BUDGET_SEQUENCE_INVALID",
+        retryable: false,
+      }), {
+        status: 409,
+        headers: { "content-type": "application/json; charset=utf-8" },
+      });
+    }
     if (await this.storage.getAlarm() === null) {
       await this.storage.setAlarm(Date.now() + 60_000);
     }
