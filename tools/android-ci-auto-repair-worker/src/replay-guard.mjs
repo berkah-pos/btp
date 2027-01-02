@@ -1,6 +1,7 @@
 const DELIVERY_ID_PATTERN = /^[A-Za-z0-9._:-]{16,128}$/;
 const SESSION_ID_PATTERN = /^[A-Za-z0-9._:-]{16,128}$/;
 const MAX_SESSION_INFERENCE_CALLS = 2;
+const SESSION_BUDGET_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
 export class ReplayGuard {
   constructor(state) {
@@ -55,7 +56,7 @@ export class ReplayGuard {
         if (body.session_inference_call_count !== currentCount + 1) return false;
         this.storage.kv.put(sessionKey, {
           call_count: body.session_inference_call_count,
-          expires_at: body.expires_at,
+          expires_at: Date.now() + SESSION_BUDGET_RETENTION_MS,
         });
       }
 
