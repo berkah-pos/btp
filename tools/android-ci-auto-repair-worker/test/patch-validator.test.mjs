@@ -160,5 +160,6 @@ test("rejects binary control bytes", () => {
 test("rejects patches that are not an actionable patch decision", () => {
   const value = proposal([]);
   value.decision = "need_context";
+  value.context_requests = ["app/src/main/AdditionalContext.kt"];
   assert.deepEqual(validateAndApplyPatch(value, new Map()).changed_paths, []);
 });
