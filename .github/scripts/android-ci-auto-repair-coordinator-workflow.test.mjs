@@ -44,6 +44,21 @@ test("trusted listener starts only from failed PR runs and keeps manual repair d
 });
 
 
+test("cumulative two-call inference budget is initialized and persisted across every workflow continuation", () => {
+  assert.match(coordinator, /session_inference_call_count:\s*$/m);
+  assert.match(coordinatorSource, /session_inference_call_count:\s*"0"/);
+  assert.match(coordinatorSource, /continuation\.inferenceCallCount \?\? inputs\.session_inference_call_count/);
+  assert.match(coordinatorSource, /parseSessionInferenceCallCount\(/);
+  assert.match(coordinatorSource, /analyzeFailure\(ghToken, gate\.pr, gate\.failures, env, inferenceBudget\)/);
+  assert.match(coordinatorSource, /inferenceBudget\.count \+= 1/);
+  assert.match(coordinatorSource, /attachSessionInferenceBudget\(/);
+  assert.match(coordinatorSource, /session_inference_call_count: currentCallCount \+ index \+ 1/);
+  assert.match(coordinatorSource, /canFitInferenceCallBudget\(inferenceBudget\.count, jobPayloads\.length\)/);
+  assert.match(coordinatorSource, /inferenceCallCount: inferenceBudget\.count/);
+  assert.match(coordinator, /session_inference_call_count:[\s\S]*?default: "0"/);
+  assert.match(coordinatorSource, /MAX_INFERENCE_CALLS_PER_SESSION = 2/);
+});
+
 test("provider pauses resume the same repair session in bounded chunks without an attempt cap", () => {
   assert.ok(coordinatorSource.includes("calculateWorkerPauseDelayMs("));
   assert.ok(coordinatorSource.includes("isAutomaticallyResumableWorkerState(proposal.service_state)"));

@@ -38,6 +38,132 @@ const MAX_SINGLE_PROVIDER_WAIT_MS = 4 * 60 * 60 * 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 
+const MAX_CONTEXT_FOLLOW_UPS = 1;
+export const MAX_INFERENCE_CALLS_PER_SESSION = 2;
+const PROMPT04_UPDATE_PRESERVATION = Object.freeze({
+  id: "PROMPT04_UPDATE_APK_REPLACEMENT_PRESERVATION",
+  title: "Preserve the previously verified APK when a replacement download or promotion fails.",
+  acceptance_criteria: Object.freeze([
+    "A failed promotion must leave the existing verified destination APK present and byte-identical to its pre-promotion contents.",
+    "A failed replacement or exception may remove only the incomplete temporary download; it must never delete the previously verified destination as generic cleanup.",
+    "A successful promotion may replace the destination only after the temporary APK is fully downloaded and has passed the existing maximum-size, Content-Length, SHA-256, HTTPS-host, Application ID, versionCode, versionName, non-debuggable, and installed-signer continuity checks.",
+    "Promotion must not leave the destination missing if the underlying file move/rename fails; use a safe backup/restore or atomic replace strategy appropriate to the Android filesystem and verify failure paths.",
+    "Keep the update cache inside the application's private files directory. Do not change Android permissions, Application ID, namespace, network hosts, POS local-first boundaries, signing configuration, or Production release/versionCode policy.",
+    "Preserve both regression tests: failed promotion preserves old bytes; successful promotion replaces old bytes with the verified temporary file. Do not delete, weaken, skip, or rewrite these assertions to obtain green CI.",
+  ]),
+  required_source_paths: Object.freeze([
+    "app/src/main/java/id/berkahtigaputeri/basicpos/data/update/AppUpdateManager.kt",
+    "app/src/main/java/id/berkahtigaputeri/basicpos/data/update/UpdateIntegrity.kt",
+    "app/src/test/java/id/berkahtigaputeri/basicpos/licensing/UpdateIntegrityTest.kt",
+  ]),
+});
+
+export function repairTaskContractForPR(pr) {
+  const current = validatePR(pr);
+  if (current.number !== 247 ||
+      current.head.ref !== "feat/prompt04-update-download-preservation" ||
+      current.base.ref !== "main") return null;
+  return {
+    id: PROMPT04_UPDATE_PRESERVATION.id,
+    title: PROMPT04_UPDATE_PRESERVATION.title,
+    acceptance_criteria: [...PROMPT04_UPDATE_PRESERVATION.acceptance_criteria],
+    required_source_paths: [...PROMPT04_UPDATE_PRESERVATION.required_source_paths],
+  };
+}
+
+export function buildInitialRepairSourcePaths(pr, changedPaths, jobs) {
+  if (!Array.isArray(changedPaths) || !Array.isArray(jobs)) {
+    throw new TypeError("Invalid initial repair source path inputs.");
+  }
+  const contract = repairTaskContractForPR(pr);
+  const ordered = [
+    ...(contract?.required_source_paths ?? []),
+    ...changedPaths,
+    ...logPaths(jobs),
+  ];
+  return [...new Set(ordered.filter(isSafeRepositoryPath))];
+}
+
+export function parseSessionInferenceCallCount(value) {
+  if (typeof value !== "string" || !/^(?:0|1|2)$/.test(value)) {
+    throw new TypeError("Invalid session inference call count.");
+  }
+  return Number(value);
+}
+
+export function canFitInferenceCallBudget(inferenceCallCount, plannedRequestCount) {
+  if (!Number.isSafeInteger(inferenceCallCount) || inferenceCallCount < 0 ||
+      !Number.isSafeInteger(plannedRequestCount) || plannedRequestCount < 0) {
+    throw new TypeError("Invalid inference call budget inputs.");
+  }
+  return inferenceCallCount + plannedRequestCount <= MAX_INFERENCE_CALLS_PER_SESSION;
+}
+
+export function attachSessionInferenceBudget(payloads, sessionId, currentCallCount) {
+  if (!Array.isArray(payloads) ||
+      typeof sessionId !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(sessionId) ||
+      !Number.isSafeInteger(currentCallCount) || currentCallCount < 0 ||
+      currentCallCount > MAX_INFERENCE_CALLS_PER_SESSION ||
+      payloads.some((payload) => !payload || typeof payload !== "object" || Array.isArray(payload))) {
+    throw new TypeError("Invalid session inference metadata inputs.");
+  }
+  return payloads.map((payload, index) => ({
+    ...payload,
+    repair_session_id: sessionId,
+    session_inference_call_count: currentCallCount + index + 1,
+  }));
+}
+
+export function buildInferenceCallBudgetResult({
+  inferenceCallCount = 0,
+  plannedRequestCount = 0,
+  inferenceInvoked = false,
+} = {}) {
+  if (!Number.isSafeInteger(inferenceCallCount) || inferenceCallCount < 0 ||
+      !Number.isSafeInteger(plannedRequestCount) || plannedRequestCount < 0) {
+    throw new TypeError("Invalid inference call budget result inputs.");
+  }
+  return {
+    decision: "non_actionable",
+    reason_code: "WORKER_INFERENCE_CALL_BUDGET_EXCEEDED",
+    inference_invoked: inferenceInvoked === true,
+    inference_call_count: inferenceCallCount,
+    planned_request_count: plannedRequestCount,
+    max_inference_calls_per_session: MAX_INFERENCE_CALLS_PER_SESSION,
+    summary: "The complete diagnostic evidence requires more model requests than the two-call session budget allows.",
+    diagnosis: "The coordinator stopped before sending a partial set of measured evidence batches. No additional inference request was made and no patch was applied. Reduce the diagnostic envelope or start a separately authorized repair session after reviewing provider usage.",
+    patch: [],
+    context_requests: [],
+    regression_test_plan: [],
+  };
+}
+
+export function buildContextFollowUpLimitResult({
+  contextRequests = [],
+  followUpCount = 0,
+  inferenceInvoked = false,
+  inferenceCallCount = 0,
+} = {}) {
+  if (!Array.isArray(contextRequests) ||
+      !Number.isSafeInteger(followUpCount) || followUpCount < 0) {
+    throw new TypeError("Invalid context follow-up limit result.");
+  }
+  return {
+    decision: "non_actionable",
+    reason_code: "WORKER_CONTEXT_FOLLOWUP_LIMIT_REACHED",
+    inference_invoked: inferenceInvoked === true,
+    inference_call_count: inferenceCallCount,
+    max_inference_calls_per_session: MAX_INFERENCE_CALLS_PER_SESSION,
+    context_follow_up_count: followUpCount,
+    context_request_count: contextRequests.length,
+    summary: "The model requested more context after the single focused follow-up; the repair stopped without applying a patch.",
+    diagnosis: "The coordinator supplied the prioritized task sources and one additional measured context pass. A further request would create another inference round, so this session stopped safely. The next repair cycle may use the complete updated failure evidence and history.",
+    patch: [],
+    context_requests: [],
+    regression_test_plan: [],
+  };
+}
+
 export function gitReferencePaths(repository, branch) {
   if (typeof repository !== "string" || !repository.trim() ||
       typeof branch !== "string" || !branch.trim() ||
@@ -427,6 +553,34 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
     };
   }
 
+  if (status === 429 &&
+      body?.error === "SESSION_BUDGET_EXHAUSTED" &&
+      body?.retryable === false &&
+      body?.inference_invoked === false) {
+    return {
+      state: "BLOCKED_SESSION_BUDGET",
+      reason_code: "SESSION_BUDGET_EXHAUSTED",
+      provider_code: null,
+      inference_invoked: false,
+      retryable: false,
+      retry_policy: "NO_AUTOMATIC_RETRY_OR_SESSION_COUNTER_RESET",
+    };
+  }
+
+  if (status === 409 &&
+      body?.error === "SESSION_BUDGET_SEQUENCE_INVALID" &&
+      body?.retryable === false &&
+      body?.inference_invoked === false) {
+    return {
+      state: "BLOCKED_SESSION_BUDGET",
+      reason_code: "SESSION_BUDGET_SEQUENCE_INVALID",
+      provider_code: null,
+      inference_invoked: false,
+      retryable: false,
+      retry_policy: "NO_AUTOMATIC_RETRY_OR_SESSION_COUNTER_RESET",
+    };
+  }
+
   const preInferenceStates = new Map([
     ["WORKER_CONFIGURATION_INCOMPLETE", "BLOCKED_WORKER_CONFIGURATION"],
     ["WORKER_SCOPE_NOT_CONFIGURED", "BLOCKED_WORKER_SCOPE_NOT_CONFIGURED"],
@@ -685,6 +839,16 @@ export function buildWorkerPauseProposal(workerState) {
         summary: "The Worker rejected the signed diagnostic envelope before replay consumption or model inference.",
         diagnosis: "The Worker returned HTTP 422 PAYLOAD_NOT_ELIGIBLE during shared envelope validation. This check occurs before replay-guard consumption and before Workers AI inference. Correct the coordinator-generated envelope against the Worker protocol; do not weaken Worker validation. The delivery ID was not consumed and no model inference was invoked. No patch was applied.",
       };
+    case "BLOCKED_SESSION_BUDGET":
+      return {
+        ...common,
+        service_state: "BLOCKED_SESSION_BUDGET",
+        action_required: "NEW_ORIGIN_REPAIR_SESSION_REQUIRED",
+        summary: "The two-request inference budget for this repair session is exhausted or its sequence is invalid.",
+        diagnosis: workerState.reason_code === "SESSION_BUDGET_EXHAUSTED"
+          ? "The ReplayGuard Durable Object rejected this request with SESSION_BUDGET_EXHAUSTED before Workers AI inference. This is the repair-session budget, not Cloudflare provider quota or capacity. Do not wait for a Neurons reset, do not retry this session, and do not generate a replacement delivery ID to bypass the limit. A separate newly failed originating workflow run has a distinct originRunId and may create a new repair session under the same two-request limit. No inference was invoked and no patch was applied."
+          : "The ReplayGuard Durable Object rejected an out-of-sequence inference count before Workers AI inference. This is a session-counter integrity failure, not provider quota or capacity. Do not retry or reset the counter. Reconcile the coordinator continuation against the original session and originating workflow run; no inference was invoked and no patch was applied.",
+      };
     case "PENDING_QUOTA":
       return {
         ...common,
@@ -812,6 +976,9 @@ export function buildRepairPauseResult(prNumber, headSha, proposal) {
 
   if (typeof proposal.inference_invoked === "boolean") {
     result.inference_invoked = proposal.inference_invoked;
+  }
+  if (typeof proposal.retryable === "boolean") {
+    result.retryable = proposal.retryable;
   }
   if (Number.isSafeInteger(proposal.provider_http_status) &&
       proposal.provider_http_status >= 400 && proposal.provider_http_status <= 599) {
@@ -1382,6 +1549,7 @@ async function dispatchCoordinator(ghToken, pr, run, resumeEvent) {
     worker_retry_count: "0",
     resume_after_epoch_ms: "0",
     retry_not_before_epoch_ms: "0",
+    session_inference_call_count: "0",
   });
   return session;
 }
@@ -1654,6 +1822,7 @@ export function buildDiagnosticBasePayload(pr, job) {
     throw new TypeError("Invalid failed-job diagnostic envelope inputs.");
   }
 
+  const repairContract = repairTaskContractForPR(currentPr);
   return redactTree({
     schema_version: 1,
     // callWorker replaces this valid placeholder with one random delivery ID
@@ -1669,6 +1838,7 @@ export function buildDiagnosticBasePayload(pr, job) {
       conclusion: "failure",
     },
     pull_request: buildWorkerPullRequestIdentity(currentPr),
+    ...(repairContract ? { repair_contract: repairContract } : {}),
     failed_jobs: [{ name: job.name, conclusion: job.conclusion, logs: "" }],
     source_files: [],
     source_context_omissions: [],
@@ -1739,6 +1909,34 @@ function largestLogChunk(basePayload, sourceFiles, omissions, logText, offset, m
  * by itself is reported as a real per-request constraint, never partially
  * supplied for a full-file replacement proposal.
  */
+export function buildRepairJobLogEvidence(pr, jobLogs) {
+  if (typeof jobLogs !== "string") throw new TypeError("Failed-job logs must be text.");
+  if (!repairTaskContractForPR(pr)) return jobLogs;
+
+  const normalized = jobLogs
+    .replace(/\r/g, "")
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/file:\/\/\/home\/runner\/work\/btp\/btp\//g, "");
+  const lines = normalized.split("\n");
+  const highSignal = /promoteVerifiedDownload|UpdateIntegrityTest\.kt:\d+|Unresolved reference|testDebugUnitTest FAILED|Execution failed for task.*testDebugUnitTest|FAILURE: Build failed|BUILD FAILED/i;
+  const selected = new Set();
+  for (let index = 0; index < lines.length; index += 1) {
+    if (!highSignal.test(lines[index])) continue;
+    selected.add(index);
+  }
+  if (!selected.size) {
+    const start = Math.max(0, lines.length - 40);
+    for (let index = start; index < lines.length; index += 1) selected.add(index);
+  }
+  const excerpts = [...selected].sort((left, right) => left - right)
+    .map((index) => "[" + (index + 1) + "] " + lines[index].slice(0, 1200));
+  return [
+    "[Focused Prompt 04 failure evidence; high-signal compiler/test/build lines from the complete failed-job log.]",
+    "[Omitted " + Math.max(0, lines.length - selected.size) + " low-signal log lines; the complete failed-job log remains in GitHub Actions.]",
+    ...excerpts,
+  ].join("\n");
+}
+
 export function buildCompleteFailureEvidence(diffEvidence, jobLogs) {
   if (typeof diffEvidence !== "string" || typeof jobLogs !== "string") {
     throw new TypeError("Complete PR diff and failed-job log text are required.");
@@ -2110,6 +2308,22 @@ async function callWorker(payload, env, options = {}) {
       continue;
     }
     if (response.status === 409) {
+      let responseBody = null;
+      try {
+        responseBody = await response.json();
+      } catch {
+        // A non-JSON 409 remains an ambiguous replay/response-loss condition.
+      }
+      const workerState = classifyWorkerFailureResponse(
+        response.status,
+        responseBody,
+        response.headers.get("retry-after"),
+      );
+      if (workerState) {
+        const pause = new Error(workerState.state);
+        pause.workerState = workerState;
+        throw pause;
+      }
       throw new Error("WORKER_REPLAY_DETECTED_OR_PRIOR_RESPONSE_UNAVAILABLE");
     }
     if (!response.ok) {
@@ -2226,16 +2440,27 @@ export async function probeWorkerIngress(inputs, env = process.env) {
   };
 }
 
-async function analyzeFailure(ghToken, pr, runs, env) {
+async function analyzeFailure(ghToken, pr, runs, env, inferenceBudget = { count: 0 }) {
+  if (!inferenceBudget || !Number.isSafeInteger(inferenceBudget.count) ||
+      inferenceBudget.count < 0 || inferenceBudget.count > MAX_INFERENCE_CALLS_PER_SESSION) {
+    throw new TypeError("Invalid shared session inference budget.");
+  }
   const jobs = [];
   for (const run of runs) jobs.push(...await failedJobLogs(ghToken, run));
   if (!jobs.length) throw new Error("FAILED_WORKFLOW_WITHOUT_FAILED_JOB_LOGS");
   const changed = await findPRFiles(ghToken, pr.number);
   const sources = await collectSources(ghToken, pr.head.sha,
-    [...new Set([...changed, ...logPaths(jobs)])]);
+    buildInitialRepairSourcePaths(pr, changed, jobs));
   const diffEvidence = await findPRDiff(ghToken, pr.number);
+  const prompt04Contract = repairTaskContractForPR(pr);
+  if (prompt04Contract &&
+      (typeof inferenceBudget.sessionId !== "string" ||
+       !/^[A-Za-z0-9._:-]{16,128}$/.test(inferenceBudget.sessionId))) {
+    throw new TypeError("Prompt 04 inference budget requires the trusted repair session ID.");
+  }
   const requested = new Set();
   let inferenceInvoked = false;
+  let contextFollowUpCount = 0;
 
   while (true) {
     const proposals = [];
@@ -2249,7 +2474,8 @@ async function analyzeFailure(ghToken, pr, runs, env) {
     try {
       for (const job of jobs) {
         const basePayload = buildDiagnosticBasePayload(pr, job);
-        const evidenceText = buildCompleteFailureEvidence(diffEvidence, job.logs);
+        const focusedLogs = buildRepairJobLogEvidence(pr, job.logs);
+        const evidenceText = buildCompleteFailureEvidence(diffEvidence, focusedLogs);
         const batches = buildDiagnosticPayloads(
           basePayload,
           passFiles,
@@ -2257,7 +2483,14 @@ async function analyzeFailure(ghToken, pr, runs, env) {
           evidenceText,
           Number(env.BTP_REPAIR_MAX_INPUT_BYTES),
         );
-        for (const batch of batches) jobPayloads.push(batch.payload);
+        const batchPayloads = batches.map((batch) => batch.payload);
+        jobPayloads.push(...(prompt04Contract
+          ? attachSessionInferenceBudget(
+            batchPayloads,
+            inferenceBudget.sessionId,
+            inferenceBudget.count + jobPayloads.length,
+          )
+          : batchPayloads));
       }
       for (const payload of jobPayloads) assertModelInputBudget(measureModelInputBytes(payload), env);
     } catch (error) {
@@ -2283,13 +2516,28 @@ async function analyzeFailure(ghToken, pr, runs, env) {
       throw error;
     }
 
+    if (!canFitInferenceCallBudget(inferenceBudget.count, jobPayloads.length)) {
+      return buildInferenceCallBudgetResult({
+        inferenceCallCount: inferenceBudget.count,
+        plannedRequestCount: jobPayloads.length,
+        inferenceInvoked,
+      });
+    }
+
     try {
       for (const payload of jobPayloads) {
+        inferenceBudget.count += 1;
         proposals.push(await callWorker(payload, env));
         inferenceInvoked = true;
       }
     } catch (error) {
-      if (error?.workerState) return buildWorkerPauseProposal(error.workerState);
+      if (error?.workerState) {
+        return {
+          ...buildWorkerPauseProposal(error.workerState),
+          inference_call_count: inferenceBudget.count,
+          max_inference_calls_per_session: MAX_INFERENCE_CALLS_PER_SESSION,
+        };
+      }
       throw error;
     }
 
@@ -2298,22 +2546,37 @@ async function analyzeFailure(ghToken, pr, runs, env) {
       return {
         ...combined,
         inference_invoked: inferenceInvoked,
+        inference_call_count: inferenceBudget.count,
+        max_inference_calls_per_session: MAX_INFERENCE_CALLS_PER_SESSION,
         ...(combined.decision === "non_actionable"
           ? { reason_code: "MODEL_RETURNED_NON_ACTIONABLE" }
           : {}),
       };
     }
     const requestedPaths = combined.context_requests;
+    if (contextFollowUpCount >= MAX_CONTEXT_FOLLOW_UPS) {
+      return buildContextFollowUpLimitResult({
+        contextRequests: requestedPaths,
+        followUpCount: contextFollowUpCount,
+        inferenceInvoked,
+        inferenceCallCount: inferenceBudget.count,
+      });
+    }
+    contextFollowUpCount += 1;
     const newPaths = requestedPaths.filter((path) =>
       isSafeRepositoryPath(path) && !requested.has(path)
     );
     if (!newPaths.length) {
-      return buildContextRequestNoProgressResult({
-        contextRequests: requestedPaths,
-        requestedPaths: [...requested],
-        sources,
-        inferenceInvoked,
-      });
+      return {
+        ...buildContextRequestNoProgressResult({
+          contextRequests: requestedPaths,
+          requestedPaths: [...requested],
+          sources,
+          inferenceInvoked,
+        }),
+        inference_call_count: inferenceBudget.count,
+        max_inference_calls_per_session: MAX_INFERENCE_CALLS_PER_SESSION,
+      };
     }
     newPaths.forEach((path) => requested.add(path));
     const missingPaths = newPaths.filter((path) => !sources.files.has(path) &&
@@ -2325,12 +2588,16 @@ async function analyzeFailure(ghToken, pr, runs, env) {
     }
     const unavailablePaths = newPaths.filter((path) => !sources.files.has(path));
     if (unavailablePaths.length) {
-      return buildContextRequestNoProgressResult({
-        contextRequests: unavailablePaths,
-        requestedPaths: [...requested],
-        sources,
-        inferenceInvoked,
-      });
+      return {
+        ...buildContextRequestNoProgressResult({
+          contextRequests: unavailablePaths,
+          requestedPaths: [...requested],
+          sources,
+          inferenceInvoked,
+        }),
+        inference_call_count: inferenceBudget.count,
+        max_inference_calls_per_session: MAX_INFERENCE_CALLS_PER_SESSION,
+      };
     }
   }
 }
@@ -2407,6 +2674,9 @@ async function continueSession(
     resume_head_sha: pr.head.sha,
     resume_event: resumeEvent,
     worker_retry_count: String(continuation.workerRetryCount ?? inputs.worker_retry_count ?? 0),
+    session_inference_call_count: String(
+      continuation.inferenceCallCount ?? inputs.session_inference_call_count ?? 0
+    ),
     resume_after_epoch_ms: String(continuation.resumeAfterEpochMs ?? 0),
     retry_not_before_epoch_ms: String(continuation.retryNotBeforeEpochMs ?? inputs.retry_not_before_epoch_ms ?? 0),
   });
@@ -2423,6 +2693,12 @@ async function repair(inputs, env = process.env) {
   const resumeEvent = inputs.resume_event;
   const initialWorkerRetryCount = inputs.worker_retry_count === undefined
     ? 0 : Number(inputs.worker_retry_count);
+  const inferenceBudget = {
+    count: parseSessionInferenceCallCount(
+      inputs.session_inference_call_count === undefined ? "0" : inputs.session_inference_call_count
+    ),
+    sessionId: inputs.session_id,
+  };
   const resumeAfterEpochMs = inputs.resume_after_epoch_ms === undefined
     ? 0 : Number(inputs.resume_after_epoch_ms);
   const retryNotBeforeEpochMs = inputs.retry_not_before_epoch_ms === undefined
@@ -2434,6 +2710,8 @@ async function repair(inputs, env = process.env) {
       !/^[0-9a-f]{40}$/i.test(resumeSha || "") ||
       !["pull_request", "workflow_dispatch"].includes(resumeEvent) ||
       !Number.isSafeInteger(initialWorkerRetryCount) || initialWorkerRetryCount < 0 ||
+      !Number.isSafeInteger(inferenceBudget.count) || inferenceBudget.count < 0 ||
+      inferenceBudget.count > MAX_INFERENCE_CALLS_PER_SESSION ||
       !Number.isSafeInteger(resumeAfterEpochMs) || resumeAfterEpochMs < 0 ||
       resumeAfterEpochMs > latestSafeResumeTime ||
       !Number.isSafeInteger(retryNotBeforeEpochMs) || retryNotBeforeEpochMs < 0 ||
@@ -2485,6 +2763,7 @@ async function repair(inputs, env = process.env) {
     );
     await continueSession(ghToken, currentPR, inputs, resumeEvent, {
       workerRetryCount: initialWorkerRetryCount,
+      inferenceCallCount: inferenceBudget.count,
       resumeAfterEpochMs: nextResumeAfter,
       retryNotBeforeEpochMs,
     });
@@ -2494,6 +2773,7 @@ async function repair(inputs, env = process.env) {
       head_sha: resumeSha,
       retry_after_ms: retryNotBeforeEpochMs - Date.now(),
       worker_retry_count: initialWorkerRetryCount,
+      inference_call_count: inferenceBudget.count,
     };
   }
   let sha = resumeSha;
@@ -2531,12 +2811,13 @@ async function repair(inputs, env = process.env) {
     if (gate.state === "continue") {
       await continueSession(ghToken, gate.pr, inputs, eventType, {
         workerRetryCount,
+        inferenceCallCount: inferenceBudget.count,
         resumeAfterEpochMs: 0,
         retryNotBeforeEpochMs: 0,
       });
       return { state: "SESSION_CONTINUED", pr_number: number, head_sha: sha };
     }
-    const proposal = await analyzeFailure(ghToken, gate.pr, gate.failures, env);
+    const proposal = await analyzeFailure(ghToken, gate.pr, gate.failures, env, inferenceBudget);
     if (proposal.service_state) {
       if (isAutomaticallyResumableWorkerState(proposal.service_state)) {
         const pauseMs = calculateWorkerPauseDelayMs(
@@ -2555,6 +2836,7 @@ async function repair(inputs, env = process.env) {
             Date.now() - started + pauseMs >= SESSION_WINDOW_MS) {
           await continueSession(ghToken, current, inputs, eventType, {
             workerRetryCount: nextRetryCount,
+            inferenceCallCount: inferenceBudget.count,
             resumeAfterEpochMs,
             retryNotBeforeEpochMs,
           });
@@ -2565,6 +2847,7 @@ async function repair(inputs, env = process.env) {
             worker_state: proposal.service_state,
             retry_after_ms: pauseMs,
             worker_retry_count: nextRetryCount,
+            inference_call_count: inferenceBudget.count,
           };
         }
         await sleep(pauseMs);
@@ -2583,6 +2866,8 @@ async function repair(inputs, env = process.env) {
         reason_code: proposal.reason_code ?? "MODEL_RETURNED_NON_ACTIONABLE",
         ...(typeof proposal.inference_invoked === "boolean"
           ? { inference_invoked: proposal.inference_invoked } : {}),
+        inference_call_count: inferenceBudget.count,
+        max_inference_calls_per_session: MAX_INFERENCE_CALLS_PER_SESSION,
         ...(Number.isSafeInteger(proposal.model_input_bytes)
           ? { model_input_bytes: proposal.model_input_bytes } : {}),
         ...(Number.isSafeInteger(proposal.model_input_budget_bytes)
@@ -2602,7 +2887,9 @@ async function repair(inputs, env = process.env) {
     await dispatchChecks(ghToken, updated, nextChecks);
     eventType = "workflow_dispatch";
     if (Date.now() - started >= SESSION_WINDOW_MS) {
-      await continueSession(ghToken, updated, inputs, "workflow_dispatch");
+      await continueSession(ghToken, updated, inputs, "workflow_dispatch", {
+        inferenceCallCount: inferenceBudget.count,
+      });
       return { state: "SESSION_CONTINUED", pr_number: number, head_sha: sha };
     }
   }

@@ -11,18 +11,145 @@ import {
   isRepairWorkflowEvent, isValidRepairResumeEvent, androidCiDispatchInputs,
   isAutomaticallyResumableWorkerState, calculateWorkerPauseDelayMs, buildDiagnosticPayloads,
   buildCompleteFailureEvidence, combineProposals, buildAccumulatedSourceContext,
-  prioritizeRequestedSourceFiles, buildContextRequestNoProgressResult, logPaths,
-  buildDiagnosticBasePayload, buildWorkerPullRequestIdentity, ALLOWED_WORKFLOWS,
+  prioritizeRequestedSourceFiles, buildContextRequestNoProgressResult,
+  repairTaskContractForPR, buildInitialRepairSourcePaths, buildContextFollowUpLimitResult,
+  canFitInferenceCallBudget, buildInferenceCallBudgetResult, MAX_INFERENCE_CALLS_PER_SESSION,
+  parseSessionInferenceCallCount, attachSessionInferenceBudget, buildRepairJobLogEvidence, logPaths, buildDiagnosticBasePayload,
+  buildWorkerPullRequestIdentity, ALLOWED_WORKFLOWS,
   buildRepairPauseResult,
 } from "./android-ci-auto-repair-coordinator.mjs";
 import { validateEnvelope as validateWorkerEnvelope } from "../../tools/android-ci-auto-repair-worker/src/protocol.mjs";
 
 const sha = "a".repeat(40);
+const prompt04PR = () => ({
+  number: 247,
+  state: "open",
+  base: { ref: "main", repo: { full_name: REPOSITORY } },
+  head: {
+    ref: "feat/prompt04-update-download-preservation",
+    sha: "b".repeat(40),
+    repo: { full_name: REPOSITORY },
+  },
+});
+
+const PROMPT04_PATHS = [
+  "app/src/main/java/id/berkahtigaputeri/basicpos/data/update/AppUpdateManager.kt",
+  "app/src/main/java/id/berkahtigaputeri/basicpos/data/update/UpdateIntegrity.kt",
+  "app/src/test/java/id/berkahtigaputeri/basicpos/licensing/UpdateIntegrityTest.kt",
+];
+
 const pull = () => ({
   number: 73,
   state: "open",
   base: { ref: "main", repo: { full_name: "berkah-pos/btp" } },
   head: { ref: "fix/repair-cycle", sha, repo: { full_name: "berkah-pos/btp" } },
+});
+
+test("PR #247 gets the trusted Prompt 04 contract and three source files first", () => {
+  const contract = repairTaskContractForPR(prompt04PR());
+  assert.equal(contract.id, "PROMPT04_UPDATE_APK_REPLACEMENT_PRESERVATION");
+  assert.equal(contract.acceptance_criteria.length, 6);
+  assert.deepEqual(contract.required_source_paths, PROMPT04_PATHS);
+
+  const sources = buildInitialRepairSourcePaths(
+    prompt04PR(),
+    ["app/src/test/java/id/berkahtigaputeri/basicpos/licensing/UpdateIntegrityTest.kt"],
+    [{ logs: "e: file:///runner/app/src/main/java/id/berkahtigaputeri/basicpos/data/update/UpdateIntegrity.kt:10: Unresolved reference" }],
+  );
+  assert.deepEqual(sources.slice(0, 3), PROMPT04_PATHS);
+  assert.equal(new Set(sources).size, sources.length);
+  assert.equal(sources.includes("app/src/main/java/id/berkahtigaputeri/basicpos/data/update/UpdateIntegrity.kt"), true);
+});
+
+test("task contract is not attached to unrelated pull requests", () => {
+  assert.equal(repairTaskContractForPR(pull()), null);
+  assert.deepEqual(
+    buildInitialRepairSourcePaths(pull(), ["app/src/main/Other.kt"], []),
+    ["app/src/main/Other.kt"],
+  );
+});
+
+test("Prompt 04 context is one measured initial request with the three complete source files", () => {
+  const workflow = ALLOWED_WORKFLOWS.find((item) => item.id === 432452966);
+  const payload = buildDiagnosticBasePayload(prompt04PR(), {
+    workflow_id: workflow.id,
+    workflow_name: workflow.name,
+    run_id: 9001,
+    run_attempt: 1,
+    event: "pull_request",
+    name: "Unit tests, lint, and release-bundle checks",
+    conclusion: "failure",
+  });
+  payload.repair_session_id = "btp-247-abcdef123456-9000123456";
+  payload.session_inference_call_count = 1;
+  const files = PROMPT04_PATHS.map((path, index) => ({
+    path,
+    content: "source-file-" + index + "\n" + "x".repeat([17_300, 1_800, 4_800][index]),
+  }));
+  const ordered = buildInitialRepairSourcePaths(prompt04PR(), [], []);
+  assert.deepEqual(ordered, PROMPT04_PATHS);
+  const requests = buildDiagnosticPayloads(payload, files, [], "two exact unresolved references to promoteVerifiedDownload", 49_152);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0].payload.source_files.map((file) => file.path), PROMPT04_PATHS);
+});
+
+test("each Prompt 04 diagnostic payload receives the next monotonic session request number", () => {
+  const session = "btp-247-abcdef123456-9000123456";
+  const initial = attachSessionInferenceBudget([{ delivery_id: "first" }, { delivery_id: "second" }], session, 0);
+  assert.deepEqual(initial.map((item) => item.session_inference_call_count), [1, 2]);
+  assert.deepEqual(initial.map((item) => item.repair_session_id), [session, session]);
+  const continued = attachSessionInferenceBudget([{ delivery_id: "follow-up" }], session, 1);
+  assert.equal(continued[0].session_inference_call_count, 2);
+  assert.throws(() => attachSessionInferenceBudget([{}], "../unsafe-session-id", 0), /Invalid session inference metadata/);
+  assert.throws(() => attachSessionInferenceBudget([{}], session, 3), /Invalid session inference metadata/);
+});
+
+test("session inference call count accepts only canonical persisted values from zero through two", () => {
+  assert.equal(parseSessionInferenceCallCount("0"), 0);
+  assert.equal(parseSessionInferenceCallCount("1"), 1);
+  assert.equal(parseSessionInferenceCallCount("2"), 2);
+  for (const invalid of ["", "00", "01", "3", "-1", "1.0", "2x", 1, null]) {
+    assert.throws(() => parseSessionInferenceCallCount(invalid), /Invalid session inference call count/);
+  }
+});
+
+test("PR 247 session has a hard maximum of two model requests across initial and follow-up evidence", () => {
+  assert.equal(MAX_INFERENCE_CALLS_PER_SESSION, 2);
+  assert.equal(canFitInferenceCallBudget(0, 1), true);
+  assert.equal(canFitInferenceCallBudget(1, 1), true);
+  assert.equal(canFitInferenceCallBudget(0, 2), true);
+  assert.equal(canFitInferenceCallBudget(0, 3), false);
+  assert.equal(canFitInferenceCallBudget(1, 2), false);
+  assert.equal(canFitInferenceCallBudget(2, 1), false);
+
+  const stopped = buildInferenceCallBudgetResult({
+    inferenceCallCount: 1,
+    plannedRequestCount: 2,
+    inferenceInvoked: true,
+  });
+  assert.equal(stopped.decision, "non_actionable");
+  assert.equal(stopped.reason_code, "WORKER_INFERENCE_CALL_BUDGET_EXCEEDED");
+  assert.equal(stopped.inference_call_count, 1);
+  assert.equal(stopped.planned_request_count, 2);
+  assert.equal(stopped.max_inference_calls_per_session, 2);
+  assert.deepEqual(stopped.patch, []);
+  assert.doesNotMatch(JSON.stringify(stopped), /private|UpdateIntegrity/);
+  assert.throws(() => canFitInferenceCallBudget(0, -1), /Invalid inference call budget/);
+});
+
+test("context follow-up ceiling stops after one additional model round without leaking requested paths", () => {
+  const result = buildContextFollowUpLimitResult({
+    contextRequests: ["app/src/private/Extra.kt", "app/src/private/Other.kt"],
+    followUpCount: 1,
+    inferenceInvoked: true,
+  });
+  assert.equal(result.decision, "non_actionable");
+  assert.equal(result.reason_code, "WORKER_CONTEXT_FOLLOWUP_LIMIT_REACHED");
+  assert.equal(result.context_follow_up_count, 1);
+  assert.equal(result.context_request_count, 2);
+  assert.equal(result.inference_invoked, true);
+  assert.deepEqual(result.patch, []);
+  assert.doesNotMatch(JSON.stringify(result), /private|Extra\.kt|Other\.kt/);
 });
 
 test("prioritizes a requested source file before ordinary context files without dropping sources", () => {
@@ -94,6 +221,54 @@ test("repeated or unavailable context requests stop safely without exposing repo
   assert.equal(unavailable.reason_code, "WORKER_CONTEXT_SOURCE_UNAVAILABLE");
   assert.equal(unavailable.unavailable_context_request_count, 1);
   assert.doesNotMatch(JSON.stringify(unavailable), /Missing\.kt/);
+});
+
+test("trusted Prompt 04 acceptance contract is included in the signed diagnostic payload", () => {
+  const workflow = ALLOWED_WORKFLOWS.find((item) => item.id === 432452966);
+  const payload = buildDiagnosticBasePayload(prompt04PR(), {
+    workflow_id: workflow.id,
+    workflow_name: workflow.name,
+    run_id: 9001,
+    run_attempt: 1,
+    event: "pull_request",
+    name: "Unit tests, lint, and release-bundle checks",
+    conclusion: "failure",
+  });
+  payload.repair_session_id = "btp-247-abcdef123456-9000123456";
+  payload.session_inference_call_count = 1;
+
+  assert.equal(payload.repair_contract.id, "PROMPT04_UPDATE_APK_REPLACEMENT_PRESERVATION");
+  assert.match(payload.repair_contract.acceptance_criteria.join("\n"), /byte-identical/);
+  assert.deepEqual(payload.repair_contract.required_source_paths, PROMPT04_PATHS);
+  assert.equal(
+    validateWorkerEnvelope(payload, {
+      repositoryId: "1474087252",
+      repositoryName: REPOSITORY,
+      workflows: ALLOWED_WORKFLOWS,
+    }),
+    payload,
+  );
+});
+
+test("Prompt 04 evidence retains compiler errors and build conclusion without shipping low-signal log noise", () => {
+  const noise = Array.from({ length: 1500 }, (_, index) => "Gradle download progress noise " + index).join("\n");
+  const raw = [
+    noise,
+    "e: file:///home/runner/work/btp/btp/app/src/test/java/id/berkahtigaputeri/basicpos/licensing/UpdateIntegrityTest.kt:48:44 Unresolved reference 'promoteVerifiedDownload'.",
+    "e: file:///home/runner/work/btp/btp/app/src/test/java/id/berkahtigaputeri/basicpos/licensing/UpdateIntegrityTest.kt:73:44 Unresolved reference 'promoteVerifiedDownload'.",
+    "> Task :app:testDebugUnitTest FAILED",
+    "FAILURE: Build failed with an exception.",
+    "BUILD FAILED in 3m 5s",
+  ].join("\n");
+  const focused = buildRepairJobLogEvidence(prompt04PR(), raw);
+  assert.match(focused, /UpdateIntegrityTest.kt:48:44 Unresolved reference/);
+  assert.match(focused, /UpdateIntegrityTest.kt:73:44 Unresolved reference/);
+  assert.match(focused, /Task :app:testDebugUnitTest FAILED/);
+  assert.match(focused, /BUILD FAILED/);
+  assert.doesNotMatch(focused, /Gradle download progress noise/);
+  assert.doesNotMatch(focused, /file:\/\/\/home\/runner\/work\/btp\/btp/);
+  assert.ok(focused.length < 3000);
+  assert.equal(buildRepairJobLogEvidence(pull(), raw), raw);
 });
 
 test("coordinator diagnostic payload is validated by the Worker’s shared envelope contract", () => {
@@ -837,6 +1012,51 @@ test("temporary Workers AI capacity is distinct and honors only a bounded Retry-
   assert.equal("retry_after_seconds" in invalidHint, false);
 });
 
+test("SESSION_BUDGET_EXHAUSTED is a permanent session block, never provider quota or throttle", () => {
+  const state = classifyWorkerFailureResponse(429, {
+    error: "SESSION_BUDGET_EXHAUSTED",
+    inference_invoked: false,
+    retryable: false,
+    retry_policy: "NO_AUTOMATIC_RETRY_WITHIN_THIS_REPAIR_SESSION",
+  });
+
+  assert.equal(state.state, "BLOCKED_SESSION_BUDGET");
+  assert.equal(state.reason_code, "SESSION_BUDGET_EXHAUSTED");
+  assert.equal(state.provider_code, null);
+  assert.equal(state.inference_invoked, false);
+  assert.equal(state.retryable, false);
+  assert.match(state.retry_policy, /NO_AUTOMATIC_RETRY/);
+  assert.notEqual(state.state, "PENDING_QUOTA");
+  assert.notEqual(state.state, "PENDING_PROVIDER_CAPACITY");
+  assert.notEqual(state.state, "PENDING_PROVIDER_THROTTLE");
+
+  const proposal = buildWorkerPauseProposal(state);
+  assert.equal(proposal.service_state, "BLOCKED_SESSION_BUDGET");
+  assert.equal(proposal.retryable, false);
+  assert.equal(proposal.action_required, "NEW_ORIGIN_REPAIR_SESSION_REQUIRED");
+  assert.equal(proposal.patch.length, 0);
+  assert.match(proposal.diagnosis, /not Cloudflare provider quota or capacity/i);
+  assert.match(proposal.diagnosis, /newly failed originating workflow run/i);
+
+  const result = buildRepairPauseResult(247, sha, proposal);
+  assert.equal(result.state, "BLOCKED_SESSION_BUDGET");
+  assert.equal(result.reason_code, "SESSION_BUDGET_EXHAUSTED");
+  assert.equal(result.retryable, false);
+  assert.equal(result.inference_invoked, false);
+});
+
+test("invalid session counter sequence is blocked separately from replay and provider failures", () => {
+  const state = classifyWorkerFailureResponse(409, {
+    error: "SESSION_BUDGET_SEQUENCE_INVALID",
+    inference_invoked: false,
+    retryable: false,
+  });
+  assert.equal(state.state, "BLOCKED_SESSION_BUDGET");
+  assert.equal(state.reason_code, "SESSION_BUDGET_SEQUENCE_INVALID");
+  assert.equal(state.retryable, false);
+  assert.equal(state.inference_invoked, false);
+});
+
 test("paid-model requirement is blocked for owner review without changing plan or model", () => {
   const state = classifyWorkerFailureResponse(403, {
     error: "AI_MODEL_REQUIRES_PAID_PLAN",
@@ -1055,7 +1275,7 @@ test("final repair pause result preserves safe provider shape metadata end to en
   assert.equal(finalResult.retry_after_seconds, 31);
   assert.equal(finalResult.inference_duration_ms, 124);
   assert.equal(finalResult.inference_invoked, true);
-  assert.equal(finalResult.retryable, undefined);
+  assert.equal(finalResult.retryable, false);
   assert.equal(finalResult.pr_number, 209);
   assert.equal(finalResult.head_sha, sha);
   assert.doesNotMatch(JSON.stringify(finalResult), /private provider message|privateAccountId|account token|prompt contents/i);
