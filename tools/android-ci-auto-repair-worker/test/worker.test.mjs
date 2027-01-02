@@ -444,6 +444,18 @@ test("requests JSON object mode from the model while retaining local strict JSON
   assert.equal(lastInferenceOptions().max_tokens, 8192);
 });
 
+test("requests JSON object mode from Workers AI while retaining strict local validation", async () => {
+  const { env, inferenceCalls, lastInferenceOptions } = createEnvironment();
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.decision, "patch");
+  assert.equal(inferenceCalls(), 1);
+  assert.deepEqual(lastInferenceOptions().response_format, { type: "json_object" });
+  assert.equal(lastInferenceOptions().max_tokens, 8192);
+});
+
 test("accepts fenced JSON from Workers AI while retaining strict proposal validation", async () => {
   const { env } = createEnvironment();
   const proposal = {
