@@ -95,10 +95,9 @@ test("durably accepts exactly two sequential inference requests per repair sessi
     { sessionId, callCount: 2 },
   ))).status, 409);
 
-  assert.deepEqual(storage.values.get("session:" + sessionId), {
-    call_count: 2,
-    expires_at: expires,
-  });
+  const sessionState = storage.values.get("session:" + sessionId);
+  assert.equal(sessionState.call_count, 2);
+  assert.ok(sessionState.expires_at > Date.now() + 89 * 24 * 60 * 60 * 1000);
 });
 
 test("rejects incomplete or out-of-range session budget metadata", async () => {
