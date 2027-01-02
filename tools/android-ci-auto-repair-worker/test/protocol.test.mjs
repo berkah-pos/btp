@@ -244,13 +244,13 @@ test("synthetic Kotlin quoted literals survive JSON serialization and malformed 
     '    val message = "APK \\"verified\\" successfully"',
     '    return "$state: $message"',
     '}',
-  ].join("\\n");
+  ].join("\n");
   const serialized = JSON.stringify(proposal);
   const valid = inspectModelProposalResponse({ response: serialized, finish_reason: "stop" });
   assert.equal(valid.ok, true);
   assert.equal(valid.proposal.patch[0].content, proposal.patch[0].content);
 
-  const malformed = serialized.replace('\\\\"verified\\\\"', '"verified"');
+  const malformed = serialized.replace(String.raw`\\"verified\\"`, '"verified"');
   assert.notEqual(malformed, serialized);
   const rejected = inspectModelProposalResponse({ response: malformed, finish_reason: "stop" });
   assert.equal(rejected.ok, false);
