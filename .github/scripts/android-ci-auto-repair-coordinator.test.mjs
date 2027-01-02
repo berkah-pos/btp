@@ -13,6 +13,7 @@ import {
   buildCompleteFailureEvidence, combineProposals, buildAccumulatedSourceContext,
   prioritizeRequestedSourceFiles, buildContextRequestNoProgressResult,
   repairTaskContractForPR, buildInitialRepairSourcePaths, buildContextFollowUpLimitResult,
+  canFitInferenceCallBudget, buildInferenceCallBudgetResult, MAX_INFERENCE_CALLS_PER_SESSION,
   buildRepairJobLogEvidence, logPaths, buildDiagnosticBasePayload,
   buildWorkerPullRequestIdentity, ALLOWED_WORKFLOWS,
   buildRepairPauseResult,
@@ -88,6 +89,30 @@ test("Prompt 04 context is one measured initial request with the three complete 
   const requests = buildDiagnosticPayloads(payload, files, [], "two exact unresolved references to promoteVerifiedDownload", 49_152);
   assert.equal(requests.length, 1);
   assert.deepEqual(requests[0].payload.source_files.map((file) => file.path), PROMPT04_PATHS);
+});
+
+test("PR 247 session has a hard maximum of two model requests across initial and follow-up evidence", () => {
+  assert.equal(MAX_INFERENCE_CALLS_PER_SESSION, 2);
+  assert.equal(canFitInferenceCallBudget(0, 1), true);
+  assert.equal(canFitInferenceCallBudget(1, 1), true);
+  assert.equal(canFitInferenceCallBudget(0, 2), true);
+  assert.equal(canFitInferenceCallBudget(0, 3), false);
+  assert.equal(canFitInferenceCallBudget(1, 2), false);
+  assert.equal(canFitInferenceCallBudget(2, 1), false);
+
+  const stopped = buildInferenceCallBudgetResult({
+    inferenceCallCount: 1,
+    plannedRequestCount: 2,
+    inferenceInvoked: true,
+  });
+  assert.equal(stopped.decision, "non_actionable");
+  assert.equal(stopped.reason_code, "WORKER_INFERENCE_CALL_BUDGET_EXCEEDED");
+  assert.equal(stopped.inference_call_count, 1);
+  assert.equal(stopped.planned_request_count, 2);
+  assert.equal(stopped.max_inference_calls_per_session, 2);
+  assert.deepEqual(stopped.patch, []);
+  assert.doesNotMatch(JSON.stringify(stopped), /app\\/src|private|UpdateIntegrity/);
+  assert.throws(() => canFitInferenceCallBudget(0, -1), /Invalid inference call budget/);
 });
 
 test("context follow-up ceiling stops after one additional model round without leaking requested paths", () => {
