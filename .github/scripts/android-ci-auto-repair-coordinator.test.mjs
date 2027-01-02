@@ -80,6 +80,8 @@ test("Prompt 04 context is one measured initial request with the three complete 
     name: "Unit tests, lint, and release-bundle checks",
     conclusion: "failure",
   });
+  payload.repair_session_id = "btp-247-abcdef123456-9000123456";
+  payload.session_inference_call_count = 1;
   const files = PROMPT04_PATHS.map((path, index) => ({
     path,
     content: "source-file-" + index + "\n" + "x".repeat([17_300, 1_800, 4_800][index]),
