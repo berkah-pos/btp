@@ -127,6 +127,7 @@ export function buildContextFollowUpLimitResult({
   contextRequests = [],
   followUpCount = 0,
   inferenceInvoked = false,
+  inferenceCallCount = 0,
 } = {}) {
   if (!Array.isArray(contextRequests) ||
       !Number.isSafeInteger(followUpCount) || followUpCount < 0) {
@@ -136,6 +137,8 @@ export function buildContextFollowUpLimitResult({
     decision: "non_actionable",
     reason_code: "WORKER_CONTEXT_FOLLOWUP_LIMIT_REACHED",
     inference_invoked: inferenceInvoked === true,
+    inference_call_count: inferenceCallCount,
+    max_inference_calls_per_session: MAX_INFERENCE_CALLS_PER_SESSION,
     context_follow_up_count: followUpCount,
     context_request_count: contextRequests.length,
     summary: "The model requested more context after the single focused follow-up; the repair stopped without applying a patch.",
@@ -1490,6 +1493,7 @@ async function dispatchCoordinator(ghToken, pr, run, resumeEvent) {
     worker_retry_count: "0",
     resume_after_epoch_ms: "0",
     retry_not_before_epoch_ms: "0",
+    session_inference_call_count: "0",
   });
   return session;
 }
@@ -2585,6 +2589,9 @@ async function continueSession(
     resume_head_sha: pr.head.sha,
     resume_event: resumeEvent,
     worker_retry_count: String(continuation.workerRetryCount ?? inputs.worker_retry_count ?? 0),
+    session_inference_call_count: String(
+      continuation.inferenceCallCount ?? inputs.session_inference_call_count ?? 0
+    ),
     resume_after_epoch_ms: String(continuation.resumeAfterEpochMs ?? 0),
     retry_not_before_epoch_ms: String(continuation.retryNotBeforeEpochMs ?? inputs.retry_not_before_epoch_ms ?? 0),
   });
@@ -2601,6 +2608,11 @@ async function repair(inputs, env = process.env) {
   const resumeEvent = inputs.resume_event;
   const initialWorkerRetryCount = inputs.worker_retry_count === undefined
     ? 0 : Number(inputs.worker_retry_count);
+  const inferenceBudget = {
+    count: parseSessionInferenceCallCount(
+      inputs.session_inference_call_count === undefined ? "0" : inputs.session_inference_call_count
+    ),
+  };
   const resumeAfterEpochMs = inputs.resume_after_epoch_ms === undefined
     ? 0 : Number(inputs.resume_after_epoch_ms);
   const retryNotBeforeEpochMs = inputs.retry_not_before_epoch_ms === undefined
@@ -2612,6 +2624,8 @@ async function repair(inputs, env = process.env) {
       !/^[0-9a-f]{40}$/i.test(resumeSha || "") ||
       !["pull_request", "workflow_dispatch"].includes(resumeEvent) ||
       !Number.isSafeInteger(initialWorkerRetryCount) || initialWorkerRetryCount < 0 ||
+      !Number.isSafeInteger(inferenceBudget.count) || inferenceBudget.count < 0 ||
+      inferenceBudget.count > MAX_INFERENCE_CALLS_PER_SESSION ||
       !Number.isSafeInteger(resumeAfterEpochMs) || resumeAfterEpochMs < 0 ||
       resumeAfterEpochMs > latestSafeResumeTime ||
       !Number.isSafeInteger(retryNotBeforeEpochMs) || retryNotBeforeEpochMs < 0 ||
@@ -2663,6 +2677,7 @@ async function repair(inputs, env = process.env) {
     );
     await continueSession(ghToken, currentPR, inputs, resumeEvent, {
       workerRetryCount: initialWorkerRetryCount,
+      inferenceCallCount: inferenceBudget.count,
       resumeAfterEpochMs: nextResumeAfter,
       retryNotBeforeEpochMs,
     });
@@ -2672,6 +2687,7 @@ async function repair(inputs, env = process.env) {
       head_sha: resumeSha,
       retry_after_ms: retryNotBeforeEpochMs - Date.now(),
       worker_retry_count: initialWorkerRetryCount,
+      inference_call_count: inferenceBudget.count,
     };
   }
   let sha = resumeSha;
@@ -2709,12 +2725,13 @@ async function repair(inputs, env = process.env) {
     if (gate.state === "continue") {
       await continueSession(ghToken, gate.pr, inputs, eventType, {
         workerRetryCount,
+        inferenceCallCount: inferenceBudget.count,
         resumeAfterEpochMs: 0,
         retryNotBeforeEpochMs: 0,
       });
       return { state: "SESSION_CONTINUED", pr_number: number, head_sha: sha };
     }
-    const proposal = await analyzeFailure(ghToken, gate.pr, gate.failures, env);
+    const proposal = await analyzeFailure(ghToken, gate.pr, gate.failures, env, inferenceBudget);
     if (proposal.service_state) {
       if (isAutomaticallyResumableWorkerState(proposal.service_state)) {
         const pauseMs = calculateWorkerPauseDelayMs(
@@ -2733,6 +2750,7 @@ async function repair(inputs, env = process.env) {
             Date.now() - started + pauseMs >= SESSION_WINDOW_MS) {
           await continueSession(ghToken, current, inputs, eventType, {
             workerRetryCount: nextRetryCount,
+            inferenceCallCount: inferenceBudget.count,
             resumeAfterEpochMs,
             retryNotBeforeEpochMs,
           });
@@ -2743,6 +2761,7 @@ async function repair(inputs, env = process.env) {
             worker_state: proposal.service_state,
             retry_after_ms: pauseMs,
             worker_retry_count: nextRetryCount,
+            inference_call_count: inferenceBudget.count,
           };
         }
         await sleep(pauseMs);
@@ -2761,6 +2780,8 @@ async function repair(inputs, env = process.env) {
         reason_code: proposal.reason_code ?? "MODEL_RETURNED_NON_ACTIONABLE",
         ...(typeof proposal.inference_invoked === "boolean"
           ? { inference_invoked: proposal.inference_invoked } : {}),
+        inference_call_count: inferenceBudget.count,
+        max_inference_calls_per_session: MAX_INFERENCE_CALLS_PER_SESSION,
         ...(Number.isSafeInteger(proposal.model_input_bytes)
           ? { model_input_bytes: proposal.model_input_bytes } : {}),
         ...(Number.isSafeInteger(proposal.model_input_budget_bytes)
@@ -2780,7 +2801,9 @@ async function repair(inputs, env = process.env) {
     await dispatchChecks(ghToken, updated, nextChecks);
     eventType = "workflow_dispatch";
     if (Date.now() - started >= SESSION_WINDOW_MS) {
-      await continueSession(ghToken, updated, inputs, "workflow_dispatch");
+      await continueSession(ghToken, updated, inputs, "workflow_dispatch", {
+        inferenceCallCount: inferenceBudget.count,
+      });
       return { state: "SESSION_CONTINUED", pr_number: number, head_sha: sha };
     }
   }
