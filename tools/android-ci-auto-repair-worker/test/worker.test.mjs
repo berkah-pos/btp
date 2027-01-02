@@ -33,6 +33,7 @@ function createEnvironment(options = {}) {
   const accepted = new Set();
   let replayCalls = 0;
   let inferenceCalls = 0;
+  let lastInferenceOptions = null;
   const proposal = {
     schema_version: 1,
     decision: "patch",
@@ -73,8 +74,9 @@ function createEnvironment(options = {}) {
         }),
       },
       AI: {
-        run: async () => {
+        run: async (_modelId, inferenceOptions) => {
           inferenceCalls += 1;
+          lastInferenceOptions = inferenceOptions;
           if (options.aiError) throw options.aiError;
           return { response: JSON.stringify(proposal) };
         },
@@ -82,6 +84,7 @@ function createEnvironment(options = {}) {
     },
     inferenceCalls: () => inferenceCalls,
     replayCalls: () => replayCalls,
+    lastInferenceOptions: () => lastInferenceOptions,
   };
 }
 
@@ -427,6 +430,18 @@ test("rejects repository mismatch and duplicate deliveries", async () => {
   assert.equal(first.status, 200);
   assert.equal(replay.status, 409);
   assert.equal(inferenceCalls(), 1);
+});
+
+test("requests JSON object mode from the model while retaining local strict JSON and schema validation", async () => {
+  const { env, inferenceCalls, lastInferenceOptions } = createEnvironment();
+  const response = await worker.fetch(await makeRequest(envelope()), env);
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.decision, "patch");
+  assert.equal(inferenceCalls(), 1);
+  assert.deepEqual(lastInferenceOptions().response_format, { type: "json_object" });
+  assert.equal(lastInferenceOptions().max_tokens, 8192);
 });
 
 test("accepts fenced JSON from Workers AI while retaining strict proposal validation", async () => {
