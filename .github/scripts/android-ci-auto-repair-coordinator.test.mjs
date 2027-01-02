@@ -14,7 +14,7 @@ import {
   prioritizeRequestedSourceFiles, buildContextRequestNoProgressResult,
   repairTaskContractForPR, buildInitialRepairSourcePaths, buildContextFollowUpLimitResult,
   canFitInferenceCallBudget, buildInferenceCallBudgetResult, MAX_INFERENCE_CALLS_PER_SESSION,
-  buildRepairJobLogEvidence, logPaths, buildDiagnosticBasePayload,
+  parseSessionInferenceCallCount, buildRepairJobLogEvidence, logPaths, buildDiagnosticBasePayload,
   buildWorkerPullRequestIdentity, ALLOWED_WORKFLOWS,
   buildRepairPauseResult,
 } from "./android-ci-auto-repair-coordinator.mjs";
@@ -89,6 +89,15 @@ test("Prompt 04 context is one measured initial request with the three complete 
   const requests = buildDiagnosticPayloads(payload, files, [], "two exact unresolved references to promoteVerifiedDownload", 49_152);
   assert.equal(requests.length, 1);
   assert.deepEqual(requests[0].payload.source_files.map((file) => file.path), PROMPT04_PATHS);
+});
+
+test("session inference call count accepts only canonical persisted values from zero through two", () => {
+  assert.equal(parseSessionInferenceCallCount("0"), 0);
+  assert.equal(parseSessionInferenceCallCount("1"), 1);
+  assert.equal(parseSessionInferenceCallCount("2"), 2);
+  for (const invalid of ["", "00", "01", "3", "-1", "1.0", "2x", 1, null]) {
+    assert.throws(() => parseSessionInferenceCallCount(invalid), /Invalid session inference call count/);
+  }
 });
 
 test("PR 247 session has a hard maximum of two model requests across initial and follow-up evidence", () => {
