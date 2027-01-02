@@ -39,7 +39,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 
 const MAX_CONTEXT_FOLLOW_UPS = 1;
-const MAX_INFERENCE_CALLS_PER_SESSION = 2;
+export const MAX_INFERENCE_CALLS_PER_SESSION = 2;
 const PROMPT04_UPDATE_PRESERVATION = Object.freeze({
   id: "PROMPT04_UPDATE_APK_REPLACEMENT_PRESERVATION",
   title: "Preserve the previously verified APK when a replacement download or promotion fails.",
@@ -82,6 +82,14 @@ export function buildInitialRepairSourcePaths(pr, changedPaths, jobs) {
     ...logPaths(jobs),
   ];
   return [...new Set(ordered.filter(isSafeRepositoryPath))];
+}
+
+export function canFitInferenceCallBudget(inferenceCallCount, plannedRequestCount) {
+  if (!Number.isSafeInteger(inferenceCallCount) || inferenceCallCount < 0 ||
+      !Number.isSafeInteger(plannedRequestCount) || plannedRequestCount < 0) {
+    throw new TypeError("Invalid inference call budget inputs.");
+  }
+  return inferenceCallCount + plannedRequestCount <= MAX_INFERENCE_CALLS_PER_SESSION;
 }
 
 export function buildInferenceCallBudgetResult({
@@ -2410,7 +2418,7 @@ async function analyzeFailure(ghToken, pr, runs, env) {
     }
 
     const remainingInferenceCalls = MAX_INFERENCE_CALLS_PER_SESSION - inferenceCallCount;
-    if (jobPayloads.length > remainingInferenceCalls) {
+    if (!canFitInferenceCallBudget(inferenceCallCount, jobPayloads.length)) {
       return buildInferenceCallBudgetResult({
         inferenceCallCount,
         plannedRequestCount: jobPayloads.length,
