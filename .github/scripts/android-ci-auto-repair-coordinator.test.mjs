@@ -1012,6 +1012,51 @@ test("temporary Workers AI capacity is distinct and honors only a bounded Retry-
   assert.equal("retry_after_seconds" in invalidHint, false);
 });
 
+test("SESSION_BUDGET_EXHAUSTED is a permanent session block, never provider quota or throttle", () => {
+  const state = classifyWorkerFailureResponse(429, {
+    error: "SESSION_BUDGET_EXHAUSTED",
+    inference_invoked: false,
+    retryable: false,
+    retry_policy: "NO_AUTOMATIC_RETRY_WITHIN_THIS_REPAIR_SESSION",
+  });
+
+  assert.equal(state.state, "BLOCKED_SESSION_BUDGET");
+  assert.equal(state.reason_code, "SESSION_BUDGET_EXHAUSTED");
+  assert.equal(state.provider_code, null);
+  assert.equal(state.inference_invoked, false);
+  assert.equal(state.retryable, false);
+  assert.match(state.retry_policy, /NO_AUTOMATIC_RETRY/);
+  assert.notEqual(state.state, "PENDING_QUOTA");
+  assert.notEqual(state.state, "PENDING_PROVIDER_CAPACITY");
+  assert.notEqual(state.state, "PENDING_PROVIDER_THROTTLE");
+
+  const proposal = buildWorkerPauseProposal(state);
+  assert.equal(proposal.service_state, "BLOCKED_SESSION_BUDGET");
+  assert.equal(proposal.retryable, false);
+  assert.equal(proposal.action_required, "NEW_ORIGIN_REPAIR_SESSION_REQUIRED");
+  assert.equal(proposal.patch.length, 0);
+  assert.match(proposal.diagnosis, /not Cloudflare provider quota or capacity/i);
+  assert.match(proposal.diagnosis, /newly failed originating workflow run/i);
+
+  const result = buildRepairPauseResult(247, sha, proposal);
+  assert.equal(result.state, "BLOCKED_SESSION_BUDGET");
+  assert.equal(result.reason_code, "SESSION_BUDGET_EXHAUSTED");
+  assert.equal(result.retryable, false);
+  assert.equal(result.inference_invoked, false);
+});
+
+test("invalid session counter sequence is blocked separately from replay and provider failures", () => {
+  const state = classifyWorkerFailureResponse(409, {
+    error: "SESSION_BUDGET_SEQUENCE_INVALID",
+    inference_invoked: false,
+    retryable: false,
+  });
+  assert.equal(state.state, "BLOCKED_SESSION_BUDGET");
+  assert.equal(state.reason_code, "SESSION_BUDGET_SEQUENCE_INVALID");
+  assert.equal(state.retryable, false);
+  assert.equal(state.inference_invoked, false);
+});
+
 test("paid-model requirement is blocked for owner review without changing plan or model", () => {
   const state = classifyWorkerFailureResponse(403, {
     error: "AI_MODEL_REQUIRES_PAID_PLAN",
