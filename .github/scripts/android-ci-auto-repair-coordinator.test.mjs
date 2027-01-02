@@ -13,7 +13,8 @@ import {
   buildCompleteFailureEvidence, combineProposals, buildAccumulatedSourceContext,
   prioritizeRequestedSourceFiles, buildContextRequestNoProgressResult,
   repairTaskContractForPR, buildInitialRepairSourcePaths, buildContextFollowUpLimitResult,
-  logPaths, buildDiagnosticBasePayload, buildWorkerPullRequestIdentity, ALLOWED_WORKFLOWS,
+  buildRepairJobLogEvidence, logPaths, buildDiagnosticBasePayload,
+  buildWorkerPullRequestIdentity, ALLOWED_WORKFLOWS,
   buildRepairPauseResult,
 } from "./android-ci-auto-repair-coordinator.mjs";
 import { validateEnvelope as validateWorkerEnvelope } from "../../tools/android-ci-auto-repair-worker/src/protocol.mjs";
@@ -173,6 +174,52 @@ test("repeated or unavailable context requests stop safely without exposing repo
   assert.equal(unavailable.reason_code, "WORKER_CONTEXT_SOURCE_UNAVAILABLE");
   assert.equal(unavailable.unavailable_context_request_count, 1);
   assert.doesNotMatch(JSON.stringify(unavailable), /Missing\.kt/);
+});
+
+test("trusted Prompt 04 acceptance contract is included in the signed diagnostic payload", () => {
+  const workflow = ALLOWED_WORKFLOWS.find((item) => item.id === 432452966);
+  const payload = buildDiagnosticBasePayload(prompt04PR(), {
+    workflow_id: workflow.id,
+    workflow_name: workflow.name,
+    run_id: 9001,
+    run_attempt: 1,
+    event: "pull_request",
+    name: "Unit tests, lint, and release-bundle checks",
+    conclusion: "failure",
+  });
+
+  assert.equal(payload.repair_contract.id, "PROMPT04_UPDATE_APK_REPLACEMENT_PRESERVATION");
+  assert.match(payload.repair_contract.acceptance_criteria.join("\\n"), /byte-identical/);
+  assert.deepEqual(payload.repair_contract.required_source_paths, PROMPT04_PATHS);
+  assert.equal(
+    validateWorkerEnvelope(payload, {
+      repositoryId: "1474087252",
+      repositoryName: REPOSITORY,
+      workflows: ALLOWED_WORKFLOWS,
+    }),
+    payload,
+  );
+});
+
+test("Prompt 04 evidence retains compiler errors and build conclusion without shipping low-signal log noise", () => {
+  const noise = Array.from({ length: 1500 }, (_, index) => "Gradle download progress noise " + index).join("\\n");
+  const raw = [
+    noise,
+    "e: file:///home/runner/work/btp/btp/app/src/test/java/id/berkahtigaputeri/basicpos/licensing/UpdateIntegrityTest.kt:48:44 Unresolved reference 'promoteVerifiedDownload'.",
+    "e: file:///home/runner/work/btp/btp/app/src/test/java/id/berkahtigaputeri/basicpos/licensing/UpdateIntegrityTest.kt:73:44 Unresolved reference 'promoteVerifiedDownload'.",
+    "> Task :app:testDebugUnitTest FAILED",
+    "FAILURE: Build failed with an exception.",
+    "BUILD FAILED in 3m 5s",
+  ].join("\\n");
+  const focused = buildRepairJobLogEvidence(prompt04PR(), raw);
+  assert.match(focused, /UpdateIntegrityTest.kt:48:44 Unresolved reference/);
+  assert.match(focused, /UpdateIntegrityTest.kt:73:44 Unresolved reference/);
+  assert.match(focused, /Task :app:testDebugUnitTest FAILED/);
+  assert.match(focused, /BUILD FAILED/);
+  assert.doesNotMatch(focused, /Gradle download progress noise/);
+  assert.doesNotMatch(focused, /file:\/\/\/home\/runner\/work\/btp\/btp/);
+  assert.ok(focused.length < 3000);
+  assert.equal(buildRepairJobLogEvidence(pull(), raw), raw);
 });
 
 test("coordinator diagnostic payload is validated by the Worker’s shared envelope contract", () => {
