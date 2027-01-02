@@ -10,6 +10,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
 
 class UpdateIntegrityTest {
     @Test
@@ -35,7 +36,7 @@ class UpdateIntegrityTest {
 
     @Test
     fun failedPromotionPreservesPreviouslyVerifiedUpdateFile() {
-        val directory = createTempDir(prefix = "berkah-update-preserve-")
+        val directory = Files.createTempDirectory("berkah-update-preserve-").toFile()
         val previousVerifiedFile = File(directory, "berkah-pos-update-42.apk")
         val temporaryFile = File(directory, "berkah-pos-update-42.apk.download")
         val previousBytes = "previously-verified-apk".toByteArray()
@@ -46,8 +47,9 @@ class UpdateIntegrityTest {
 
             val promoted = UpdateIntegrity.promoteVerifiedDownload(
                 temporaryFile,
-                previousVerifiedFile
-            ) { _, _ -> false }
+                previousVerifiedFile,
+                moveFile = { _: File, _: File -> false }
+            )
 
             assertFalse(promoted)
             assertTrue(previousVerifiedFile.readBytes().contentEquals(previousBytes))
@@ -59,7 +61,7 @@ class UpdateIntegrityTest {
 
     @Test
     fun successfulPromotionReplacesPreviousVerifiedUpdateFile() {
-        val directory = createTempDir(prefix = "berkah-update-promote-")
+        val directory = Files.createTempDirectory("berkah-update-promote-").toFile()
         val previousVerifiedFile = File(directory, "berkah-pos-update-43.apk")
         val temporaryFile = File(directory, "berkah-pos-update-43.apk.download")
         val previousBytes = "previously-verified-apk".toByteArray()
