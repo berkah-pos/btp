@@ -210,6 +210,8 @@ test("trusted Prompt 04 repair contract is schema-validated and placed in system
       "app/src/test/java/id/berkahtigaputeri/basicpos/licensing/UpdateIntegrityTest.kt",
     ],
   };
+  payload.repair_session_id = "btp-247-abcdef123456-9000123456";
+  payload.session_inference_call_count = 1;
 
   assert.equal(validateEnvelope(payload, {
     repositoryId: "1474087252",
@@ -223,6 +225,28 @@ test("trusted Prompt 04 repair contract is schema-validated and placed in system
   assert.match(messages[0].content, /Successful promotion replaces it only after verification/);
   assert.match(messages[0].content, /all task-contract required_source_paths/);
   assert.doesNotMatch(messages[1].content, /PROMPT04_UPDATE_APK_REPLACEMENT_PRESERVATION/);
+
+  const missingBudget = structuredClone(payload);
+  delete missingBudget.repair_session_id;
+  assert.throws(
+    () => validateEnvelope(missingBudget, {
+      repositoryId: "1474087252",
+      repositoryName: "berkah-pos/btp",
+      workflows: [{ id: 432452966, name: "Android CI" }],
+    }),
+    /session ID and inference call count must be supplied together/,
+  );
+
+  const overBudget = structuredClone(payload);
+  overBudget.session_inference_call_count = 3;
+  assert.throws(
+    () => validateEnvelope(overBudget, {
+      repositoryId: "1474087252",
+      repositoryName: "berkah-pos/btp",
+      workflows: [{ id: 432452966, name: "Android CI" }],
+    }),
+    /exceeds the two-request session budget/,
+  );
 
   const unsafe = structuredClone(payload);
   unsafe.repair_contract.required_source_paths[1] = "../outside/secret.kt";
