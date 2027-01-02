@@ -1822,9 +1822,7 @@ export function buildRepairJobLogEvidence(pr, jobLogs) {
   const selected = new Set();
   for (let index = 0; index < lines.length; index += 1) {
     if (!highSignal.test(lines[index])) continue;
-    for (let offset = Math.max(0, index - 2); offset <= Math.min(lines.length - 1, index + 2); offset += 1) {
-      selected.add(offset);
-    }
+    selected.add(index);
   }
   if (!selected.size) {
     const start = Math.max(0, lines.length - 40);
