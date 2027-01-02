@@ -84,19 +84,44 @@ test("durably accepts exactly two sequential inference requests per repair sessi
   ))).status, 204);
 
   // A fresh delivery ID cannot reset or replay the session counter.
-  assert.equal((await guard.fetch(request(
+  const third = await guard.fetch(request(
     "delivery-session-000000003",
     expires,
-    { sessionId, callCount: 1 },
-  ))).status, 409);
-  assert.equal((await guard.fetch(request(
+    { sessionId, callCount: 3 },
+  ));
+  assert.equal(third.status, 429);
+  assert.deepEqual(await third.json(), {
+    error: "SESSION_BUDGET_EXHAUSTED",
+    retryable: false,
+  });
+
+  const resetAttempt = await guard.fetch(request(
     "delivery-session-000000004",
     expires,
-    { sessionId, callCount: 2 },
-  ))).status, 409);
+    { sessionId, callCount: 1 },
+  ));
+  assert.equal(resetAttempt.status, 429);
+  assert.deepEqual(await resetAttempt.json(), {
+    error: "SESSION_BUDGET_EXHAUSTED",
+    retryable: false,
+  });
 
   assert.deepEqual(storage.values.get("session:" + sessionId), {
     call_count: 2,
+  });
+});
+
+test("returns a distinct non-retryable sequence error for out-of-order session requests", async () => {
+  const { guard } = makeGuard();
+  const response = await guard.fetch(request(
+    "delivery-session-out-of-order-0001",
+    Date.now() + 60_000,
+    { sessionId: "btp-247-out-of-order-123456", callCount: 2 },
+  ));
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), {
+    error: "SESSION_BUDGET_SEQUENCE_INVALID",
+    retryable: false,
   });
 });
 
@@ -125,7 +150,7 @@ test("rejects incomplete or out-of-range session budget metadata", async () => {
   assert.equal((await guard.fetch(request(
     "delivery-session-invalid-002",
     expires,
-    { sessionId: "btp-247-abcdef123456-9000123456", callCount: 3 },
+    { sessionId: "btp-247-abcdef123456-9000123456", callCount: 0 },
   ))).status, 400);
 });
 
