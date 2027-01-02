@@ -10,7 +10,8 @@ import {
   verifyWorkerProbeSequence, gitReferencePaths, waitForPRHead, readPRAtExpectedHead,
   isRepairWorkflowEvent, isValidRepairResumeEvent, androidCiDispatchInputs,
   isAutomaticallyResumableWorkerState, calculateWorkerPauseDelayMs, buildDiagnosticPayloads,
-  buildCompleteFailureEvidence, combineProposals, buildAccumulatedSourceContext, logPaths,
+  buildCompleteFailureEvidence, combineProposals, buildAccumulatedSourceContext,
+  prioritizeRequestedSourceFiles, buildContextRequestNoProgressResult, logPaths,
   buildDiagnosticBasePayload, buildWorkerPullRequestIdentity, ALLOWED_WORKFLOWS,
   buildRepairPauseResult,
 } from "./android-ci-auto-repair-coordinator.mjs";
@@ -22,6 +23,77 @@ const pull = () => ({
   state: "open",
   base: { ref: "main", repo: { full_name: "berkah-pos/btp" } },
   head: { ref: "fix/repair-cycle", sha, repo: { full_name: "berkah-pos/btp" } },
+});
+
+test("prioritizes a requested source file before ordinary context files without dropping sources", () => {
+  const files = [
+    { path: "app/src/A.kt", content: "class A" },
+    { path: "app/src/B.kt", content: "class B" },
+    { path: "app/src/C.kt", content: "class C" },
+  ];
+  const ordered = prioritizeRequestedSourceFiles(files, ["app/src/C.kt", "../unsafe.kt"]);
+  assert.deepEqual(ordered.map((file) => file.path), [
+    "app/src/C.kt", "app/src/A.kt", "app/src/B.kt",
+  ]);
+  assert.deepEqual(ordered.map((file) => file.content), ["class C", "class A", "class B"]);
+  assert.equal(prioritizeRequestedSourceFiles(ordered, ["app/src/C.kt"]).length, 3);
+});
+
+test("prioritized context reaches the first measured source batch", () => {
+  const workflow = ALLOWED_WORKFLOWS.find((item) => item.id === 432452966);
+  const base = buildDiagnosticBasePayload(pull(), {
+    workflow_id: workflow.id,
+    workflow_name: workflow.name,
+    run_id: 9001,
+    run_attempt: 1,
+    event: "pull_request",
+    name: "Unit tests, lint, and release-bundle checks",
+    conclusion: "failure",
+  });
+  const files = Array.from({ length: 8 }, (_, index) => ({
+    path: `app/src/Context${index}.kt`,
+    content: "class Context" + index + " { val body = \"" + "x".repeat(2400) + "\" }",
+  }));
+  const ordered = prioritizeRequestedSourceFiles(files, ["app/src/Context7.kt"]);
+  const requests = buildDiagnosticPayloads(base, ordered, [], "failed test evidence", 12_000);
+  const firstBatch = requests.find((request) => request.source_batch === 0);
+  assert.ok(firstBatch);
+  assert.ok(firstBatch.payload.source_files.some((file) => file.path === "app/src/Context7.kt"));
+  const allBatchFiles = new Map();
+  for (const request of requests) {
+    for (const file of request.payload.source_files) allBatchFiles.set(file.path, file.content);
+  }
+  assert.equal(allBatchFiles.size, files.length);
+  for (const file of files) assert.equal(allBatchFiles.get(file.path), file.content);
+});
+
+test("repeated or unavailable context requests stop safely without exposing repository paths", () => {
+  const sources = {
+    files: new Map([["app/src/A.kt", { path: "app/src/A.kt", content: "class A" }]]),
+    omitted: [{ path: "app/src/Missing.kt", reason: "not present at exact PR head" }],
+  };
+  const repeated = buildContextRequestNoProgressResult({
+    contextRequests: ["app/src/A.kt"],
+    requestedPaths: ["app/src/A.kt"],
+    sources,
+    inferenceInvoked: true,
+  });
+  assert.equal(repeated.decision, "non_actionable");
+  assert.equal(repeated.reason_code, "WORKER_CONTEXT_NO_NEW_SAFE_SOURCE");
+  assert.equal(repeated.inference_invoked, true);
+  assert.equal(repeated.repeated_context_request_count, 1);
+  assert.equal(repeated.available_source_count, 1);
+  assert.doesNotMatch(JSON.stringify(repeated), /app\/src/);
+
+  const unavailable = buildContextRequestNoProgressResult({
+    contextRequests: ["app/src/Missing.kt"],
+    requestedPaths: ["app/src/Missing.kt"],
+    sources,
+    inferenceInvoked: true,
+  });
+  assert.equal(unavailable.reason_code, "WORKER_CONTEXT_SOURCE_UNAVAILABLE");
+  assert.equal(unavailable.unavailable_context_request_count, 1);
+  assert.doesNotMatch(JSON.stringify(unavailable), /Missing\.kt/);
 });
 
 test("coordinator diagnostic payload is validated by the Worker’s shared envelope contract", () => {
