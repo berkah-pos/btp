@@ -553,6 +553,34 @@ export function classifyWorkerFailureResponse(status, body, retryAfterHeader = n
     };
   }
 
+  if (status === 429 &&
+      body?.error === "SESSION_BUDGET_EXHAUSTED" &&
+      body?.retryable === false &&
+      body?.inference_invoked === false) {
+    return {
+      state: "BLOCKED_SESSION_BUDGET",
+      reason_code: "SESSION_BUDGET_EXHAUSTED",
+      provider_code: null,
+      inference_invoked: false,
+      retryable: false,
+      retry_policy: "NO_AUTOMATIC_RETRY_OR_SESSION_COUNTER_RESET",
+    };
+  }
+
+  if (status === 409 &&
+      body?.error === "SESSION_BUDGET_SEQUENCE_INVALID" &&
+      body?.retryable === false &&
+      body?.inference_invoked === false) {
+    return {
+      state: "BLOCKED_SESSION_BUDGET",
+      reason_code: "SESSION_BUDGET_SEQUENCE_INVALID",
+      provider_code: null,
+      inference_invoked: false,
+      retryable: false,
+      retry_policy: "NO_AUTOMATIC_RETRY_OR_SESSION_COUNTER_RESET",
+    };
+  }
+
   const preInferenceStates = new Map([
     ["WORKER_CONFIGURATION_INCOMPLETE", "BLOCKED_WORKER_CONFIGURATION"],
     ["WORKER_SCOPE_NOT_CONFIGURED", "BLOCKED_WORKER_SCOPE_NOT_CONFIGURED"],
@@ -811,6 +839,16 @@ export function buildWorkerPauseProposal(workerState) {
         summary: "The Worker rejected the signed diagnostic envelope before replay consumption or model inference.",
         diagnosis: "The Worker returned HTTP 422 PAYLOAD_NOT_ELIGIBLE during shared envelope validation. This check occurs before replay-guard consumption and before Workers AI inference. Correct the coordinator-generated envelope against the Worker protocol; do not weaken Worker validation. The delivery ID was not consumed and no model inference was invoked. No patch was applied.",
       };
+    case "BLOCKED_SESSION_BUDGET":
+      return {
+        ...common,
+        service_state: "BLOCKED_SESSION_BUDGET",
+        action_required: "NEW_ORIGIN_REPAIR_SESSION_REQUIRED",
+        summary: "The two-request inference budget for this repair session is exhausted or its sequence is invalid.",
+        diagnosis: workerState.reason_code === "SESSION_BUDGET_EXHAUSTED"
+          ? "The ReplayGuard Durable Object rejected this request with SESSION_BUDGET_EXHAUSTED before Workers AI inference. This is the repair-session budget, not Cloudflare provider quota or capacity. Do not wait for a Neurons reset, do not retry this session, and do not generate a replacement delivery ID to bypass the limit. A separate newly failed originating workflow run has a distinct originRunId and may create a new repair session under the same two-request limit. No inference was invoked and no patch was applied."
+          : "The ReplayGuard Durable Object rejected an out-of-sequence inference count before Workers AI inference. This is a session-counter integrity failure, not provider quota or capacity. Do not retry or reset the counter. Reconcile the coordinator continuation against the original session and originating workflow run; no inference was invoked and no patch was applied.",
+      };
     case "PENDING_QUOTA":
       return {
         ...common,
@@ -938,6 +976,9 @@ export function buildRepairPauseResult(prNumber, headSha, proposal) {
 
   if (typeof proposal.inference_invoked === "boolean") {
     result.inference_invoked = proposal.inference_invoked;
+  }
+  if (typeof proposal.retryable === "boolean") {
+    result.retryable = proposal.retryable;
   }
   if (Number.isSafeInteger(proposal.provider_http_status) &&
       proposal.provider_http_status >= 400 && proposal.provider_http_status <= 599) {
@@ -2267,6 +2308,22 @@ async function callWorker(payload, env, options = {}) {
       continue;
     }
     if (response.status === 409) {
+      let responseBody = null;
+      try {
+        responseBody = await response.json();
+      } catch {
+        // A non-JSON 409 remains an ambiguous replay/response-loss condition.
+      }
+      const workerState = classifyWorkerFailureResponse(
+        response.status,
+        responseBody,
+        response.headers.get("retry-after"),
+      );
+      if (workerState) {
+        const pause = new Error(workerState.state);
+        pause.workerState = workerState;
+        throw pause;
+      }
       throw new Error("WORKER_REPLAY_DETECTED_OR_PRIOR_RESPONSE_UNAVAILABLE");
     }
     if (!response.ok) {
