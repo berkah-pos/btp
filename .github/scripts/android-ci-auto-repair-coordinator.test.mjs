@@ -189,7 +189,7 @@ test("trusted Prompt 04 acceptance contract is included in the signed diagnostic
   });
 
   assert.equal(payload.repair_contract.id, "PROMPT04_UPDATE_APK_REPLACEMENT_PRESERVATION");
-  assert.match(payload.repair_contract.acceptance_criteria.join("\\n"), /byte-identical/);
+  assert.match(payload.repair_contract.acceptance_criteria.join("\n"), /byte-identical/);
   assert.deepEqual(payload.repair_contract.required_source_paths, PROMPT04_PATHS);
   assert.equal(
     validateWorkerEnvelope(payload, {
@@ -202,7 +202,7 @@ test("trusted Prompt 04 acceptance contract is included in the signed diagnostic
 });
 
 test("Prompt 04 evidence retains compiler errors and build conclusion without shipping low-signal log noise", () => {
-  const noise = Array.from({ length: 1500 }, (_, index) => "Gradle download progress noise " + index).join("\\n");
+  const noise = Array.from({ length: 1500 }, (_, index) => "Gradle download progress noise " + index).join("\n");
   const raw = [
     noise,
     "e: file:///home/runner/work/btp/btp/app/src/test/java/id/berkahtigaputeri/basicpos/licensing/UpdateIntegrityTest.kt:48:44 Unresolved reference 'promoteVerifiedDownload'.",
@@ -210,7 +210,7 @@ test("Prompt 04 evidence retains compiler errors and build conclusion without sh
     "> Task :app:testDebugUnitTest FAILED",
     "FAILURE: Build failed with an exception.",
     "BUILD FAILED in 3m 5s",
-  ].join("\\n");
+  ].join("\n");
   const focused = buildRepairJobLogEvidence(prompt04PR(), raw);
   assert.match(focused, /UpdateIntegrityTest.kt:48:44 Unresolved reference/);
   assert.match(focused, /UpdateIntegrityTest.kt:73:44 Unresolved reference/);
