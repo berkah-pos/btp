@@ -84,6 +84,13 @@ export function buildInitialRepairSourcePaths(pr, changedPaths, jobs) {
   return [...new Set(ordered.filter(isSafeRepositoryPath))];
 }
 
+export function parseSessionInferenceCallCount(value) {
+  if (typeof value !== "string" || !/^(?:0|1|2)$/.test(value)) {
+    throw new TypeError("Invalid session inference call count.");
+  }
+  return Number(value);
+}
+
 export function canFitInferenceCallBudget(inferenceCallCount, plannedRequestCount) {
   if (!Number.isSafeInteger(inferenceCallCount) || inferenceCallCount < 0 ||
       !Number.isSafeInteger(plannedRequestCount) || plannedRequestCount < 0) {
@@ -2357,7 +2364,11 @@ export async function probeWorkerIngress(inputs, env = process.env) {
   };
 }
 
-async function analyzeFailure(ghToken, pr, runs, env) {
+async function analyzeFailure(ghToken, pr, runs, env, inferenceBudget = { count: 0 }) {
+  if (!inferenceBudget || !Number.isSafeInteger(inferenceBudget.count) ||
+      inferenceBudget.count < 0 || inferenceBudget.count > MAX_INFERENCE_CALLS_PER_SESSION) {
+    throw new TypeError("Invalid shared session inference budget.");
+  }
   const jobs = [];
   for (const run of runs) jobs.push(...await failedJobLogs(ghToken, run));
   if (!jobs.length) throw new Error("FAILED_WORKFLOW_WITHOUT_FAILED_JOB_LOGS");
@@ -2367,7 +2378,6 @@ async function analyzeFailure(ghToken, pr, runs, env) {
   const diffEvidence = await findPRDiff(ghToken, pr.number);
   const requested = new Set();
   let inferenceInvoked = false;
-  let inferenceCallCount = 0;
   let contextFollowUpCount = 0;
 
   while (true) {
@@ -2417,10 +2427,9 @@ async function analyzeFailure(ghToken, pr, runs, env) {
       throw error;
     }
 
-    const remainingInferenceCalls = MAX_INFERENCE_CALLS_PER_SESSION - inferenceCallCount;
-    if (!canFitInferenceCallBudget(inferenceCallCount, jobPayloads.length)) {
+    if (!canFitInferenceCallBudget(inferenceBudget.count, jobPayloads.length)) {
       return buildInferenceCallBudgetResult({
-        inferenceCallCount,
+        inferenceCallCount: inferenceBudget.count,
         plannedRequestCount: jobPayloads.length,
         inferenceInvoked,
       });
@@ -2428,7 +2437,7 @@ async function analyzeFailure(ghToken, pr, runs, env) {
 
     try {
       for (const payload of jobPayloads) {
-        inferenceCallCount += 1;
+        inferenceBudget.count += 1;
         proposals.push(await callWorker(payload, env));
         inferenceInvoked = true;
       }
@@ -2436,7 +2445,7 @@ async function analyzeFailure(ghToken, pr, runs, env) {
       if (error?.workerState) {
         return {
           ...buildWorkerPauseProposal(error.workerState),
-          inference_call_count: inferenceCallCount,
+          inference_call_count: inferenceBudget.count,
           max_inference_calls_per_session: MAX_INFERENCE_CALLS_PER_SESSION,
         };
       }
@@ -2448,6 +2457,8 @@ async function analyzeFailure(ghToken, pr, runs, env) {
       return {
         ...combined,
         inference_invoked: inferenceInvoked,
+        inference_call_count: inferenceBudget.count,
+        max_inference_calls_per_session: MAX_INFERENCE_CALLS_PER_SESSION,
         ...(combined.decision === "non_actionable"
           ? { reason_code: "MODEL_RETURNED_NON_ACTIONABLE" }
           : {}),
@@ -2459,6 +2470,7 @@ async function analyzeFailure(ghToken, pr, runs, env) {
         contextRequests: requestedPaths,
         followUpCount: contextFollowUpCount,
         inferenceInvoked,
+        inferenceCallCount: inferenceBudget.count,
       });
     }
     contextFollowUpCount += 1;
@@ -2466,12 +2478,16 @@ async function analyzeFailure(ghToken, pr, runs, env) {
       isSafeRepositoryPath(path) && !requested.has(path)
     );
     if (!newPaths.length) {
-      return buildContextRequestNoProgressResult({
-        contextRequests: requestedPaths,
-        requestedPaths: [...requested],
-        sources,
-        inferenceInvoked,
-      });
+      return {
+        ...buildContextRequestNoProgressResult({
+          contextRequests: requestedPaths,
+          requestedPaths: [...requested],
+          sources,
+          inferenceInvoked,
+        }),
+        inference_call_count: inferenceBudget.count,
+        max_inference_calls_per_session: MAX_INFERENCE_CALLS_PER_SESSION,
+      };
     }
     newPaths.forEach((path) => requested.add(path));
     const missingPaths = newPaths.filter((path) => !sources.files.has(path) &&
@@ -2483,12 +2499,16 @@ async function analyzeFailure(ghToken, pr, runs, env) {
     }
     const unavailablePaths = newPaths.filter((path) => !sources.files.has(path));
     if (unavailablePaths.length) {
-      return buildContextRequestNoProgressResult({
-        contextRequests: unavailablePaths,
-        requestedPaths: [...requested],
-        sources,
-        inferenceInvoked,
-      });
+      return {
+        ...buildContextRequestNoProgressResult({
+          contextRequests: unavailablePaths,
+          requestedPaths: [...requested],
+          sources,
+          inferenceInvoked,
+        }),
+        inference_call_count: inferenceBudget.count,
+        max_inference_calls_per_session: MAX_INFERENCE_CALLS_PER_SESSION,
+      };
     }
   }
 }
