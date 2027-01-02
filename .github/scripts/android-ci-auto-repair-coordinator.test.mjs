@@ -1275,7 +1275,7 @@ test("final repair pause result preserves safe provider shape metadata end to en
   assert.equal(finalResult.retry_after_seconds, 31);
   assert.equal(finalResult.inference_duration_ms, 124);
   assert.equal(finalResult.inference_invoked, true);
-  assert.equal(finalResult.retryable, undefined);
+  assert.equal(finalResult.retryable, false);
   assert.equal(finalResult.pr_number, 209);
   assert.equal(finalResult.head_sha, sha);
   assert.doesNotMatch(JSON.stringify(finalResult), /private provider message|privateAccountId|account token|prompt contents/i);
