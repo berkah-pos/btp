@@ -31,6 +31,7 @@ function envelope(overrides = {}) {
 
 function createEnvironment(options = {}) {
   const accepted = new Set();
+  const sessionCounts = new Map();
   let replayCalls = 0;
   let inferenceCalls = 0;
   let lastInferenceOptions = null;
@@ -68,6 +69,14 @@ function createEnvironment(options = {}) {
             replayCalls += 1;
             const body = JSON.parse(init.body);
             if (accepted.has(body.delivery_id)) return new Response("Replay", { status: 409 });
+            if (body.repair_session_id !== undefined) {
+              const expected = (sessionCounts.get(body.repair_session_id) ?? 0) + 1;
+              if (body.session_inference_call_count !== expected ||
+                  body.session_inference_call_count > 2) {
+                return new Response("Session inference budget rejected", { status: 409 });
+              }
+              sessionCounts.set(body.repair_session_id, body.session_inference_call_count);
+            }
             accepted.add(body.delivery_id);
             return new Response(null, { status: 204 });
           },
@@ -442,6 +451,58 @@ test("requests JSON object mode from the model while retaining local strict JSON
   assert.equal(inferenceCalls(), 1);
   assert.deepEqual(lastInferenceOptions().response_format, { type: "json_object" });
   assert.equal(lastInferenceOptions().max_tokens, 8192);
+});
+
+test("Prompt 04 session counter rejects replayed counts before a third Workers AI inference", async () => {
+  const { env, inferenceCalls } = createEnvironment({ scope: "staging-general" });
+  const sessionId = "btp-247-abcdef123456-9000123456";
+  const contract = {
+    id: "PROMPT04_UPDATE_APK_REPLACEMENT_PRESERVATION",
+    title: "Preserve the previous verified APK when replacement fails.",
+    acceptance_criteria: ["Failed promotion leaves old APK bytes unchanged."],
+    required_source_paths: [
+      "app/src/main/java/id/berkahtigaputeri/basicpos/data/update/AppUpdateManager.kt",
+      "app/src/main/java/id/berkahtigaputeri/basicpos/data/update/UpdateIntegrity.kt",
+      "app/src/test/java/id/berkahtigaputeri/basicpos/licensing/UpdateIntegrityTest.kt",
+    ],
+  };
+  const prompt04Payload = (callCount, deliveryId) => envelope({
+    delivery_id: deliveryId,
+    pull_request: {
+      number: 247,
+      state: "open",
+      base_ref: "main",
+      base_repository_full_name: "berkah-pos/btp",
+      head_ref: "feat/prompt04-update-download-preservation",
+      head_sha: "b".repeat(40),
+      head_repository_full_name: "berkah-pos/btp",
+    },
+    repair_contract: contract,
+    repair_session_id: sessionId,
+    session_inference_call_count: callCount,
+  });
+
+  const first = await worker.fetch(await makeRequest(
+    prompt04Payload(1, "delivery-prompt04-call-0001"),
+  ), env);
+  assert.equal(first.status, 200);
+
+  const second = await worker.fetch(await makeRequest(
+    prompt04Payload(2, "delivery-prompt04-call-0002"),
+  ), env);
+  assert.equal(second.status, 200);
+  assert.equal(inferenceCalls(), 2);
+
+  // A fresh delivery cannot reset the durable session sequence to one.
+  const replayedSession = await worker.fetch(await makeRequest(
+    prompt04Payload(1, "delivery-prompt04-call-0003"),
+  ), env);
+  assert.equal(replayedSession.status, 409);
+  assert.deepEqual(await replayedSession.json(), {
+    error: "REPLAY_DETECTED",
+    inference_invoked: false,
+  });
+  assert.equal(inferenceCalls(), 2);
 });
 
 test("requests JSON object mode from Workers AI while retaining strict local validation", async () => {
