@@ -1832,7 +1832,7 @@ export function buildRepairJobLogEvidence(pr, jobLogs) {
     .map((index) => "[" + (index + 1) + "] " + lines[index].slice(0, 1200));
   return [
     "[Focused Prompt 04 failure evidence; high-signal compiler/test/build lines from the complete failed-job log.]",
-    "[Omitted " + Math.max(0, lines.length - selected.size) + " low-signal log lines; full source artifact remains in GitHub Actions.]",
+    "[Omitted " + Math.max(0, lines.length - selected.size) + " low-signal log lines; the complete failed-job log remains in GitHub Actions.]",
     ...excerpts,
   ].join("\n");
 }
