@@ -220,7 +220,7 @@ test("trusted Prompt 04 repair contract is schema-validated and placed in system
   const messages = buildRepairMessages(payload);
   assert.match(messages[0].content, /TRUSTED REPAIR CONTRACT/);
   assert.match(messages[0].content, /Failed promotion leaves the previous destination APK byte-identical/);
-  assert.match(messages[0].content, /successful promotion replaces it only after verification/);
+  assert.match(messages[0].content, /Successful promotion replaces it only after verification/);
   assert.match(messages[0].content, /all task-contract required_source_paths/);
   assert.doesNotMatch(messages[1].content, /PROMPT04_UPDATE_APK_REPLACEMENT_PRESERVATION/);
 
