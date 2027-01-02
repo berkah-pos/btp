@@ -250,7 +250,7 @@ test("synthetic Kotlin quoted literals survive JSON serialization and malformed 
   assert.equal(valid.ok, true);
   assert.equal(valid.proposal.patch[0].content, proposal.patch[0].content);
 
-  const malformed = serialized.replace(String.raw`\\"verified\\"`, '"verified"');
+  const malformed = serialized.replace(String.raw`\\\"verified\\\", '"verified"');
   assert.notEqual(malformed, serialized);
   const rejected = inspectModelProposalResponse({ response: malformed, finish_reason: "stop" });
   assert.equal(rejected.ok, false);
