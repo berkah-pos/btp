@@ -51,6 +51,8 @@ test("cumulative two-call inference budget is initialized and persisted across e
   assert.match(coordinatorSource, /parseSessionInferenceCallCount\(/);
   assert.match(coordinatorSource, /analyzeFailure\(ghToken, gate\.pr, gate\.failures, env, inferenceBudget\)/);
   assert.match(coordinatorSource, /inferenceBudget\.count \+= 1/);
+  assert.match(coordinatorSource, /attachSessionInferenceBudget\(/);
+  assert.match(coordinatorSource, /session_inference_call_count: currentCallCount \+ index \+ 1/);
   assert.match(coordinatorSource, /canFitInferenceCallBudget\(inferenceBudget\.count, jobPayloads\.length\)/);
   assert.match(coordinatorSource, /inferenceCallCount: inferenceBudget\.count/);
   assert.match(coordinator, /session_inference_call_count:[\s\S]*?default: "0"/);
