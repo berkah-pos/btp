@@ -186,6 +186,79 @@ test("AI prompt treats repository files and CI logs as untrusted data", () => {
   assert.match(messages[1].content, /compile failed/);
 });
 
+test("trusted Prompt 04 repair contract is schema-validated and placed in system instructions", () => {
+  const payload = envelope();
+  payload.pull_request = {
+    number: 247,
+    state: "open",
+    base_ref: "main",
+    base_repository_full_name: "berkah-pos/btp",
+    head_ref: "feat/prompt04-update-download-preservation",
+    head_sha: "b".repeat(40),
+    head_repository_full_name: "berkah-pos/btp",
+  };
+  payload.repair_contract = {
+    id: "PROMPT04_UPDATE_APK_REPLACEMENT_PRESERVATION",
+    title: "Preserve the previous verified APK when replacement fails.",
+    acceptance_criteria: [
+      "Failed promotion leaves the previous destination APK byte-identical.",
+      "Successful promotion replaces it only after verification.",
+    ],
+    required_source_paths: [
+      "app/src/main/java/id/berkahtigaputeri/basicpos/data/update/AppUpdateManager.kt",
+      "app/src/main/java/id/berkahtigaputeri/basicpos/data/update/UpdateIntegrity.kt",
+      "app/src/test/java/id/berkahtigaputeri/basicpos/licensing/UpdateIntegrityTest.kt",
+    ],
+  };
+
+  assert.equal(validateEnvelope(payload, {
+    repositoryId: "1474087252",
+    repositoryName: "berkah-pos/btp",
+    workflows: [{ id: 432452966, name: "Android CI" }],
+  }), payload);
+
+  const messages = buildRepairMessages(payload);
+  assert.match(messages[0].content, /TRUSTED REPAIR CONTRACT/);
+  assert.match(messages[0].content, /Failed promotion leaves the previous destination APK byte-identical/);
+  assert.match(messages[0].content, /successful promotion replaces it only after verification/);
+  assert.match(messages[0].content, /all task-contract required_source_paths/);
+  assert.doesNotMatch(messages[1].content, /PROMPT04_UPDATE_APK_REPLACEMENT_PRESERVATION/);
+
+  const unsafe = structuredClone(payload);
+  unsafe.repair_contract.required_source_paths[1] = "../outside/secret.kt";
+  assert.throws(
+    () => validateEnvelope(unsafe, {
+      repositoryId: "1474087252",
+      repositoryName: "berkah-pos/btp",
+      workflows: [{ id: 432452966, name: "Android CI" }],
+    }),
+    /unsafe source path/,
+  );
+});
+
+test("synthetic Kotlin quoted literals survive JSON serialization and malformed unescaped quotes remain rejected", () => {
+  const proposal = validProposalFixture();
+  proposal.patch[0].content = [
+    'internal fun updateMessage(): String {',
+    '    val state = "verified"',
+    '    val message = "APK \\"verified\\" successfully"',
+    '    return "$state: $message"',
+    '}',
+  ].join("\\n");
+  const serialized = JSON.stringify(proposal);
+  const valid = inspectModelProposalResponse({ response: serialized, finish_reason: "stop" });
+  assert.equal(valid.ok, true);
+  assert.equal(valid.proposal.patch[0].content, proposal.patch[0].content);
+
+  const malformed = serialized.replace('\\\\"verified\\\\"', '"verified"');
+  assert.notEqual(malformed, serialized);
+  const rejected = inspectModelProposalResponse({ response: malformed, finish_reason: "stop" });
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.error, "AI_RESPONSE_NOT_JSON");
+  assert.equal("proposal" in rejected, false);
+});
+
+
 test("validates structured patch proposals and rejects non-JSON model output", () => {
   const proposal = {
     schema_version: 1,
