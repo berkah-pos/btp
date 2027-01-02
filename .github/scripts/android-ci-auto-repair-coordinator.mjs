@@ -99,6 +99,21 @@ export function canFitInferenceCallBudget(inferenceCallCount, plannedRequestCoun
   return inferenceCallCount + plannedRequestCount <= MAX_INFERENCE_CALLS_PER_SESSION;
 }
 
+export function attachSessionInferenceBudget(payloads, sessionId, currentCallCount) {
+  if (!Array.isArray(payloads) ||
+      typeof sessionId !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(sessionId) ||
+      !Number.isSafeInteger(currentCallCount) || currentCallCount < 0 ||
+      currentCallCount > MAX_INFERENCE_CALLS_PER_SESSION ||
+      payloads.some((payload) => !payload || typeof payload !== "object" || Array.isArray(payload))) {
+    throw new TypeError("Invalid session inference metadata inputs.");
+  }
+  return payloads.map((payload, index) => ({
+    ...payload,
+    repair_session_id: sessionId,
+    session_inference_call_count: currentCallCount + index + 1,
+  }));
+}
+
 export function buildInferenceCallBudgetResult({
   inferenceCallCount = 0,
   plannedRequestCount = 0,
@@ -2411,13 +2426,14 @@ async function analyzeFailure(ghToken, pr, runs, env, inferenceBudget = { count:
           evidenceText,
           Number(env.BTP_REPAIR_MAX_INPUT_BYTES),
         );
-        for (const batch of batches) {
-          if (prompt04Contract) {
-            batch.payload.repair_session_id = inferenceBudget.sessionId;
-            batch.payload.session_inference_call_count = inferenceBudget.count + jobPayloads.length + 1;
-          }
-          jobPayloads.push(batch.payload);
-        }
+        const batchPayloads = batches.map((batch) => batch.payload);
+        jobPayloads.push(...(prompt04Contract
+          ? attachSessionInferenceBudget(
+            batchPayloads,
+            inferenceBudget.sessionId,
+            inferenceBudget.count + jobPayloads.length,
+          )
+          : batchPayloads));
       }
       for (const payload of jobPayloads) assertModelInputBudget(measureModelInputBytes(payload), env);
     } catch (error) {
