@@ -30,7 +30,7 @@ The schema uses `schema_version: 1`, exact repository metadata, open same-reposi
 The Worker returns one of:
 
 - `patch`: validated text-file operations for the trusted Actions-side validator to consider.
-- `need_context`: requests additional source/log evidence.
+- `need_context`: requires one or more exact, safe repository-relative file paths; empty, unsafe, prose, and non-`need_context` path requests are rejected with safe schema categories.
 - `non_actionable`: a reasoned, explicit non-actionable result.
 
 Error responses use an allowlisted `error` code and an `inference_invoked` boolean where the execution phase is known. `PAYLOAD_NOT_ELIGIBLE` is returned for envelope validation failures before replay-guard consumption and before inference; the coordinator classifies this exact HTTP 422 response as `BLOCKED_PAYLOAD_NOT_ELIGIBLE`. Pre-inference failures (configuration, PR scope, input preparation, or replay guard) return `inference_invoked: false`. Provider failures and invalid model responses after entering `env.AI.run()` return `inference_invoked: true`. **True means the Workers AI binding call was invoked; it does not prove the provider accepted the request, that tokens were processed, or that Neurons were charged.** Raw provider messages, model output, credentials and request bodies are never returned. Unrecognized provider failures may include only a validated numeric `provider_http_status`.
@@ -145,7 +145,7 @@ It is accepted only when the latest file-changing commit is associated with a sa
 
 Completed `cancelled` workflows are not diagnosed as failures. A changed PR head is reported as superseded; cancellation at the same head stops without AI diagnosis. The stable required-check evaluator keeps cancelled runs pending until replacement CI completes.
 
-Inference now uses one logical Worker request per failed job per analysis round. Log parts are recombined losslessly with explicit markers and one source set is included in each request. The source-group × log-part cross-product has been removed. Every job payload is preflighted against the configured model-input budget before the first inference request, preventing partial model spend when a later job is oversized. Up to two bounded `need_context` follow-up rounds are allowed.
+Inference uses one logical Worker request per failed job per analysis round. Log parts are recombined losslessly with explicit markers and measured source batches remain within the configured model-input budget. When the model requests a safe source file already collected in a later batch, the coordinator prioritizes that file in the next measured pass so it is actually presented to the model. Repeated or unavailable context requests stop as an explicit non-actionable result with counts only; they do not crash the coordinator, disclose paths, or apply a patch.
 
 **Malformed JSON diagnostics:** when the extracted model body fails strict `JSON.parse`, the Worker reports only a quote count/parity flag, whether a trailing comma was detected outside JSON strings, and whether a diagnostic-only removal of those trailing commas would parse. These measurements never repair or normalize the candidate: the original response must still pass strict JSON parsing and the unchanged proposal schema validator. Quote parity is only a clue; paired unescaped quotes inside source code can leave an even count. Raw model text, parse excerpts, and parser messages are never returned.
 
