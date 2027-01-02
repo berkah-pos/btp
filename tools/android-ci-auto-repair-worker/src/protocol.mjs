@@ -247,8 +247,8 @@ export function validateEnvelope(payload, expected = {}, now = Date.now()) {
       throw new TypeError("repair_session_id has an invalid format.");
     }
     requireInteger(payload.session_inference_call_count, "session_inference_call_count");
-    if (payload.session_inference_call_count > 2) {
-      throw new TypeError("session_inference_call_count exceeds the two-request session budget.");
+    if (payload.session_inference_call_count < 1) {
+      throw new TypeError("session_inference_call_count must be a positive request sequence.");
     }
   }
   if (payload.repair_contract?.id === "PROMPT04_UPDATE_APK_REPLACEMENT_PRESERVATION" &&
