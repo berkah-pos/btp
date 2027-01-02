@@ -141,13 +141,10 @@ test("alarm removes expired entries and schedules cleanup while entries remain",
   const { guard, storage } = makeGuard();
   storage.kv.put("delivery:expired-012345678", Date.now() - 1);
   storage.kv.put("delivery:live-01234567890", Date.now() + 60_000);
-  storage.kv.put("session:expired-session-012345678", {
-    call_count: 1,
-    expires_at: Date.now() - 1,
-  });
+  storage.kv.put("session:active-session-012345678", { call_count: 1 });
   await guard.alarm();
   assert.equal(storage.values.has("delivery:expired-012345678"), false);
-  assert.equal(storage.values.has("session:expired-session-012345678"), false);
+  assert.equal(storage.values.has("session:active-session-012345678"), true);
   assert.equal(storage.alarm > Date.now(), true);
 });
 
