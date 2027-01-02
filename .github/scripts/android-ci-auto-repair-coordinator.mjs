@@ -39,6 +39,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 
 const MAX_CONTEXT_FOLLOW_UPS = 1;
+const MAX_INFERENCE_CALLS_PER_SESSION = 2;
 const PROMPT04_UPDATE_PRESERVATION = Object.freeze({
   id: "PROMPT04_UPDATE_APK_REPLACEMENT_PRESERVATION",
   title: "Preserve the previously verified APK when a replacement download or promotion fails.",
@@ -81,6 +82,30 @@ export function buildInitialRepairSourcePaths(pr, changedPaths, jobs) {
     ...logPaths(jobs),
   ];
   return [...new Set(ordered.filter(isSafeRepositoryPath))];
+}
+
+export function buildInferenceCallBudgetResult({
+  inferenceCallCount = 0,
+  plannedRequestCount = 0,
+  inferenceInvoked = false,
+} = {}) {
+  if (!Number.isSafeInteger(inferenceCallCount) || inferenceCallCount < 0 ||
+      !Number.isSafeInteger(plannedRequestCount) || plannedRequestCount < 0) {
+    throw new TypeError("Invalid inference call budget result inputs.");
+  }
+  return {
+    decision: "non_actionable",
+    reason_code: "WORKER_INFERENCE_CALL_BUDGET_EXCEEDED",
+    inference_invoked: inferenceInvoked === true,
+    inference_call_count: inferenceCallCount,
+    planned_request_count: plannedRequestCount,
+    max_inference_calls_per_session: MAX_INFERENCE_CALLS_PER_SESSION,
+    summary: "The complete diagnostic evidence requires more model requests than the two-call session budget allows.",
+    diagnosis: "The coordinator stopped before sending a partial set of measured evidence batches. No additional inference request was made and no patch was applied. Reduce the diagnostic envelope or start a separately authorized repair session after reviewing provider usage.",
+    patch: [],
+    context_requests: [],
+    regression_test_plan: [],
+  };
 }
 
 export function buildContextFollowUpLimitResult({
@@ -2334,6 +2359,7 @@ async function analyzeFailure(ghToken, pr, runs, env) {
   const diffEvidence = await findPRDiff(ghToken, pr.number);
   const requested = new Set();
   let inferenceInvoked = false;
+  let inferenceCallCount = 0;
   let contextFollowUpCount = 0;
 
   while (true) {
@@ -2383,13 +2409,29 @@ async function analyzeFailure(ghToken, pr, runs, env) {
       throw error;
     }
 
+    const remainingInferenceCalls = MAX_INFERENCE_CALLS_PER_SESSION - inferenceCallCount;
+    if (jobPayloads.length > remainingInferenceCalls) {
+      return buildInferenceCallBudgetResult({
+        inferenceCallCount,
+        plannedRequestCount: jobPayloads.length,
+        inferenceInvoked,
+      });
+    }
+
     try {
       for (const payload of jobPayloads) {
+        inferenceCallCount += 1;
         proposals.push(await callWorker(payload, env));
         inferenceInvoked = true;
       }
     } catch (error) {
-      if (error?.workerState) return buildWorkerPauseProposal(error.workerState);
+      if (error?.workerState) {
+        return {
+          ...buildWorkerPauseProposal(error.workerState),
+          inference_call_count: inferenceCallCount,
+          max_inference_calls_per_session: MAX_INFERENCE_CALLS_PER_SESSION,
+        };
+      }
       throw error;
     }
 
