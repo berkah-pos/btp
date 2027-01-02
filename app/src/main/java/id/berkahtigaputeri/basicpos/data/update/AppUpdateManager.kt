@@ -237,16 +237,14 @@ class AndroidAppUpdateManager(
                     "Checksum APK tidak cocok dengan manifest."
                 }
                 verifyDownloadedPackage(temporaryFile, manifest)
-                if (outputFile.exists()) {
-                    require(outputFile.delete()) { "File pembaruan lama tidak dapat diganti." }
-                }
-                require(temporaryFile.renameTo(outputFile)) {
-                    "File APK terverifikasi tidak dapat disimpan secara utuh."
+                require(UpdateIntegrity.promoteVerifiedDownload(temporaryFile, outputFile)) {
+                    "File APK terverifikasi tidak dapat dipromosikan; file pembaruan sebelumnya tetap dipertahankan."
                 }
                 UpdateDownloadResult.Ready(outputFile)
             } catch (error: Exception) {
+                // Only the unpromoted partial file is disposable. Never delete the
+                // previous verified destination from generic failure cleanup.
                 temporaryFile.delete()
-                outputFile.delete()
                 UpdateDownloadResult.Failed(
                     error.message?.take(240) ?: "Unduhan APK tidak dapat diverifikasi."
                 )

@@ -10,6 +10,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
 
 class UpdateIntegrityTest {
     @Test
@@ -29,6 +30,56 @@ class UpdateIntegrityTest {
             assertFalse(UpdateIntegrity.matches(bytes, "0".repeat(64)))
         } finally {
             file.delete()
+        }
+    }
+
+
+    @Test
+    fun failedPromotionPreservesPreviouslyVerifiedUpdateFile() {
+        val directory = Files.createTempDirectory("berkah-update-preserve-").toFile()
+        val previousVerifiedFile = File(directory, "berkah-pos-update-42.apk")
+        val temporaryFile = File(directory, "berkah-pos-update-42.apk.download")
+        val previousBytes = "previously-verified-apk".toByteArray()
+        val replacementBytes = "replacement-apk".toByteArray()
+        try {
+            previousVerifiedFile.writeBytes(previousBytes)
+            temporaryFile.writeBytes(replacementBytes)
+
+            val promoted = UpdateIntegrity.promoteVerifiedDownload(
+                temporaryFile,
+                previousVerifiedFile,
+                moveFile = { _: File, _: File -> false }
+            )
+
+            assertFalse(promoted)
+            assertTrue(previousVerifiedFile.readBytes().contentEquals(previousBytes))
+            assertTrue(temporaryFile.readBytes().contentEquals(replacementBytes))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun successfulPromotionReplacesPreviousVerifiedUpdateFile() {
+        val directory = Files.createTempDirectory("berkah-update-promote-").toFile()
+        val previousVerifiedFile = File(directory, "berkah-pos-update-43.apk")
+        val temporaryFile = File(directory, "berkah-pos-update-43.apk.download")
+        val previousBytes = "previously-verified-apk".toByteArray()
+        val replacementBytes = "replacement-apk".toByteArray()
+        try {
+            previousVerifiedFile.writeBytes(previousBytes)
+            temporaryFile.writeBytes(replacementBytes)
+
+            val promoted = UpdateIntegrity.promoteVerifiedDownload(
+                temporaryFile,
+                previousVerifiedFile
+            )
+
+            assertTrue(promoted)
+            assertTrue(previousVerifiedFile.readBytes().contentEquals(replacementBytes))
+            assertFalse(temporaryFile.exists())
+        } finally {
+            directory.deleteRecursively()
         }
     }
 
