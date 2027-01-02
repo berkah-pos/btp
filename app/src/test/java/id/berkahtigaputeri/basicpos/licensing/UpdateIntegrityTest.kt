@@ -32,6 +32,55 @@ class UpdateIntegrityTest {
         }
     }
 
+
+    @Test
+    fun failedPromotionPreservesPreviouslyVerifiedUpdateFile() {
+        val directory = createTempDir(prefix = "berkah-update-preserve-")
+        val previousVerifiedFile = File(directory, "berkah-pos-update-42.apk")
+        val temporaryFile = File(directory, "berkah-pos-update-42.apk.download")
+        val previousBytes = "previously-verified-apk".toByteArray()
+        val replacementBytes = "replacement-apk".toByteArray()
+        try {
+            previousVerifiedFile.writeBytes(previousBytes)
+            temporaryFile.writeBytes(replacementBytes)
+
+            val promoted = UpdateIntegrity.promoteVerifiedDownload(
+                temporaryFile,
+                previousVerifiedFile
+            ) { _, _ -> false }
+
+            assertFalse(promoted)
+            assertTrue(previousVerifiedFile.readBytes().contentEquals(previousBytes))
+            assertTrue(temporaryFile.readBytes().contentEquals(replacementBytes))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun successfulPromotionReplacesPreviousVerifiedUpdateFile() {
+        val directory = createTempDir(prefix = "berkah-update-promote-")
+        val previousVerifiedFile = File(directory, "berkah-pos-update-43.apk")
+        val temporaryFile = File(directory, "berkah-pos-update-43.apk.download")
+        val previousBytes = "previously-verified-apk".toByteArray()
+        val replacementBytes = "replacement-apk".toByteArray()
+        try {
+            previousVerifiedFile.writeBytes(previousBytes)
+            temporaryFile.writeBytes(replacementBytes)
+
+            val promoted = UpdateIntegrity.promoteVerifiedDownload(
+                temporaryFile,
+                previousVerifiedFile
+            )
+
+            assertTrue(promoted)
+            assertTrue(previousVerifiedFile.readBytes().contentEquals(replacementBytes))
+            assertFalse(temporaryFile.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test
     fun deletesPartialOutputAfterOversizedOrInterruptedDownload() {
         val oversizedFile = File.createTempFile("berkah-update-large-", ".part")
