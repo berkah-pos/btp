@@ -253,6 +253,15 @@ export function validateProposal(proposal) {
     if (typeof request !== "string" || request.length === 0 || request.length > 2000) {
       throw new TypeError("context_requests must contain short, non-empty strings.");
     }
+    if (!isSafeRepositoryPath(request)) {
+      throw new TypeError("context_requests must contain safe repository-relative paths.");
+    }
+  }
+  if (proposal.decision === "need_context" && proposal.context_requests.length === 0) {
+    throw new TypeError("need_context decision requires at least one source path.");
+  }
+  if (proposal.decision !== "need_context" && proposal.context_requests.length > 0) {
+    throw new TypeError("Only need_context decisions may request source paths.");
   }
   for (const test of proposal.regression_test_plan) {
     if (typeof test !== "string" || test.length === 0 || test.length > 4000) {
@@ -438,6 +447,8 @@ const PROPOSAL_SCHEMA_ISSUES = new Set([
   "PATCH_CONTENT_INVALID",
   "PATCH_RENAME_DESTINATION_INVALID",
   "CONTEXT_REQUEST_INVALID",
+  "CONTEXT_REQUESTS_EMPTY",
+  "CONTEXT_REQUEST_UNEXPECTED",
   "REGRESSION_TEST_INVALID",
   "PATCH_DECISION_EMPTY",
   "NON_PATCH_HAS_OPERATIONS",
@@ -460,7 +471,10 @@ function classifyProposalSchemaIssue(error) {
   else if (message === "Patch path is unsafe.") issue = "PATCH_PATH_INVALID";
   else if (message === "Text patch content is required and must not contain NUL bytes.") issue = "PATCH_CONTENT_INVALID";
   else if (message === "Rename destination is unsafe.") issue = "PATCH_RENAME_DESTINATION_INVALID";
-  else if (message === "context_requests must contain short, non-empty strings.") issue = "CONTEXT_REQUEST_INVALID";
+  else if (message === "context_requests must contain short, non-empty strings." ||
+      message === "context_requests must contain safe repository-relative paths.") issue = "CONTEXT_REQUEST_INVALID";
+  else if (message === "need_context decision requires at least one source path.") issue = "CONTEXT_REQUESTS_EMPTY";
+  else if (message === "Only need_context decisions may request source paths.") issue = "CONTEXT_REQUEST_UNEXPECTED";
   else if (message === "regression_test_plan must contain short, non-empty strings.") issue = "REGRESSION_TEST_INVALID";
   else if (message === "A patch decision must contain at least one operation.") issue = "PATCH_DECISION_EMPTY";
   else if (message === "Non-patch decisions must not contain file operations.") issue = "NON_PATCH_HAS_OPERATIONS";
